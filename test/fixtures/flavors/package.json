@@ -1,0 +1,5 @@
+{
+  "name": "flavor-fixture",
+  "private": true,
+  "workspaces": ["apps/*"]
+}

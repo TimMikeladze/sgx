@@ -1,0 +1,13 @@
+type User {
+  id: ID!
+}
+
+type Query {
+  user(id: ID!): User
+}
+
+query GetUser {
+  user(id: "1") {
+    id
+  }
+}
