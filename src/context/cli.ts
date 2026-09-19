@@ -11,7 +11,7 @@ export const contextCommand: Command = {
     const flags = parseFlags(ctx.args, ["--budget", "--session"]);
     const task = flags.positional.join(" ");
     if (!task) {
-      console.error('cairn context: needs a task, e.g. `cairn context "fix login retries" --budget 4000`');
+      console.error('sgx context: needs a task, e.g. `sgx context "fix login retries" --budget 4000`');
       return 2;
     }
     const budget = intFlag("context", "--budget", flags.values.get("--budget"), DEFAULT_BUDGET);

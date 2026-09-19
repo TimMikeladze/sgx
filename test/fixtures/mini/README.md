@@ -1,6 +1,6 @@
 # mini
 
-Fixture repository for cairn's tests. Known facts:
+Fixture repository for sgx's tests. Known facts:
 
 - `login` (src/auth/login.ts) calls `SessionStore.set` and `validate`.
 - `src/core/a.ts` and `src/core/b.ts` import each other (a cycle).

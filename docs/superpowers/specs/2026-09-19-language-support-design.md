@@ -2,7 +2,7 @@
 
 ## Goal
 
-Cairn indexes useful, token-efficient outlines and graph edges for Rust, C#, Java, PHP, Ruby, Lua, Racket, JSON, YAML, Markdown, HTML/HTMX, and CSS while making subsequent languages inexpensive to add.
+sgx indexes useful, token-efficient outlines and graph edges for Rust, C#, Java, PHP, Ruby, Lua, Racket, JSON, YAML, Markdown, HTML/HTMX, and CSS while making subsequent languages inexpensive to add.
 
 ## Interface
 

@@ -308,7 +308,7 @@ export function packContext(graph: Graph, task: string, opts: ContextOptions = {
     const listed = dropped.slice(0, Math.min(DROPPED_LISTED, footerEntries));
     const footer =
       dropped.length > 0 && listed.length > 0
-        ? `not shown (${dropped.length}): ${listed.map((d) => `${d.handle} ${d.score.toFixed(2)}`).join(" · ")}${dropped.length > listed.length ? " · …" : ""} — expand: cairn show <handle>`
+        ? `not shown (${dropped.length}): ${listed.map((d) => `${d.handle} ${d.score.toFixed(2)}`).join(" · ")}${dropped.length > listed.length ? " · …" : ""} — expand: sgx show <handle>`
         : "";
     const body = [...(sections.length ? [sections.join("\n\n")] : ["no relevant symbols found"]), ...(footer ? [footer] : [])].join("\n\n");
     const head = (tokens: number) => `context · ~${fmtInt(tokens)}/${fmtInt(budget)} tok · ${plural(shown.length, "symbol")} in ${plural(files, "file")} · epoch ${epoch}`;

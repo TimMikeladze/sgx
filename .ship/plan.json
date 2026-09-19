@@ -7,8 +7,8 @@
         "build"
       ],
       "depends_on": [],
-      "description": "Read docs/spec.md in full first. Create package.json (bin cairn -> src/cli.ts; scripts typecheck, test, build, e2e, bench, demo, dev as specified in the stack rules; e2e/bench scripts may be placeholders that exit non-zero with 'not implemented, see T13'), bun.lock, tsconfig.json (strict, excludes test/fixtures and dist), bunfig.toml, .gitignore (node_modules/, dist/, .ship/smoke/, temp dirs, the repo-local cairn db dir named in the spec). Add runtime deps @vscode/tree-sitter-wasm, @modelcontextprotocol/sdk, zod. src/db/: migrations file implementing the spec's full schema (files, symbols, edges/calls, imports, tests, git churn/co-change, FTS5 trigram table, epochs, change feed, ledger, notes), openGraph(root) returning one handle with WAL, pragmas and a prepared-statement cache. src/git/: argument-array Bun.spawn helper. src/cli.ts: command dispatcher with --help, --version, --json flag plumbing and stubs for commands later tasks own. scripts/build.ts: Bun.build compile of src/cli.ts to dist/cairn (entrypoints list ready for the parse worker and UI later). test/fixtures/mini: TS, TSX, JS, Python and Go files with known symbols, imports, calls, a cycle, a dead export and test files named tests/*.ts, *_test.py, *_test.go; test/helpers: copy fixture to temp dir and build multi-commit git history with isolated env (GIT_CONFIG_NOSYSTEM=1, GIT_CONFIG_GLOBAL=/dev/null, explicit author/committer, -c commit.gpgsign=false), cleanup. Acceptance list: docs/spec.md §1 (overview/goals, repository layout, storage location) and §2 (schema).",
-      "done_when": "`bun run typecheck`, `bun test` (migration applies to an empty db and is idempotent, git helper builds history in a temp copy of the fixture and removes it) and `bun run build` producing a dist/cairn that prints --version all pass.",
+      "description": "Read docs/spec.md in full first. Create package.json (bin sgx -> src/cli.ts; scripts typecheck, test, build, e2e, bench, demo, dev as specified in the stack rules; e2e/bench scripts may be placeholders that exit non-zero with 'not implemented, see T13'), bun.lock, tsconfig.json (strict, excludes test/fixtures and dist), bunfig.toml, .gitignore (node_modules/, dist/, .ship/smoke/, temp dirs, the repo-local sgx db dir named in the spec). Add runtime deps @vscode/tree-sitter-wasm, @modelcontextprotocol/sdk, zod. src/db/: migrations file implementing the spec's full schema (files, symbols, edges/calls, imports, tests, git churn/co-change, FTS5 trigram table, epochs, change feed, ledger, notes), openGraph(root) returning one handle with WAL, pragmas and a prepared-statement cache. src/git/: argument-array Bun.spawn helper. src/cli.ts: command dispatcher with --help, --version, --json flag plumbing and stubs for commands later tasks own. scripts/build.ts: Bun.build compile of src/cli.ts to dist/sgx (entrypoints list ready for the parse worker and UI later). test/fixtures/mini: TS, TSX, JS, Python and Go files with known symbols, imports, calls, a cycle, a dead export and test files named tests/*.ts, *_test.py, *_test.go; test/helpers: copy fixture to temp dir and build multi-commit git history with isolated env (GIT_CONFIG_NOSYSTEM=1, GIT_CONFIG_GLOBAL=/dev/null, explicit author/committer, -c commit.gpgsign=false), cleanup. Acceptance list: docs/spec.md §1 (overview/goals, repository layout, storage location) and §2 (schema).",
+      "done_when": "`bun run typecheck`, `bun test` (migration applies to an empty db and is idempotent, git helper builds history in a temp copy of the fixture and removes it) and `bun run build` producing a dist/sgx that prints --version all pass.",
       "id": "T1",
       "kind": "setup",
       "recipe": "",
@@ -25,7 +25,7 @@
         "T1"
       ],
       "description": "src/parse/: load the runtime and grammar .wasm from @vscode/tree-sitter-wasm via `with { type: \"file\" }` and bytes (Parser.init({ wasmBinary }), Language.load(bytes)); never web-tree-sitter or tree-sitter-wasms. Queries in src/parse/queries/<lang>.ts extracting symbols (kind, name, qualified name, ranges, signature, doc, exported), imports, call sites and test markers per the spec. A Bun Worker pool (worker entry added to scripts/build.ts entrypoints) that parses batches and returns plain extraction records; language detection by extension. Acceptance list: docs/spec.md §3 (parsing and extraction).",
-      "done_when": "Tests show every fixture language yields the expected symbols, imports and calls, and that malformed inputs (unbalanced brackets, truncated file, empty file, binary/NUL bytes, BOM, stray markup in a .ts file, unknown extension) produce partial results or a skip without throwing, and the compiled dist/cairn runs a parse through the worker pool.",
+      "done_when": "Tests show every fixture language yields the expected symbols, imports and calls, and that malformed inputs (unbalanced brackets, truncated file, empty file, binary/NUL bytes, BOM, stray markup in a .ts file, unknown extension) produce partial results or a skip without throwing, and the compiled dist/sgx runs a parse through the worker pool.",
       "id": "T2",
       "kind": "code",
       "recipe": "",
@@ -40,7 +40,7 @@
       "depends_on": [
         "T2"
       ],
-      "description": "src/index/: walk the repo (respect .gitignore), content-hash with Bun.hash, reparse only changed files, bulk insert in one transaction per batch; resolver linking calls/imports to symbols with the spec's resolution rules and confidence values; stable short handles per the spec; FTS5 trigram search with the spec's ranking. src/git/: churn and co-change from a single `git log` spawn (no per-file spawns). CLI: `cairn index`, `cairn find <query>`, `cairn status` in spec §4 text formats and --json. Acceptance list: docs/spec.md §4's handle and search rules are referenced but owned by T4; this task owns the indexing/resolution section — assign it: docs/spec.md §5 if that is indexing/resolution; the worker confirms and states the mapping in the summary.",
+      "description": "src/index/: walk the repo (respect .gitignore), content-hash with Bun.hash, reparse only changed files, bulk insert in one transaction per batch; resolver linking calls/imports to symbols with the spec's resolution rules and confidence values; stable short handles per the spec; FTS5 trigram search with the spec's ranking. src/git/: churn and co-change from a single `git log` spawn (no per-file spawns). CLI: `sgx index`, `sgx find <query>`, `sgx status` in spec §4 text formats and --json. Acceptance list: docs/spec.md §4's handle and search rules are referenced but owned by T4; this task owns the indexing/resolution section — assign it: docs/spec.md §5 if that is indexing/resolution; the worker confirms and states the mapping in the summary.",
       "done_when": "Tests on the git-backed fixture show a re-index after touching one file reparses only that file, handles stay identical across re-indexes, cross-file calls resolve with the spec's confidences, find returns the expected symbols, and churn/co-change match the built history.",
       "id": "T3",
       "kind": "code",
@@ -56,7 +56,7 @@
       "depends_on": [
         "T3"
       ],
-      "description": "src/render/: L0-L3 renderers, file outline, repo map in the exact text formats of spec §4 (deterministic ordering, no timestamps, token counts labelled estimates at ~4 chars/token). src/context/: personalized PageRank over an in-memory CSR adjacency, greedy fidelity upgrade by value per token within a budget, deterministic output. CLI: `cairn outline`, `cairn show`, `cairn map`, `cairn context` with --budget and --json. Acceptance list: docs/spec.md §4 (output formats) and the context packing/ranking section (§6 in the expected numbering; worker confirms).",
+      "description": "src/render/: L0-L3 renderers, file outline, repo map in the exact text formats of spec §4 (deterministic ordering, no timestamps, token counts labelled estimates at ~4 chars/token). src/context/: personalized PageRank over an in-memory CSR adjacency, greedy fidelity upgrade by value per token within a budget, deterministic output. CLI: `sgx outline`, `sgx show`, `sgx map`, `sgx context` with --budget and --json. Acceptance list: docs/spec.md §4 (output formats) and the context packing/ranking section (§6 in the expected numbering; worker confirms).",
       "done_when": "Tests show byte-identical output across runs, context output never exceeds the requested token budget estimate, higher budgets upgrade seed symbols' fidelity first, and every renderer matches spec §4 golden samples on the fixture.",
       "id": "T4",
       "kind": "code",
@@ -72,7 +72,7 @@
       "depends_on": [
         "T4"
       ],
-      "description": "src/analysis/: impact (transitive callers/importers with confidences), tests (tests covering a symbol/file), check (signature changes with stale callers, removed exports still used, cycles, architecture rules from config, untested changes, dead exports) and hotspots (churn x complexity) per the spec. CLI: `cairn impact`, `cairn tests`, `cairn check`, `cairn hotspots`, all with --json; check exits non-zero on errors per spec. Acceptance list: the spec's analysis section (§7 in the expected numbering; worker confirms).",
+      "description": "src/analysis/: impact (transitive callers/importers with confidences), tests (tests covering a symbol/file), check (signature changes with stale callers, removed exports still used, cycles, architecture rules from config, untested changes, dead exports) and hotspots (churn x complexity) per the spec. CLI: `sgx impact`, `sgx tests`, `sgx check`, `sgx hotspots`, all with --json; check exits non-zero on errors per spec. Acceptance list: the spec's analysis section (§7 in the expected numbering; worker confirms).",
       "done_when": "Tests on the fixture show check flags a changed function signature with its stale callers, a removed-but-used export, the fixture cycle and the dead export, impact and tests return the known sets, and hotspots ordering is deterministic.",
       "id": "T5",
       "kind": "code",
@@ -88,7 +88,7 @@
       "depends_on": [
         "T5"
       ],
-      "description": "src/watch/: debounced file watcher driving incremental re-index, epoch counter, change feed rows (symbols added/removed/changed per epoch) with a subscribe API for SSE later. Session ledger: per-session record of sent bodies and hashes so unchanged bodies are never re-sent (reference instead). Anchored notes attached to handles with staleness when the anchor's content changes. CLI: `cairn watch`, `cairn changes --since <epoch>`, `cairn note add|list|rm`. Acceptance list: the spec's live updates/ledger/notes section (§8 in the expected numbering; worker confirms).",
+      "description": "src/watch/: debounced file watcher driving incremental re-index, epoch counter, change feed rows (symbols added/removed/changed per epoch) with a subscribe API for SSE later. Session ledger: per-session record of sent bodies and hashes so unchanged bodies are never re-sent (reference instead). Anchored notes attached to handles with staleness when the anchor's content changes. CLI: `sgx watch`, `sgx changes --since <epoch>`, `sgx note add|list|rm`. Acceptance list: the spec's live updates/ledger/notes section (§8 in the expected numbering; worker confirms).",
       "done_when": "Tests show an edit under watch bumps the epoch and yields a change-feed entry naming the edited symbol, a second context request in the same session references rather than re-sends an unchanged body, and a note becomes stale after its anchored symbol changes.",
       "id": "T6",
       "kind": "code",
@@ -105,20 +105,20 @@
       "depends_on": [
         "T6"
       ],
-      "description": "src/mcp/: stdio MCP server with exactly the spec's 8 terse tools (zod schemas) as thin adapters over library functions, plus schema-cost reporting (`cairn mcp --schema-cost`). src/claude/: session-start hook emitting the repo map, post-edit hook running the guard and emitting the spec's hook JSON. `cairn init --claude` merges into the repo's .mcp.json and .claude/settings.json without overwriting existing entries and never writes outside the repo. Acceptance list: the spec's MCP section and hooks section (§9 and §10 in the expected numbering; worker confirms and names both).",
+      "description": "src/mcp/: stdio MCP server with exactly the spec's 8 terse tools (zod schemas) as thin adapters over library functions, plus schema-cost reporting (`sgx mcp --schema-cost`). src/claude/: session-start hook emitting the repo map, post-edit hook running the guard and emitting the spec's hook JSON. `sgx init --claude` merges into the repo's .mcp.json and .claude/settings.json without overwriting existing entries and never writes outside the repo. Acceptance list: the spec's MCP section and hooks section (§9 and §10 in the expected numbering; worker confirms and names both).",
       "done_when": "Tests drive the MCP server over stdio (initialize, tools/list returns the 8 tools, tools/call returns spec-format text), the post-edit hook returns the spec JSON for a signature change, and init --claude run twice on a repo with existing .mcp.json/.claude/settings.json preserves their entries.",
       "id": "T7",
       "kind": "code",
       "recipe": "",
       "surface": "",
-      "title": "MCP server, Claude Code hooks and `cairn init --claude`"
+      "title": "MCP server, Claude Code hooks and `sgx init --claude`"
     },
     {
       "checks": [],
       "depends_on": [
         "T1"
       ],
-      "description": "Visual direction for the cairn web UI's overview screen: app shell (nav to search, symbol, files, modules, hotspots, context), repo stats, live change feed, light and dark mode, 1440x900 and 390px layouts, following .ship/design.md and the spec's UI section.",
+      "description": "Visual direction for the sgx web UI's overview screen: app shell (nav to search, symbol, files, modules, hotspots, context), repo stats, live change feed, light and dark mode, 1440x900 and 390px layouts, following .ship/design.md and the spec's UI section.",
       "done_when": "A chosen overview mockup exists that the UI tasks can follow.",
       "id": "T8",
       "kind": "design",
@@ -151,13 +151,13 @@
         "T7",
         "T8"
       ],
-      "description": "src/ui/server.ts: Bun.serve on 127.0.0.1 only, HTML import of src/ui/web/index.html, typed JSON API (/api/stats, search, symbol, file, modules, hotspots, context) over library functions, SSE epoch stream, path traversal protection, $PORT support. src/ui/web: React 19, TanStack Router code-based routes, TanStack Query refetching on each SSE epoch, lib/api.ts, Tailwind v4 via bun-plugin-tailwind (bunfig.toml and scripts/build.ts embed the UI), shadcn/ui (components.json -> src/ui/web/components/ui), lucide-react, theme tokens, system dark mode + toggle. Build the overview (stats + live feed) and search screen following the T8 mockup; stub pages for symbol/file (replaced by T11) and modules/hotspots/context (replaced by T12). CLI `cairn ui` and `cairn demo` (index own repo then serve).",
+      "description": "src/ui/server.ts: Bun.serve on 127.0.0.1 only, HTML import of src/ui/web/index.html, typed JSON API (/api/stats, search, symbol, file, modules, hotspots, context) over library functions, SSE epoch stream, path traversal protection, $PORT support. src/ui/web: React 19, TanStack Router code-based routes, TanStack Query refetching on each SSE epoch, lib/api.ts, Tailwind v4 via bun-plugin-tailwind (bunfig.toml and scripts/build.ts embed the UI), shadcn/ui (components.json -> src/ui/web/components/ui), lucide-react, theme tokens, system dark mode + toggle. Build the overview (stats + live feed) and search screen following the T8 mockup; stub pages for symbol/file (replaced by T11) and modules/hotspots/context (replaced by T12). CLI `sgx ui` and `sgx demo` (index own repo then serve).",
       "done_when": "`bun run demo` serves an overview and search page matching the T8 design with no console errors at 1440x900 and 390px, every nav link resolves, and tests show /api/stats responds and a `../` path request is rejected.",
       "id": "T10",
       "kind": "code",
       "recipe": "",
       "surface": "",
-      "title": "UI server, app shell, overview with live feed, search, and `cairn ui`/`cairn demo`"
+      "title": "UI server, app shell, overview with live feed, search, and `sgx ui`/`sgx demo`"
     },
     {
       "checks": [
@@ -206,8 +206,8 @@
       "depends_on": [
         "T7"
       ],
-      "description": "The packer spreads its budget too thin and matches generic words. On cairn's own source, `cairn context \"how does resolve handle import bindings\" --budget 1500` packed 81 symbols mostly at L0/L1: resolveImport and resolveRef got only L2, while the unrelated parser function handleNew got L3 because it matched the word 'handle'. Fix it, measured.\n1. Eval first: scripts/eval-context.ts (`bun run eval:context`) indexes a repo (default: this repository itself; also test/fixtures/mini) and runs a checked-in set of at least 20 cases in test/eval/context-cases.json. Each case is a task text, a budget, and the qualnames that must appear, with the minimum level for each (for example resolveImport at L3). It prints per case and overall: recall of expected symbols at their level, tokens used, and how many symbols were packed. Run it on current main first and put those before-numbers in your summary.\n2. Seeds: split identifiers (camelCase, snake_case, dots) into terms. Score a symbol by how many distinct query terms its name, qualname and path match, weighted by IDF over the repo's name terms, so generic words ('handle', 'get', 'data') count little. Drop English stopwords. Prefer exact and multi-term matches over single substring hits.\n3. Packing: depth before breadth. The best seeds reach L3 before any symbol gets L1+. L0 lines take at most 25% of the budget. Keep the output deterministic, in the spec §5 format.\n4. After: rerun the eval, with the after-numbers in your summary. Add a bun test on test/fixtures/mini that pins the key cases (for example, the login-validation question returns login and validate at L3). Update docs/spec.md §5 to describe the new seed scoring and packing rule. Don't change the MCP or CLI surface.",
-      "done_when": "bun run eval:context shows higher recall than before on the cairn repo, with the before and after numbers in the summary; the resolve/import-bindings case returns resolveImport at L3 and no longer puts handleNew at L3.",
+      "description": "The packer spreads its budget too thin and matches generic words. On sgx's own source, `sgx context \"how does resolve handle import bindings\" --budget 1500` packed 81 symbols mostly at L0/L1: resolveImport and resolveRef got only L2, while the unrelated parser function handleNew got L3 because it matched the word 'handle'. Fix it, measured.\n1. Eval first: scripts/eval-context.ts (`bun run eval:context`) indexes a repo (default: this repository itself; also test/fixtures/mini) and runs a checked-in set of at least 20 cases in test/eval/context-cases.json. Each case is a task text, a budget, and the qualnames that must appear, with the minimum level for each (for example resolveImport at L3). It prints per case and overall: recall of expected symbols at their level, tokens used, and how many symbols were packed. Run it on current main first and put those before-numbers in your summary.\n2. Seeds: split identifiers (camelCase, snake_case, dots) into terms. Score a symbol by how many distinct query terms its name, qualname and path match, weighted by IDF over the repo's name terms, so generic words ('handle', 'get', 'data') count little. Drop English stopwords. Prefer exact and multi-term matches over single substring hits.\n3. Packing: depth before breadth. The best seeds reach L3 before any symbol gets L1+. L0 lines take at most 25% of the budget. Keep the output deterministic, in the spec §5 format.\n4. After: rerun the eval, with the after-numbers in your summary. Add a bun test on test/fixtures/mini that pins the key cases (for example, the login-validation question returns login and validate at L3). Update docs/spec.md §5 to describe the new seed scoring and packing rule. Don't change the MCP or CLI surface.",
+      "done_when": "bun run eval:context shows higher recall than before on the sgx repo, with the before and after numbers in the summary; the resolve/import-bindings case returns resolveImport at L3 and no longer puts handleNew at L3.",
       "id": "T15",
       "kind": "code",
       "surface": "",
@@ -225,7 +225,7 @@
         "T12",
         "T15"
       ],
-      "description": "scripts/e2e.ts: build if dist/cairn missing, temp copy of the fixture with git history, drive the binary through init, index, find, outline, show, context, impact, tests, check catching a signature change, change feed after an edit under watch, MCP stdio initialize + tools/list + tools/call, post-edit hook JSON, `ui` on a free port serving /api/stats; one line per step, non-zero exit on failure, cleans up. scripts/bench.ts: deterministic generator of a ~100k-line TS/Python/Go repo, measures cold index, incremental re-index, query latencies and bytes/estimated tokens saved vs raw files; `--check` fails above 2x the spec's targets. Acceptance list: the spec's performance targets section (§11) and the bench.",
+      "description": "scripts/e2e.ts: build if dist/sgx missing, temp copy of the fixture with git history, drive the binary through init, index, find, outline, show, context, impact, tests, check catching a signature change, change feed after an edit under watch, MCP stdio initialize + tools/list + tools/call, post-edit hook JSON, `ui` on a free port serving /api/stats; one line per step, non-zero exit on failure, cleans up. scripts/bench.ts: deterministic generator of a ~100k-line TS/Python/Go repo, measures cold index, incremental re-index, query latencies and bytes/estimated tokens saved vs raw files; `--check` fails above 2x the spec's targets. Acceptance list: the spec's performance targets section (§11) and the bench.",
       "done_when": "`bun run e2e` prints a passing line per step and `bun run bench --check` passes with its numbers printed.",
       "id": "T13",
       "kind": "test",
@@ -246,7 +246,7 @@
       "depends_on": [
         "T13"
       ],
-      "description": "Run every check together and fix what fails. Write README.md: install (bun install, bun run build, bun link, `cairn init --claude`), every command with output samples copied from real runs, the 8 MCP tools with schema cost, the hooks, the UI screens and `cairn ui`/`demo`, bench numbers from a real run naming the machine with token counts labelled estimates, and what's not in v0.1. Report any spec decisions found wrong.",
+      "description": "Run every check together and fix what fails. Write README.md: install (bun install, bun run build, bun link, `sgx init --claude`), every command with output samples copied from real runs, the 8 MCP tools with schema cost, the hooks, the UI screens and `sgx ui`/`demo`, bench numbers from a real run naming the machine with token counts labelled estimates, and what's not in v0.1. Report any spec decisions found wrong.",
       "done_when": "typecheck, test, build, e2e, bench --check, smoke and visual all pass in one run and README.md covers install, every command with real samples, MCP tools, hooks, UI, real bench numbers and v0.1 exclusions.",
       "id": "T14",
       "kind": "docs",

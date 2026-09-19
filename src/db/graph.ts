@@ -3,7 +3,7 @@ import { mkdirSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MIGRATIONS, SCHEMA_VERSION } from "./migrations.ts";
 
-export const CAIRN_DIR = ".cairn";
+export const SGX_DIR = ".sgx";
 export const DB_FILE = "graph.db";
 
 /** One opened graph: the database, a prepared-statement cache and helpers. */
@@ -103,10 +103,10 @@ export function wrapGraph(db: Database, root: string, dbPath: string): Graph {
 
 /**
  * Open (creating if needed) the graph for a repository root:
- * `<root>/.cairn/graph.db`. `.cairn/` gets its own `.gitignore` containing `*`.
+ * `<root>/.sgx/graph.db`. `.sgx/` gets its own `.gitignore` containing `*`.
  */
 export function openGraph(root: string): Graph {
-  const dir = join(root, CAIRN_DIR);
+  const dir = join(root, SGX_DIR);
   mkdirSync(dir, { recursive: true });
   const ignore = join(dir, ".gitignore");
   if (!existsSync(ignore)) writeFileSync(ignore, "*\n");

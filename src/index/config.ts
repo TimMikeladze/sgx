@@ -7,8 +7,8 @@ export interface ArchRule {
   to: string;
 }
 
-/** `<root>/cairn.json` (docs/spec.md §3): file-set globs, test globs and architecture rules. */
-export interface CairnConfig {
+/** `<root>/sgx.json` (docs/spec.md §3): file-set globs, test globs and architecture rules. */
+export interface sgxConfig {
   include: string[];
   exclude: string[];
   tests: string[];
@@ -32,10 +32,10 @@ export const DEFAULT_TESTS = [
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 
-/** Read cairn.json; a missing or malformed file yields the defaults. */
-export function loadConfig(root: string): CairnConfig {
-  const cfg: CairnConfig = { include: [], exclude: [], tests: DEFAULT_TESTS, rules: [] };
-  const file = join(root, "cairn.json");
+/** Read sgx.json; a missing or malformed file yields the defaults. */
+export function loadConfig(root: string): sgxConfig {
+  const cfg: sgxConfig = { include: [], exclude: [], tests: DEFAULT_TESTS, rules: [] };
+  const file = join(root, "sgx.json");
   if (!existsSync(file)) return cfg;
   let raw: unknown;
   try {
@@ -66,7 +66,7 @@ export interface Matchers {
   isTest(path: string): boolean;
 }
 
-export function compileMatchers(cfg: CairnConfig): Matchers {
+export function compileMatchers(cfg: sgxConfig): Matchers {
   const globs = (ps: string[]) => ps.map((p) => new Bun.Glob(p));
   const include = globs(cfg.include);
   const exclude = globs(cfg.exclude);

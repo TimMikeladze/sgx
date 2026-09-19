@@ -134,7 +134,7 @@ test("output is grouped by file in path order, symbols in line order, with a foo
   expect(r.dropped.length).toBeGreaterThan(0);
   expect(r.dropped.length).toBeLessThanOrEqual(10);
   expect(r.text).toMatch(/\nnot shown \(\d+\): @\w{5} \d\.\d\d/);
-  expect(r.text.split("\n").at(-1)).toEndWith("— expand: cairn show <handle>");
+  expect(r.text.split("\n").at(-1)).toEndWith("— expand: sgx show <handle>");
   // Members shown inside their class outline are not repeated as separate entries.
   for (const budget of [100, 150, 250, 400, 4000]) {
     expect((packContext(graph, "@atvdc", { budget }).text.match(/@rtj1r/g) ?? []).length).toBeLessThanOrEqual(1);
@@ -176,7 +176,7 @@ test("with no seeds the pack falls back to global rank; an empty match still yie
   expect(tiny.tokens).toBeLessThanOrEqual(3);
 });
 
-test("cairn context: text and --json, --budget validation, --working-set", async () => {
+test("sgx context: text and --json, --budget validation, --working-set", async () => {
   const out: string[] = [];
   expect(await main(["context", "fix login retries", "--budget", "200", "--root", repo.root], (t) => out.push(t))).toBe(0);
   expect(out[0]!.split("\n")[0]).toMatch(/^context · ~\d+\/200 tok · \d+ symbols? in \d+ files? · epoch 1$/);

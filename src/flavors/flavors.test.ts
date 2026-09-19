@@ -16,7 +16,7 @@ afterEach(async () => {
 });
 
 async function repo(): Promise<TempRepo> {
-  const r = await makeTempRepo("cairn-flavors-");
+  const r = await makeTempRepo("sgx-flavors-");
   repos.push(r);
   return r;
 }

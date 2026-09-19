@@ -10,7 +10,7 @@ import type { Level } from "./symbols.ts";
 export function intFlag(command: string, name: string, raw: string | undefined, fallback: number, min = 1): number | string {
   if (raw === undefined) return fallback;
   const n = Number(raw);
-  return Number.isInteger(n) && n >= min ? n : `cairn ${command}: ${name} needs an integer >= ${min}`;
+  return Number.isInteger(n) && n >= min ? n : `sgx ${command}: ${name} needs an integer >= ${min}`;
 }
 
 export const outlineCommand: Command = {
@@ -20,13 +20,13 @@ export const outlineCommand: Command = {
     const flags = parseFlags(ctx.args);
     const target = flags.positional[0];
     if (!target) {
-      console.error("cairn outline: needs a file or directory, e.g. `cairn outline src/auth/login.ts`");
+      console.error("sgx outline: needs a file or directory, e.g. `sgx outline src/auth/login.ts`");
       return 2;
     }
     return withFreshGraph(ctx, (graph) => {
       const result = outline(graph, target);
       if (!result) {
-        console.error(`cairn outline: nothing indexed at '${target}'`);
+        console.error(`sgx outline: nothing indexed at '${target}'`);
         return 1;
       }
       ctx.out(ctx.json ? JSON.stringify(result) : result.text);
@@ -41,12 +41,12 @@ export const showCommand: Command = {
   run(ctx) {
     const flags = parseFlags(ctx.args, ["--level", "--session"]);
     if (flags.positional.length === 0) {
-      console.error("cairn show: needs a handle, `path#name` or unique name, e.g. `cairn show @k3f9a`");
+      console.error("sgx show: needs a handle, `path#name` or unique name, e.g. `sgx show @k3f9a`");
       return 2;
     }
     const level = intFlag("show", "--level", flags.values.get("--level"), 3, 0);
     if (typeof level === "string" || level > 3) {
-      console.error(typeof level === "string" ? level : "cairn show: --level is 0, 1, 2 or 3");
+      console.error(typeof level === "string" ? level : "sgx show: --level is 0, 1, 2 or 3");
       return 2;
     }
     return withFreshGraph(ctx, (graph) => {
@@ -56,7 +56,7 @@ export const showCommand: Command = {
         lines: flags.bools.has("--lines"),
         ...(session ? { ledger: new SessionLedger(graph, session), fresh: flags.bools.has("--fresh") } : {}),
       });
-      for (const e of errors) console.error(`cairn show: ${e}`);
+      for (const e of errors) console.error(`sgx show: ${e}`);
       if (blocks.length > 0) ctx.out(ctx.json ? JSON.stringify(blocks) : blocks.map((b) => b.text).join("\n\n"));
       return errors.length > 0 ? 1 : 0;
     });

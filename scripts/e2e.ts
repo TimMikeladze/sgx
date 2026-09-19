@@ -2,13 +2,13 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 
 const root = join(import.meta.dir, "..", "test", "fixtures", "flavors");
-const binary = join(import.meta.dir, "..", "dist", "cairn");
-const dbDir = join(root, ".cairn");
+const binary = join(import.meta.dir, "..", "dist", "sgx");
+const dbDir = join(root, ".sgx");
 
 function run(args: string[]): string {
   const result = Bun.spawnSync([binary, ...args, "--root", root], { cwd: root, stdout: "pipe", stderr: "pipe" });
   const stdout = result.stdout.toString();
-  if (result.exitCode !== 0) throw new Error(`cairn ${args.join(" ")} failed (${result.exitCode})\n${result.stderr.toString()}${stdout}`);
+  if (result.exitCode !== 0) throw new Error(`sgx ${args.join(" ")} failed (${result.exitCode})\n${result.stderr.toString()}${stdout}`);
   return stdout.trim();
 }
 

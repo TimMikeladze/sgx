@@ -18,7 +18,7 @@ export interface GraphStats {
   git: { head: string | null; churnFiles: number; cochangePairs: number };
 }
 
-/** Counts, languages, epoch and last index timing (`cairn stats`, `/api/stats`). */
+/** Counts, languages, epoch and last index timing (`sgx stats`, `/api/stats`). */
 export function graphStats(graph: Graph): GraphStats {
   const one = (sql: string) => graph.stmt<{ n: number }, []>(sql).get()!.n;
   const conf = graph.stmt<{ certain: number; high: number; medium: number; low: number }, []>(
@@ -51,7 +51,7 @@ export function graphStats(graph: Graph): GraphStats {
 
 const n = (x: number) => x.toLocaleString("en-US");
 
-/** `cairn stats` text. Timings are the last index run's, so they are the only volatile line. */
+/** `sgx stats` text. Timings are the last index run's, so they are the only volatile line. */
 export function renderStats(s: GraphStats): string {
   const lines = [
     `epoch ${s.epoch} · ${n(s.files)} files · ${n(s.loc)} lines · ${n(s.symbols)} symbols · ${n(s.edges)} edges · ${n(s.refs)} refs`,

@@ -2,7 +2,7 @@
 
 ## Intent
 
-Cairn must identify the frameworks and ecosystem conventions that shape a
+sgx must identify the frameworks and ecosystem conventions that shape a
 repository, not only the languages used to implement it. A package can have
 several simultaneous flavors (for example Next.js, React, GraphQL, and Vite),
 and a monorepo can contain packages with different flavor sets. Detection must
@@ -148,7 +148,7 @@ no-op scan does not.
 
 ## Framework graph enrichment
 
-Enrichment uses ordinary Cairn symbols and existing `references`/`imports`
+Enrichment uses ordinary sgx symbols and existing `references`/`imports`
 edges, preserving compatibility with context ranking and impact analysis.
 
 - **Next.js:** route files add exported `route`, `layout`, `page`, and
@@ -175,14 +175,14 @@ notes, and change tracking continue to work without a parallel graph.
 
 ## Queries and presentation
 
-`cairn flavors` prints one compact line per package:
+`sgx flavors` prints one compact line per package:
 
 ```text
 . · Next.js 15 [app-router, server-components] · React 19 · GraphQL
 apps/api · FastAPI 0.115 · GraphQL [schema]
 ```
 
-`cairn flavors --evidence` adds indented evidence lines. `--json` returns the
+`sgx flavors --evidence` adds indented evidence lines. `--json` returns the
 same stable report shape. The MCP `flavors` tool exposes the compact report and
 an `evidence` boolean. Repo-map output starts with a single `flavors:` line
 when detections exist and a `framework:` count line when enriched symbols

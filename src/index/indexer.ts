@@ -89,7 +89,7 @@ interface OldSym {
   epoch: number;
 }
 
-const SKIP_SEGMENTS = new Set(["node_modules", ".git", "dist", "build", ".cairn", "vendor", "target"]);
+const SKIP_SEGMENTS = new Set(["node_modules", ".git", "dist", "build", ".sgx", "vendor", "target"]);
 const DOC_FTS_MAX = 500;
 const TEST_HOPS = 3;
 const IN_CHUNK = 400;
@@ -107,7 +107,7 @@ function countLines(bytes: Uint8Array): number {
   return bytes[bytes.length - 1] === 10 ? n - 1 : n;
 }
 
-/** A module-only parse result for files cairn has no parser for (still searchable by path). */
+/** A module-only parse result for files sgx has no parser for (still searchable by path). */
 function syntheticResult(path: string, size: number, loc: number, hash: string): ParseResult {
   const base = basename(path);
   const dot = base.lastIndexOf(".");
@@ -513,7 +513,7 @@ function applyBatch(graph: Graph, b: Batch): void {
   graph.setMeta("resolve_ctx", ctxHash);
   const everything = b.cold || b.force || ctxChanged;
   if (ctxChanged && !b.cold) {
-    // is_test flags depend on cairn.json: recompute them for every file.
+    // is_test flags depend on sgx.json: recompute them for every file.
     const upTest = graph.stmt("UPDATE files SET is_test = ? WHERE id = ?");
     for (const f of graph.stmt<{ id: number; path: string }, []>("SELECT id, path FROM files").all()) upTest.run(b.isTest(f.path) ? 1 : 0, f.id);
   }

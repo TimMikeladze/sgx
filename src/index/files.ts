@@ -1,9 +1,9 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { gitListFiles } from "../git/git.ts";
-import { compileMatchers, type CairnConfig } from "./config.ts";
+import { compileMatchers, type sgxConfig } from "./config.ts";
 
-const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "build", ".cairn", "vendor", "target"]);
+const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "build", ".sgx", "vendor", "target"]);
 
 /** Root `.gitignore` lines turned into matchers, for directories that are not git work trees. */
 function gitignoreMatchers(root: string): ((path: string) => boolean)[] {
@@ -40,13 +40,13 @@ function walk(root: string, dir: string, out: string[]): void {
 
 /**
  * The repo-relative file set (docs/spec.md §3): `git ls-files -co --exclude-standard` in a git
- * work tree, else a walk that skips node_modules, .git, dist, build, .cairn, vendor, target
- * and root `.gitignore` entries. `cairn.json` include/exclude apply on top. Sorted.
+ * work tree, else a walk that skips node_modules, .git, dist, build, .sgx, vendor, target
+ * and root `.gitignore` entries. `sgx.json` include/exclude apply on top. Sorted.
  */
-export async function listFiles(root: string, cfg: CairnConfig): Promise<string[]> {
+export async function listFiles(root: string, cfg: sgxConfig): Promise<string[]> {
   let files: string[];
   if (existsSync(join(root, ".git"))) {
-    files = (await gitListFiles(root)).filter((p) => !p.startsWith(".cairn/"));
+    files = (await gitListFiles(root)).filter((p) => !p.startsWith(".sgx/"));
   } else {
     files = [];
     walk(root, "", files);

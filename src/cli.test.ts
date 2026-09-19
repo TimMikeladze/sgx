@@ -17,7 +17,7 @@ test("--version and --help", async () => {
   expect(out).toEqual([VERSION]);
   out.length = 0;
   expect(await main(["--help"], (t) => out.push(t))).toBe(0);
-  expect(out[0]).toContain("usage: cairn");
+  expect(out[0]).toContain("usage: sgx");
   out.length = 0;
   expect(await main(["--json", "--version"], (t) => out.push(t))).toBe(0);
   expect(JSON.parse(out[0]!)).toEqual({ version: VERSION });

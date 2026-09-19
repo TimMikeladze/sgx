@@ -73,13 +73,13 @@ export async function postEdit(root: string, input: HookInput): Promise<string> 
     await indexRepo(graph, empty ? {} : { files: [rel], skipGit: true });
     const result = await check(graph, { mode: "diff", file: rel });
     if (result.findings.length === 0) return "";
-    return JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: `cairn check ${rel}\n${renderCheck(result)}` } });
+    return JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: `sgx check ${rel}\n${renderCheck(result)}` } });
   } finally {
     graph.close();
   }
 }
 
-const USAGE = "usage: cairn hook session-start | post-edit  (reads Claude Code's hook JSON on stdin)";
+const USAGE = "usage: sgx hook session-start | post-edit  (reads Claude Code's hook JSON on stdin)";
 
 export const hookCommand: Command = {
   summary: "Claude Code hooks: session-start, post-edit",
@@ -96,7 +96,7 @@ export const hookCommand: Command = {
       if (text) ctx.out(text);
     } catch (err) {
       // A hook must never break the agent's turn: report on stderr and succeed.
-      console.error(`cairn hook ${which}:`, err instanceof Error ? err.message : err);
+      console.error(`sgx hook ${which}:`, err instanceof Error ? err.message : err);
     }
     return 0;
   },

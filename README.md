@@ -1,19 +1,20 @@
-# cairn
+# sgx
 
 A live code knowledge graph for coding agents and the people working beside them.
+The Bun package and planned home are `sgx.sh`.
 See [docs/spec.md](docs/spec.md) for the v0.1 contract.
 
 ## Quick start
 
 ```
 bun install
-bun run build          # dist/cairn
-./dist/cairn --version # 0.1.0
+bun run build          # dist/sgx
+./dist/sgx --version # 0.1.0
 ```
 
 ## Language support
 
-Cairn deeply indexes TypeScript/TSX, JavaScript/JSX, Python, Go, Rust, C#,
+sgx deeply indexes TypeScript/TSX, JavaScript/JSX, Python, Go, Rust, C#,
 Java, PHP, and Ruby. It also builds compact structural outlines for Lua,
 Racket, Markdown, JSON, YAML, HTML/HTMX, CSS, and GraphQL (`.graphql`/`.gql`). Local imports, module paths,
 document links, resources, and schema references become graph edges where
@@ -26,7 +27,7 @@ in `src/parse/registry.ts`.
 
 ## Ecosystem flavors
 
-Cairn detects package-scoped framework and ecosystem flavors independently of
+sgx detects package-scoped framework and ecosystem flavors independently of
 language parsing: React, Next.js, Vite, Svelte, SvelteKit, FastAPI, GraphQL,
 and HTMX. A package can have several flavors at once, and monorepo packages
 are reported separately. Detection combines dependencies, config files, file
@@ -34,9 +35,9 @@ conventions, imports, and syntax evidence; every result retains confidence,
 version, traits, and its supporting evidence.
 
 ```
-$ cairn flavors
+$ sgx flavors
 . · Next.js 15 [app-router] · React 19 · GraphQL [schema]
-$ cairn flavors --evidence
+$ sgx flavors --evidence
 ```
 
 Next.js enrichment recognizes App and Pages Router files, route handlers,
@@ -52,7 +53,7 @@ timestamps, token counts are estimates (~4 characters per token) and always prin
 Every command also takes `--json`. Samples below are real output on the test fixture.
 
 ```
-$ cairn outline src/auth/store.ts
+$ sgx outline src/auth/store.ts
 src/auth/store.ts · 23 lines · outline ~53 tok (full ~112)
 @atvdc export class SessionStore {
   @rtj1r get(id: string): Session | undefined { … 3 lines }
@@ -62,31 +63,31 @@ src/auth/store.ts · 23 lines · outline ~53 tok (full ~112)
 @hwz8t export const store
 ```
 
-`cairn outline <file|dir>` prints the skeleton with a handle per symbol; notes show under their symbol
+`sgx outline <file|dir>` prints the skeleton with a handle per symbol; notes show under their symbol
 (`note: …`, or `note ~stale: …` once the body changed).
 
-`cairn show <handle|path#name|name>... [--level 0-3] [--lines]` renders symbols on the fidelity ladder
+`sgx show <handle|path#name|name>... [--level 0-3] [--lines]` renders symbols on the fidelity ladder
 (default L3, the source with its doc comment):
 
 ```
-$ cairn show validate --level 0
+$ sgx show validate --level 0
 @f0daw fn validate  src/auth/login.ts:9
-$ cairn show validate --level 1
+$ sgx show validate --level 1
 @f0daw fn validate(user: User): boolean  src/auth/login.ts:9
 ```
 
-`cairn map [--budget 1500]` is the repo map (compact flavor/framework summary,
+`sgx map [--budget 1500]` is the repo map (compact flavor/framework summary,
 entry points, then the top directories with their most central exported symbols
 at L1, by global PageRank), built for SessionStart injection.
 
-`cairn context "<task>" [--budget 4000] [--working-set]` packs the relevant subgraph: seeds from handles,
+`sgx context "<task>" [--budget 4000] [--working-set]` packs the relevant subgraph: seeds from handles,
 `path#name`, file paths and the task's words (split into identifier terms, weighted by how rare each is in
 the repo, so `handle` or `data` count little) and the git working tree with `--working-set`, personalized
 PageRank, then depth before breadth: the best seeds go to their source first, the rest of the budget goes
 to neighbours by score per estimated token (`bun run eval:context` measures this):
 
 ```
-$ cairn context @twtp1 --budget 60
+$ sgx context @twtp1 --budget 60
 context · ~46/60 tok · 2 symbols in 2 files · epoch 1
 
 src/auth/login.ts
@@ -97,18 +98,18 @@ src/auth/types.ts
 ```
 
 Raise the budget and the same seed moves up the ladder to its source (L3) while neighbours get L1-L2; what
-did not fit is listed in a footer (`not shown (N): @handle score …`) so it can be expanded with `cairn show`.
+did not fit is listed in a footer (`not shown (N): @handle score …`) so it can be expanded with `sgx show`.
 
-## The web UI: `cairn ui` and `cairn demo`
+## The web UI: `sgx ui` and `sgx demo`
 
 ```
-$ cairn ui [--root <dir>] [--port <n>]
-cairn ui · /path/to/repo · epoch 12
+$ sgx ui [--root <dir>] [--port <n>]
+sgx ui · /path/to/repo · epoch 12
 listening on http://127.0.0.1:4817
 ```
 
-`cairn ui` indexes the repository, starts a watcher and serves the UI on `127.0.0.1` only (port from `--port`,
-else `$PORT`, else 4817; a busy port falls through to the next). `cairn demo` does the same for cairn's own
+`sgx ui` indexes the repository, starts a watcher and serves the UI on `127.0.0.1` only (port from `--port`,
+else `$PORT`, else 4817; a busy port falls through to the next). `sgx demo` does the same for sgx's own
 repository (`bun run demo`). The compiled binary embeds the app; from source, `bun run dev` serves it with HMR.
 
 - `/` overview: counts, index activity, languages, edge confidence, tokens per fidelity level (sampled

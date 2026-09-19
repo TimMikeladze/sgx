@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 export type ThemeChoice = "auto" | "light" | "dark";
-const KEY = "cairn-theme";
+const KEY = "sgx-theme";
 
 export function storedTheme(): ThemeChoice {
   const v = typeof localStorage === "undefined" ? null : localStorage.getItem(KEY);

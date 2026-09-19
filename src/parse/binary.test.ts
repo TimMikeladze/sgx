@@ -10,9 +10,9 @@ const root = join(import.meta.dir, "..", "..");
 // Compiles the CLI with the worker entrypoint (the same options as scripts/build.ts) and
 // runs a parse through the pool from another directory: proves grammars and workers are embedded.
 test("compiled binary parses through the worker pool", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "cairn-bin-"));
+  const dir = await mkdtemp(join(tmpdir(), "sgx-bin-"));
   try {
-    const outfile = join(dir, "cairn");
+    const outfile = join(dir, "sgx");
     const built = await Bun.build({
       entrypoints: [join(root, "src/cli.ts"), join(root, "src/parse/worker.ts")],
       compile: { outfile },
@@ -60,11 +60,11 @@ test("compiled binary parses through the worker pool", async () => {
 
 // The compiled binary embeds the UI: `ui` serves the app shell, its bundled assets and the API from one file.
 test("compiled binary serves the embedded UI", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "cairn-bin-"));
+  const dir = await mkdtemp(join(tmpdir(), "sgx-bin-"));
   const repo = await copyFixture();
   let proc: ReturnType<typeof Bun.spawn> | undefined;
   try {
-    const outfile = join(dir, "cairn");
+    const outfile = join(dir, "sgx");
     const built = await Bun.build({
       entrypoints: [join(root, "src/cli.ts"), join(root, "src/parse/worker.ts")],
       compile: { outfile },

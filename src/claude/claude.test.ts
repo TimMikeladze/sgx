@@ -21,7 +21,7 @@ async function repo(): Promise<TempRepo> {
 
 const CLI = join(import.meta.dir, "..", "cli.ts");
 
-/** Run `cairn hook <which>` as a real process with the hook JSON on stdin, as Claude Code does. */
+/** Run `sgx hook <which>` as a real process with the hook JSON on stdin, as Claude Code does. */
 async function runHook(root: string, which: string, input: unknown): Promise<{ stdout: string; code: number }> {
   const proc = Bun.spawn([process.execPath, CLI, "hook", which], {
     cwd: root,
@@ -97,13 +97,13 @@ test("hook with an unknown subcommand fails with usage", async () => {
   console.error = (...a: unknown[]) => void errors.push(a.join(" "));
   try {
     expect(await main(["hook", "nope"])).toBe(2);
-    expect(errors[0]).toContain("usage: cairn hook");
+    expect(errors[0]).toContain("usage: sgx hook");
   } finally {
     console.error = orig;
   }
 });
 
-test("init --claude twice keeps existing .mcp.json and settings entries and adds cairn once", async () => {
+test("init --claude twice keeps existing .mcp.json and settings entries and adds sgx once", async () => {
   const r = await repo();
   await writeFile(
     join(r.root, ".mcp.json"),
@@ -122,11 +122,11 @@ test("init --claude twice keeps existing .mcp.json and settings entries and adds
 
   const outputs: string[] = [];
   expect(await main(["init", "--claude", "--root", r.root], (t) => outputs.push(t))).toBe(0);
-  expect(outputs[0]).toContain("initialised .cairn/");
-  expect(outputs[0]).toContain(".mcp.json: added mcpServers.cairn → ");
+  expect(outputs[0]).toContain("initialised .sgx/");
+  expect(outputs[0]).toContain(".mcp.json: added mcpServers.sgx → ");
   expect(outputs[0]).toContain(".claude/settings.json: added hooks.SessionStart → ");
   expect(outputs[0]).toContain(".claude/settings.json: added hooks.PostToolUse (Edit|Write|MultiEdit) → ");
-  expect(existsSync(join(r.root, ".cairn", "graph.db"))).toBe(true);
+  expect(existsSync(join(r.root, ".sgx", "graph.db"))).toBe(true);
 
   const mcp1 = await readFile(join(r.root, ".mcp.json"), "utf8");
   const settings1 = await readFile(join(r.root, ".claude", "settings.json"), "utf8");
@@ -134,9 +134,9 @@ test("init --claude twice keeps existing .mcp.json and settings entries and adds
   const settings = JSON.parse(settings1);
   expect(mcp.mcpServers.other).toEqual({ command: "other-server", args: ["--x"] });
   expect(mcp.custom).toEqual({ keep: true });
-  expect(mcp.mcpServers.cairn.type).toBe("stdio");
-  expect(mcp.mcpServers.cairn.args.at(-1)).toBe("mcp");
-  expect(mcp.mcpServers.cairn.command).toBe(process.execPath);
+  expect(mcp.mcpServers.sgx.type).toBe("stdio");
+  expect(mcp.mcpServers.sgx.args.at(-1)).toBe("mcp");
+  expect(mcp.mcpServers.sgx.command).toBe(process.execPath);
   expect(settings.permissions).toEqual(existing.permissions);
   expect(settings.hooks.Stop).toEqual(existing.hooks.Stop);
   expect(settings.hooks.SessionStart[0]).toEqual(existing.hooks.SessionStart[0]);
@@ -156,20 +156,20 @@ test("init --claude twice keeps existing .mcp.json and settings entries and adds
   expect(await readFile(join(r.root, ".claude", "settings.json"), "utf8")).toBe(settings1);
 });
 
-test("init --claude on a bare repo creates both files; an existing cairn entry is never replaced", async () => {
+test("init --claude on a bare repo creates both files; an existing sgx entry is never replaced", async () => {
   const r = await repo();
   await main(["init", "--claude", "--root", r.root], () => {});
   const mcp = JSON.parse(await readFile(join(r.root, ".mcp.json"), "utf8"));
-  mcp.mcpServers.cairn = { command: "/custom/cairn", args: ["mcp"] };
+  mcp.mcpServers.sgx = { command: "/custom/sgx", args: ["mcp"] };
   await writeFile(join(r.root, ".mcp.json"), JSON.stringify(mcp));
   await initClaude(r.root);
-  expect(JSON.parse(await readFile(join(r.root, ".mcp.json"), "utf8")).mcpServers.cairn.command).toBe("/custom/cairn");
+  expect(JSON.parse(await readFile(join(r.root, ".mcp.json"), "utf8")).mcpServers.sgx.command).toBe("/custom/sgx");
 });
 
 test("init --claude refuses invalid JSON, leaves every file untouched and writes nothing outside the repo", async () => {
   const r = await repo();
   await writeFile(join(r.root, ".mcp.json"), "{ not json");
-  const home = await mkdtemp(join(tmpdir(), "cairn-home-"));
+  const home = await mkdtemp(join(tmpdir(), "sgx-home-"));
   cleanups.push(() => rm(home, { recursive: true, force: true }));
   const errors: string[] = [];
   const orig = console.error;

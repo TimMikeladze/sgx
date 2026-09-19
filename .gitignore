@@ -9,8 +9,8 @@ dist-web/
 
 .ship/live/
 
-# cairn's own repo-local db and temp dirs
-.cairn/
+# sgx's own repo-local db and temp dirs
+.sgx/
 tmp/
 *.tmp
 .DS_Store

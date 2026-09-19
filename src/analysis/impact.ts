@@ -169,7 +169,7 @@ export function cochangeOf(graph: Graph, paths: string[]): CoChange[] {
 
 const confText = (c: number): string => (c < 1 ? `~${c.toFixed(2)}` : "");
 
-/** `cairn impact` text: summary line, callers by depth with `~` on inferred edges, tests, co-change. */
+/** `sgx impact` text: summary line, callers by depth with `~` on inferred edges, tests, co-change. */
 export function renderImpact(r: ImpactResult): string {
   const head = r.targets.length === 1 ? `${r.targets[0]!.handle} ${r.targets[0]!.qualname || r.targets[0]!.path} · ${r.targets[0]!.path}:${r.targets[0]!.line}` : `${r.targets.length} targets`;
   const lines = [`impact ${head}`, r.summary];

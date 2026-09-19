@@ -12,7 +12,7 @@ const VERSION: string = pkg.version;
 
 /** An MCP server with the eight tools bound to `session`. Every response ends with `· epoch N` (docs/spec.md §8). */
 export function createMcpServer(session: McpSession): McpServer {
-  const server = new McpServer({ name: "cairn", version: VERSION });
+  const server = new McpServer({ name: "sgx", version: VERSION });
   for (const t of TOOLS) {
     server.registerTool(t.name, { description: t.description, inputSchema: t.shape }, async (args: unknown) => {
       try {
@@ -41,7 +41,7 @@ export async function serveMcp(root: string): Promise<void> {
   });
   await server.connect(transport);
   // Index while the client is still handshaking; tool calls wait for it.
-  session.start().catch((err) => console.error("cairn mcp: indexing failed:", err));
+  session.start().catch((err) => console.error("sgx mcp: indexing failed:", err));
   await closed;
   await session.close();
 }
@@ -57,7 +57,7 @@ export interface SchemaCost {
 export async function schemaCost(): Promise<SchemaCost> {
   const server = createMcpServer(new McpSession(process.cwd()));
   const [a, b] = InMemoryTransport.createLinkedPair();
-  const client = new Client({ name: "cairn-schema-cost", version: VERSION });
+  const client = new Client({ name: "sgx-schema-cost", version: VERSION });
   await Promise.all([server.connect(a), client.connect(b)]);
   const { tools } = await client.listTools();
   await client.close();
@@ -73,7 +73,7 @@ export async function schemaCost(): Promise<SchemaCost> {
 export function renderSchemaCost(c: SchemaCost): string {
   const w = Math.max(...c.tools.map((t) => t.name.length));
   return [
-    `cairn mcp schema · ${c.tools.length} tools · ${fmtInt(c.bytes)} bytes · ~${fmtInt(c.tokens)} tok (est.)`,
+    `sgx mcp schema · ${c.tools.length} tools · ${fmtInt(c.bytes)} bytes · ~${fmtInt(c.tokens)} tok (est.)`,
     ...c.tools.map((t) => `${t.name.padEnd(w)}  ${String(t.bytes).padStart(5)} B  ~${t.tokens} tok`),
   ].join("\n");
 }

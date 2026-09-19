@@ -52,7 +52,7 @@ test("over stdio: initialize, tools/list returns the 8 tools, tools/call returns
   const repo = await fixtureWithHistory();
   cleanups.push(() => repo.cleanup());
   const client = await connectStdio(repo);
-  expect(client.getServerVersion()?.name).toBe("cairn");
+  expect(client.getServerVersion()?.name).toBe("sgx");
 
   const { tools } = await client.listTools();
   expect(tools.map((t) => t.name).sort()).toEqual(TOOL_NAMES);
@@ -130,7 +130,7 @@ test("schema cost: nine tools, sizes measured on the real tools/list, CLI prints
   expect(renderSchemaCost(cost)).toContain("tok (est.)");
   const out: string[] = [];
   expect(await main(["mcp", "--schema-cost"], (t) => out.push(t))).toBe(0);
-  expect(out[0]).toMatch(/^cairn mcp schema · 9 tools · [\d,]+ bytes · ~[\d,]+ tok \(est\.\)/);
+  expect(out[0]).toMatch(/^sgx mcp schema · 9 tools · [\d,]+ bytes · ~[\d,]+ tok \(est\.\)/);
   const json: string[] = [];
   await main(["mcp", "--schema-cost", "--json"], (t) => json.push(t));
   expect(JSON.parse(json[0]!).tools).toHaveLength(9);

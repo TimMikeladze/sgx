@@ -40,7 +40,7 @@ export class ChangeFeed {
       try {
         fn(event);
       } catch (err) {
-        console.error("cairn: change subscriber failed:", err);
+        console.error("sgx: change subscriber failed:", err);
       }
     }
   }
@@ -125,7 +125,7 @@ export class ChangeCursor {
     const omitted = all.length > limit ? this.graph.stmt<{ n: number }, [number]>("SELECT count(*) AS n FROM changes WHERE epoch > ?").get(since)!.n - limit : 0;
     const rows = omitted > 0 ? all.slice(all.length - limit) : all;
     this.since = epoch;
-    const note = omitted > 0 ? `\n… ${plural(omitted, "older change")} omitted (burst over ${limit}); cairn changes --since ${since} lists them` : "";
+    const note = omitted > 0 ? `\n… ${plural(omitted, "older change")} omitted (burst over ${limit}); sgx changes --since ${since} lists them` : "";
     return { since, epoch, rows, omitted, text: renderChanges(rows, since, epoch) + note };
   }
 }

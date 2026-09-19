@@ -69,12 +69,12 @@ export const findCommand: Command = {
     const flags = parseFlags(ctx.args, ["--limit", "--kind"]);
     const query = flags.positional.join(" ");
     if (!query) {
-      console.error("cairn find: needs a query, e.g. `cairn find login`");
+      console.error("sgx find: needs a query, e.g. `sgx find login`");
       return 2;
     }
     const limit = flags.values.has("--limit") ? Number(flags.values.get("--limit")) : 20;
     if (!Number.isFinite(limit) || limit < 1) {
-      console.error("cairn find: --limit needs a positive number");
+      console.error("sgx find: --limit needs a positive number");
       return 2;
     }
     return withFreshGraph(ctx, (graph) => {

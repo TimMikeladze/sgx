@@ -48,7 +48,7 @@
 
 ```ts
 test("assigns evidence to the deepest package and activates multiple flavors", async () => {
-  const repo = await makeTempRepo("cairn-flavors-");
+  const repo = await makeTempRepo("sgx-flavors-");
   await repo.write("package.json", JSON.stringify({ private: true, workspaces: ["apps/*"] }));
   await repo.write("apps/web/package.json", JSON.stringify({ name: "web", dependencies: { next: "^15.2.1", react: "19.0.0", graphql: "16.9.0" } }));
   await repo.write("apps/web/app/page.tsx", "export default function Page() { return <main/> }");
@@ -64,7 +64,7 @@ test("assigns evidence to the deepest package and activates multiple flavors", a
 });
 
 test("caps repeated evidence classes and requires corroboration", async () => {
-  const repo = await makeTempRepo("cairn-flavor-score-");
+  const repo = await makeTempRepo("sgx-flavor-score-");
   await repo.write("src/a.ts", "import { defineConfig } from 'vite'");
   await repo.write("src/b.ts", "import { loadEnv } from 'vite'");
   const scan = detectFlavors({
@@ -338,7 +338,7 @@ git commit -m "feat: enrich framework routes and endpoint links"
 
 **Interfaces:**
 - Produces: `renderFlavors(report: FlavorReport, evidence?: boolean): string`.
-- Produces public `cairn flavors [--evidence] [--json]` command and MCP `flavors` tool.
+- Produces public `sgx flavors [--evidence] [--json]` command and MCP `flavors` tool.
 - Adds `flavors` and framework counts to map/overview data without changing existing fields.
 
 - [ ] **Step 1: Write failing renderer and CLI tests**
@@ -401,7 +401,7 @@ git commit -m "feat: expose ecosystem flavor insights"
 
 - [ ] **Step 1: Add end-to-end fixture assertions**
 
-Run the compiled binary against the fixture and assert that `cairn flavors --json` reports all expected package/flavor pairs, `cairn find "GET /users/:id"` finds the FastAPI route, `cairn find GetUser` finds the GraphQL operation, and `cairn map` contains the compact flavor summary.
+Run the compiled binary against the fixture and assert that `sgx flavors --json` reports all expected package/flavor pairs, `sgx find "GET /users/:id"` finds the FastAPI route, `sgx find GetUser` finds the GraphQL operation, and `sgx map` contains the compact flavor summary.
 
 - [ ] **Step 2: Run E2E and inspect the result**
 

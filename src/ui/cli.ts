@@ -10,7 +10,7 @@ function parsePort(ctx: CliContext, name: string): number | undefined | "error" 
   if (!flags.values.has("--port")) return undefined;
   const port = Number(flags.values.get("--port"));
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
-    console.error(`cairn ${name}: --port needs a port number (0-65535)`);
+    console.error(`sgx ${name}: --port needs a port number (0-65535)`);
     return "error";
   }
   return port;
@@ -21,7 +21,7 @@ async function serve(ctx: CliContext, root: string, port: number | undefined): P
   const ui = await startUiServer({ root, port });
   const stats = ui.graph.epoch();
   if (ctx.json) ctx.out(JSON.stringify({ event: "ready", url: ui.url, port: ui.port, root, epoch: stats }));
-  else ctx.out(`cairn ui · ${root} · epoch ${stats}\nlistening on ${ui.url}`);
+  else ctx.out(`sgx ui · ${root} · epoch ${stats}\nlistening on ${ui.url}`);
   await new Promise<void>((resolve) => {
     process.once("SIGINT", resolve);
     process.once("SIGTERM", resolve);
@@ -40,32 +40,31 @@ export const uiCommand: Command = {
   },
 };
 
-const isCairnRepo = (dir: string): boolean => {
+const isSgxRepo = (dir: string): boolean => {
   try {
-    return existsSync(join(dir, ".git")) && (JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { name?: string }).name === "cairn";
+    return existsSync(join(dir, ".git")) && (JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { name?: string }).name === "sgx.sh";
   } catch {
     return false;
   }
 };
 
-/** The cairn repository: the root given or the cwd's, else the one the binary was built in (`dist/cairn`). */
-export function cairnRepo(root: string): string | undefined {
+/** The sgx repository: the root given or the cwd's, else the one the binary was built in (`dist/sgx`). */
+export function sgxRepo(root: string): string | undefined {
   const candidates = [root, findRoot(), findRoot(dirname(process.execPath)), findRoot(join(import.meta.dir, "..", ".."))];
-  return candidates.find(isCairnRepo);
+  return candidates.find(isSgxRepo);
 }
 
 export const demoCommand: Command = {
-  summary: "index cairn's own repository and serve the UI on $PORT",
+  summary: "index sgx's own repository and serve the UI on $PORT",
   owner: "T10",
   async run(ctx) {
     const port = parsePort(ctx, "demo");
     if (port === "error") return 2;
-    const root = cairnRepo(ctx.root);
+    const root = sgxRepo(ctx.root);
     if (!root) {
-      console.error("cairn demo: run it from the cairn repository (or pass --root <cairn checkout>)");
+      console.error("sgx demo: run it from the sgx repository (or pass --root <sgx checkout>)");
       return 1;
     }
     return serve(ctx, root, port);
   },
 };
-

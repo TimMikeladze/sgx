@@ -1,11 +1,11 @@
 {
-  "name": "cairn",
+  "name": "sgx.sh",
   "version": "0.1.0",
   "description": "A live code knowledge graph for coding agents and the people working beside them",
   "type": "module",
   "private": true,
   "bin": {
-    "cairn": "src/cli.ts"
+    "sgx": "src/cli.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -13,7 +13,7 @@
     "build": "bun run scripts/build.ts",
     "e2e": "bun run scripts/e2e.ts",
     "bench": "bun run scripts/bench.ts",
-    "demo": "[ -f dist/cairn ] || bun run build; ./dist/cairn demo",
+    "demo": "[ -f dist/sgx ] || bun run build; ./dist/sgx demo",
     "dev": "bun --hot src/cli.ts ui"
   },
   "dependencies": {

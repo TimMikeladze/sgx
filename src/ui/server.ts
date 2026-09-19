@@ -90,7 +90,7 @@ export function apiHandler(graph: Graph, watcher?: Watcher): (req: Request) => P
       throw new ApiError(404, `no such endpoint: /api/${route}`);
     } catch (err) {
       if (err instanceof ApiError) return json({ error: err.message }, err.status);
-      console.error("cairn ui:", err);
+      console.error("sgx ui:", err);
       return json({ error: "internal error" }, 500);
     }
   };

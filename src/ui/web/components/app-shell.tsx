@@ -114,7 +114,7 @@ function Sidebar() {
     <aside className="sticky top-0 flex h-screen flex-col gap-0.5 border-r border-line bg-side px-2.5 py-3 max-[760px]:static max-[760px]:h-auto max-[760px]:border-r-0 max-[760px]:border-b max-[760px]:px-3 max-[760px]:pb-1.5 max-[760px]:pt-2.5">
       <div className="flex items-center gap-[9px] px-2 pb-3 pt-1 text-[14px] font-semibold tracking-[-0.01em] max-[760px]:pb-1.5">
         <BrandMark />
-        cairn
+        sgx
         <small className="ml-auto font-mono text-[11px] font-normal tracking-normal text-dim">v{data?.version ?? "0.1.0"}</small>
       </div>
       <div className="mb-2.5 rounded-md border border-line bg-panel px-2 py-[7px] max-[760px]:hidden">
@@ -226,7 +226,7 @@ export function TopBar({ title, children }: { title: string; children?: ReactNod
   const behind = data !== undefined && epoch !== null && epoch > data.stats.epoch;
   return (
     <header className="glass sticky top-0 z-10 flex h-11 items-center gap-3 border-b border-line px-5 max-[760px]:px-3">
-      <span className="text-dim max-[760px]:hidden">{data?.repo.name ?? "cairn"} /</span>
+      <span className="text-dim max-[760px]:hidden">{data?.repo.name ?? "sgx"} /</span>
       <h1 className="text-[13px] font-semibold">{title}</h1>
       <Badge>
         <Dot tone={behind ? "warn" : "ok"} />

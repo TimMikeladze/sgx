@@ -18,7 +18,7 @@ mkdirSync(join(root, "dist"), { recursive: true });
 
 const result = await Bun.build({
   entrypoints,
-  compile: { outfile: join(root, "dist/cairn") },
+  compile: { outfile: join(root, "dist/sgx") },
   plugins: [tailwind],
   minify: false,
   sourcemap: "none",
@@ -28,4 +28,4 @@ if (!result.success) {
   for (const log of result.logs) console.error(log);
   process.exit(1);
 }
-console.log(`built ${join("dist", "cairn")}`);
+console.log(`built ${join("dist", "sgx")}`);

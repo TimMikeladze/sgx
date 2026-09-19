@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>cairn · overview</title>
+<title>sgx · overview</title>
 <style>
 :root{--bg:#f7f6f3;--panel:#fff;--line:#e5e2db;--ink:#1c1b19;--mut:#77736a;--acc:#1f6b64;--accbg:#e3f0ee;--warn:#b26a00;--bad:#b3382c;--ok:#2e7d4f;--base:#b9b4a8;--hov:#efede7;color-scheme:light}
 @media(prefers-color-scheme:dark){:root{--bg:#131412;--panel:#1a1b19;--line:#2b2d29;--ink:#ecebe6;--mut:#8f8c83;--acc:#5fc4b8;--accbg:#173330;--warn:#e0a03a;--bad:#ee7466;--ok:#6ccb8f;--base:#54524b;--hov:#22241f;color-scheme:dark}}
@@ -106,7 +106,7 @@ main{padding:0 16px 24px}
 <input type="checkbox" id="th" aria-label="Toggle theme">
 <div class="app">
 <aside>
- <div class="logo"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="20" rx="9" ry="3" fill="var(--acc)"/><ellipse cx="12" cy="13.5" rx="6.5" ry="2.6" fill="var(--acc)" opacity=".75"/><ellipse cx="12" cy="8.3" rx="4" ry="2.2" fill="var(--acc)" opacity=".5"/><ellipse cx="12" cy="4.2" rx="2" ry="1.5" fill="var(--acc)" opacity=".3"/></svg>cairn</div>
+ <div class="logo"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="20" rx="9" ry="3" fill="var(--acc)"/><ellipse cx="12" cy="13.5" rx="6.5" ry="2.6" fill="var(--acc)" opacity=".75"/><ellipse cx="12" cy="8.3" rx="4" ry="2.2" fill="var(--acc)" opacity=".5"/><ellipse cx="12" cy="4.2" rx="2" ry="1.5" fill="var(--acc)" opacity=".3"/></svg>sgx</div>
  <nav>
   <a class="on" href="#"><svg viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="5"/><rect x="9" y="2" width="5" height="5"/><rect x="2" y="9" width="5" height="5"/><rect x="9" y="9" width="5" height="5"/></svg>Overview<i>g o</i></a>
   <a href="#"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>Search<i>/</i></a>
@@ -124,7 +124,7 @@ main{padding:0 16px 24px}
 </aside>
 <main>
  <div class="top">
-  <span class="crumb">~/workspace/<b>cairn</b></span>
+  <span class="crumb">~/workspace/<b>sgx</b></span>
   <span class="pill m"><span class="dot"></span>epoch 2187</span>
   <span class="pill m hide-s">main @ 4be91c7</span>
   <div class="srch">Search symbols, files, text… <i>/</i></div>
@@ -141,7 +141,7 @@ main{padding:0 16px 24px}
    <div class="chartw">
     <div class="ann b">tokens / answer</div>
     <div class="ann a">gap = 26.7k tokens not sent</div>
-    <svg viewBox="0 0 740 230" role="img" aria-label="Tokens per answer, cairn versus reading whole files, hourly over 24 hours">
+    <svg viewBox="0 0 740 230" role="img" aria-label="Tokens per answer, sgx versus reading whole files, hourly over 24 hours">
      <g stroke="var(--line)" stroke-width="1"><path d="M20 20H730M20 65H730M20 110H730M20 155H730M20 200H730"/></g>
      <g font-size="10.5" fill="var(--mut)" font-family="ui-monospace,monospace" text-anchor="end"><text x="16" y="24">40k</text><text x="16" y="69">30k</text><text x="16" y="114">20k</text><text x="16" y="159">10k</text><text x="16" y="204">0</text></g>
      <path d="M20 60.5L50 69.5 80 47 110 51.5 140 74 170 38 200 56 230 65 260 42.5 290 60.5 320 69.5 350 51.5 380 33.5 410 65 440 56 470 47 500 74 530 60.5 560 51.5 590 42.5 620 65 650 56 680 69.5 710 60.5L710 181 680 183 650 182 620 183 590 181 560 178 530 183 500 185 470 178 440 181 410 182.5 380 175 350 179 320 184 290 182 260 178.5 230 182.5 200 181.5 170 173 140 184 110 180 80 177 50 183 20 181Z" fill="var(--acc)" opacity=".1"/>
@@ -151,7 +151,7 @@ main{padding:0 16px 24px}
      <g font-size="10.5" fill="var(--mut)" font-family="ui-monospace,monospace" text-anchor="middle"><text x="20" y="222">14:00</text><text x="200" y="222">17:00</text><text x="380" y="222">20:00</text><text x="560" y="222">23:00</text><text x="710" y="222">now</text></g>
     </svg>
    </div>
-   <div class="leg"><span><s class="g"></s>Baseline: grep + read whole files</span><span><s></s>cairn: budgeted pack, L0–L3 ladder</span><span class="m">token counts are estimates (bytes ÷ 4)</span></div>
+   <div class="leg"><span><s class="g"></s>Baseline: grep + read whole files</span><span><s></s>sgx: budgeted pack, L0–L3 ladder</span><span class="m">token counts are estimates (bytes ÷ 4)</span></div>
   </section>
 
   <div class="sec"><h2>How it gets there</h2><span>Three numbers behind the gap</span></div>
@@ -193,7 +193,7 @@ main{padding:0 16px 24px}
    <tr><td class="m">src/pack/budget.ts</td><td class="r m">29</td><td class="r m">41</td><td class="hide-s"><span class="bar" style="width:86px"></span><span class="m">0.71</span></td></tr>
    <tr><td class="m">src/index/watcher.ts</td><td class="r m">22</td><td class="r m">18</td><td class="hide-s"><span class="bar" style="width:52px"></span><span class="m">0.43</span></td></tr>
   </tbody></table></section>
-  <p class="note">Mockup data for cairn indexing its own repository via <span class="m">bun run demo</span>. Token counts are estimates.</p>
+  <p class="note">Mockup data for sgx indexing its own repository via <span class="m">bun run demo</span>. Token counts are estimates.</p>
  </div>
 
  <aside class="card feed" style="position:sticky;height:auto;display:block;padding:0;border-right:1px solid var(--line)">

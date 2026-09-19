@@ -12,7 +12,7 @@ afterEach(() => {
 });
 
 function tempDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), "cairn-db-"));
+  const dir = mkdtempSync(join(tmpdir(), "sgx-db-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
@@ -46,12 +46,12 @@ test("migration is idempotent", () => {
   db.close();
 });
 
-test("openGraph creates .cairn/graph.db with WAL, pragmas and a self-ignoring .gitignore", () => {
+test("openGraph creates .sgx/graph.db with WAL, pragmas and a self-ignoring .gitignore", () => {
   const root = tempDir();
   const g = openGraph(root);
   cleanups.push(() => g.close());
-  expect(g.dbPath).toBe(join(root, ".cairn", "graph.db"));
-  expect(readFileSync(join(root, ".cairn", ".gitignore"), "utf8")).toBe("*\n");
+  expect(g.dbPath).toBe(join(root, ".sgx", "graph.db"));
+  expect(readFileSync(join(root, ".sgx", ".gitignore"), "utf8")).toBe("*\n");
   expect(g.db.query<{ journal_mode: string }, []>("PRAGMA journal_mode").get()?.journal_mode).toBe("wal");
   expect(g.db.query<{ foreign_keys: number }, []>("PRAGMA foreign_keys").get()?.foreign_keys).toBe(1);
   expect(g.db.query<{ timeout: number }, []>("PRAGMA busy_timeout").get()?.timeout).toBe(5000);

@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { join } from "node:path";
 import { fixtureWithHistory, makeTempRepo } from "../../test/helpers/repo.ts";
-import { cairnRepo } from "./cli.ts";
+import { sgxRepo } from "./cli.ts";
 import { startUiServer, type UiServer } from "./server.ts";
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -105,7 +105,7 @@ test("the API answers for search, symbol, file, modules, hotspots, context, over
 });
 
 test("overview exposes package flavors and framework symbol counts", async () => {
-  const repo = await makeTempRepo("cairn-ui-flavors-");
+  const repo = await makeTempRepo("sgx-ui-flavors-");
   await repo.write("package.json", JSON.stringify({ dependencies: { next: "15.2.1", react: "19.0.0" } }));
   await repo.write("app/page.tsx", "export default function Page() { return <main/> }");
   await repo.write("proxy.ts", "export function proxy() {}");
@@ -209,7 +209,7 @@ test("history: the initial index is one feed row and no trend until a second epo
   expect(events[0].path).toBe("src/auth/login.ts");
 });
 
-test("the demo finds the cairn repository", () => {
+test("the demo finds the sgx repository", () => {
   const root = join(import.meta.dir, "..", "..");
-  expect(cairnRepo(root)).toBe(root);
+  expect(sgxRepo(root)).toBe(root);
 });

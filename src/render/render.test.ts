@@ -51,7 +51,7 @@ test("flavor reports are compact, stable, and optionally explain their evidence"
 });
 
 test("flavors CLI renders compact, evidence, and JSON reports", async () => {
-  const r = await makeTempRepo("cairn-flavors-cli-");
+  const r = await makeTempRepo("sgx-flavors-cli-");
   try {
     await r.write("package.json", JSON.stringify({ dependencies: { next: "^15.2.1", react: "19.0.0" } }));
     const compact = await cli(r.root, "flavors");
@@ -66,7 +66,7 @@ test("flavors CLI renders compact, evidence, and JSON reports", async () => {
 });
 
 test("repo map carries compact flavor and framework summaries", async () => {
-  const r = await makeTempRepo("cairn-flavor-map-");
+  const r = await makeTempRepo("sgx-flavor-map-");
   const g = openGraph(r.root);
   try {
     await r.write("package.json", JSON.stringify({ dependencies: { next: "15.2.1", react: "19.0.0" } }));
@@ -148,7 +148,7 @@ test("outlines of Go, Python and interface files", async () => {
 
 test("document and data outlines are compact and do not invent source prefixes or braces", async () => {
   expect((await cli(repo.root, "outline", "README.md")).text).toBe(
-    lines("README.md · 8 lines · outline ~4 tok (full ~91)", "@bweb9 # mini"),
+    lines("README.md · 8 lines · outline ~4 tok (full ~90)", "@bweb9 # mini"),
   );
   const json = (await cli(repo.root, "outline", "package.json")).text;
   expect(json).toContain("@4zg4z bin");
@@ -158,7 +158,7 @@ test("document and data outlines are compact and do not invent source prefixes o
 });
 
 test("structural outlines retain nested sections, keys, elements and properties", async () => {
-  const nested = await makeTempRepo("cairn-outline-structural-");
+  const nested = await makeTempRepo("sgx-outline-structural-");
   const nestedGraph = openGraph(nested.root);
   try {
     await nested.write("README.md", "# Guide\n## Install\ntext\n");

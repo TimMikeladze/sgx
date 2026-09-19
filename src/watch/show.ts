@@ -33,7 +33,7 @@ export interface ShowResult {
   errors: string[];
 }
 
-/** Symbols by handle, `path#name` or unique name at one fidelity level; the shared core of `cairn show` and the MCP `show` tool. */
+/** Symbols by handle, `path#name` or unique name at one fidelity level; the shared core of `sgx show` and the MCP `show` tool. */
 export function showSymbols(graph: Graph, refs: string[], opts: ShowOptions = {}): ShowResult {
   const level = opts.level ?? 3;
   const sources = new Sources(graph.root);

@@ -11,9 +11,9 @@ import { testsFor } from "./tests.ts";
 /** Targets from `--diff` or the positional arguments; a message string when they don't resolve. */
 async function targetsOf(command: string, ctxGraph: Graph, positional: string[], diff: boolean): Promise<SymLite[] | string> {
   if (diff) return diffTargets(ctxGraph);
-  if (positional.length === 0) return `cairn ${command}: needs a target (handle, path#name, name or file) or --diff`;
+  if (positional.length === 0) return `sgx ${command}: needs a target (handle, path#name, name or file) or --diff`;
   const found = resolveTargets(ctxGraph, positional);
-  return "error" in found ? `cairn ${command}: ${found.error}` : found.symbols;
+  return "error" in found ? `sgx ${command}: ${found.error}` : found.symbols;
 }
 
 export const impactCommand: Command = {
@@ -69,11 +69,11 @@ export const checkCommand: Command = {
     const flags = parseFlags(ctx.args, ["--file"]);
     const file = flags.values.get("--file");
     if (flags.bools.has("--file") || file === "") {
-      console.error("cairn check: --file needs a path");
+      console.error("sgx check: --file needs a path");
       return 2;
     }
     if (file !== undefined && flags.bools.has("--all")) {
-      console.error("cairn check: use --file or --all, not both");
+      console.error("sgx check: use --file or --all, not both");
       return 2;
     }
     return withFreshGraph(ctx, async (graph) => {

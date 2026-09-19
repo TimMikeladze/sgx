@@ -7,9 +7,9 @@ import { indexRepo, type IndexResult } from "../index/indexer.ts";
 import type { ParsePool } from "../parse/pool.ts";
 import { ChangeFeed, changesSince } from "./feed.ts";
 
-const SKIP_SEGMENTS = new Set(["node_modules", ".git", "dist", "build", ".cairn", "vendor", "target"]);
+const SKIP_SEGMENTS = new Set(["node_modules", ".git", "dist", "build", ".sgx", "vendor", "target"]);
 /** Files whose change alters the file set itself: the next batch is a full pass. */
-const RESCAN_FILES = new Set([".gitignore", "cairn.json"]);
+const RESCAN_FILES = new Set([".gitignore", "sgx.json"]);
 
 export interface WatchOptions {
   /** Quiet time before a batch is indexed. Default 30 ms (docs/spec.md §7). */
@@ -52,7 +52,7 @@ export function startWatcher(graph: Graph, opts: WatchOptions = {}): Watcher {
   };
   const primed = listNow().catch(() => {});
 
-  const onError = opts.onError ?? ((err: unknown) => console.error("cairn watch:", err));
+  const onError = opts.onError ?? ((err: unknown) => console.error("sgx watch:", err));
 
   const schedule = () => {
     if (stopped) return;

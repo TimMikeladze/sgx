@@ -113,7 +113,7 @@
     {
       "id": "self/init-claude-merge",
       "repo": "self",
-      "task": "cairn init --claude merges settings without overwriting the existing hooks and mcp config",
+      "task": "sgx init --claude merges settings without overwriting the existing hooks and mcp config",
       "budget": 1500,
       "expect": [
         { "symbol": "mergeSettings", "level": 3 },

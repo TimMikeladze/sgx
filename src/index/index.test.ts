@@ -134,7 +134,7 @@ test("handles are identical after rebuilding the graph from scratch", async () =
   await indexRepo(graph);
   const before = handles(graph);
   graph.close();
-  rmSync(join(repo.root, ".cairn"), { recursive: true, force: true });
+  rmSync(join(repo.root, ".sgx"), { recursive: true, force: true });
   const g2 = openGraph(repo.root);
   cleanups.push(() => g2.close());
   await indexRepo(g2);
@@ -230,7 +230,7 @@ test("tsconfig paths, ambiguous names, and re-resolution when symbols appear and
 });
 
 test("Rust crate modules and use bindings resolve across files", async () => {
-  const repo = await makeTempRepo("cairn-rust-");
+  const repo = await makeTempRepo("sgx-rust-");
   const graph = openGraph(repo.root);
   cleanups.push(async () => {
     graph.close();
@@ -249,7 +249,7 @@ test("Rust crate modules and use bindings resolve across files", async () => {
 });
 
 test("Java, C#, PHP and Ruby repository-local imports resolve", async () => {
-  const repo = await makeTempRepo("cairn-multilang-");
+  const repo = await makeTempRepo("sgx-multilang-");
   const graph = openGraph(repo.root);
   cleanups.push(async () => {
     graph.close();
@@ -273,7 +273,7 @@ test("Java, C#, PHP and Ruby repository-local imports resolve", async () => {
 });
 
 test("document links and Lua/Racket requires resolve repository files", async () => {
-  const repo = await makeTempRepo("cairn-structural-");
+  const repo = await makeTempRepo("sgx-structural-");
   const graph = openGraph(repo.root);
   cleanups.push(async () => {
     graph.close();
@@ -296,7 +296,7 @@ test("document links and Lua/Racket requires resolve repository files", async ()
 });
 
 test("GraphQL imports resolve fragment spreads and named schema types", async () => {
-  const repo = await makeTempRepo("cairn-graphql-");
+  const repo = await makeTempRepo("sgx-graphql-");
   const graph = openGraph(repo.root);
   cleanups.push(async () => {
     graph.close();
@@ -312,7 +312,7 @@ test("GraphQL imports resolve fragment spreads and named schema types", async ()
 });
 
 test("HTMX methods link to exact and parameterized FastAPI endpoints", async () => {
-  const repo = await makeTempRepo("cairn-routes-");
+  const repo = await makeTempRepo("sgx-routes-");
   const graph = openGraph(repo.root);
   cleanups.push(async () => {
     graph.close();
@@ -336,7 +336,7 @@ test("HTMX methods link to exact and parameterized FastAPI endpoints", async () 
 });
 
 test("Rust module paths follow the logical module tree", async () => {
-  const repo = await makeTempRepo("cairn-rust-tree-");
+  const repo = await makeTempRepo("sgx-rust-tree-");
   const graph = openGraph(repo.root);
   cleanups.push(async () => {
     graph.close();
@@ -357,7 +357,7 @@ test("Rust module paths follow the logical module tree", async () => {
 });
 
 test("newly created local targets re-resolve previously missing imports", async () => {
-  const repo = await makeTempRepo("cairn-late-target-");
+  const repo = await makeTempRepo("sgx-late-target-");
   const graph = openGraph(repo.root);
   cleanups.push(async () => {
     graph.close();
@@ -469,9 +469,9 @@ test("churn and co-change match the built history", async () => {
   expect(churn("src/core/a.ts").commits).toBe(2);
 });
 
-test("cairn.json include/exclude/tests apply on top of the file set", async () => {
+test("sgx.json include/exclude/tests apply on top of the file set", async () => {
   const { repo, graph } = await history();
-  await repo.write("cairn.json", JSON.stringify({ exclude: ["src/legacy/**", "go/**"], tests: ["tests/**"] }));
+  await repo.write("sgx.json", JSON.stringify({ exclude: ["src/legacy/**", "go/**"], tests: ["tests/**"] }));
   await indexRepo(graph);
   const paths = graph.db.query<{ path: string }, []>("SELECT path FROM files").all().map((r) => r.path);
   expect(paths).not.toContain("src/legacy/helper.js");
@@ -480,14 +480,14 @@ test("cairn.json include/exclude/tests apply on top of the file set", async () =
   const isTest = graph.db.query<{ path: string }, []>("SELECT path FROM files WHERE is_test = 1").all().map((r) => r.path);
   expect(isTest).toEqual(["tests/login.ts"]);
   // Changing the config re-derives everything, removing the excluded files' rows.
-  await repo.write("cairn.json", JSON.stringify({ rules: [] }));
+  await repo.write("sgx.json", JSON.stringify({ rules: [] }));
   const r = await indexRepo(graph);
   expect(r.added).toBeGreaterThan(0);
   expect(graph.db.query<{ n: number }, []>("SELECT count(*) AS n FROM files WHERE is_test = 1").get()!.n).toBe(3);
 });
 
 test("outside a git repo: walk skips node_modules and honours .gitignore; binary and large files skipped", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "cairn-walk-"));
+  const dir = mkdtempSync(join(tmpdir(), "sgx-walk-"));
   const graph = openGraph(dir);
   cleanups.push(() => {
     graph.close();
@@ -568,7 +568,7 @@ test("makeTempRepo without history still indexes", async () => {
 });
 
 test("large batches go through the worker pool and resolve across files", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "cairn-pool-"));
+  const dir = mkdtempSync(join(tmpdir(), "sgx-pool-"));
   const graph = openGraph(dir);
   cleanups.push(() => {
     graph.close();

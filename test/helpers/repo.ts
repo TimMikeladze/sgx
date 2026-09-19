@@ -27,7 +27,7 @@ export interface TempRepo {
 }
 
 /** An empty temp directory initialised as a git repo on branch `main`. */
-export async function makeTempRepo(prefix = "cairn-test-"): Promise<TempRepo> {
+export async function makeTempRepo(prefix = "sgx-test-"): Promise<TempRepo> {
   const root = await mkdtemp(join(tmpdir(), prefix));
   const repo: TempRepo = {
     root,
@@ -50,7 +50,7 @@ export async function makeTempRepo(prefix = "cairn-test-"): Promise<TempRepo> {
 
 /** Copy of the mini fixture in a temp dir. Returns the repo (no commits yet). */
 export async function copyFixture(name = "mini"): Promise<TempRepo> {
-  const repo = await makeTempRepo(`cairn-${name}-`);
+  const repo = await makeTempRepo(`sgx-${name}-`);
   await cp(join(import.meta.dir, "..", "fixtures", name), repo.root, { recursive: true });
   return repo;
 }

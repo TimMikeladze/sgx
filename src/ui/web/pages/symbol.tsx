@@ -161,7 +161,7 @@ function SymbolBody({ s }: { s: SymbolDetail }) {
                 ))}
               </ul>
             )}
-            <div className="border-t border-line px-3.5 py-1.5 font-mono text-[11px] text-mut">cairn tests {s.handle}</div>
+            <div className="border-t border-line px-3.5 py-1.5 font-mono text-[11px] text-mut">sgx tests {s.handle}</div>
           </Panel>
           <Panel title="Impact" sub={impact ? `depth ${impact.depth}` : undefined}>
             {impact ? (

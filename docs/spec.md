@@ -1,6 +1,6 @@
-# cairn v0.1 — a live code knowledge graph for agents and people
+# sgx v0.1 — a live code knowledge graph for agents and people
 
-cairn indexes a repository into a SQLite graph (files, symbols, calls,
+sgx indexes a repository into a SQLite graph (files, symbols, calls,
 imports, tests, git history) and keeps it current while the code changes. It
 answers the questions an agent spends most of its tokens on — *where is it,
 what does it look like, who uses it, what breaks if I change it, what changed
@@ -13,7 +13,7 @@ server, Claude Code hooks and a web UI, all over one core library.
 ## What is new here
 
 Existing tools (ctags, LSP servers, Aider's repo map, Sourcegraph, GitNexus,
-Serena) answer navigation questions. cairn is built around the agent's token
+Serena) answer navigation questions. sgx is built around the agent's token
 budget and the fact that code changes under the agent while it works.
 
 1. **Fidelity ladder.** Every symbol renders at four levels: L0 name and
@@ -31,7 +31,7 @@ budget and the fact that code changes under the agent while it works.
    full and marked changed. `changes` tells the agent what moved under it
    since its last look, including a person's edits in the editor.
 4. **Edit-time guard.** After every edit (a Claude Code PostToolUse hook), the
-   graph is updated for that file and cairn reports what the edit broke
+   graph is updated for that file and sgx reports what the edit broke
    elsewhere: callers of a changed signature that weren't updated, removed
    exports still imported, new import cycles, architecture-rule violations.
    Silent when clean.
@@ -47,7 +47,7 @@ budget and the fact that code changes under the agent while it works.
 8. **See what the agent sees.** The UI renders the exact text an agent would
    get for a query and budget, with its token estimate and what was dropped.
 9. **Honest about precision.** Resolution is syntactic, not type-checked.
-   Every edge carries a confidence; inferred edges print with a `~`. cairn
+   Every edge carries a confidence; inferred edges print with a `~`. sgx
    never claims a call graph is complete.
 10. **Measured, not claimed.** `bun run bench` measures index speed,
     incremental latency, query latency and bytes saved on a generated repo.
@@ -56,8 +56,8 @@ budget and the fact that code changes under the agent while it works.
 
 ### 1. Store (`src/db/`)
 
-`<repo>/.cairn/graph.db`, WAL, `foreign_keys=ON`, `busy_timeout=5000`,
-`synchronous=NORMAL`. `.cairn/` holds its own `.gitignore` containing `*`, so
+`<repo>/.sgx/graph.db`, WAL, `foreign_keys=ON`, `busy_timeout=5000`,
+`synchronous=NORMAL`. `.sgx/` holds its own `.gitignore` containing `*`, so
 the indexed repo's `.gitignore` is never edited. Migrations are TypeScript
 string constants applied in order and recorded in `migrations`.
 
@@ -142,7 +142,7 @@ Tables (columns may grow; these are the contract):
 
 - **File set:** `git ls-files -co --exclude-standard` when the root is a git
   repo; otherwise a walk that skips `node_modules`, `.git`, `dist`, `build`,
-  `.cairn`, `vendor`, `target`. `cairn.json` `include`/`exclude` globs apply
+  `.sgx`, `vendor`, `target`. `sgx.json` `include`/`exclude` globs apply
   on top. Files over 1 MB and binary files are skipped.
 - **Freshness:** mtime + size fast path, then `Bun.hash` of the content; an
   unchanged hash is a no-op. Each batch of changes commits in one
@@ -178,7 +178,7 @@ Tables (columns may grow; these are the contract):
   (recorded as `moved` in the feed when the body hash matches).
   Anywhere a handle is accepted, `path#qualname` and a unique bare name are
   accepted too.
-- **Tests:** a file is a test file by `cairn.json` `tests` globs, default
+- **Tests:** a file is a test file by `sgx.json` `tests` globs, default
   `**/*.{test,spec}.{ts,tsx,js,jsx}`, `**/test_*.py`, `**/*_test.py`,
   `**/*_test.go`, `test/**`, `tests/**`, `__tests__/**`. A `tests` edge links
   a test file's module symbol to every non-test symbol it reaches through
@@ -195,13 +195,13 @@ Text, not JSON, for anything an agent reads (JSON costs braces and quotes).
 Every CLI command also takes `--json` for scripts and the UI.
 
 ```
-$ cairn find login
+$ sgx find login
 @k3f9a fn     login(user: User, opts?: LoginOpts): Promise<Session>   src/auth/login.ts:12
 @q81mz method SessionStore.login(token: string): Session              src/auth/store.ts:40
 ```
 
 ```
-$ cairn outline src/auth/login.ts
+$ sgx outline src/auth/login.ts
 src/auth/login.ts · 212 lines · outline ~240 tok (full ~1.9k)
 @k3f9a export async function login(user: User, opts?: LoginOpts): Promise<Session> { … 34 lines }
   note: retries twice on 503 — the IdP drops the first call after deploys
@@ -215,7 +215,7 @@ src/auth/login.ts · 212 lines · outline ~240 tok (full ~1.9k)
   or "est."; there is no public Claude tokenizer offline.
 - L3 bodies print with line numbers only when asked (`--lines`); the default
   is raw source so it can be edited from directly.
-- **Repo map** (`cairn map --budget 1500`): top directories with their most
+- **Repo map** (`sgx map --budget 1500`): top directories with their most
   central exported symbols at L1, preceded by compact `flavors:` and
   `framework:` lines when present; entry points (package `bin`/`main`,
   `main()` in Go, `if __name__ == "__main__"`), ranked by global PageRank.
@@ -274,7 +274,7 @@ src/auth/login.ts · 212 lines · outline ~240 tok (full ~1.9k)
   reach them, co-change partners of their files (support ≥ 0.3), and a
   one-line summary (`12 callers in 7 files · 4 tests · 2 co-change partners`).
 - `tests <target | --diff>`: test files to run, one path per line, so
-  `cairn tests --diff | xargs bun test` works.
+  `sgx tests --diff | xargs bun test` works.
 - `check [--diff | --file <path> | --all]` findings, one line each,
   `severity rule location message`:
   - `error removed-export` — a removed or renamed exported symbol that other
@@ -283,7 +283,7 @@ src/auth/login.ts · 212 lines · outline ~240 tok (full ~1.9k)
     in files not changed since HEAD still exist (up to 5 listed);
   - `warn cycle` — an import cycle containing a changed file (Tarjan SCC over
     module imports); with `--all`, every cycle;
-  - `warn rule` — a violated `cairn.json` rule
+  - `warn rule` — a violated `sgx.json` rule
     (`{"rules": [{"name": "core-no-ui", "from": "src/core/**", "to": "src/ui/**"}]}`
     forbids imports from `from` to `to`);
   - `info untested` — a changed exported symbol no test reaches;
@@ -298,7 +298,7 @@ src/auth/login.ts · 212 lines · outline ~240 tok (full ~1.9k)
 
 - `fs.watch(root, { recursive: true })`, filtered by the file set rules,
   debounced 30 ms, batched into one transaction and one epoch.
-- Long-running processes (`cairn watch`, `cairn mcp`, `cairn ui`) each run a
+- Long-running processes (`sgx watch`, `sgx mcp`, `sgx ui`) each run a
   watcher. Re-indexing is idempotent (hash check), so two watchers never
   double-apply. Short-lived CLI commands run the mtime/size freshness pass
   first (skip with `--no-refresh`); the hook re-indexes only the files it was
@@ -310,9 +310,9 @@ src/auth/login.ts · 212 lines · outline ~240 tok (full ~1.9k)
 
 ### 8. MCP server (`src/mcp/`)
 
-`cairn mcp [--root <dir>]`, stdio, `@modelcontextprotocol/sdk`. Few tools
+`sgx mcp [--root <dir>]`, stdio, `@modelcontextprotocol/sdk`. Few tools
 with short descriptions, because tool schemas are paid on every turn;
-`cairn mcp --schema-cost` prints their total size in bytes and ~tokens.
+`sgx mcp --schema-cost` prints their total size in bytes and ~tokens.
 
 | tool | input | returns |
 | --- | --- | --- |
@@ -334,23 +334,23 @@ cleared when a `ledger_resets` row newer than the session's entries appears.
 
 ### 9. Claude Code integration (`src/claude/`)
 
-- `cairn hook session-start` (SessionStart, all sources): prints the repo map
+- `sgx hook session-start` (SessionStart, all sources): prints the repo map
   at ≤ 1,500 tokens (est.) plus open `error` findings. On source `compact` it
   also writes a `ledger_resets` row, because compaction dropped what the
   ledger thinks the agent holds.
-- `cairn hook post-edit` (PostToolUse, matcher `Edit|Write|MultiEdit`): reads
+- `sgx hook post-edit` (PostToolUse, matcher `Edit|Write|MultiEdit`): reads
   the hook JSON from stdin, re-indexes the edited file, runs
   `check --file <path>`, and when there are findings prints
   `{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "<findings>"}}`.
   Prints nothing when clean. Must finish in < 150 ms on a 2k-file repo.
-- `cairn init [--claude]`: creates `.cairn/`, runs the first index. With
-  `--claude`, merges (never overwrites) a `cairn` server into `.mcp.json` and
+- `sgx init [--claude]`: creates `.sgx/`, runs the first index. With
+  `--claude`, merges (never overwrites) a `sgx` server into `.mcp.json` and
   the two hooks into `.claude/settings.json`, using the absolute path of the
   running binary, and prints exactly what it changed.
 
 ### 10. Web UI (`src/ui/`)
 
-`cairn ui [--root <dir>] [--port <n>]`: `Bun.serve` with an HTML import
+`sgx ui [--root <dir>] [--port <n>]`: `Bun.serve` with an HTML import
 (Bun's full-stack bundler; `development: { hmr: true }` when run from source,
 embedded assets in the compiled binary). Port: `--port`, else `$PORT`, else
 4817, trying the next ports when busy; logs the real URL. Binds 127.0.0.1.
@@ -379,11 +379,11 @@ embedded assets in the compiled binary). Port: `--port`, else `$PORT`, else
 
 ### 11. CLI (`src/cli.ts`)
 
-`cairn <command> [--root <dir>] [--json]`: `init`, `index`, `watch`, `find`,
+`sgx <command> [--root <dir>] [--json]`: `init`, `index`, `watch`, `find`,
 `outline`, `show`, `map`, `flavors`, `context`, `impact`, `tests`, `check`, `hotspots`,
 `changes`, `note`, `stats`, `mcp`, `hook`, `ui`, `demo`. `--root` defaults to
-the nearest ancestor with `.git`, else the cwd. `cairn demo` indexes the
-cairn repository itself (its own source and git history) and serves the UI on
+the nearest ancestor with `.git`, else the cwd. `sgx demo` indexes the
+sgx repository itself (its own source and git history) and serves the UI on
 `$PORT`.
 
 ## Performance targets

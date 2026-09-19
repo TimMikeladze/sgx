@@ -32,7 +32,7 @@ export function l1Signature(kind: string, qualname: string, signature: string, n
 }
 
 /**
- * `cairn find` text (docs/spec.md §4): `@handle kind signature  path:line`, columns aligned,
+ * `sgx find` text (docs/spec.md §4): `@handle kind signature  path:line`, columns aligned,
  * deterministic, no timestamps.
  */
 export function renderFind(hits: FindHit[]): string {

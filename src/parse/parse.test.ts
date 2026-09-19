@@ -495,7 +495,7 @@ describe("malformed input never throws", () => {
     expect(r.status).toBe("skipped");
     expect(r.skipped).toBe("binary");
     expect(r.symbols).toEqual([]);
-    const dir = await mkdtemp(join(tmpdir(), "cairn-parse-"));
+    const dir = await mkdtemp(join(tmpdir(), "sgx-parse-"));
     try {
       await writeFile(join(dir, "b.py"), new Uint8Array([100, 101, 102, 0, 1, 2, 3, 0]));
       const disk = await parseFile({ path: "b.py", absPath: join(dir, "b.py") });
@@ -512,7 +512,7 @@ describe("malformed input never throws", () => {
     const r = await src("a.ts", "﻿export function f(): void {}\n");
     expect(r.status).toBe("ok");
     expect(r.symbols[1]!.name).toBe("f");
-    const dir = await mkdtemp(join(tmpdir(), "cairn-parse-"));
+    const dir = await mkdtemp(join(tmpdir(), "sgx-parse-"));
     try {
       await writeFile(join(dir, "a.py"), Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('"""Doc."""\ndef f(): pass\n')]));
       const disk = await parseFile({ path: "a.py", absPath: join(dir, "a.py") });

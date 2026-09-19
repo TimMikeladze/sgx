@@ -4,7 +4,7 @@ import type { CliContext, Command } from "../cli.ts";
 import { INLINE_BELOW, ParsePool, defaultWorkerCount, parseFiles } from "./pool.ts";
 import type { ParseRequest } from "./types.ts";
 
-const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "build", ".cairn", "vendor", "target"]);
+const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "build", ".sgx", "vendor", "target"]);
 
 function collect(root: string, target: string, out: ParseRequest[]): void {
   const abs = resolve(root, target);
@@ -67,7 +67,7 @@ export const parseCommand: Command = {
     }
     ctx.out(`parsed ${results.length} files in ${ms} ms via ${usePool ? `worker pool (${workers} workers)` : "inline"}`);
     if (failures > 0) {
-      console.error(`cairn parse: ${failures} worker(s) crashed; their files were parsed inline`);
+      console.error(`sgx parse: ${failures} worker(s) crashed; their files were parsed inline`);
       return 1;
     }
     return 0;

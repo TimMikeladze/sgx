@@ -65,9 +65,9 @@ export function helpText(): string {
   const width = Math.max(...Object.keys(COMMANDS).map((c) => c.length));
   const lines = Object.entries(COMMANDS).map(([name, c]) => `  ${name.padEnd(width)}  ${c.summary}`);
   return [
-    `cairn ${VERSION} · a live code knowledge graph for agents and people`,
+    `sgx ${VERSION} · a live code knowledge graph for agents and people`,
     "",
-    "usage: cairn <command> [--root <dir>] [--json] [--no-refresh]",
+    "usage: sgx <command> [--root <dir>] [--json] [--no-refresh]",
     "",
     "commands:",
     ...lines,
@@ -99,7 +99,7 @@ export async function main(argv: string[], out: (text: string) => void = (t) => 
     else if (a === "--root") {
       const v = argv[++i];
       if (v === undefined) {
-        console.error("cairn: --root needs a directory");
+        console.error("sgx: --root needs a directory");
         return 2;
       }
       rootArg = v;
@@ -118,7 +118,7 @@ export async function main(argv: string[], out: (text: string) => void = (t) => 
   }
   const cmd = Object.hasOwn(COMMANDS, command) ? COMMANDS[command] : Object.hasOwn(HIDDEN_COMMANDS, command) ? HIDDEN_COMMANDS[command] : undefined;
   if (!cmd) {
-    console.error(`cairn: unknown command '${command}'\n\n${helpText()}`);
+    console.error(`sgx: unknown command '${command}'\n\n${helpText()}`);
     return 2;
   }
   const root = rootArg !== undefined ? resolve(rootArg) : findRoot();

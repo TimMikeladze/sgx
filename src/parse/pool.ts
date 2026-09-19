@@ -39,7 +39,7 @@ export class ParsePool {
       const w = new Worker(workerLocation());
       w.onmessage = (e: MessageEvent<WorkerResponse>) => this.done(w, e.data);
       w.onerror = (e) => {
-        if (process.env.CAIRN_DEBUG) console.error("worker error:", (e as ErrorEvent).message);
+        if (process.env.SGX_DEBUG) console.error("worker error:", (e as ErrorEvent).message);
         e.preventDefault?.();
         void this.failed(w);
       };

@@ -37,11 +37,11 @@ export const changesCommand: Command = {
     const since = flags.values.has("--since") ? Number(flags.values.get("--since")) : 0;
     const limit = flags.values.has("--limit") ? Number(flags.values.get("--limit")) : 500;
     if (!Number.isInteger(since) || since < 0) {
-      console.error("cairn changes: --since needs an epoch number (0 or more)");
+      console.error("sgx changes: --since needs an epoch number (0 or more)");
       return 2;
     }
     if (!Number.isInteger(limit) || limit < 1) {
-      console.error("cairn changes: --limit needs a positive integer");
+      console.error("sgx changes: --limit needs a positive integer");
       return 2;
     }
     return withFreshGraph(ctx, (graph) => {
@@ -53,7 +53,7 @@ export const changesCommand: Command = {
   },
 };
 
-const NOTE_USAGE = "usage: cairn note add <handle|path#name|name> <text…> [--author <name>] | list [<handle>] | rm <id>";
+const NOTE_USAGE = "usage: sgx note add <handle|path#name|name> <text…> [--author <name>] | list [<handle>] | rm <id>";
 
 export const noteCommand: Command = {
   summary: "attach a note to a symbol (add, list, rm)",
@@ -64,21 +64,21 @@ export const noteCommand: Command = {
     if (action === "add") {
       const [ref, ...words] = rest;
       if (!ref || words.length === 0) {
-        console.error(`cairn note add: needs a symbol and the note text\n${NOTE_USAGE}`);
+        console.error(`sgx note add: needs a symbol and the note text\n${NOTE_USAGE}`);
         return 2;
       }
       return withFreshGraph(ctx, (graph) => {
         const r = addNote(graph, ref, words.join(" "), flags.values.get("--author") ?? "");
         if ("none" in r) {
-          console.error(`cairn note: no symbol matches '${ref}'`);
+          console.error(`sgx note: no symbol matches '${ref}'`);
           return 1;
         }
         if ("candidates" in r) {
-          console.error(`cairn note: '${ref}' is ambiguous; use a handle:\n${r.candidates.map((c) => `  ${c.handle} ${c.path}:${c.start_line}`).join("\n")}`);
+          console.error(`sgx note: '${ref}' is ambiguous; use a handle:\n${r.candidates.map((c) => `  ${c.handle} ${c.path}:${c.start_line}`).join("\n")}`);
           return 1;
         }
         if ("empty" in r) {
-          console.error("cairn note add: the note text is empty");
+          console.error("sgx note add: the note text is empty");
           return 2;
         }
         ctx.out(ctx.json ? JSON.stringify(r.note) : renderNote(r.note));
@@ -92,11 +92,11 @@ export const noteCommand: Command = {
         if (ref !== undefined) {
           const found = lookupSymbol(graph, ref);
           if ("none" in found) {
-            console.error(`cairn note: no symbol matches '${ref}'`);
+            console.error(`sgx note: no symbol matches '${ref}'`);
             return 1;
           }
           if ("candidates" in found) {
-            console.error(`cairn note: '${ref}' is ambiguous; use a handle:\n${found.candidates.map((c) => `  ${c.handle} ${c.path}:${c.start_line}`).join("\n")}`);
+            console.error(`sgx note: '${ref}' is ambiguous; use a handle:\n${found.candidates.map((c) => `  ${c.handle} ${c.path}:${c.start_line}`).join("\n")}`);
             return 1;
           }
           handle = found.symbol.handle;
@@ -109,14 +109,14 @@ export const noteCommand: Command = {
     if (action === "rm" || action === "remove") {
       const id = Number(rest[0]);
       if (!Number.isInteger(id) || id < 1) {
-        console.error(`cairn note rm: needs a note id\n${NOTE_USAGE}`);
+        console.error(`sgx note rm: needs a note id\n${NOTE_USAGE}`);
         return 2;
       }
       const graph = openGraph(ctx.root);
       try {
         const removed = removeNote(graph, id);
         if (!removed) {
-          console.error(`cairn note rm: no note #${id}`);
+          console.error(`sgx note rm: no note #${id}`);
           return 1;
         }
         ctx.out(ctx.json ? JSON.stringify({ removed: id }) : `removed note #${id}`);

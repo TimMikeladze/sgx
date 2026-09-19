@@ -1,6 +1,6 @@
-<!-- design system v1, from T8's pick (/Users/tim/workspace/cairn/.taste/rounds/overview/20260919-080737-7aee58/candidates/c3.html) -->
+<!-- design system v1, from T8's pick (/Users/tim/workspace/sgx/.taste/rounds/overview/20260919-080737-7aee58/candidates/c3.html) -->
 
-# cairn Design System
+# sgx Design System
 
 Dense, quiet, developer-tool aesthetic. Hairline borders, flat surfaces (no shadows), monospace for data, one indigo accent. Light and dark are both first-class; use CSS `light-dark()` tokens and support Auto/Light/Dark.
 
@@ -74,4 +74,3 @@ New/unread highlight: accent mixed 6% into transparent. Header glass: bg 92% wit
 - Keep density: 11–13px text, and 24px is the largest size.
 - Estimated values must be labelled as estimates.
 - Extend new patterns (such as a tab bar) with the same language: --side or --panel surface, 1px --line divider, 13px/500 --mut labels, --tx plus --acc icon for the active item, --hov pressed state, and one item per top-level screen.
-
