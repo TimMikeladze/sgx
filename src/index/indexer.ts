@@ -4,6 +4,7 @@ import type { Graph } from "../db/graph.ts";
 import { gitHead } from "../git/git.ts";
 import { mineHistory, storeHistory, type GitHistory } from "../git/mine.ts";
 import { listFlavors, refreshFlavors } from "../flavors/store.ts";
+import { linkFrameworkRoutes } from "../flavors/routes.ts";
 import { detectLanguage } from "../parse/lang.ts";
 import { languageMeta } from "../parse/language-meta.ts";
 import { parseFiles, type ParsePool } from "../parse/pool.ts";
@@ -570,6 +571,7 @@ function applyBatch(graph: Graph, b: Batch): void {
 
   // -- tests edges
   refreshTestEdges(graph, everything ? null : { files: changedFileIds, touched });
+  linkFrameworkRoutes(graph, everything ? undefined : changedFileIds);
 
   // -- change feed, epoch
   if (b.feed) {

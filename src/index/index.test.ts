@@ -311,6 +311,30 @@ test("GraphQL imports resolve fragment spreads and named schema types", async ()
   expect(edgesFrom(graph, "schema.graphql", "Query.user", "references")).toEqual(["references>fragments.graphql#User=1"]);
 });
 
+test("HTMX methods link to exact and parameterized FastAPI endpoints", async () => {
+  const repo = await makeTempRepo("cairn-routes-");
+  const graph = openGraph(repo.root);
+  cleanups.push(async () => {
+    graph.close();
+    await repo.cleanup();
+  });
+  await repo.write("api.py", `from fastapi import FastAPI\napp = FastAPI()\n@app.get("/health")\ndef health(): return True\n@app.get("/users/{id}")\ndef user(id: int): return id\n@app.post("/users/{id}")\ndef update(id: int): return id\n`);
+  await repo.write("index.html", `<button hx-get="/health">Health</button><button hx-get="/users/42?tab=info">User</button><button hx-delete="/users/42">No match</button>`);
+  await indexRepo(graph);
+
+  const rows = graph.stmt<{ route: string; confidence: number }, []>(
+    `SELECT d.qualname AS route, e.confidence FROM edges e
+     JOIN symbols s ON s.id = e.src JOIN files f ON f.id = s.file_id
+     JOIN symbols d ON d.id = e.dst
+     WHERE f.path = 'index.html' AND e.kind = 'references' AND d.kind = 'route'
+     ORDER BY d.qualname`,
+  ).all();
+  expect(rows).toEqual([
+    { route: "GET /health", confidence: 1 },
+    { route: "GET /users/:id", confidence: 0.8 },
+  ]);
+});
+
 test("Rust module paths follow the logical module tree", async () => {
   const repo = await makeTempRepo("cairn-rust-tree-");
   const graph = openGraph(repo.root);

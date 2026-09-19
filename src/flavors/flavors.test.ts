@@ -92,6 +92,14 @@ test("workspace globs create package roots even without a nested manifest", asyn
   expect(scan.packages[1]!.flavors.map((f) => f.id)).toEqual(["svelte"]);
 });
 
+test("modern Next.js proxy and legacy middleware conventions detect Next.js", async () => {
+  for (const path of ["proxy.ts", "src/proxy.ts", "middleware.ts"]) {
+    const r = await repo();
+    await r.write(path, `export function ${path.includes("proxy") ? "proxy" : "middleware"}() {}`);
+    expect(detectFlavors(context(r.root, [path])).packages[0]!.flavors.map((f) => f.id), path).toContain("nextjs");
+  }
+});
+
 test("index persists flavors, removes stale evidence, and leaves a no-op epoch unchanged", async () => {
   const r = await repo();
   const graph = openGraph(r.root);

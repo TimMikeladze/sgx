@@ -1,4 +1,5 @@
 import type { Tree } from "@vscode/tree-sitter-wasm";
+import { enrichParseResult } from "../flavors/enrich.ts";
 import { Builder, ByteMap, hashOf } from "./extract/builder.ts";
 import { TextContext } from "./extract/text.ts";
 import { detectLanguage } from "./lang.ts";
@@ -80,10 +81,10 @@ async function extract(path: string, lang: LangId, source: string, size: number,
     const b = new Builder(source, path, new ByteMap(source, bom), loc, size, ex.moduleDoc(source));
     b.symbols[0]!.bodyHash = hash;
     const result = ex.extractText(b, new TextContext(source));
-    return {
+    return enrichParseResult({
       path, lang, status: result.partial ? "partial" : "ok", size, loc, hash,
       symbols: b.finish(), refs: b.refs, imports: b.imports, exports: b.exports, tests: b.tests, entry: b.entry,
-    };
+    }, source);
   }
   const { parser, query } = await loadLanguage(lang);
   const tree: Tree | null = parser.parse(source);
@@ -100,7 +101,7 @@ async function extract(path: string, lang: LangId, source: string, size: number,
     }
     ex.finish(b, root);
     const symbols = b.finish();
-    return {
+    return enrichParseResult({
       path,
       lang,
       status: root.hasError ? "partial" : "ok",
@@ -113,7 +114,7 @@ async function extract(path: string, lang: LangId, source: string, size: number,
       exports: b.exports,
       tests: b.tests,
       entry: b.entry,
-    };
+    }, source);
   } finally {
     tree.delete();
   }

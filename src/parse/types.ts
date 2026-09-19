@@ -21,7 +21,12 @@ export type SymbolKind =
   | "element"
   | "field"
   | "operation"
-  | "fragment";
+  | "fragment"
+  | "route"
+  | "page"
+  | "layout"
+  | "middleware"
+  | "proxy";
 
 export interface SymbolRecord {
   name: string;

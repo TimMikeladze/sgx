@@ -1,4 +1,5 @@
 import { Builder } from "./builder.ts";
+import { normalizeRoute } from "../../flavors/routes.ts";
 import { isLocalResource, TextContext, type TextExtractResult } from "./text.ts";
 
 interface Tag { tag: string; start: number; openEnd: number; end: number; attrs: string; closing: boolean; self: boolean }
@@ -32,7 +33,11 @@ export function extractHtml(b: Builder, t: TextContext): TextExtractResult {
           ? attrs.get("action")
           : undefined;
     if (resource && isLocalResource(resource)) b.addImport(span, { source: resource, kind: "static", typeOnly: false, line: b.line(span), bindings: [] });
-    for (const [key, value] of attrs) if ((/^hx-(?:get|post|put|patch|delete)$/.test(key) || key === "hx-target") && value) b.addRef(span, value, "reference");
+    for (const [key, value] of attrs) {
+      const method = /^hx-(get|post|put|patch|delete)$/.exec(key)?.[1];
+      if (method && value) b.addRef(span, normalizeRoute(method, value).key, "reference");
+      else if (key === "hx-target" && value) b.addRef(span, value, "reference");
+    }
   }
   return { partial: stack.length > 0 };
 }

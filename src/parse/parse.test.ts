@@ -267,7 +267,7 @@ describe("structural text languages", () => {
     expect(html.status).toBe("ok");
     expect(names(html)).toEqual(["module <module>", "element #app", "element #app.#row", "element #app.my-card", "element #search"]);
     expect(html.imports.map((x) => x.source)).toEqual(["./search.html", "./app.js", "./site.css"]);
-    expect(html.refs.filter((x) => x.kind === "reference").map((x) => x.name)).toEqual(["/cards", "/search", "#result"]);
+    expect(html.refs.filter((x) => x.kind === "reference").map((x) => x.name)).toEqual(["GET /cards", "POST /search", "#result"]);
   });
 
   test("CSS exposes selectors, custom properties, keyframes, imports and var references", async () => {

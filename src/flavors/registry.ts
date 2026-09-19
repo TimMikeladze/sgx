@@ -42,6 +42,7 @@ export const FLAVOR_DEFINITIONS: readonly FlavorDefinition[] = [
     imports: [{ sources: ["next"] }],
     files: [
       { kind: "config", path: /(?:^|\/)next\.config\.(?:js|cjs|mjs|ts|cts|mts)$/i, weight: 0.8, detail: "Next.js config" },
+      { kind: "convention", path: /^(?:src\/)?(?:proxy|middleware)\.(?:js|ts)$/i, weight: 0.8, detail: "Next.js request boundary" },
       { kind: "convention", path: /(?:^|\/)(?:src\/)?app\/.+\/(?:page|layout|route)\.(?:js|jsx|ts|tsx)$/i, weight: 0.4, detail: "Next.js app router", trait: "app-router" },
       { kind: "convention", path: /(?:^|\/)(?:src\/)?app\/(?:page|layout|route)\.(?:js|jsx|ts|tsx)$/i, weight: 0.4, detail: "Next.js app router", trait: "app-router" },
       { kind: "convention", path: /(?:^|\/)(?:src\/)?pages\/.+\.(?:js|jsx|ts|tsx)$/i, weight: 0.4, detail: "Next.js pages router", trait: "pages-router" },
@@ -105,4 +106,3 @@ export const FLAVOR_DEFINITIONS: readonly FlavorDefinition[] = [
     files: [{ kind: "syntax", path: /\.(?:html?|[jt]sx?|svelte)$/i, content: /(?:\bhx-(?:get|post|put|patch|delete|target)\s*=|(?:unpkg|cdn\.jsdelivr\.net)\/[^"']*htmx)/i, weight: 0.8, detail: "HTMX attribute or script" }],
   },
 ];
-
