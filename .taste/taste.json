@@ -1,0 +1,52 @@
+{
+  "budgets": {
+    "critic": 1.5,
+    "generate": 1.0,
+    "mine": 1.0,
+    "rules": 0.5
+  },
+  "copy_chars": 4000,
+  "efforts": {
+    "critic": "medium",
+    "generate": "medium",
+    "mine": "low",
+    "rules": "low"
+  },
+  "models": {
+    "critic": "sonnet",
+    "generate": "sonnet",
+    "mine": "sonnet",
+    "rules": "sonnet"
+  },
+  "surfaces": {
+    "overview": {
+      "brief": "cairn: a live code knowledge graph for coding agents (Claude Code and any MCP client) and the people working beside them. One Bun package: a bun:sqlite graph of files, symbols, calls, imports, tests and git history, kept current as code changes, served through a CLI, an MCP server, Claude Code hooks and a local web UI. Audience: developers using agents on TypeScript/JavaScript, Python and Go repositories. The goals: fewer tokens per answer, fewer broken edits, faster understanding for humans.\n\nThe contract is docs/spec.md (committed). Read it before planning or working; it holds every decision (schema, handles, resolution rules and confidences, output formats, ranking, ledger, hooks, UI screens, performance targets). In short:\n1. Parsing with tree-sitter WASM from @vscode/tree-sitter-wasm (verified ABI-compatible under Bun 1.4; web-tree-sitter + tree-sitter-wasms fails), grammars embedded so the compiled binary runs alone; Bun Worker pool.\n2. Incremental indexer and resolver with confidences, stable short handles, FTS5 trigram search, git churn and co-change.\n3. Fidelity ladder renderers (L0-L3), outlines, repo map; budgeted context packer (personalized PageRank + greedy upgrade by value per token), deterministic output.\n4. impact, tests, check (edit-time guard: signature changes with stale callers, removed exports still used, cycles, architecture rules, untested changes, dead exports), hotspots.\n5. Live updates: watcher, epochs, change feed; session ledger that never re-sends unchanged bodies; anchored notes with staleness.\n6. MCP server (8 terse tools, schema-cost reporting), Claude Code hooks (session-start repo map, post-edit guard), `cairn init --claude`.\n7. Web UI via `cairn ui` (Bun HTML imports, HMR from source, embedded in the binary): overview with live feed, search, symbol page with the L0-L3 ladder, file outline, module dependency matrix, hotspots chart, context playground.\n8. `bun run bench` measures speed and bytes saved on a generated ~100k-line repo; `--check` enforces 2x the spec's targets.\n\nEvery numbered section of docs/spec.md (1-11) and the bench must be named in exactly one task's acceptance list. Done means: `bun run typecheck`, `bun test`, `bun run build`, `bun run e2e` and `bun run bench --check` pass; every UI screen loads from `bun run demo` (cairn indexing its own repository) with no console errors and follows the chosen design; README.md documents install, every command with real output samples, the MCP tools, the hooks, the UI, and the bench numbers from a real run (machine named, token counts labelled estimates), and what's not in v0.1.\n\nThis round designs one screen of the app: Design: overview dashboard with live feed. Visual direction for the cairn web UI's overview screen: app shell (nav to search, symbol, files, modules, hotspots, context), repo stats, live change feed, light and dark mode, 1440x900 and 390px layouts, following .ship/design.md and the spec's UI section.",
+      "candidates": 3,
+      "references": [
+        "Sourcegraph code intelligence: definition, references and blast radius beside the source, handles and paths in monospace",
+        "Linear: dense, calm, keyboard-first; small status dots, no heavy chrome",
+        "Chrome DevTools and Observable: data-dense panels, numbers right-aligned, code in monospace, charts that read at a glance"
+      ],
+      "stakes": "high",
+      "viewport": [
+        1440,
+        900
+      ]
+    },
+    "symbol": {
+      "brief": "cairn: a live code knowledge graph for coding agents (Claude Code and any MCP client) and the people working beside them. One Bun package: a bun:sqlite graph of files, symbols, calls, imports, tests and git history, kept current as code changes, served through a CLI, an MCP server, Claude Code hooks and a local web UI. Audience: developers using agents on TypeScript/JavaScript, Python and Go repositories. The goals: fewer tokens per answer, fewer broken edits, faster understanding for humans.\n\nThe contract is docs/spec.md (committed). Read it before planning or working; it holds every decision (schema, handles, resolution rules and confidences, output formats, ranking, ledger, hooks, UI screens, performance targets). In short:\n1. Parsing with tree-sitter WASM from @vscode/tree-sitter-wasm (verified ABI-compatible under Bun 1.4; web-tree-sitter + tree-sitter-wasms fails), grammars embedded so the compiled binary runs alone; Bun Worker pool.\n2. Incremental indexer and resolver with confidences, stable short handles, FTS5 trigram search, git churn and co-change.\n3. Fidelity ladder renderers (L0-L3), outlines, repo map; budgeted context packer (personalized PageRank + greedy upgrade by value per token), deterministic output.\n4. impact, tests, check (edit-time guard: signature changes with stale callers, removed exports still used, cycles, architecture rules, untested changes, dead exports), hotspots.\n5. Live updates: watcher, epochs, change feed; session ledger that never re-sends unchanged bodies; anchored notes with staleness.\n6. MCP server (8 terse tools, schema-cost reporting), Claude Code hooks (session-start repo map, post-edit guard), `cairn init --claude`.\n7. Web UI via `cairn ui` (Bun HTML imports, HMR from source, embedded in the binary): overview with live feed, search, symbol page with the L0-L3 ladder, file outline, module dependency matrix, hotspots chart, context playground.\n8. `bun run bench` measures speed and bytes saved on a generated ~100k-line repo; `--check` enforces 2x the spec's targets.\n\nEvery numbered section of docs/spec.md (1-11) and the bench must be named in exactly one task's acceptance list. Done means: `bun run typecheck`, `bun test`, `bun run build`, `bun run e2e` and `bun run bench --check` pass; every UI screen loads from `bun run demo` (cairn indexing its own repository) with no console errors and follows the chosen design; README.md documents install, every command with real output samples, the MCP tools, the hooks, the UI, and the bench numbers from a real run (machine named, token counts labelled estimates), and what's not in v0.1.\n\nThis round designs one screen of the app: Design: symbol page with L0-L3 fidelity ladder. Visual direction for the symbol page: header with handle/kind/location, L0-L3 ladder switcher with token estimates, callers/callees, tests, notes with staleness, file outline variant; light and dark, desktop and 390px.",
+      "candidates": 3,
+      "references": [
+        "Sourcegraph code intelligence: definition, references and blast radius beside the source, handles and paths in monospace",
+        "Linear: dense, calm, keyboard-first; small status dots, no heavy chrome",
+        "Chrome DevTools and Observable: data-dense panels, numbers right-aligned, code in monospace, charts that read at a glance"
+      ],
+      "stakes": "high",
+      "viewport": [
+        1440,
+        900
+      ]
+    }
+  },
+  "version": 1
+}

@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>cairn · overview</title>
+<style>
+:root{--bg:#f7f6f3;--panel:#fff;--line:#e5e2db;--ink:#1c1b19;--mut:#77736a;--acc:#1f6b64;--accbg:#e3f0ee;--warn:#b26a00;--bad:#b3382c;--ok:#2e7d4f;--base:#b9b4a8;--hov:#efede7;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#131412;--panel:#1a1b19;--line:#2b2d29;--ink:#ecebe6;--mut:#8f8c83;--acc:#5fc4b8;--accbg:#173330;--warn:#e0a03a;--bad:#ee7466;--ok:#6ccb8f;--base:#54524b;--hov:#22241f;color-scheme:dark}}
+:root:has(#th:checked){--bg:#131412;--panel:#1a1b19;--line:#2b2d29;--ink:#ecebe6;--mut:#8f8c83;--acc:#5fc4b8;--accbg:#173330;--warn:#e0a03a;--bad:#ee7466;--ok:#6ccb8f;--base:#54524b;--hov:#22241f;color-scheme:dark}
+@media(prefers-color-scheme:dark){:root:has(#th:checked){--bg:#f7f6f3;--panel:#fff;--line:#e5e2db;--ink:#1c1b19;--mut:#77736a;--acc:#1f6b64;--accbg:#e3f0ee;--warn:#b26a00;--bad:#b3382c;--ok:#2e7d4f;--base:#b9b4a8;--hov:#efede7;color-scheme:light}}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+.m,code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:12.5px}
+#th{position:absolute;opacity:0}
+.app{display:grid;grid-template-columns:216px 1fr;min-height:100vh}
+aside{border-right:1px solid var(--line);padding:16px 12px;display:flex;flex-direction:column;gap:2px;position:sticky;top:0;height:100vh}
+.logo{display:flex;align-items:center;gap:9px;font-weight:650;font-size:15px;padding:2px 8px 16px;letter-spacing:-.01em}
+.logo svg{width:22px;height:22px}
+nav a{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:6px;color:var(--mut);text-decoration:none}
+nav a:hover{background:var(--hov);color:var(--ink)}
+nav a.on{background:var(--accbg);color:var(--acc);font-weight:600}
+nav a i{margin-left:auto;font:11px ui-monospace,monospace;font-style:normal;border:1px solid var(--line);border-radius:4px;padding:0 5px;color:var(--mut)}
+nav svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.6}
+.side-b{margin-top:auto;font-size:12px;color:var(--mut);padding:0 8px;display:flex;flex-direction:column;gap:8px}
+.tg{cursor:pointer;display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:6px;padding:4px 8px;width:max-content;color:var(--ink)}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--ok);display:inline-block;flex:none}
+.dot.w{background:var(--warn)}.dot.b{background:var(--bad)}.dot.a{background:var(--acc)}.dot.g{background:var(--base)}
+main{padding:0 32px 40px;max-width:1224px}
+.top{display:flex;align-items:center;gap:14px;height:56px;border-bottom:1px solid var(--line);margin:0 -32px 28px;padding:0 32px}
+.crumb{color:var(--mut)}.crumb b{color:var(--ink);font-weight:600}
+.srch{margin-left:auto;display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--panel);border-radius:7px;padding:5px 10px;width:300px;color:var(--mut)}
+.srch i{margin-left:auto;font:11px ui-monospace,monospace;font-style:normal;border:1px solid var(--line);border-radius:4px;padding:0 5px}
+.pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;padding:2px 10px;font-size:12px;background:var(--panel)}
+.grid{display:grid;grid-template-columns:1fr 360px;gap:24px;align-items:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px}
+.eyebrow{font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);font-weight:600}
+.hero{padding:26px 28px 20px}
+.hero h1{font-size:15px;font-weight:500;color:var(--mut);margin-top:6px;max-width:60ch}
+.big{display:flex;align-items:baseline;gap:18px;margin-top:14px;flex-wrap:wrap}
+.big .n{font-size:84px;line-height:.95;font-weight:700;letter-spacing:-.045em;color:var(--acc);font-variant-numeric:tabular-nums}
+.big .n small{font-size:40px;letter-spacing:-.02em}
+.big p{font-size:17px;max-width:34ch;line-height:1.35}
+.big p b{font-variant-numeric:tabular-nums}
+.chartw{margin-top:22px;position:relative}
+.chartw svg{width:100%;height:auto;display:block}
+.leg{display:flex;gap:18px;font-size:12px;color:var(--mut);margin-top:8px;flex-wrap:wrap}
+.leg span{display:flex;gap:6px;align-items:center}
+.leg s{width:14px;height:3px;border-radius:2px;background:var(--acc);display:inline-block}
+.leg s.g{background:var(--base)}
+.ann{position:absolute;font-size:12px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:3px 8px}
+.ann.a{left:34%;top:34%;color:var(--acc);font-weight:600;border-color:var(--acc)}
+.ann.b{left:1%;top:0;color:var(--mut)}
+.sec{margin:34px 0 12px;display:flex;align-items:baseline;gap:12px}
+.sec h2{font-size:15px;font-weight:650;letter-spacing:-.005em}
+.sec span{color:var(--mut);font-size:13px}
+.why{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.why .card{padding:16px 18px}
+.why .v{font-size:30px;font-weight:650;letter-spacing:-.03em;font-variant-numeric:tabular-nums;margin:6px 0 4px}
+.why p{color:var(--mut);font-size:13px}
+.why .v em{font-style:normal;color:var(--acc)}
+.tbl{width:100%;border-collapse:collapse}
+.tbl th{font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--mut);font-weight:600;text-align:left;padding:9px 16px;border-bottom:1px solid var(--line)}
+.tbl td{padding:8px 16px;border-bottom:1px solid var(--line)}
+.tbl tr:last-child td{border:0}
+.tbl .r,.tbl th.r{text-align:right;font-variant-numeric:tabular-nums}
+.bar{display:inline-block;height:6px;border-radius:3px;background:var(--acc);vertical-align:middle;margin-right:8px}
+.lang{display:flex;height:10px;border-radius:5px;overflow:hidden;gap:2px;margin:12px 0 10px}
+.lang i{display:block}
+.lk{display:flex;gap:18px;font-size:12.5px;color:var(--mut);flex-wrap:wrap}
+.lk b{color:var(--ink);font-weight:600}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.conf{padding:16px 18px}
+.crow{display:grid;grid-template-columns:78px 1fr 56px;gap:10px;align-items:center;margin-top:9px;font-size:13px}
+.crow .t{height:8px;background:var(--hov);border-radius:4px;overflow:hidden}.crow .t i{display:block;height:100%;background:var(--acc)}
+.crow .r{text-align:right;font-variant-numeric:tabular-nums;color:var(--mut)}
+.feed{position:sticky;top:20px}
+.fh{display:flex;align-items:center;gap:8px;padding:14px 16px;border-bottom:1px solid var(--line)}
+.fh .pill{margin-left:auto;color:var(--mut)}
+.ev{padding:11px 16px;border-bottom:1px solid var(--line);display:grid;grid-template-columns:14px 1fr auto;gap:0 10px}
+.ev:last-child{border:0}
+.ev .dot{margin-top:6px}
+.ev .p{word-break:break-all}
+.ev .d{color:var(--mut);font-size:12.5px;grid-column:2/4}
+.ev time{color:var(--mut);font:11.5px ui-monospace,monospace}
+.ev.new{background:var(--accbg)}
+.tag{font:11px ui-monospace,monospace;color:var(--mut);border:1px solid var(--line);border-radius:4px;padding:0 5px;margin-left:4px}
+.ff{padding:10px 16px;color:var(--mut);font-size:12.5px;border-top:1px solid var(--line);display:flex;gap:8px}
+.ok{color:var(--ok)}.wn{color:var(--warn)}.bd{color:var(--bad)}
+.note{color:var(--mut);font-size:12px;margin-top:22px}
+@media(max-width:1100px){.grid{grid-template-columns:1fr}.feed{position:static}}
+@media(max-width:700px){
+.app{display:block;padding-bottom:58px}
+aside{position:fixed;bottom:0;left:0;right:0;top:auto;height:auto;z-index:5;flex-direction:row;padding:4px 6px;background:var(--panel);border-top:1px solid var(--line);border-right:0}
+.logo,.side-b,nav a i{display:none}
+nav{display:flex;width:100%;justify-content:space-between}
+nav a{flex-direction:column;gap:2px;font-size:10.5px;padding:5px 4px;flex:1;align-items:center}
+main{padding:0 16px 24px}
+.top{margin:0 -16px 18px;padding:0 16px;height:48px}
+.srch,.top .pill:last-child{display:none}
+.hero{padding:18px 16px 14px}
+.big .n{font-size:64px}.big .n small{font-size:30px}.big p{font-size:15px}
+.ann{display:none}
+.why,.two{grid-template-columns:1fr}
+.tbl th,.tbl td{padding:8px 12px}
+.hide-s{display:none}
+}
+</style></head><body>
+<input type="checkbox" id="th" aria-label="Toggle theme">
+<div class="app">
+<aside>
+ <div class="logo"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="20" rx="9" ry="3" fill="var(--acc)"/><ellipse cx="12" cy="13.5" rx="6.5" ry="2.6" fill="var(--acc)" opacity=".75"/><ellipse cx="12" cy="8.3" rx="4" ry="2.2" fill="var(--acc)" opacity=".5"/><ellipse cx="12" cy="4.2" rx="2" ry="1.5" fill="var(--acc)" opacity=".3"/></svg>cairn</div>
+ <nav>
+  <a class="on" href="#"><svg viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="5"/><rect x="9" y="2" width="5" height="5"/><rect x="2" y="9" width="5" height="5"/><rect x="9" y="9" width="5" height="5"/></svg>Overview<i>g o</i></a>
+  <a href="#"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>Search<i>/</i></a>
+  <a href="#"><svg viewBox="0 0 16 16"><path d="M5 3 2 8l3 5M11 3l3 5-3 5"/></svg>Symbol<i>g s</i></a>
+  <a href="#"><svg viewBox="0 0 16 16"><path d="M3 2h6l4 4v8H3z"/></svg>Files<i>g f</i></a>
+  <a href="#"><svg viewBox="0 0 16 16"><path d="M2 2h12v12H2zM2 8h12M8 2v12"/></svg>Modules<i>g m</i></a>
+  <a href="#"><svg viewBox="0 0 16 16"><path d="M2 14V9m4 5V4m4 10V7m4 7V2"/></svg>Hotspots<i>g h</i></a>
+  <a href="#"><svg viewBox="0 0 16 16"><path d="M2 3h12v8H6l-3 3v-3H2z"/></svg>Context<i>g c</i></a>
+ </nav>
+ <div class="side-b">
+  <div><span class="dot"></span> watcher running</div>
+  <div class="m">bun:sqlite · 38.4 MB</div>
+  <label class="tg" for="th">◐ Light / dark</label>
+ </div>
+</aside>
+<main>
+ <div class="top">
+  <span class="crumb">~/workspace/<b>cairn</b></span>
+  <span class="pill m"><span class="dot"></span>epoch 2187</span>
+  <span class="pill m hide-s">main @ 4be91c7</span>
+  <div class="srch">Search symbols, files, text… <i>/</i></div>
+ </div>
+
+ <div class="grid">
+ <div>
+  <section class="card hero">
+   <div class="eyebrow">Tokens per answer · last 24 h · 412 agent questions</div>
+   <div class="big">
+    <div class="n">86<small>%</small></div>
+    <p>fewer tokens than reading the files: median answer <b>4,180</b> vs <b>30,900</b> tokens.<sup class="m" style="color:var(--mut)">est.</sup></p>
+   </div>
+   <div class="chartw">
+    <div class="ann b">tokens / answer</div>
+    <div class="ann a">gap = 26.7k tokens not sent</div>
+    <svg viewBox="0 0 740 230" role="img" aria-label="Tokens per answer, cairn versus reading whole files, hourly over 24 hours">
+     <g stroke="var(--line)" stroke-width="1"><path d="M20 20H730M20 65H730M20 110H730M20 155H730M20 200H730"/></g>
+     <g font-size="10.5" fill="var(--mut)" font-family="ui-monospace,monospace" text-anchor="end"><text x="16" y="24">40k</text><text x="16" y="69">30k</text><text x="16" y="114">20k</text><text x="16" y="159">10k</text><text x="16" y="204">0</text></g>
+     <path d="M20 60.5L50 69.5 80 47 110 51.5 140 74 170 38 200 56 230 65 260 42.5 290 60.5 320 69.5 350 51.5 380 33.5 410 65 440 56 470 47 500 74 530 60.5 560 51.5 590 42.5 620 65 650 56 680 69.5 710 60.5L710 181 680 183 650 182 620 183 590 181 560 178 530 183 500 185 470 178 440 181 410 182.5 380 175 350 179 320 184 290 182 260 178.5 230 182.5 200 181.5 170 173 140 184 110 180 80 177 50 183 20 181Z" fill="var(--acc)" opacity=".1"/>
+     <polyline fill="none" stroke="var(--base)" stroke-width="2" stroke-linejoin="round" points="20,60.5 50,69.5 80,47 110,51.5 140,74 170,38 200,56 230,65 260,42.5 290,60.5 320,69.5 350,51.5 380,33.5 410,65 440,56 470,47 500,74 530,60.5 560,51.5 590,42.5 620,65 650,56 680,69.5 710,60.5"/>
+     <polyline fill="none" stroke="var(--acc)" stroke-width="2.5" stroke-linejoin="round" points="20,181 50,183 80,177 110,180 140,184 170,173 200,181.5 230,182.5 260,178.5 290,182 320,184 350,179 380,175 410,182.5 440,181 470,178 500,185 530,182 560,180 590,177 620,183 650,181.5 680,183 710,181"/>
+     <circle cx="710" cy="181" r="4" fill="var(--acc)"/><circle cx="710" cy="60.5" r="4" fill="var(--base)"/>
+     <g font-size="10.5" fill="var(--mut)" font-family="ui-monospace,monospace" text-anchor="middle"><text x="20" y="222">14:00</text><text x="200" y="222">17:00</text><text x="380" y="222">20:00</text><text x="560" y="222">23:00</text><text x="710" y="222">now</text></g>
+    </svg>
+   </div>
+   <div class="leg"><span><s class="g"></s>Baseline: grep + read whole files</span><span><s></s>cairn: budgeted pack, L0–L3 ladder</span><span class="m">token counts are estimates (bytes ÷ 4)</span></div>
+  </section>
+
+  <div class="sec"><h2>How it gets there</h2><span>Three numbers behind the gap</span></div>
+  <div class="why">
+   <div class="card"><div class="eyebrow">Ledger</div><div class="v"><em>71%</em> unsent</div><p>Bodies already in this session's context are skipped. 1,904 of 2,671 symbol renders were <span class="m">unchanged</span>.</p></div>
+   <div class="card"><div class="eyebrow">Fidelity</div><div class="v">L1 <em>median</em></div><p>Signatures and callers beat full bodies. Only 9% of symbols were upgraded to L3 within budget.</p></div>
+   <div class="card"><div class="eyebrow">Edit guard</div><div class="v"><em>17</em> caught</div><p>Post-edit <span class="m">check</span> flagged 11 stale callers, 4 removed exports still used, 2 cycles.</p></div>
+  </div>
+
+  <div class="sec"><h2>What's in the graph</h2><span>2,418 files · 1 repository · fresh 0.4 s ago</span></div>
+  <section class="card" style="padding:18px 20px;margin-bottom:16px">
+   <div class="eyebrow">Files by language</div>
+   <div class="lang"><i style="width:91%;background:var(--acc)"></i><i style="width:5%;background:var(--warn)"></i><i style="width:4%;background:var(--base)"></i></div>
+   <div class="lk"><span><b>TypeScript</b> 2,201 · 91%</span><span><b>Python</b> 121 · 5%</span><span><b>Go</b> 96 · 4%</span><span class="m">generated fixtures incl.</span></div>
+  </section>
+  <div class="two">
+   <section class="card">
+    <table class="tbl"><thead><tr><th>Node</th><th class="r">Count</th></tr></thead><tbody>
+     <tr><td>Files</td><td class="r m">2,418</td></tr>
+     <tr><td>Symbols</td><td class="r m">31,906</td></tr>
+     <tr><td>Calls</td><td class="r m">58,332</td></tr>
+     <tr><td>Imports</td><td class="r m">9,140</td></tr>
+     <tr><td>Tests linked</td><td class="r m">412</td></tr>
+     <tr><td>Commits · co-change pairs</td><td class="r m">1,207 · 6,881</td></tr>
+    </tbody></table>
+   </section>
+   <section class="card conf">
+    <div class="eyebrow">Edge confidence</div>
+    <div class="crow"><span>exact</span><div class="t"><i style="width:74%"></i></div><span class="r m">74%</span></div>
+    <div class="crow"><span>import</span><div class="t"><i style="width:17%;opacity:.7"></i></div><span class="r m">17%</span></div>
+    <div class="crow"><span>name match</span><div class="t"><i style="width:7%;background:var(--warn)"></i></div><span class="r m">7%</span></div>
+    <div class="crow"><span>guess</span><div class="t"><i style="width:2%;background:var(--bad)"></i></div><span class="r m">2%</span></div>
+    <p style="color:var(--mut);font-size:12.5px;margin-top:14px">Low-confidence edges are labelled in every answer, never presented as fact.</p>
+   </section>
+  </div>
+  <div class="sec"><h2>Where the risk is</h2><span>Top hotspots by churn × fan-in · <a href="#" style="color:var(--acc)">all hotspots →</a></span></div>
+  <section class="card"><table class="tbl"><thead><tr><th>File</th><th class="r">Churn 30 d</th><th class="r">Fan-in</th><th class="hide-s">Score</th></tr></thead><tbody>
+   <tr><td class="m">src/graph/resolve.ts</td><td class="r m">38</td><td class="r m">64</td><td class="hide-s"><span class="bar" style="width:120px"></span><span class="m">0.94</span></td></tr>
+   <tr><td class="m">src/pack/budget.ts</td><td class="r m">29</td><td class="r m">41</td><td class="hide-s"><span class="bar" style="width:86px"></span><span class="m">0.71</span></td></tr>
+   <tr><td class="m">src/index/watcher.ts</td><td class="r m">22</td><td class="r m">18</td><td class="hide-s"><span class="bar" style="width:52px"></span><span class="m">0.43</span></td></tr>
+  </tbody></table></section>
+  <p class="note">Mockup data for cairn indexing its own repository via <span class="m">bun run demo</span>. Token counts are estimates.</p>
+ </div>
+
+ <aside class="card feed" style="position:sticky;height:auto;display:block;padding:0;border-right:1px solid var(--line)">
+  <div class="fh"><span class="dot a"></span><b>Live change feed</b><span class="pill m">e2187</span></div>
+  <div class="ev new"><span class="dot a"></span><div><span class="m p">src/graph/resolve.ts</span><span class="tag">modified</span></div><time>14:02:31</time><div class="d">3 symbols changed · 2 edges re-resolved · <span class="ok">41 ms</span></div></div>
+  <div class="ev"><span class="dot b"></span><div><span class="m p">resolveImport·k4f</span><span class="tag">check</span></div><time>14:02:31</time><div class="d"><span class="bd">signature changed</span> · 6 callers stale in 4 files</div></div>
+  <div class="ev"><span class="dot"></span><div><span class="m p">test/resolve.test.ts</span><span class="tag">added</span></div><time>14:01:12</time><div class="d">5 tests linked to <span class="m">resolveImport·k4f</span></div></div>
+  <div class="ev"><span class="dot w"></span><div><span class="m p">note n·31 on packBudget·h2c</span></div><time>13:58:40</time><div class="d"><span class="wn">stale</span> · anchor moved, body hash differs</div></div>
+  <div class="ev"><span class="dot"></span><div><span class="m p">src/pack/budget.ts</span><span class="tag">modified</span></div><time>13:57:03</time><div class="d">1 symbol changed · 0 edges · <span class="ok">18 ms</span></div></div>
+  <div class="ev"><span class="dot g"></span><div><span class="m p">src/ui/legacy-feed.ts</span><span class="tag">deleted</span></div><time>13:52:26</time><div class="d">4 symbols removed · 0 exports still used</div></div>
+  <div class="ev"><span class="dot"></span><div><span class="m p">git commit 4be91c7</span></div><time>13:49:50</time><div class="d">"pack: value-per-token upgrade order" · churn recomputed</div></div>
+  <div class="ev"><span class="dot"></span><div><span class="m p">internal/scan/walk.go</span><span class="tag">modified</span></div><time>13:44:09</time><div class="d">2 symbols changed · 5 edges re-resolved · <span class="ok">27 ms</span></div></div>
+  <div class="ff"><span class="dot a"></span>Streaming from <span class="m">/api/feed</span> · 8 of 214 events today</div>
+ </aside>
+ </div>
+</main>
+</div>
+</body></html>

@@ -1,0 +1,213 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>cairn overview: three-tone</title><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box;margin:0}
+body{background:#ebe8de;font:13px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;padding:0 0 40px}
+.lab{font:11px ui-monospace,Menlo,monospace;letter-spacing:.06em;text-transform:uppercase;color:#5c584c;padding:22px 32px 10px}
+.L{--bg:#f6f4ee;--ink:#1d1b16;--ac:#b5400a}
+.D{--bg:#14130f;--ink:#ece8dc;--ac:#ff9d5c}
+.fr{container-type:inline-size;background:var(--bg);color:var(--ink)}
+.pair{display:flex;gap:40px;justify-content:center;padding:0 32px}
+.pair .fr{width:390px;border:1px solid #b9b5a6}
+.app{--m:color-mix(in srgb,var(--ink) 58%,var(--bg));--l:color-mix(in srgb,var(--ink) 15%,var(--bg));--t:color-mix(in srgb,var(--ink) 6%,var(--bg));display:grid;grid-template-columns:212px 1fr;min-height:900px}
+.pair .app{min-height:0}
+.mono,kbd,.h,.p,time,.n{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+aside{border-right:1px solid var(--l);padding:16px 12px;display:flex;flex-direction:column;gap:18px}
+.lg{display:flex;align-items:center;gap:9px;font-weight:650;font-size:15px;letter-spacing:-.01em;padding:0 6px}
+.lg svg{width:22px;height:22px}
+nav{display:flex;flex-direction:column;gap:1px}
+nav a{display:flex;justify-content:space-between;align-items:center;padding:6px 8px;border-radius:5px;color:var(--m)}
+nav a.on{background:var(--t);color:var(--ink);font-weight:600;box-shadow:inset 2px 0 var(--ac)}
+kbd{font-size:10.5px;color:var(--m);opacity:.85}
+.ft{margin-top:auto;font-size:11px;color:var(--m);padding:0 6px;line-height:1.7}
+.ft b{color:var(--ink);font-weight:500}
+main{padding:0 28px 28px;min-width:0}
+header{display:flex;align-items:center;gap:14px;height:52px;border-bottom:1px solid var(--l)}
+h1{font-size:15px;font-weight:650}
+.repo{color:var(--m);font-size:12px}
+.repo b{color:var(--ink);font-weight:500}
+.live{margin-left:auto;display:flex;align-items:center;gap:7px;font-size:12px;color:var(--ink)}
+.live i{width:8px;height:8px;border-radius:50%;background:var(--ac);box-shadow:0 0 0 3px color-mix(in srgb,var(--ac) 25%,transparent)}
+.find{display:flex;align-items:center;gap:8px;border:1px solid var(--l);border-radius:6px;padding:4px 10px;color:var(--m);font-size:12px;width:230px}
+.st{display:grid;grid-template-columns:repeat(5,1fr);border-bottom:1px solid var(--l)}
+.st div{padding:16px 0 15px 16px;border-left:1px solid var(--l)}
+.st div:first-child{border:0;padding-left:0}
+.st small{display:block;font-size:11px;color:var(--m);text-transform:uppercase;letter-spacing:.06em}
+.st .n{font-size:26px;letter-spacing:-.03em;font-weight:500;display:block;margin-top:2px}
+.st em{font-style:normal;font-size:11px;color:var(--m)}
+.st em.a{color:var(--ac)}
+.lang{display:flex;height:7px;border-radius:2px;overflow:hidden;margin:9px 0 5px;width:92%;gap:1px}
+.lang s{display:block;height:100%}
+.cols{display:grid;grid-template-columns:1fr 340px;gap:32px;padding-top:20px}
+h2{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--m);font-weight:600;display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+h2 span{text-transform:none;letter-spacing:0;font-weight:400}
+.row{display:grid;grid-template-columns:62px 46px 16px 1fr;gap:8px;align-items:baseline;padding:8px 0;border-top:1px solid var(--l)}
+.row time,.row .e{font-size:11.5px;color:var(--m)}
+.row .g{font:600 14px ui-monospace,monospace;text-align:center;color:var(--m)}
+.row .g.w{color:var(--ac)}
+.row .p{font-size:12.5px;word-break:break-all}
+.row .p u{text-decoration:none;color:var(--m)}
+.row .h{color:var(--ac);font-size:11.5px;margin-left:4px}
+.row .d{display:block;color:var(--m);font-size:12px;margin-top:1px}
+.row .d b{color:var(--ink);font-weight:600}
+.row.new{background:linear-gradient(90deg,color-mix(in srgb,var(--ac) 11%,transparent),transparent 70%);box-shadow:inset 2px 0 var(--ac);padding-left:8px;margin-left:-8px}
+.leg{font-size:11px;color:var(--m);margin-top:10px;display:flex;gap:14px}
+.card{border:1px solid var(--l);border-radius:8px;padding:14px 16px;margin-bottom:16px}
+.hb{display:grid;grid-template-columns:1fr 84px 26px;gap:10px;align-items:center;font-size:12px;padding:3px 0}
+.hb .p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hb i{display:block;height:8px;background:var(--ink);border-radius:1px}
+.hb i.a{background:var(--ac)}
+.hb b{font:500 12px ui-monospace,monospace;text-align:right}
+.sp{width:100%;height:46px;display:block;margin:2px 0 4px}
+.kv{display:flex;justify-content:space-between;padding:4px 0;font-size:12.5px;border-top:1px solid var(--l)}
+.kv:first-of-type{border:0}
+.kv b{font:500 12.5px ui-monospace,monospace}
+.kv b.a{color:var(--ac)}
+.hat{background:repeating-linear-gradient(135deg,var(--ink) 0 2px,transparent 2px 4px)!important}
+@container (max-width:760px){
+.app{grid-template-columns:1fr}
+aside{flex-direction:row;align-items:center;border:0;border-bottom:1px solid var(--l);padding:10px 14px;overflow:hidden;gap:14px}
+.lg span{display:none}
+nav{flex-direction:row;gap:0}
+nav a{padding:5px 7px;font-size:12px}
+nav a kbd,.ft,.find{display:none}
+main{padding:0 16px 22px}
+header{height:46px}
+.st{grid-template-columns:1fr 1fr}
+.st div{padding:12px 0 12px 12px}
+.st div:nth-child(odd){border-left:0;padding-left:0}
+.st div:nth-child(n+3){border-top:1px solid var(--l)}
+.st div:last-child{grid-column:1/-1;border-left:0;padding-left:0}
+.st .n{font-size:22px}
+.cols{grid-template-columns:1fr;gap:18px}
+.row{grid-template-columns:52px 16px 1fr}
+.row .e,.row.x{display:none}
+}
+</style></head><body>
+
+<div class="lab">01 · Desktop 1440 · light</div>
+<div class="fr L"><div class="app">
+<aside><div class="lg"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="20" rx="9" ry="3" fill="currentColor"/><ellipse cx="12" cy="14" rx="6.5" ry="2.7" fill="currentColor"/><ellipse cx="12" cy="9" rx="4.2" ry="2.3" fill="currentColor"/><ellipse cx="12" cy="4.6" rx="2.3" ry="1.9" fill="#b5400a"/></svg><span>cairn</span></div>
+<nav><a class="on">Overview<kbd>g o</kbd></a><a>Search<kbd>/</kbd></a><a>Symbol<kbd>g s</kbd></a><a>Files<kbd>g f</kbd></a><a>Modules<kbd>g m</kbd></a><a>Hotspots<kbd>g h</kbd></a><a>Context<kbd>g c</kbd></a></nav>
+<div class="ft"><b>watcher</b> idle · 2 ms<br><b>db</b> .cairn/graph.db 41 MB<br>cairn 0.1.0 · bun 1.4</div></aside>
+<main>
+<header><h1>Overview</h1><span class="repo mono">cairn · <b>main</b> · epoch <b>2481</b></span><span class="find mono">Search symbols… <kbd>/</kbd></span><span class="live" style="margin-left:0"><i></i>live</span></header>
+<section class="st">
+<div><small>Files</small><span class="n">412</span><div class="lang"><s style="flex:71;background:var(--ink)"></s><s class="hat" style="flex:18"></s><s style="flex:11;background:var(--ac)"></s></div><em>TS 71 · PY 18 · GO 11 %</em></div>
+<div><small>Symbols</small><span class="n">6,318</span><em>1,204 exported</em></div>
+<div><small>Edges</small><span class="n">21,904</span><em>93% resolved ≥ 0.8</em></div>
+<div><small>Tests</small><span class="n">187</span><em class="a">14 symbols untested</em></div>
+<div><small>Tokens saved</small><span class="n">184k</span><em>est. this session · 61%</em></div>
+</section>
+<div class="cols"><section>
+<h2>Change feed <span class="mono">epoch 2476 → 2481</span></h2>
+<div class="row new"><time>14:02:11</time><span class="e">e2481</span><span class="g w">~</span><div><span class="p">src/graph/<b>resolve.ts</b> <span class="h">@r7k2</span></span><span class="d">resolveCall signature changed · <b>3 callers stale</b> · 2 tests affected</span></div></div>
+<div class="row"><time>14:01:48</time><span class="e">e2480</span><span class="g">+</span><div><span class="p">src/mcp/<b>ledger.ts</b> <span class="h">@l2m9</span></span><span class="d">new file · 6 symbols · 0 unresolved imports</span></div></div>
+<div class="row"><time>14:01:20</time><span class="e">e2479</span><span class="g">~</span><div><span class="p">src/render/<b>ladder.ts</b> <span class="h">@q4d1</span></span><span class="d">body of renderL2 edited · signature unchanged</span></div></div>
+<div class="row"><time>13:59:02</time><span class="e">e2478</span><span class="g w">−</span><div><span class="p">src/index/<b>legacy-walk.ts</b> <span class="h">@w8h3</span></span><span class="d">export walkTree removed · <b>still used by 1 file</b></span></div></div>
+<div class="row"><time>13:57:40</time><span class="e">e2477</span><span class="g">~</span><div><span class="p">test/<b>pack.test.ts</b> <span class="h">@t5n0</span></span><span class="d">2 tests added · covers packBudget</span></div></div>
+<div class="row"><time>13:52:13</time><span class="e">e2476</span><span class="g">+</span><div><span class="p">src/ui/<b>overview.tsx</b> <span class="h">@u1c6</span></span><span class="d">new file · 4 symbols · imports resolved</span></div></div>
+<div class="row x"><time>13:49:55</time><span class="e">e2475</span><span class="g">~</span><div><span class="p">src/git/<b>cochange.ts</b> <span class="h">@g9b2</span></span><span class="d">pair weights recomputed · 38 files</span></div></div>
+<div class="row x"><time>13:44:31</time><span class="e">e2474</span><span class="g">~</span><div><span class="p">docs/<b>spec.md</b></span><span class="d">§7 ranking · note @n3 anchor now stale</span></div></div>
+<div class="leg mono"><span>+ added</span><span>~ modified</span><span>− removed</span><span style="color:var(--ac)">orange = needs attention</span></div>
+</section>
+<div>
+<div class="card"><h2>Edits per minute <span class="mono">last 30 min</span></h2>
+<svg class="sp" viewBox="0 0 300 46" preserveAspectRatio="none"><path d="M0 44H300" stroke="currentColor" opacity=".2" fill="none"/><path d="M0 38L20 34 40 40 60 30 80 36 100 22 120 28 140 33 160 18 180 26 200 30 220 14 240 24 260 20 280 8 300 12" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/><circle cx="280" cy="8" r="3" fill="#b5400a"/></svg></div>
+<div class="card"><h2>Hotspots <span class="mono">churn × fan-in</span></h2>
+<div class="hb"><span class="p mono">src/graph/resolve.ts</span><i class="a" style="width:100%"></i><b>94</b></div>
+<div class="hb"><span class="p mono">src/index/indexer.ts</span><i style="width:78%"></i><b>73</b></div>
+<div class="hb"><span class="p mono">src/render/ladder.ts</span><i style="width:61%"></i><b>57</b></div>
+<div class="hb"><span class="p mono">src/pack/pagerank.ts</span><i style="width:44%"></i><b>41</b></div>
+<div class="hb"><span class="p mono">src/mcp/server.ts</span><i style="width:32%"></i><b>30</b></div></div>
+<div class="card"><h2>Guard · check <span class="mono">since e2470</span></h2>
+<div class="kv"><span>Stale callers</span><b class="a">3</b></div>
+<div class="kv"><span>Removed exports still used</span><b class="a">1</b></div>
+<div class="kv"><span>Import cycles</span><b>0</b></div>
+<div class="kv"><span>Dead exports</span><b>9</b></div></div>
+</div></div>
+</main></div></div>
+
+<div class="lab">02 · Desktop 1440 · dark</div>
+<div class="fr D"><div class="app">
+<aside><div class="lg"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="20" rx="9" ry="3" fill="currentColor"/><ellipse cx="12" cy="14" rx="6.5" ry="2.7" fill="currentColor"/><ellipse cx="12" cy="9" rx="4.2" ry="2.3" fill="currentColor"/><ellipse cx="12" cy="4.6" rx="2.3" ry="1.9" fill="#ff9d5c"/></svg><span>cairn</span></div>
+<nav><a class="on">Overview<kbd>g o</kbd></a><a>Search<kbd>/</kbd></a><a>Symbol<kbd>g s</kbd></a><a>Files<kbd>g f</kbd></a><a>Modules<kbd>g m</kbd></a><a>Hotspots<kbd>g h</kbd></a><a>Context<kbd>g c</kbd></a></nav>
+<div class="ft"><b>watcher</b> idle · 2 ms<br><b>db</b> .cairn/graph.db 41 MB<br>cairn 0.1.0 · bun 1.4</div></aside>
+<main>
+<header><h1>Overview</h1><span class="repo mono">cairn · <b>main</b> · epoch <b>2481</b></span><span class="find mono">Search symbols… <kbd>/</kbd></span><span class="live" style="margin-left:0"><i></i>live</span></header>
+<section class="st">
+<div><small>Files</small><span class="n">412</span><div class="lang"><s style="flex:71;background:var(--ink)"></s><s class="hat" style="flex:18"></s><s style="flex:11;background:var(--ac)"></s></div><em>TS 71 · PY 18 · GO 11 %</em></div>
+<div><small>Symbols</small><span class="n">6,318</span><em>1,204 exported</em></div>
+<div><small>Edges</small><span class="n">21,904</span><em>93% resolved ≥ 0.8</em></div>
+<div><small>Tests</small><span class="n">187</span><em class="a">14 symbols untested</em></div>
+<div><small>Tokens saved</small><span class="n">184k</span><em>est. this session · 61%</em></div>
+</section>
+<div class="cols"><section>
+<h2>Change feed <span class="mono">epoch 2476 → 2481</span></h2>
+<div class="row new"><time>14:02:11</time><span class="e">e2481</span><span class="g w">~</span><div><span class="p">src/graph/<b>resolve.ts</b> <span class="h">@r7k2</span></span><span class="d">resolveCall signature changed · <b>3 callers stale</b> · 2 tests affected</span></div></div>
+<div class="row"><time>14:01:48</time><span class="e">e2480</span><span class="g">+</span><div><span class="p">src/mcp/<b>ledger.ts</b> <span class="h">@l2m9</span></span><span class="d">new file · 6 symbols · 0 unresolved imports</span></div></div>
+<div class="row"><time>14:01:20</time><span class="e">e2479</span><span class="g">~</span><div><span class="p">src/render/<b>ladder.ts</b> <span class="h">@q4d1</span></span><span class="d">body of renderL2 edited · signature unchanged</span></div></div>
+<div class="row"><time>13:59:02</time><span class="e">e2478</span><span class="g w">−</span><div><span class="p">src/index/<b>legacy-walk.ts</b> <span class="h">@w8h3</span></span><span class="d">export walkTree removed · <b>still used by 1 file</b></span></div></div>
+<div class="row"><time>13:57:40</time><span class="e">e2477</span><span class="g">~</span><div><span class="p">test/<b>pack.test.ts</b> <span class="h">@t5n0</span></span><span class="d">2 tests added · covers packBudget</span></div></div>
+<div class="row"><time>13:52:13</time><span class="e">e2476</span><span class="g">+</span><div><span class="p">src/ui/<b>overview.tsx</b> <span class="h">@u1c6</span></span><span class="d">new file · 4 symbols · imports resolved</span></div></div>
+<div class="row x"><time>13:49:55</time><span class="e">e2475</span><span class="g">~</span><div><span class="p">src/git/<b>cochange.ts</b> <span class="h">@g9b2</span></span><span class="d">pair weights recomputed · 38 files</span></div></div>
+<div class="row x"><time>13:44:31</time><span class="e">e2474</span><span class="g">~</span><div><span class="p">docs/<b>spec.md</b></span><span class="d">§7 ranking · note @n3 anchor now stale</span></div></div>
+<div class="leg mono"><span>+ added</span><span>~ modified</span><span>− removed</span><span style="color:var(--ac)">orange = needs attention</span></div>
+</section>
+<div>
+<div class="card"><h2>Edits per minute <span class="mono">last 30 min</span></h2>
+<svg class="sp" viewBox="0 0 300 46" preserveAspectRatio="none"><path d="M0 44H300" stroke="currentColor" opacity=".2" fill="none"/><path d="M0 38L20 34 40 40 60 30 80 36 100 22 120 28 140 33 160 18 180 26 200 30 220 14 240 24 260 20 280 8 300 12" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/><circle cx="280" cy="8" r="3" fill="#ff9d5c"/></svg></div>
+<div class="card"><h2>Hotspots <span class="mono">churn × fan-in</span></h2>
+<div class="hb"><span class="p mono">src/graph/resolve.ts</span><i class="a" style="width:100%"></i><b>94</b></div>
+<div class="hb"><span class="p mono">src/index/indexer.ts</span><i style="width:78%"></i><b>73</b></div>
+<div class="hb"><span class="p mono">src/render/ladder.ts</span><i style="width:61%"></i><b>57</b></div>
+<div class="hb"><span class="p mono">src/pack/pagerank.ts</span><i style="width:44%"></i><b>41</b></div>
+<div class="hb"><span class="p mono">src/mcp/server.ts</span><i style="width:32%"></i><b>30</b></div></div>
+<div class="card"><h2>Guard · check <span class="mono">since e2470</span></h2>
+<div class="kv"><span>Stale callers</span><b class="a">3</b></div>
+<div class="kv"><span>Removed exports still used</span><b class="a">1</b></div>
+<div class="kv"><span>Import cycles</span><b>0</b></div>
+<div class="kv"><span>Dead exports</span><b>9</b></div></div>
+</div></div>
+</main></div></div>
+
+<div class="lab">03 · Mobile 390 · light and dark</div>
+<div class="pair">
+<div class="fr L"><div class="app">
+<aside><div class="lg"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="20" rx="9" ry="3" fill="currentColor"/><ellipse cx="12" cy="14" rx="6.5" ry="2.7" fill="currentColor"/><ellipse cx="12" cy="9" rx="4.2" ry="2.3" fill="currentColor"/><ellipse cx="12" cy="4.6" rx="2.3" ry="1.9" fill="#b5400a"/></svg><span>cairn</span></div>
+<nav><a class="on">Overview</a><a>Search</a><a>Symbol</a><a>Files</a><a>Modules</a><a>Hot</a><a>Ctx</a></nav></aside>
+<main><header><h1>Overview</h1><span class="repo mono">main · <b>e2481</b></span><span class="live"><i></i>live</span></header>
+<section class="st">
+<div><small>Files</small><span class="n">412</span><em>TS 71 · PY 18 · GO 11 %</em></div>
+<div><small>Symbols</small><span class="n">6,318</span><em>1,204 exported</em></div>
+<div><small>Edges</small><span class="n">21,904</span><em>93% ≥ 0.8</em></div>
+<div><small>Tests</small><span class="n">187</span><em class="a">14 untested</em></div>
+<div><small>Tokens saved</small><span class="n">184k</span><em>est. this session · 61%</em></div>
+</section>
+<div class="cols"><section>
+<h2>Change feed <span class="mono">e2481</span></h2>
+<div class="row new"><time>14:02:11</time><span class="e">e2481</span><span class="g w">~</span><div><span class="p">src/graph/<b>resolve.ts</b> <span class="h">@r7k2</span></span><span class="d">signature changed · <b>3 callers stale</b></span></div></div>
+<div class="row"><time>14:01:48</time><span class="e">e2480</span><span class="g">+</span><div><span class="p">src/mcp/<b>ledger.ts</b> <span class="h">@l2m9</span></span><span class="d">new file · 6 symbols</span></div></div>
+<div class="row"><time>14:01:20</time><span class="e">e2479</span><span class="g">~</span><div><span class="p">src/render/<b>ladder.ts</b></span><span class="d">renderL2 body edited</span></div></div>
+<div class="row"><time>13:59:02</time><span class="e">e2478</span><span class="g w">−</span><div><span class="p">src/index/<b>legacy-walk.ts</b></span><span class="d">walkTree removed · <b>still used</b></span></div></div>
+</section></div></main></div></div>
+
+<div class="fr D"><div class="app">
+<aside><div class="lg"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="20" rx="9" ry="3" fill="currentColor"/><ellipse cx="12" cy="14" rx="6.5" ry="2.7" fill="currentColor"/><ellipse cx="12" cy="9" rx="4.2" ry="2.3" fill="currentColor"/><ellipse cx="12" cy="4.6" rx="2.3" ry="1.9" fill="#ff9d5c"/></svg><span>cairn</span></div>
+<nav><a class="on">Overview</a><a>Search</a><a>Symbol</a><a>Files</a><a>Modules</a><a>Hot</a><a>Ctx</a></nav></aside>
+<main><header><h1>Overview</h1><span class="repo mono">main · <b>e2481</b></span><span class="live"><i></i>live</span></header>
+<section class="st">
+<div><small>Files</small><span class="n">412</span><em>TS 71 · PY 18 · GO 11 %</em></div>
+<div><small>Symbols</small><span class="n">6,318</span><em>1,204 exported</em></div>
+<div><small>Edges</small><span class="n">21,904</span><em>93% ≥ 0.8</em></div>
+<div><small>Tests</small><span class="n">187</span><em class="a">14 untested</em></div>
+<div><small>Tokens saved</small><span class="n">184k</span><em>est. this session · 61%</em></div>
+</section>
+<div class="cols"><section>
+<h2>Change feed <span class="mono">e2481</span></h2>
+<div class="row new"><time>14:02:11</time><span class="e">e2481</span><span class="g w">~</span><div><span class="p">src/graph/<b>resolve.ts</b> <span class="h">@r7k2</span></span><span class="d">signature changed · <b>3 callers stale</b></span></div></div>
+<div class="row"><time>14:01:48</time><span class="e">e2480</span><span class="g">+</span><div><span class="p">src/mcp/<b>ledger.ts</b> <span class="h">@l2m9</span></span><span class="d">new file · 6 symbols</span></div></div>
+<div class="row"><time>14:01:20</time><span class="e">e2479</span><span class="g">~</span><div><span class="p">src/render/<b>ladder.ts</b></span><span class="d">renderL2 body edited</span></div></div>
+<div class="row"><time>13:59:02</time><span class="e">e2478</span><span class="g w">−</span><div><span class="p">src/index/<b>legacy-walk.ts</b></span><span class="d">walkTree removed · <b>still used</b></span></div></div>
+</section></div></main></div></div>
+</div>
+</body></html>

@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>cairn · symbol page · dense</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#050607;color:#9aa4b0;font:12px/1.4 ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;padding:20px 0 40px}
+.cap{width:1400px;margin:22px auto 6px;color:#7d8896;font-size:11px;letter-spacing:.06em;text-transform:uppercase}
+.cap b{color:#e5b567;font-weight:600}
+.dk{--bg:#0b0d10;--p:#10141a;--h:#141a22;--l:#1f2731;--t:#c9d1d9;--d:#7d8896;--a:#4fd1a5;--w:#e5b567;--r:#f26d6d;--b:#6aa9ff;--s:#12261f;--k:#c792ea;--g:#7f8c99}
+.lt{--bg:#f6f5f1;--p:#fff;--h:#efede6;--l:#dcd9cf;--t:#1d2127;--d:#6b7480;--a:#0d7a5f;--w:#9a6a00;--r:#c0392b;--b:#1f5fbf;--s:#dff1ea;--k:#7c3aa8;--g:#8a929c}
+.f{width:1400px;margin:0 auto;border:1px solid var(--l);background:var(--bg);color:var(--t);font-size:11px;line-height:1.35}
+.f.m{width:390px}
+a{color:inherit;text-decoration:none}
+.tb{display:flex;align-items:center;gap:14px;height:28px;padding:0 10px;border-bottom:1px solid var(--l);background:var(--p);color:var(--d)}
+.tb .lg{display:flex;gap:6px;align-items:center;color:var(--t);font-weight:700}
+.tb .on{color:var(--t);box-shadow:inset 0 -2px var(--a);line-height:26px}
+.tb .sp{flex:1}
+.kbd{border:1px solid var(--l);border-radius:3px;padding:0 4px;color:var(--d);font-size:10px;background:var(--bg)}
+.live{color:var(--a)}.live:before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--a);margin-right:5px;box-shadow:0 0 0 3px var(--s)}
+.hd{padding:8px 10px 6px;border-bottom:1px solid var(--l)}
+.cr{color:var(--d)}.cr b{color:var(--t);font-weight:400}
+.ti{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin:2px 0}
+h1{font-size:19px;font-weight:700;letter-spacing:-.01em}
+.hn{color:var(--a);background:var(--s);border:1px solid var(--a);border-radius:3px;padding:0 5px;font-weight:700}
+.tg{border:1px solid var(--l);border-radius:3px;padding:0 5px;color:var(--d)}
+.tg.w{color:var(--w);border-color:var(--w)}.tg.a{color:var(--a);border-color:var(--a)}
+.sig{color:var(--d);margin:2px 0 6px}
+.st{display:flex;flex-wrap:wrap;border:1px solid var(--l);background:var(--p)}
+.st div{padding:3px 10px;border-right:1px solid var(--l);min-width:0}
+.st div:last-child{border:0}
+.st small{display:block;color:var(--d);font-size:9.5px;text-transform:uppercase;letter-spacing:.06em}
+.st b{font-size:13px;font-variant-numeric:tabular-nums}
+.st .u{color:var(--d);font-weight:400;font-size:10px}
+.lad{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--l)}
+.lad>div{padding:5px 10px 6px;border-right:1px solid var(--l);background:var(--p)}
+.lad>div:last-child{border:0}
+.lad .on{background:var(--s);box-shadow:inset 0 2px var(--a)}
+.lad .n{display:flex;justify-content:space-between;align-items:baseline}
+.lad .n b{font-size:13px}.lad .n i{font-style:normal;color:var(--d)}
+.lad .on .n b{color:var(--a)}
+.lad p{color:var(--d);font-size:10px;margin:1px 0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar{height:4px;background:var(--l)}.bar i{display:block;height:4px;background:var(--g)}
+.on .bar i{background:var(--a)}
+.tk{font-variant-numeric:tabular-nums;text-align:right}
+.led{display:flex;gap:14px;padding:3px 10px;border-bottom:1px solid var(--l);background:var(--h);color:var(--d);flex-wrap:wrap}
+.led b{color:var(--a);font-weight:600}
+.g{display:grid;grid-template-columns:1.12fr 1fr .9fr}
+.g2{display:grid;grid-template-columns:1.12fr 1fr .9fr;border-top:1px solid var(--l)}
+.c{border-right:1px solid var(--l);min-width:0}.c:last-child{border:0}
+.ph{display:flex;justify-content:space-between;padding:3px 10px;background:var(--h);border-bottom:1px solid var(--l);color:var(--d);text-transform:uppercase;font-size:10px;letter-spacing:.07em}
+.ph b{color:var(--t);font-weight:600}
+table{width:100%;border-collapse:collapse}
+td,th{padding:1.5px 6px;white-space:nowrap;font-weight:400;text-align:left}
+td:first-child,th:first-child{padding-left:10px}td:last-child,th:last-child{padding-right:10px}
+th{color:var(--d);font-size:9.5px;text-transform:uppercase;letter-spacing:.05em;border-bottom:1px solid var(--l)}
+tr:nth-child(even) td{background:color-mix(in srgb,var(--h) 45%,transparent)}
+td.r,th.r{text-align:right;font-variant-numeric:tabular-nums}
+.h{color:var(--a)}.d{color:var(--d)}.w{color:var(--w)}.rd{color:var(--r)}.bl{color:var(--b)}
+.e{overflow:hidden;text-overflow:ellipsis;max-width:190px}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--a);margin-right:4px}
+.dot.w{background:var(--w)}.dot.r{background:var(--r)}.dot.n{background:transparent;border:1px solid var(--d)}
+pre{font:inherit;padding:4px 0;overflow:hidden}
+pre span.ln{display:inline-block;width:32px;text-align:right;padding-right:10px;color:var(--g);user-select:none}
+pre .k{color:var(--k)}pre .s{color:var(--w)}pre .c{color:var(--d);font-style:italic}pre .f{color:var(--b)}pre .t{color:var(--a)}
+pre .el{display:block;background:var(--h);color:var(--d);padding:2px 0 2px 42px;margin:2px 0;border-left:2px solid var(--w)}
+pre .el b{color:var(--a);font-weight:400}
+.nt{padding:5px 10px;border-bottom:1px solid var(--l)}
+.nt .m1{display:flex;gap:8px;color:var(--d);flex-wrap:wrap}
+.nt p{margin-top:2px;color:var(--t)}
+.chip{padding:0 5px;border-radius:3px;font-size:10px;border:1px solid}
+.chip.ok{color:var(--a);border-color:var(--a)}.chip.st2{color:var(--w);border-color:var(--w)}.chip.or{color:var(--r);border-color:var(--r)}
+.bg{display:inline-block;height:6px;background:var(--b);vertical-align:middle;opacity:.8}
+.ft{display:flex;gap:16px;padding:3px 10px;border-top:1px solid var(--l);background:var(--p);color:var(--d);flex-wrap:wrap}
+.ft .kbd{margin-right:3px}
+.two{display:flex;gap:40px;width:820px;margin:0 auto;align-items:flex-start}
+.m .lad{grid-template-columns:1fr 1fr}
+.m .lad>div:nth-child(2){border-right:0}.m .lad>div:nth-child(-n+2){border-bottom:1px solid var(--l)}
+.m .st div{flex:1 1 33%;border-bottom:1px solid var(--l)}
+.m .e{max-width:150px}
+.m .tb{gap:10px;overflow:hidden}
+.m h1{font-size:17px}
+.m .sig{white-space:normal;word-break:break-all}
+.rail{width:100%}
+</style></head><body>
+
+<div class="cap"><b>01</b> · desktop 1440 · dark · symbol page · ladder at L2</div>
+<div class="f dk">
+<div class="tb"><span class="lg"><svg width="16" height="14" viewBox="0 0 16 14"><ellipse cx="8" cy="12" rx="7" ry="2" fill="#4fd1a5"/><ellipse cx="8" cy="7.5" rx="5" ry="2" fill="#e5b567"/><ellipse cx="8" cy="3.5" rx="3" ry="1.7" fill="#6aa9ff"/></svg>cairn</span><a>overview</a><a>search</a><a class="on">symbols</a><a>files</a><a>matrix</a><a>hotspots</a><a>playground</a><span class="sp"></span><span class="live">live · epoch 412 · 3 files changed 14s ago</span><span class="kbd">⌘K</span></div>
+<div class="hd">
+<div class="cr">cairn-self / <a>src</a> / <a>pack</a> / <b>packer.ts</b> : 88–164 · typescript · indexed epoch 412</div>
+<div class="ti"><h1>packContext</h1><span class="hn">@pk3f</span><span class="tg a">function</span><span class="tg">exported</span><span class="tg">sync</span><span class="tg w">hotspot #3</span><span class="tg">git 7c1e2a9 · tim · 2d ago</span></div>
+<div class="sig">(db: Graph, opts: PackOpts) =&gt; Packed</div>
+<div class="st">
+<div><small>callers</small><b>14</b> <span class="u">/ 3 low-conf</span></div><div><small>callees</small><b>8</b></div><div><small>tests</small><b>5<span class="u">/6 pass</span></b></div><div><small>churn 90d</small><b>11 <span class="u">commits</span></b></div><div><small>co-change</small><b>3 <span class="u">files ≥40%</span></b></div><div><small>PageRank</small><b>0.0412</b> <span class="u">rank 4/812</span></div><div><small>blast radius</small><b>23 <span class="u">syms · 9 files</span></b></div><div><small>guard</small><b class="w">1 warn</b></div><div><small>lines</small><b>77</b></div>
+</div></div>
+<div class="lad">
+<div><div class="n"><b>L0 · name</b><i class="tk">14 tok</i></div><p>@pk3f packContext fn src/pack/packer.ts</p><div class="bar"><i style="width:2%"></i></div></div>
+<div><div class="n"><b>L1 · signature</b><i class="tk">38 tok</i></div><p>+ params, return type, export flag</p><div class="bar"><i style="width:4%"></i></div></div>
+<div class="on"><div class="n"><b>L2 · shape ▸</b><i class="tk">212 tok</i></div><p>+ doc, elided body, call summary</p><div class="bar"><i style="width:18%"></i></div></div>
+<div><div class="n"><b>L3 · body</b><i class="tk">1,184 tok</i></div><p>full source · file is 2,860 tok</p><div class="bar"><i style="width:100%"></i></div></div>
+</div>
+<div class="led"><span>ledger <b>sess 8f2a</b></span><span>L1 sent @ epoch 409 · <b>unchanged</b> → 0 tok if re-requested</span><span>L3 never sent</span><span>session total 14,206 tok · saved vs. file reads ≈ 61,300 tok (est.)</span><span style="margin-left:auto">token counts are estimates (bytes/3.6)</span></div>
+
+<div class="g">
+<div class="c"><div class="ph"><b>source · L2</b><span>src/pack/packer.ts</span></div>
+<pre><span class="ln">86</span>
+<span class="ln">87</span><span class="c">/** Pack the highest value-per-token symbols into `opts.budget`.</span>
+<span class="ln">88</span><span class="c"> *  Deterministic: same graph + seed ⇒ same bytes. Never re-sends</span>
+<span class="ln">89</span><span class="c"> *  bodies the session ledger already holds unchanged. */</span>
+<span class="ln">90</span><span class="k">export function</span> <span class="f">packContext</span>(
+<span class="ln">91</span>  db: <span class="t">Graph</span>,
+<span class="ln">92</span>  opts: <span class="t">PackOpts</span>,
+<span class="ln">93</span>): <span class="t">Packed</span> {
+<span class="el">⋮ 61 lines elided (94–159)
+  calls   <b>@pr7a</b> personalizedPageRank · <b>@gu2c</b> greedyUpgrade
+          <b>@rn5e</b> renderAt · <b>@lg1d</b> Ledger.has · <b>@tk0b</b> estimateTokens
+  reads   opts.budget opts.seed opts.ledger · throws none · async no</span><span class="ln">160</span>  <span class="k">return</span> { items, used, budget, dropped };
+<span class="ln">161</span>}
+</pre>
+<div class="ph"><b>check · guard</b><span>src/pack/packer.ts @ epoch 412</span></div>
+<table><tr><td class="w">▲ warn</td><td>untested branch: <span class="h">opts.seed = undefined</span> path L121–128</td><td class="tk d">0 tests</td></tr>
+<tr><td class="h">● ok</td><td>signature unchanged since 3e9d0b1 · 14 callers in sync</td><td class="tk d">0.4ms</td></tr>
+<tr><td class="h">● ok</td><td>no cycles · arch rule <span class="d">pack ⇢ !ui</span> holds</td><td class="tk d">0.9ms</td></tr></table>
+</div>
+
+<div class="c"><div class="ph"><b>callers · 14</b><span>sort: confidence ↓ · 6 of 14</span></div>
+<table><tr><th>handle</th><th>symbol</th><th>location</th><th>kind</th><th class="r">conf</th></tr>
+<tr><td class="h">@cx1a</td><td>contextCmd</td><td class="d e">cli/context.ts:41</td><td class="d">call</td><td class="r">1.00</td></tr>
+<tr><td class="h">@mp4e</td><td>handleContext</td><td class="d e">mcp/tools/context.ts:57</td><td class="d">call</td><td class="r">1.00</td></tr>
+<tr><td class="h">@ui9b</td><td>playgroundApi</td><td class="d e">ui/api/playground.ts:22</td><td class="d">call</td><td class="r">1.00</td></tr>
+<tr><td class="h">@hk2d</td><td>sessionStart</td><td class="d e">hooks/session-start.ts:33</td><td class="d">call</td><td class="r">0.85</td></tr>
+<tr><td class="h">@rm8c</td><td>buildRepoMap</td><td class="d e">map/repo-map.ts:64</td><td class="d">call</td><td class="r">0.85</td></tr>
+<tr><td class="h">@bn3f</td><td>benchContext</td><td class="d e">bench/context.ts:19</td><td class="d">call</td><td class="r">0.85</td></tr>
+<tr><td class="h">@ex7d</td><td>registry[tool]</td><td class="d e">mcp/registry.ts:12</td><td class="w">dyn</td><td class="r w">0.60</td></tr>
+<tr><td class="h">@ex2a</td><td>runScenario</td><td class="d e">bench/run.ts:88</td><td class="w">name</td><td class="r w">0.60</td></tr>
+<tr><td class="d" colspan="5">+ 6 more · 5 tests, 1 doc mention · <span class="bl">expand ⏎</span></td></tr></table>
+<div class="ph"><b>callees · 8</b><span>direct only</span></div>
+<table><tr><th>handle</th><th>symbol</th><th>location</th><th class="r">L2 tok</th><th class="r">conf</th></tr>
+<tr><td class="h">@pr7a</td><td>personalizedPageRank</td><td class="d e">rank/ppr.ts:18</td><td class="r">188</td><td class="r">1.00</td></tr>
+<tr><td class="h">@gu2c</td><td>greedyUpgrade</td><td class="d e">pack/packer.ts:166</td><td class="r">141</td><td class="r">1.00</td></tr>
+<tr><td class="h">@rn5e</td><td>renderAt</td><td class="d e">render/ladder.ts:40</td><td class="r">96</td><td class="r">1.00</td></tr>
+<tr><td class="h">@lg1d</td><td>Ledger.has</td><td class="d e">ledger/ledger.ts:52</td><td class="r">44</td><td class="r">0.85</td></tr>
+<tr><td class="h">@tk0b</td><td>estimateTokens</td><td class="d e">util/tokens.ts:6</td><td class="r">21</td><td class="r">1.00</td></tr>
+<tr><td class="h">@sq6f</td><td>seedsFromQuery</td><td class="d e">pack/seeds.ts:11</td><td class="r">73</td><td class="r">0.85</td></tr>
+<tr><td class="d" colspan="5">+ 2 more (stdlib, Map.get) · unresolved 0</td></tr></table>
+</div>
+
+<div class="c"><div class="ph"><b>tests · 6</b><span>last run epoch 409</span></div>
+<table><tr><th>st</th><th>case</th><th>via</th><th class="r">ms</th></tr>
+<tr><td><span class="dot"></span></td><td class="e">respects budget</td><td class="d">direct</td><td class="r">4</td></tr>
+<tr><td><span class="dot"></span></td><td class="e">deterministic across runs</td><td class="d">direct</td><td class="r">11</td></tr>
+<tr><td><span class="dot"></span></td><td class="e">skips ledger-held bodies</td><td class="d">direct</td><td class="r">7</td></tr>
+<tr><td><span class="dot"></span></td><td class="e">drops lowest value/token</td><td class="d">direct</td><td class="r">6</td></tr>
+<tr><td><span class="dot r"></span></td><td class="e rd">handles empty graph</td><td class="d">direct</td><td class="r">2</td></tr>
+<tr><td><span class="dot n"></span></td><td class="e">cairn context --budget 2000</td><td class="d">e2e</td><td class="r">212</td></tr></table>
+<div class="d" style="padding:2px 10px 4px">test/pack/packer.test.ts · test/e2e/context.e2e.ts</div>
+<div class="ph"><b>notes · 3</b><span>anchored · staleness</span></div>
+<div class="nt"><div class="m1"><span class="chip ok">fresh</span><span>tim · 3d</span><span>⚓ body#a91f</span></div><p>Greedy upgrade must stay stable-sorted by (value/token ↓, handle ↑) or bench --check flakes.</p></div>
+<div class="nt"><div class="m1"><span class="chip st2">stale</span><span>claude-code · 2d</span><span>⚓ signature</span></div><p>opts.seed optional; repo map passes undefined. <span class="w">Signature changed in 7c1e2a9 (2 commits ago) — re-verify.</span></p></div>
+<div class="nt"><div class="m1"><span class="chip or">moved</span><span>tim · 11d</span><span>⚓ L121→L131 · 0.91</span></div><p>Fallback to uniform seeds is intentional; do not throw.</p></div>
+</div>
+</div>
+
+<div class="g2">
+<div class="c"><div class="ph"><b>co-change</b><span>git · 90d</span></div>
+<table><tr><td class="d e" style="max-width:none">src/pack/ledger-filter.ts</td><td><span class="bg" style="width:72px"></span></td><td class="r">72%</td></tr>
+<tr><td class="d">test/pack/packer.test.ts</td><td><span class="bg" style="width:64px"></span></td><td class="r">64%</td></tr>
+<tr><td class="d">src/rank/ppr.ts</td><td><span class="bg" style="width:41px"></span></td><td class="r">41%</td></tr></table></div>
+<div class="c"><div class="ph"><b>history</b><span>last 4</span></div>
+<table><tr><td class="bl">7c1e2a9</td><td>make seed optional</td><td class="d r">tim · 2d</td></tr>
+<tr><td class="bl">3e9d0b1</td><td>stable tie-break in upgrade</td><td class="d r">tim · 6d</td></tr>
+<tr><td class="bl">b40c77e</td><td>ledger-aware packing</td><td class="d r">agent · 9d</td></tr></table></div>
+<div class="c"><div class="ph"><b>same file</b><span>outline ⇥</span></div>
+<table><tr><td class="h">@po1a</td><td>PackOpts</td><td class="d r">type</td></tr><tr><td class="h">@gu2c</td><td>greedyUpgrade</td><td class="d r">fn · private</td></tr><tr><td class="h">@vt9e</td><td>valuePerToken</td><td class="d r">fn · private</td></tr></table></div>
+</div>
+<div class="ft"><span><span class="kbd">0</span><span class="kbd">1</span><span class="kbd">2</span><span class="kbd">3</span>fidelity</span><span><span class="kbd">j</span><span class="kbd">k</span>move</span><span><span class="kbd">⏎</span>open</span><span><span class="kbd">c</span>copy L2</span><span><span class="kbd">n</span>add note</span><span><span class="kbd">o</span>file outline</span><span><span class="kbd">g</span><span class="kbd">i</span>impact</span><span style="margin-left:auto">GET /api/symbol/pk3f?level=2 · 3.1ms</span></div>
+</div>
+
+<div class="cap"><b>02</b> · desktop 1440 · light · file outline variant · same ladder, applied to a whole file</div>
+<div class="f lt">
+<div class="tb"><span class="lg"><svg width="16" height="14" viewBox="0 0 16 14"><ellipse cx="8" cy="12" rx="7" ry="2" fill="#0d7a5f"/><ellipse cx="8" cy="7.5" rx="5" ry="2" fill="#c98a12"/><ellipse cx="8" cy="3.5" rx="3" ry="1.7" fill="#1f5fbf"/></svg>cairn</span><a>overview</a><a>search</a><a>symbols</a><a class="on">files</a><a>matrix</a><a>hotspots</a><a>playground</a><span class="sp"></span><span class="live">live · epoch 412</span><span class="kbd">⌘K</span></div>
+<div class="hd">
+<div class="cr">cairn-self / src / pack / <b>packer.ts</b></div>
+<div class="ti"><h1>packer.ts</h1><span class="tg a">file outline</span><span class="tg">typescript</span><span class="tg">214 lines</span><span class="tg">8 symbols · 3 exported</span><span class="tg w">1 dead export</span><span class="tg">sha 91c3e0f</span></div>
+<div class="st"><div><small>imports</small><b>5</b></div><div><small>imported by</small><b>9</b></div><div><small>tests</small><b>2 <span class="u">files</span></b></div><div><small>churn 90d</small><b>14 <span class="u">commits</span></b></div><div><small>authors</small><b>2</b></div><div><small>cycles</small><b>0</b></div><div><small>hotspot</small><b>#3 <span class="u">/ 156 files</span></b></div></div></div>
+<div class="lad">
+<div><div class="n"><b>L0 · names</b><i class="tk">46 tok</i></div><p>8 handles + names</p><div class="bar"><i style="width:2%"></i></div></div>
+<div class="on"><div class="n"><b>L1 · signatures ▸</b><i class="tk">214 tok</i></div><p>outline: kind, signature, lines</p><div class="bar"><i style="width:8%"></i></div></div>
+<div><div class="n"><b>L2 · shapes</b><i class="tk">640 tok</i></div><p>+ docs, call summaries</p><div class="bar"><i style="width:22%"></i></div></div>
+<div><div class="n"><b>L3 · source</b><i class="tk">2,860 tok</i></div><p>full file</p><div class="bar"><i style="width:100%"></i></div></div>
+</div>
+<div class="g" style="grid-template-columns:2.2fr .9fr">
+<div class="c"><div class="ph"><b>outline · L1</b><span>sorted by position</span></div>
+<table><tr><th>handle</th><th>kind</th><th>signature</th><th class="r">lines</th><th class="r">L3 tok</th><th class="r">callers</th><th class="r">tests</th><th>churn</th></tr>
+<tr><td class="h">@it0b</td><td class="d">iface</td><td>Candidate { sym: Handle; value: number; cost: number }</td><td class="r d">72–80</td><td class="r">61</td><td class="r">2</td><td class="r">–</td><td><span class="bg" style="width:10px"></span></td></tr>
+<tr><td class="h">@po1a</td><td class="d">type</td><td>PackOpts = { budget: number; seed?: Handle[]; ledger?: Ledger }</td><td class="r d">41–58</td><td class="r">96</td><td class="r">9</td><td class="r">–</td><td><span class="bg" style="width:30px"></span></td></tr>
+<tr><td class="h">@pd2b</td><td class="d">type</td><td>Packed = { items: Item[]; used: number; dropped: number }</td><td class="r d">60–70</td><td class="r">74</td><td class="r">7</td><td class="r">–</td><td><span class="bg" style="width:18px"></span></td></tr>
+<tr><td class="h">@cn5c</td><td class="d">const</td><td>DEFAULT_BUDGET = 2000</td><td class="r d">32</td><td class="r">9</td><td class="r">3</td><td class="r">1</td><td><span class="bg" style="width:6px"></span></td></tr>
+<tr style="outline:1px solid var(--a);outline-offset:-1px"><td class="h">@pk3f ▸</td><td class="d">fn</td><td><b>packContext(db: Graph, opts: PackOpts): Packed</b></td><td class="r d">88–164</td><td class="r">1,184</td><td class="r">14</td><td class="r">6</td><td><span class="bg" style="width:88px"></span></td></tr>
+<tr><td class="h">@gu2c</td><td class="d">fn·priv</td><td>greedyUpgrade(c: Candidate[], budget: number): Plan</td><td class="r d">166–198</td><td class="r">402</td><td class="r">1</td><td class="r">3</td><td><span class="bg" style="width:70px"></span></td></tr>
+<tr><td class="h">@vt9e</td><td class="d">fn·priv</td><td>valuePerToken(c: Candidate): number</td><td class="r d">200–211</td><td class="r">88</td><td class="r">2</td><td class="r">1</td><td><span class="bg" style="width:22px"></span></td></tr>
+<tr><td class="h">@sd4a</td><td class="w">fn·exp</td><td>seedWeights(seeds: Handle[]): Map&lt;Handle, number&gt;</td><td class="r d">213–240</td><td class="r">176</td><td class="r w">0</td><td class="r">1</td><td><span class="bg" style="width:12px"></span></td></tr></table>
+<div class="led" style="border-top:1px solid var(--l);border-bottom:0"><span>Σ L1 outline = <b>214 tok</b> vs. 2,860 tok for the whole file · <b>−92.5%</b> (est.)</span><span>▲ <span class="w">@sd4a</span> exported, 0 callers — dead export</span></div>
+</div>
+<div class="c"><div class="ph"><b>imports · 5</b><span>resolved</span></div>
+<table><tr><td class="d e" style="max-width:none">../rank/ppr.ts</td><td class="r">1.00</td></tr><tr><td class="d">../render/ladder.ts</td><td class="r">1.00</td></tr><tr><td class="d">../ledger/ledger.ts</td><td class="r">1.00</td></tr><tr><td class="d">../util/tokens.ts</td><td class="r">1.00</td></tr><tr><td class="d">bun:sqlite <span class="d">(ext)</span></td><td class="r">–</td></tr></table>
+<div class="ph"><b>imported by · 9</b><span>top 4</span></div>
+<table><tr><td class="d">cli/context.ts</td><td class="r">3 refs</td></tr><tr><td class="d">mcp/tools/context.ts</td><td class="r">2 refs</td></tr><tr><td class="d">ui/api/playground.ts</td><td class="r">1 ref</td></tr><tr><td class="d">map/repo-map.ts</td><td class="r">1 ref</td></tr></table>
+<div class="ph"><b>file notes · 1</b><span>staleness</span></div>
+<div class="nt"><div class="m1"><span class="chip ok">fresh</span><span>tim · 5d</span><span>⚓ file sha</span></div><p>Keep this file free of I/O; the packer must stay pure for bench determinism.</p></div>
+</div></div>
+<div class="ft"><span><span class="kbd">0–3</span>fidelity</span><span><span class="kbd">j</span><span class="kbd">k</span>row</span><span><span class="kbd">⏎</span>open symbol</span><span><span class="kbd">s</span>symbol view</span><span style="margin-left:auto">GET /api/file?path=src/pack/packer.ts&amp;level=1</span></div>
+</div>
+
+<div class="cap"><b>03</b> · mobile 390 · dark symbol · light outline</div>
+<div class="two">
+<div class="f dk m">
+<div class="tb"><span class="lg">▲ cairn</span><a class="on">symbols</a><a>files</a><span class="sp"></span><span class="live">e412</span></div>
+<div class="hd"><div class="cr">src/pack/<b>packer.ts</b>:88–164</div>
+<div class="ti"><h1>packContext</h1><span class="hn">@pk3f</span></div>
+<div style="margin:2px 0 4px"><span class="tg a">function</span> <span class="tg">exported</span> <span class="tg w">hotspot #3</span></div>
+<div class="sig">(db: Graph, opts: PackOpts) =&gt; Packed</div>
+<div class="st"><div><small>callers</small><b>14</b></div><div><small>tests</small><b>5<span class="u">/6</span></b></div><div><small>churn</small><b>11</b></div><div><small>rank</small><b>4<span class="u">/812</span></b></div><div><small>blast</small><b>23</b></div><div><small>guard</small><b class="w">1 warn</b></div></div></div>
+<div class="lad"><div><div class="n"><b>L0</b><i>14</i></div><div class="bar"><i style="width:2%"></i></div></div><div><div class="n"><b>L1</b><i>38</i></div><div class="bar"><i style="width:4%"></i></div></div><div class="on"><div class="n"><b>L2 ▸</b><i>212</i></div><div class="bar"><i style="width:18%"></i></div></div><div><div class="n"><b>L3</b><i>1,184</i></div><div class="bar"><i style="width:100%"></i></div></div></div>
+<div class="led"><span>ledger <b>L1 held</b> · L3 unsent · est. tokens</span></div>
+<div class="ph"><b>source · L2</b><span>packer.ts</span></div>
+<pre><span class="ln">90</span><span class="k">export function</span> <span class="f">packContext</span>(
+<span class="ln">91</span>  db: <span class="t">Graph</span>,
+<span class="ln">92</span>  opts: <span class="t">PackOpts</span>,
+<span class="ln">93</span>): <span class="t">Packed</span> {
+<span class="el" style="padding-left:12px">⋮ 61 lines · calls <b>@pr7a</b> <b>@gu2c</b>
+  <b>@rn5e</b> <b>@lg1d</b> <b>@tk0b</b></span><span class="ln">161</span>}
+</pre>
+<div class="ph"><b>callers · 14</b><span>top 4</span></div>
+<table><tr><td class="h">@cx1a</td><td class="e">contextCmd</td><td class="r">1.00</td></tr><tr><td class="h">@mp4e</td><td class="e">handleContext</td><td class="r">1.00</td></tr><tr><td class="h">@hk2d</td><td class="e">sessionStart</td><td class="r">0.85</td></tr><tr><td class="h">@ex7d</td><td class="e">registry[tool]</td><td class="r w">0.60</td></tr></table>
+<div class="ph"><b>tests · 6</b><span>1 failing</span></div>
+<table><tr><td><span class="dot"></span>respects budget</td><td class="r">4ms</td></tr><tr><td><span class="dot"></span>deterministic across runs</td><td class="r">11ms</td></tr><tr><td><span class="dot r"></span><span class="rd">handles empty graph</span></td><td class="r">2ms</td></tr></table>
+<div class="ph"><b>notes · 3</b><span>1 stale</span></div>
+<div class="nt"><div class="m1"><span class="chip st2">stale</span><span>claude-code · 2d</span></div><p>opts.seed optional. <span class="w">Signature changed in 7c1e2a9 — re-verify.</span></p></div>
+<div class="nt"><div class="m1"><span class="chip ok">fresh</span><span>tim · 3d</span></div><p>Keep greedy upgrade stable-sorted.</p></div>
+<div class="ft"><span>callees 8</span><span>co-change 3</span><span>history 11</span></div>
+</div>
+
+<div class="f lt m">
+<div class="tb"><span class="lg">▲ cairn</span><a>symbols</a><a class="on">files</a><span class="sp"></span><span class="live">e412</span></div>
+<div class="hd"><div class="cr">src / pack / <b>packer.ts</b></div>
+<div class="ti"><h1>packer.ts</h1><span class="tg a">outline</span></div>
+<div style="margin:2px 0 6px"><span class="tg">214 lines</span> <span class="tg">8 symbols</span> <span class="tg w">1 dead export</span></div>
+<div class="st"><div><small>imports</small><b>5</b></div><div><small>imported by</small><b>9</b></div><div><small>churn</small><b>14</b></div></div></div>
+<div class="lad"><div><div class="n"><b>L0</b><i>46</i></div><div class="bar"><i style="width:2%"></i></div></div><div class="on"><div class="n"><b>L1 ▸</b><i>214</i></div><div class="bar"><i style="width:8%"></i></div></div><div><div class="n"><b>L2</b><i>640</i></div><div class="bar"><i style="width:22%"></i></div></div><div><div class="n"><b>L3</b><i>2,860</i></div><div class="bar"><i style="width:100%"></i></div></div></div>
+<div class="led"><span>outline −92.5% vs. file (est.)</span></div>
+<div class="ph"><b>outline · L1</b><span>tok · callers</span></div>
+<table><tr><td class="h">@po1a</td><td class="e">type PackOpts</td><td class="r">96</td><td class="r">9</td></tr>
+<tr><td class="h">@pd2b</td><td class="e">type Packed</td><td class="r">74</td><td class="r">7</td></tr>
+<tr><td class="h">@cn5c</td><td class="e">const DEFAULT_BUDGET</td><td class="r">9</td><td class="r">3</td></tr>
+<tr style="outline:1px solid var(--a);outline-offset:-1px"><td class="h">@pk3f</td><td class="e"><b>fn packContext</b></td><td class="r">1,184</td><td class="r">14</td></tr>
+<tr><td class="h">@gu2c</td><td class="e">fn greedyUpgrade</td><td class="r">402</td><td class="r">1</td></tr>
+<tr><td class="h">@vt9e</td><td class="e">fn valuePerToken</td><td class="r">88</td><td class="r">2</td></tr>
+<tr><td class="h">@sd4a</td><td class="e w">fn seedWeights ▲</td><td class="r">176</td><td class="r w">0</td></tr></table>
+<div class="ph"><b>file notes · 1</b><span>fresh</span></div>
+<div class="nt"><div class="m1"><span class="chip ok">fresh</span><span>tim · 5d</span></div><p>Keep this file free of I/O; the packer must stay pure.</p></div>
+<div class="ph"><b>imported by · 9</b><span>top 3</span></div>
+<table><tr><td class="d">cli/context.ts</td><td class="r">3 refs</td></tr><tr><td class="d">mcp/tools/context.ts</td><td class="r">2 refs</td></tr><tr><td class="d">ui/api/playground.ts</td><td class="r">1 ref</td></tr></table>
+<div class="ft"><span>imports 5</span><span>tests 2</span><span>hotspot #3</span></div>
+</div>
+</div>
+</body></html>

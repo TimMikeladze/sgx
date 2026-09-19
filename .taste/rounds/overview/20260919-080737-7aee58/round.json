@@ -1,0 +1,982 @@
+{
+  "attempt": 1,
+  "brief": "cairn: a live code knowledge graph for coding agents (Claude Code and any MCP client) and the people working beside them. One Bun package: a bun:sqlite graph of files, symbols, calls, imports, tests and git history, kept current as code changes, served through a CLI, an MCP server, Claude Code hooks and a local web UI. Audience: developers using agents on TypeScript/JavaScript, Python and Go repositories. The goals: fewer tokens per answer, fewer broken edits, faster understanding for humans.\n\nThe contract is docs/spec.md (committed). Read it before planning or working; it holds every decision (schema, handles, resolution rules and confidences, output formats, ranking, ledger, hooks, UI screens, performance targets). In short:\n1. Parsing with tree-sitter WASM from @vscode/tree-sitter-wasm (verified ABI-compatible under Bun 1.4; web-tree-sitter + tree-sitter-wasms fails), grammars embedded so the compiled binary runs alone; Bun Worker pool.\n2. Incremental indexer and resolver with confidences, stable short handles, FTS5 trigram search, git churn and co-change.\n3. Fidelity ladder renderers (L0-L3), outlines, repo map; budgeted context packer (personalized PageRank + greedy upgrade by value per token), deterministic output.\n4. impact, tests, check (edit-time guard: signature changes with stale callers, removed exports still used, cycles, architecture rules, untested changes, dead exports), hotspots.\n5. Live updates: watcher, epochs, change feed; session ledger that never re-sends unchanged bodies; anchored notes with staleness.\n6. MCP server (8 terse tools, schema-cost reporting), Claude Code hooks (session-start repo map, post-edit guard), `cairn init --claude`.\n7. Web UI via `cairn ui` (Bun HTML imports, HMR from source, embedded in the binary): overview with live feed, search, symbol page with the L0-L3 ladder, file outline, module dependency matrix, hotspots chart, context playground.\n8. `bun run bench` measures speed and bytes saved on a generated ~100k-line repo; `--check` enforces 2x the spec's targets.\n\nEvery numbered section of docs/spec.md (1-11) and the bench must be named in exactly one task's acceptance list. Done means: `bun run typecheck`, `bun test`, `bun run build`, `bun run e2e` and `bun run bench --check` pass; every UI screen loads from `bun run demo` (cairn indexing its own repository) with no console errors and follows the chosen design; README.md documents install, every command with real output samples, the MCP tools, the hooks, the UI, and the bench numbers from a real run (machine named, token counts labelled estimates), and what's not in v0.1.\n\nThis round designs one screen of the app: Design: overview dashboard with live feed. Visual direction for the cairn web UI's overview screen: app shell (nav to search, symbol, files, modules, hotspots, context), repo stats, live change feed, light and dark mode, 1440x900 and 390px layouts, following .ship/design.md and the spec's UI section.",
+  "candidates": [
+    {
+      "copy": {
+        "broken": [],
+        "reason": "",
+        "trace": "assign passes\n  route clause 2, copy-critic.rkt:36\n    else\n  answered by jev-1.13.0  request req_01a0b8b6def37a3e925a579db6a6cac1",
+        "verdict": "passes"
+      },
+      "cost_usd": 0.12042800000000001,
+      "critic": {
+        "description": "A warm off-white dashboard with a big '86% fewer tokens' hero chart, three explainer cards, language and edge-confidence panels, a hotspots table, and a live change feed on the right, shown in light desktop only.",
+        "p": 0.2,
+        "rank": 3,
+        "why": "Calm, and the monospace handles and status dots are good, but the marketing-style hero number and cards feel less dense and less DevTools-like than the references, and it doesn't show dark or mobile."
+      },
+      "html": "candidates/c1.html",
+      "id": "c1",
+      "metrics": {
+        "backgrounds": [
+          {
+            "n": 15,
+            "value": "rgb(255, 255, 255)"
+          },
+          {
+            "n": 10,
+            "value": "rgb(31, 107, 100)"
+          },
+          {
+            "n": 6,
+            "value": "rgb(46, 125, 79)"
+          },
+          {
+            "n": 4,
+            "value": "rgb(239, 237, 231)"
+          },
+          {
+            "n": 3,
+            "value": "rgb(185, 180, 168)"
+          },
+          {
+            "n": 3,
+            "value": "rgb(178, 106, 0)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(227, 240, 238)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(179, 56, 44)"
+          }
+        ],
+        "colors": [
+          {
+            "n": 80,
+            "value": "rgb(119, 115, 106)"
+          },
+          {
+            "n": 64,
+            "value": "rgb(28, 27, 25)"
+          },
+          {
+            "n": 8,
+            "value": "rgb(31, 107, 100)"
+          },
+          {
+            "n": 3,
+            "value": "rgb(46, 125, 79)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(179, 56, 44)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(178, 106, 0)"
+          }
+        ],
+        "consoleErrors": [],
+        "counts": {},
+        "density": 10.43,
+        "duplicateIcons": [],
+        "fontSizes": [
+          {
+            "n": 60,
+            "value": "12.5px"
+          },
+          {
+            "n": 20,
+            "value": "11.5px"
+          },
+          {
+            "n": 17,
+            "value": "14px"
+          },
+          {
+            "n": 14,
+            "value": "11px"
+          },
+          {
+            "n": 11,
+            "value": "13px"
+          },
+          {
+            "n": 10,
+            "value": "12px"
+          },
+          {
+            "n": 10,
+            "value": "10.5px"
+          },
+          {
+            "n": 6,
+            "value": "30px"
+          },
+          {
+            "n": 4,
+            "value": "15px"
+          },
+          {
+            "n": 3,
+            "value": "17px"
+          },
+          {
+            "n": 1,
+            "value": "84px"
+          },
+          {
+            "n": 1,
+            "value": "40px"
+          }
+        ],
+        "fonts": [
+          {
+            "n": 83,
+            "value": "ui-sans-serif"
+          },
+          {
+            "n": 74,
+            "value": "ui-monospace"
+          }
+        ],
+        "headings": [
+          {
+            "level": 2,
+            "text": "How it gets there"
+          },
+          {
+            "level": 2,
+            "text": "What's in the graph"
+          },
+          {
+            "level": 2,
+            "text": "Where the risk is"
+          }
+        ],
+        "images": 1,
+        "lowContrast": [
+          {
+            "needed": 4.5,
+            "ratio": 4.04,
+            "text": "g o"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.37,
+            "text": "Search"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.37,
+            "text": "/"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.37,
+            "text": "Symbol"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.37,
+            "text": "g s"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.37,
+            "text": "Files"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.37,
+            "text": "g f"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.37,
+            "text": "Modules"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.37,
+            "text": "g m"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.37,
+            "text": "Hotspots"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.37,
+            "text": "g h"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.37,
+            "text": "Context"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.37,
+            "text": "g c"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.37,
+            "text": "watcher running"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.37,
+            "text": "bun:sqlite · 38.4 MB"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.37,
+            "text": "~/workspace/"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.37,
+            "text": "Three numbers behind the gap"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.37,
+            "text": "2,418 files · 1 repository · fresh 0.4 s ago"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.37,
+            "text": "Top hotspots by churn × fan-in ·"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.37,
+            "text": "Mockup data for cairn indexing its own repository via . Toke"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.37,
+            "text": "bun run demo"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.04,
+            "text": "modified"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.04,
+            "text": "14:02:31"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.04,
+            "text": "3 symbols changed · 2 edges re-resolved ·"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.32,
+            "text": "41 ms"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 4.24,
+            "text": "stale"
+          }
+        ],
+        "lowContrastCount": 26,
+        "pageHeight": 1564,
+        "styles": [],
+        "text": "cairn\nOverview\ng o\nSearch\n/\nSymbol\ng s\nFiles\ng f\nModules\ng m\nHotspots\ng h\nContext\ng c\n watcher running\nbun:sqlite · 38.4 MB\n◐ Light / dark\n~/workspace/cairn\nepoch 2187\nmain @ 4be91c7\nSearch symbols, files, text…\n/\nTOKENS PER ANSWER · LAST 24 H · 412 AGENT QUESTIONS\n86%\n\nfewer tokens than reading the files: median answer 4,180 vs 30,900 tokens.est.\n\ntokens / answer\ngap = 26.7k tokens not sent\n40k\n30k\n20k\n10k\n0\n14:00\n17:00\n20:00\n23:00\nnow\nBaseline: grep + read whole files\ncairn: budgeted pack, L0–L3 ladder\ntoken counts are estimates (bytes ÷ 4)\nHow it gets there\nThree numbers behind the gap\nLEDGER\n71% unsent\n\nBodies already in this session's context are skipped. 1,904 of 2,671 symbol renders were unchanged.\n\nFIDELITY\nL1 median\n\nSignatures and callers beat full bodies. Only 9% of symbols were upgraded to L3 within budget.\n\nEDIT GUARD\n17 caught\n\nPost-edit check flagged 11 stale callers, 4 removed exports still used, 2 cycles.\n\nWhat's in the graph\n2,418 files · 1 repository · fresh 0.4 s ago\nFILES BY LANGUAGE\nTypeScript 2,201 · 91%\nPython 121 · 5%\nGo 96 · 4%\ngenerated fixtures incl.\nNODE\tCOUNT\nFiles\t2,418\nSymbols\t31,906\nCalls\t58,332\nImports\t9,140\nTests linked\t412\nCommits · co-change pairs\t1,207 · 6,881\nEDGE CONFIDENCE\nexact\n74%\nimport\n17%\nname match\n7%\nguess\n2%\n\nLow-confidence edges are labelled in every answer, never presented as fact.\n\nWhere the risk is\nTop hotspots by churn × fan-in · all hotspots →\nFILE\tCHURN 30 D\tFAN-IN\tSCORE\nsrc/graph/resolve.ts\t38\t64\t0.94\nsrc/pack/budget.ts\t29\t41\t0.71\nsrc/index/watcher.ts\t22\t18\t0.43\n\nMockup data for cairn indexing its own repository via bun run demo. Token counts are estimates.\n\nLive change feed\ne2187\nsrc/graph/resolve.tsmodified\n14:02:31\n3 symbols changed · 2 edges re-resolved · 41 ms\nresolveImport·k4fcheck\n14:02:31\nsignature changed · 6 callers stale in 4 files\ntest/resolve.test.tsadded\n14:01:12\n5 tests linked to resolveImport·k4f\nnote n·31 on packBudget·h2c\n13:58:40\nstale · anchor moved, body hash differs\nsrc/pack/budget.tsmodified\n13:57:03\n1 symbol changed · 0 edges · 18 ms\nsrc/ui/legacy-feed.tsdeleted\n13:52:26\n4 symbols removed · 0 exports still used\ngit commit 4be91c7\n13:49:50\n\"pack: value-per-token upgrade order\" · churn recomputed\ninternal/scan/walk.gomodified\n13:44:09\n2 symbols changed · 5 edges re-resolved · 27 ms\nStreaming from\n/api/feed\n· 8 of 214 events today",
+        "textLength": 2348,
+        "title": "cairn · overview",
+        "width": 1440
+      },
+      "recipe": {
+        "option": "data-story",
+        "strategy": "lens",
+        "text": "a data story: lead with one number or chart that makes the point, then explain it"
+      },
+      "shot": "shots/c1.png",
+      "status": "eligible",
+      "summary": "A data-story overview that opens with one number (86% fewer tokens per answer) and a baseline-vs-cairn chart, then explains it with graph stats, a language split and a right-hand live change feed inside a calm, Linear-dense shell with CSS-only light/dark toggle and a 390px layout.",
+      "title": "Overview: The Token Story",
+      "violations": []
+    },
+    {
+      "copy": {
+        "broken": [],
+        "reason": "",
+        "trace": "assign passes\n  route clause 2, copy-critic.rkt:36\n    else\n  answered by jev-1.13.0  request req_01a0b8b6dfa77c6fa9f92f41d0ad7504",
+        "verdict": "passes"
+      },
+      "cost_usd": 0.133102,
+      "critic": {
+        "description": "A stark monochrome board with orange as the only accent, showing desktop light, desktop dark and 390px mobile: a stat strip, a large monospace change feed with epochs and handles, and small side panels for edits per minute, hotspots and guard checks.",
+        "p": 0.38,
+        "rank": 2,
+        "why": "It covers light, dark and mobile as the brief asks, and the restrained, keyboard-hinted, Linear-like feel fits, though the layout leaves a lot of empty space and has fewer data panels."
+      },
+      "html": "candidates/c2.html",
+      "id": "c2",
+      "metrics": {
+        "backgrounds": [
+          {
+            "n": 4,
+            "value": "rgb(29, 27, 22)"
+          },
+          {
+            "n": 4,
+            "value": "rgb(236, 232, 220)"
+          },
+          {
+            "n": 3,
+            "value": "rgb(181, 64, 10)"
+          },
+          {
+            "n": 3,
+            "value": "rgb(255, 157, 92)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(246, 244, 238)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(20, 19, 15)"
+          }
+        ],
+        "colors": [
+          {
+            "n": 95,
+            "value": "color(srgb 0.471137 0.463294 0.442039)"
+          },
+          {
+            "n": 95,
+            "value": "color(srgb 0.569726 0.55898 0.525098)"
+          },
+          {
+            "n": 66,
+            "value": "rgb(29, 27, 22)"
+          },
+          {
+            "n": 66,
+            "value": "rgb(236, 232, 220)"
+          },
+          {
+            "n": 18,
+            "value": "rgb(181, 64, 10)"
+          },
+          {
+            "n": 18,
+            "value": "rgb(255, 157, 92)"
+          },
+          {
+            "n": 3,
+            "value": "rgb(92, 88, 76)"
+          }
+        ],
+        "consoleErrors": [],
+        "counts": {},
+        "density": 10.28,
+        "duplicateIcons": [],
+        "fontSizes": [
+          {
+            "n": 82,
+            "value": "12px"
+          },
+          {
+            "n": 77,
+            "value": "11px"
+          },
+          {
+            "n": 64,
+            "value": "12.5px"
+          },
+          {
+            "n": 58,
+            "value": "11.5px"
+          },
+          {
+            "n": 24,
+            "value": "14px"
+          },
+          {
+            "n": 16,
+            "value": "10.5px"
+          },
+          {
+            "n": 14,
+            "value": "13px"
+          },
+          {
+            "n": 10,
+            "value": "26px"
+          },
+          {
+            "n": 10,
+            "value": "22px"
+          },
+          {
+            "n": 6,
+            "value": "15px"
+          }
+        ],
+        "fonts": [
+          {
+            "n": 211,
+            "value": "ui-monospace"
+          },
+          {
+            "n": 150,
+            "value": "ui-sans-serif"
+          }
+        ],
+        "headings": [
+          {
+            "level": 1,
+            "text": "Overview"
+          },
+          {
+            "level": 2,
+            "text": "CHANGE FEED\nepoch 2476 → 2481"
+          },
+          {
+            "level": 2,
+            "text": "EDITS PER MINUTE\nlast 30 min"
+          },
+          {
+            "level": 2,
+            "text": "HOTSPOTS\nchurn × fan-in"
+          },
+          {
+            "level": 2,
+            "text": "GUARD · CHECK\nsince e2470"
+          },
+          {
+            "level": 1,
+            "text": "Overview"
+          },
+          {
+            "level": 2,
+            "text": "CHANGE FEED\nepoch 2476 → 2481"
+          },
+          {
+            "level": 2,
+            "text": "EDITS PER MINUTE\nlast 30 min"
+          },
+          {
+            "level": 2,
+            "text": "HOTSPOTS\nchurn × fan-in"
+          },
+          {
+            "level": 2,
+            "text": "GUARD · CHECK\nsince e2470"
+          },
+          {
+            "level": 1,
+            "text": "Overview"
+          },
+          {
+            "level": 2,
+            "text": "CHANGE FEED\ne2481"
+          },
+          {
+            "level": 1,
+            "text": "Overview"
+          },
+          {
+            "level": 2,
+            "text": "CHANGE FEED\ne2481"
+          }
+        ],
+        "images": 0,
+        "lowContrast": [],
+        "lowContrastCount": 0,
+        "pageHeight": 2636,
+        "styles": [],
+        "text": "01 · DESKTOP 1440 · LIGHT\ncairn\nOverview\ng o\nSearch\n/\nSymbol\ng s\nFiles\ng f\nModules\ng m\nHotspots\ng h\nContext\ng c\nwatcher idle · 2 ms\ndb .cairn/graph.db 41 MB\ncairn 0.1.0 · bun 1.4\nOverview\ncairn · main · epoch 2481\nSearch symbols…\n/\nlive\nFILES\n412\nTS 71 · PY 18 · GO 11 %\nSYMBOLS\n6,318\n1,204 exported\nEDGES\n21,904\n93% resolved ≥ 0.8\nTESTS\n187\n14 symbols untested\nTOKENS SAVED\n184k\nest. this session · 61%\nCHANGE FEED\nepoch 2476 → 2481\n14:02:11\ne2481\n~\nsrc/graph/resolve.ts @r7k2\nresolveCall signature changed · 3 callers stale · 2 tests affected\n14:01:48\ne2480\n+\nsrc/mcp/ledger.ts @l2m9\nnew file · 6 symbols · 0 unresolved imports\n14:01:20\ne2479\n~\nsrc/render/ladder.ts @q4d1\nbody of renderL2 edited · signature unchanged\n13:59:02\ne2478\n−\nsrc/index/legacy-walk.ts @w8h3\nexport walkTree removed · still used by 1 file\n13:57:40\ne2477\n~\ntest/pack.test.ts @t5n0\n2 tests added · covers packBudget\n13:52:13\ne2476\n+\nsrc/ui/overview.tsx @u1c6\nnew file · 4 symbols · imports resolved\n13:49:55\ne2475\n~\nsrc/git/cochange.ts @g9b2\npair weights recomputed · 38 files\n13:44:31\ne2474\n~\ndocs/spec.md\n§7 ranking · note @n3 anchor now stale\n+ added\n~ modified\n− removed\norange = needs attention\nEDITS PER MINUTE\nlast 30 min\nHOTSPOTS\nchurn × fan-in\nsrc/graph/resolve.ts\n94\nsrc/index/indexer.ts\n73\nsrc/render/ladder.ts\n57\nsrc/pack/pagerank.ts\n41\nsrc/mcp/server.ts\n30\nGUARD · CHECK\nsince e2470\nStale callers\n3\nRemoved exports still used\n1\nImport cycles\n0\nDead exports\n9\n02 · DESKTOP 1440 · DARK\ncairn\nOverview\ng o\nSearch\n/\nSymbol\ng s\nFiles\ng f\nModules\ng m\nHotspots\ng h\nContext\ng c\nwatcher idle · 2 ms\ndb .cairn/graph.db 41 MB\ncairn 0.1.0 · bun 1.4\nOverview\ncairn · main · epoch 2481\nSearch symbols…\n/\nlive\nFILES\n412\nTS 71 · PY 18 · GO 11 %\nSYMBOLS\n6,318\n1,204 exported\nEDGES\n21,904\n93% resolved ≥ 0.8\nTESTS\n187\n14 symbols untested\nTOKENS SAVED\n184k\nest. this session · 61%\nCHANGE FEED\nepoch 2476 → 2481\n14:02:11\ne2481\n~\nsrc/graph/resolve.ts @r7k2\nresolveCall signature changed · 3 callers stale · 2 tests affected\n14:01:48\ne2480\n+\nsrc/mcp/ledger.ts @l2m9\nnew file · 6 symbols · 0 unresolved imports\n14:01:20\ne2479\n~\nsrc/render/ladder.ts @q4d1\nbody of renderL2 edited · signature unchanged\n13:59:02\ne2478\n−\nsrc/index/legacy-walk.ts @w8h3\nexport walkTree removed · still used by 1 file\n13:57:40\ne2477\n~\ntest/pack.test.ts @t5n0\n2 tests added · covers packBudget\n13:52:13\ne2476\n+\nsrc/ui/overview.tsx @u1c6\nnew file · 4 symbols · imports resolved\n13:49:55\ne2475\n~\nsrc/git/cochange.ts @g9b2\npair weights recomputed · 38 files\n13:44:31\ne2474\n~\ndocs/spec.md\n§7 ranking · note @n3 anchor now stale\n+ added\n~ modified\n− removed\norange = needs attention\nEDITS PER MINUTE\nlast 30 min\nHOTSPOTS\nchurn × fan-in\nsrc/graph/resolve.ts\n94\nsrc/index/indexer.ts\n73\nsrc/render/ladder.ts\n57\nsrc/pack/pagerank.ts\n41\nsrc/mcp/server.ts\n30\nGUARD · CHECK\nsince e2470\nStale callers\n3\nRemoved exports still used\n1\nImport cycles\n0\nDead exports\n9\n03 · MOBILE 390 · LIGHT AND DARK\nOverview\nSearch\nSymbol\nFiles\nModules\nHot\nCtx\nOverview\nmain · e2481\nlive\nFILES\n412\nTS 71 · PY 18 · GO 11 %\nSYMBOLS\n6,318\n1,204 exported\nEDGES\n21,904\n93% ≥ 0.8\nTESTS\n187\n14 untested\nTOKENS SAVED\n184k\nest. this session · 61%\nCHANGE FEED\ne2481\n14:02:11\n~\nsrc/graph/resolve.ts @r7k2\nsignature changed · 3 callers stale\n14:01:48\n+\nsrc/mcp/ledger.ts @l2m9\nnew file · 6 symbols\n14:01:20\n~\nsrc/render/ladder.ts\nrenderL2 body edited\n13:59:02\n−\nsrc/index/legacy-walk.ts\nwalkTree removed · still used\nOverview\nSearch\nSymbol\nFiles\nModules\nHot\nCtx\nOverview\nmain · e2481\nlive\nFILES\n412\nTS 71 · PY 18 · GO 11 %\nSYMBOLS\n6,318\n1,204 exported\nEDGES\n21,904\n93% ≥ 0.8\nTESTS\n187\n14 untested\nTOKENS SAVED\n184k\nest. this session · 61%\nCHANGE FEED\ne2481\n14:02:11\n~\nsrc/graph/resolve.ts @r7k2\nsignature changed · 3 callers stale\n14:01:48\n+\nsrc/mcp/ledger.ts @l2m9\nnew file · 6 symbols\n14:01:20\n~\nsrc/render/ladder.ts\nrenderL2 body edited\n13:59:02\n−\nsrc/index/legacy-walk.ts\nwalkTree removed · still used",
+        "textLength": 3901,
+        "title": "cairn overview: three-tone",
+        "width": 1440
+      },
+      "recipe": {
+        "option": "three-colors",
+        "strategy": "constraint",
+        "text": "use at most three colors in total, including the background"
+      },
+      "shot": "shots/c2.png",
+      "status": "eligible",
+      "summary": "A dense, Linear-calm overview built from only paper, ink and one ember-orange accent (dark mode swaps to charcoal, bone and a brighter ember), using glyphs, weight and hatching instead of extra hues, shown as 1440 light, 1440 dark and 390 light/dark frames.",
+      "title": "Three-Tone Cairn Overview",
+      "violations": []
+    },
+    {
+      "copy": {
+        "broken": [],
+        "reason": "a first-time reader may not see what is offered",
+        "trace": "assign unclear  // a first-time reader may not see what is offered\n  route clause 1, copy-critic.rkt:34\n    (no? clear? unclear-min)\n  because\n    clear? = 0.27\n  answered by jev-1.13.0  request req_01a0b8b6e05c7b9ea63faece22dafc42",
+        "verdict": "unclear"
+      },
+      "cost_usd": 0.153224,
+      "critic": {
+        "description": "A dense Linear/DevTools-style light desktop dashboard with a sidebar (keyboard hints, sessions, theme toggle), stat tiles with sparklines, an index-activity bar chart, language and edge-confidence tables, a token-per-fidelity ladder, hotspots, and a filterable live change feed with j/k navigation.",
+        "p": 0.42,
+        "rank": 1,
+        "why": "It is closest to the references: right-aligned numbers, monospace handles, small status dots, data-dense panels and keyboard-first cues; it only shows light desktop, and it is a little busy."
+      },
+      "html": "candidates/c3.html",
+      "id": "c3",
+      "metrics": {
+        "backgrounds": [
+          {
+            "n": 57,
+            "value": "rgb(79, 91, 213)"
+          },
+          {
+            "n": 23,
+            "value": "rgb(255, 255, 255)"
+          },
+          {
+            "n": 14,
+            "value": "rgb(47, 158, 107)"
+          },
+          {
+            "n": 14,
+            "value": "rgb(201, 138, 27)"
+          },
+          {
+            "n": 14,
+            "value": "rgb(239, 238, 234)"
+          },
+          {
+            "n": 6,
+            "value": "rgb(236, 238, 252)"
+          },
+          {
+            "n": 4,
+            "value": "rgb(58, 134, 200)"
+          },
+          {
+            "n": 2,
+            "value": "rgb(239, 238, 235)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(244, 244, 242)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(154, 156, 161)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(251, 251, 250)"
+          },
+          {
+            "n": 1,
+            "value": "rgb(209, 69, 59)"
+          }
+        ],
+        "colors": [
+          {
+            "n": 88,
+            "value": "rgb(28, 29, 31)"
+          },
+          {
+            "n": 80,
+            "value": "rgb(107, 109, 114)"
+          },
+          {
+            "n": 70,
+            "value": "rgb(154, 156, 161)"
+          },
+          {
+            "n": 10,
+            "value": "rgb(201, 138, 27)"
+          },
+          {
+            "n": 8,
+            "value": "rgb(47, 158, 107)"
+          },
+          {
+            "n": 6,
+            "value": "rgb(79, 91, 213)"
+          },
+          {
+            "n": 4,
+            "value": "rgb(209, 69, 59)"
+          }
+        ],
+        "consoleErrors": [],
+        "counts": {},
+        "density": 16.41,
+        "duplicateIcons": [
+          [
+            "Search",
+            "Jump to symbol, file, handle…"
+          ]
+        ],
+        "fontSizes": [
+          {
+            "n": 104,
+            "value": "12px"
+          },
+          {
+            "n": 57,
+            "value": "11px"
+          },
+          {
+            "n": 44,
+            "value": "11.5px"
+          },
+          {
+            "n": 21,
+            "value": "13px"
+          },
+          {
+            "n": 19,
+            "value": "10.5px"
+          },
+          {
+            "n": 11,
+            "value": "10px"
+          },
+          {
+            "n": 8,
+            "value": "24px"
+          },
+          {
+            "n": 1,
+            "value": "14px"
+          },
+          {
+            "n": 1,
+            "value": "12.5px"
+          }
+        ],
+        "fonts": [
+          {
+            "n": 177,
+            "value": "JetBrains Mono"
+          },
+          {
+            "n": 89,
+            "value": "Inter"
+          }
+        ],
+        "headings": [
+          {
+            "level": 1,
+            "text": "Overview"
+          }
+        ],
+        "images": 0,
+        "lowContrast": [
+          {
+            "needed": 4.5,
+            "ratio": 2.49,
+            "text": "v0.1.0"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "g o"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "/"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "g y"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "g f"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "g m"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "g h"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "g c"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.49,
+            "text": "Session"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "2h"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "1d"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.65,
+            "text": "cairn /"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "Jump to symbol, file, handle…"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "⌘K"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.37,
+            "text": "+3 today"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.37,
+            "text": "+41 today"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "/ 703"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 1,
+            "text": "92 unlinked"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "−48m"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "−36m"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "−24m"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "−12m"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "now"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "peak 61 files/min"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "Language"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "Files"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "Symbols"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "Parse"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "(fixtures)"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "(fixtures)"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "exact"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "import"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "member"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "by name"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "unresolved"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.37,
+            "text": "−83% vs. reading files"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "Level"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "Renders"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "Tokens"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "File"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "Churn"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "Commits"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "Fan-in"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "Risk"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "f"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "14:32:07"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 3.37,
+            "text": "+2"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 1,
+            "text": "~1"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "e2841"
+          },
+          {
+            "needed": 4.5,
+            "ratio": 2.75,
+            "text": "14:32:07"
+          }
+        ],
+        "lowContrastCount": 88,
+        "pageHeight": 1119,
+        "styles": [],
+        "text": "cairn\nv0.1.0\ncairn\nmain · 8f3c1a2 · TS\nOverview\ng o\nSearch\n/\nSymbol\ng y\nFiles\ng f\nModules\ng m\nHotspots\ng h\nContext\ng c\nSESSION\nClaude Code · 7c1e\n2h\nCursor (MCP) · 2b90\n1d\nAuto\nLight\nDark\nWatching · epoch\n2841\ncairn /\nOverview\nindex current\n127.0.0.1:4317\nJump to symbol, file, handle…\n⌘K\nRepository\ngraph at epoch 2841 · indexed 38 ms ago\nbun:sqlite · 14.2 MB\nFiles\n214\n+3 today\nSymbols\n3,412\n+41 today\nEdges\n9,870\ncalls 5.2k · imports 1.4k\nTests linked\n611/ 703\n92 unlinked\nCommits read\n1,206\nsince 2026-01-14\nCo-change pairs\n482\nmin support 3\nDead exports\n17\n+2 this week\nCycles\n1\ngraph ↔ query\nIndex activity\nfiles re-indexed per minute · last 48 min\np50 11 ms\np95 34 ms\n−48m\n−36m\n−24m\n−12m\nnow\nedits (watcher)\ngit checkout · 61 files, 412 ms\npeak 61 files/min\nLanguages\nby symbols\nLanguage\tFiles\tSymbols\tParse\n TypeScript / JS\t168\t2,418\t6.1 ms\n Python (fixtures)\t31\t612\t4.8 ms\n Go (fixtures)\t15\t382\t3.9 ms\nEdge confidence\nresolved calls & imports\n1.00 exact\t\n\t6,104\n0.90 import\t\n\t2,391\n0.70 member\t\n\t903\n0.40 by name\t\n\t472\n—   unresolved\t\n\t0\nTokens per symbol by fidelity\nmean over 3,412 symbols · estimates (bytes ÷ 4)\n−83% vs. reading files\nLevel\tRenders\t\tTokens\nL0\thandle, kind, name\t\n\t14\nL1\tsignature + one-line doc\t\n\t38\nL2\tsignature, callers, callees, tests\t\n\t142\nL3\tfull body, session-deduplicated\t\n\t610\nHotspots\nchurn × fan-in, 90 days\ng h →\nFile\tChurn\tCommits\tFan-in\tRisk\nsrc/indexer/resolve.ts\t\n\t58\t31\t0.94\nsrc/graph/schema.ts\t\n\t37\t47\t0.88\nsrc/pack/budget.ts\t\n\t44\t12\t0.71\nsrc/mcp/server.ts\t\n\t29\t9\t0.55\nsrc/check/signature.ts\t\n\t23\t14\t0.49\nChange feed\ne2841\nf\nAll 23\nEdits 19\nGuard 3\nGit 1\nLedger · session 7c1e\nunchanged bodies skipped\n41 sent · 63 held back\n≈ 38.2k tok saved\n14:32:07\nsrc/pack/budget.ts\n+2 ~1 −0\ne2841\nreindexed 9 ms · #k3f9 packBudget\n14:32:07\nsrc/graph/schema.ts\n~1\ne2840\nguard: signature changed, 4 stale callers #a7f2\n14:31:52\nsrc/pack/pagerank.ts\n~2\ne2839\nreindexed 7 ms · 2 tests linked\n14:31:20\nsrc/render/ladder.ts\n+1\ne2838\nguard: untested change #d04e\n14:30:44\ntest/ledger.test.ts\n+3\ne2837\nreindexed 12 ms · covers #91bc\n14:29:58\nsrc/mcp/tools.ts\n~1\ne2836\nreindexed 8 ms · schema cost 1,740 tok\n14:28:31\ngit checkout feat/ui-overview\n61 files\ne2835\nbatch reindex 412 ms · 0 unresolved\n14:22:09\nsrc/indexer/resolve.ts\n~4\ne2834\nreindexed 19 ms · 31 edges re-resolved\n14:21:40\nsrc/query/impact.ts\n−1\ne2833\nguard: dead export #c6a1\n14:20:15\nsrc/ui/overview.tsx\n+6\ne2832\nreindexed 14 ms · new file\n14:19:02\nsrc/cli.ts\n~1\ne2831\nreindexed 6 ms\n14:17:48\nsrc/git/cochange.ts\n~2\ne2830\nreindexed 10 ms · 482 pairs\n14:16:30\nsrc/hooks/post-edit.ts\n+1\ne2829\nreindexed 8 ms\nShowing 13 of 23 · SSE\nj / k to move · ↵ open",
+        "textLength": 2644,
+        "title": "cairn · Overview",
+        "width": 1440
+      },
+      "recipe": {
+        "a": "Chrome DevTools and Observable: data-dense panels, numbers right-aligned, code in monospace, charts that read at a glance",
+        "b": "Linear: dense, calm, keyboard-first; small status dots, no heavy chrome",
+        "option": "Chrome×Linear:",
+        "strategy": "remix"
+      },
+      "shot": "shots/c3.png",
+      "status": "eligible",
+      "summary": "A dense, DevTools-style panel grid (right-aligned mono numbers, waterfall activity chart, ruled tables) rendered in Linear's quiet neutral palette with small status dots, keyboard hints, and a live change feed as a full-height right rail, with system/light/dark switching and a single-column 390px layout.",
+      "title": "DevTools Panels, Linear Calm",
+      "violations": []
+    }
+  ],
+  "cost_usd": 0.46482520000000005,
+  "created_at": "2026-09-19T08:07:37Z",
+  "critic_costs": [
+    0.0580712,
+    0
+  ],
+  "finished_at": "2026-09-19T08:10:02Z",
+  "id": "20260919-080737-7aee58",
+  "picked": "c3",
+  "picked_at": "2026-09-19T08:10:46Z",
+  "selection": {
+    "attempt": 1,
+    "audit": false,
+    "critic_model": "sonnet",
+    "decision": "ask-person",
+    "predicted": "c3",
+    "reason": "the person decides",
+    "shadow": null,
+    "shown": [
+      "c3",
+      "c2",
+      "c1"
+    ],
+    "trace": "assign ask-person  // the person decides\n  route clause 4, select.rkt:51\n    else\n  answered by jev-1.13.0  request req_01a0b8b719e5729aa2956b46624451e2",
+    "wildcard": null
+  },
+  "status": "picked",
+  "surface": "overview"
+}
