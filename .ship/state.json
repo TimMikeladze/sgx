@@ -1,0 +1,224 @@
+{
+  "design_system": {
+    "at": "2026-09-19T08:13:44Z",
+    "html": "/Users/tim/workspace/cairn/.taste/rounds/overview/20260919-080737-7aee58/candidates/c3.html",
+    "shot": "/Users/tim/workspace/cairn/.taste/rounds/overview/20260919-080737-7aee58/shots/c3.png",
+    "task": "T8",
+    "version": 1
+  },
+  "followups": [
+    "(from T3's review) Section mapping: the indexing and resolution section is docs/spec.md §3, not §5. §5 is the context packer. The task text said 'assign it: §5 if that is indexing/resolution', so the worker's summary should say the mapping is §3. §4 (rendering) handle and search rules are only referenced, as the task states.",
+    "(from T3's review) src/index/indexer.ts:492 — the tsconfig.json/go.mod change check (`resolve_ctx`) only runs inside `applyBatch`, which only runs when some source file changed. Editing only tsconfig `paths` or go.mod and re-indexing leaves stale import targets and edges until an unrelated source file changes. Consider hashing `Resolver.contextText` before the `anyChange` gate.",
+    "(from T3's review) src/index/search.ts:21 — FTS takes the top 200 candidates by bm25 and only then applies the exact/prefix boosts in JS. For a very common substring (e.g. `get`), an exact-name symbol could rank below 200 and be dropped before the boost. Applying the boosts in SQL, or unioning an exact-name lookup, would fix it. Fine at fixture scale.",
+    "(from T3's review) src/index/indexer.ts:236 — a file that fails to parse (engine failure) is removed from the graph if it was indexed before, so a transient parse failure drops its symbols and feed rows. Keeping the previous rows would be safer.",
+    "(from T3's review) src/index/indexer.ts:171 — in partial mode (`opts.files`), a previously indexed file that newly matches an `exclude` glob is filtered out of `listed`, so it is never removed. This only matters for watcher/hook callers.",
+    "(from T3's review) src/index/resolve.ts:247 — resolving a bare call to a same-package symbol in another Go file at 0.9 (`sameScope`) goes slightly beyond spec rule 2 ('same-file or same-class'). It is reasonable for Go, but it is a spec deviation worth noting in the summary.",
+    "(from T3's review) src/index/handles.ts — handle lengthening depends on insertion order when there is a collision. Two colliding symbols can get different lengths in an incremental graph than in a full rebuild. This is rare and consistent with the spec ('lengthened only on a collision'), but the test for rebuild-identical handles does not cover collisions.",
+    "(from T3's review) src/cli.ts:65 — `status` is registered as a hidden alias of `stats`, while the spec's command table only has `stats`. This meets the task's `cairn status` wording without changing the documented command table.",
+    "(from T6's review) Spec §8 in the task is \"Live updates\", but in docs/spec.md §7 is Live updates and §8 is the MCP server. The ledger and notes rules the code implements are in the spec's numbered sections 3 and 6 and the MCP ledger rules. The behaviour matches those.",
+    "(from T6's review) src/watch/watcher.ts: after 3 consecutive batch failures, the pending paths are dropped with no retry until those files change again. The failure is logged, but a persistent error such as a locked DB leaves the graph stale silently.",
+    "(from T6's review) src/watch/feed.ts `changesSince` keeps only the newest 500 rows. `cairn changes` and the published `ChangeEvent` truncate a large burst with no \"omitted\" notice. `ChangeCursor` has the notice; the CLI and watcher event do not.",
+    "(from T6's review) src/context/pack.ts: the ledger check `text.includes(c.texts[3])` after final truncation is a substring match. A child body that appears inside a surviving parent's L3 text can count as \"received\" even if its own block was cut. This is an edge case, and it errs toward sending a reference for text the agent did see.",
+    "(from T6's review) src/watch/cli.ts: `note add` joins the positional words. A note whose text contains flag-like tokens such as `--x` may be swallowed by `parseFlags`. `note list <ref>` cannot address notes on a symbol that no longer resolves; use plain `note list` for those.",
+    "(from T6's review) The ledger table and the `ledger_saved_*` meta counters grow without bound. There is no pruning of old sessions.",
+    "(from T7's review) Spec numbering: the task says §9 and §10, but in docs/spec.md the MCP section is §8 and the Claude Code integration section is §9. §10 is the Web UI. The worker should name §8 and §9 as the acceptance sections. The code matches those two sections, and the comments in src/mcp/tools.ts and src/mcp/server.ts cite §8 correctly.",
+    "(from T7's review) The spec requires the post-edit hook to finish in under 150 ms on a 2k-file repo, and no test measures it. The hook only re-indexes the edited file with `skipGit`, which is the right design. `cli.ts` now imports `mcp/server.ts` statically, so every CLI invocation, including hooks, loads the MCP SDK and zod. I measured about 30 ms of startup for `cairn --version`, so it fits the budget but eats part of it. Consider lazy-importing `mcp/server.ts` inside `mcpCommand.run`, and adding a rough timing assertion.",
+    "(from T7's review) `initClaude` creates `.claude/` and writes `.mcp.json` with plain `mkdir` and `writeFile`. If `.claude` or `.mcp.json` is a symlink that points outside the repo, the write follows it. This breaks the 'never writes outside the repo' rule for a rare setup. The existing test only checks that `$HOME` stays empty. Consider a realpath containment check before writing.",
+    "(from T7's review) The `mergeSettings` duplicate check treats any existing hook whose command matches `hook <sub>` and contains `cairn` or `cli.ts` as already installed. A user's unrelated script under a path containing 'cairn' would suppress the install. This is unlikely and errs toward leaving the user's file alone.",
+    "(from T7's review) The post-edit hook takes `file_path` or `notebook_path` from the hook JSON but ignores `input.cwd`, and the repo root comes from the process cwd or `--root`. That is fine when Claude Code runs the hook from the project dir. It would target the wrong repo if the hook were run from a subdirectory outside any `.git`.",
+    "(from T7's review) The MCP `check` tool treats a path scope as `{mode:'diff', file}`, matching `check --file`. It does not validate that the path is inside the repo or indexed, so a mistyped path returns 'check ok' rather than an error. This is minor."
+  ],
+  "spent": 15.214341600000001,
+  "tasks": {
+    "T1": {
+      "attempts": 1,
+      "branch": "ship/T1-1",
+      "built_with": 0,
+      "carry": null,
+      "cost": 0.5274833999999999,
+      "failures": 0,
+      "last_failure": [],
+      "notes": [],
+      "rebuild": false,
+      "status": "done",
+      "summary": "T1 delivered the scaffold, schema, git helper, CLI skeleton and fixture. `bun run typecheck`, `bun test` (11 pass) and `bun run build` all pass, and `./dist/cairn --version` prints 0.1.0. I did not run bench, and `bun run e2e` exits 1 by design until T13.\n\n**What exists**\n- **Package files:** `package.json` has the `cairn` bin, all the scripts from the stack rules, and runtime deps `@vscode/tree-sitter-wasm`, `@modelcontextprotocol/sdk` and `zod`. `bun.lock`, a strict `tsconfig.json` (excludes `test/fixtures`, `dist`, `node_modules`), `bunfig.toml` and `.gitignore` are in place. `.gitignore` gained `.cairn/`, `tmp/`, `*.tmp` and `.DS_Store`.\n- **Database (`src/db/`):** `migrations.ts` holds migration 1 with the full spec §1 schema, including the `symbols_fts` trigram table. `openGraph(root)` creates `<root>/.cairn/graph.db` with its own `.gitignore` of `*`, and sets WAL, `foreign_keys`, `busy_timeout=5000` and `synchronous=NORMAL`. It runs the migrations and returns one handle with a prepared-statement cache, nestable `tx()`, `getMeta`/`setMeta` and `epoch()`.\n- **Git (`src/git/git.ts`):** argument-array spawn helpers (`git`, `gitOk`, `gitSync`, `gitToplevel`, `gitHead`, `gitListFiles`). None builds a shell string.\n- **CLI (`src/cli.ts`):** dispatcher with `--help`, `--version`, `--json`, `--root`, `--no-refresh`, and stubs for all 19 spec §11 commands. Each stub prints `not implemented yet (T<n>)` and exits 2, and `--root` defaults to the nearest ancestor with `.git` (`src/root.ts`).\n- **Build (`scripts/build.ts`):** compiles `src/cli.ts` to `dist/cairn`. The entrypoints list already picks up `src/parse/worker.ts` once T2 creates it; the UI entry is T10's to add.\n- **Fixtures and helpers:** `test/fixtures/mini` has TS, TSX, JS, Python and Go files.\n  - The `login` → `store`/`validate`/`formatName` calls, a `core/a.ts` ↔ `core/b.ts` cycle, the dead export `unusedHelper` and a `cairn.json` architecture rule are all in it.\n  - Test files are `tests/login.ts`, `*_test.py` and `*_test.go`.\n  - `test/helpers/repo.ts` copies the fixture to a temp dir and builds multi-commit history with the isolated git env. It has explicit author/committer, `-c commit.gpgsign=false`, and `cleanup()`.\n- **Tests:** migration applies to an empty db and is idempotent; pragmas; prepared-statement cache and transaction rollback; FTS trigram search; cascade deletes; git history built in a temp fixture copy and removed; git argument-array safety; CLI table, version and help.\n- **README:** `README.md` is a minimal stub with a quick start. T14 finishes it.\n\n**Spec §1 and §2**\n- Both are covered. In spec §2, the `Worker` pool and parsing are T2's; the schema tables are here.\n\n**Things to know**\n- TypeScript resolved to 7.x, which removed `baseUrl`. `tsconfig.json` uses `paths` alone (`@/*` → `src/ui/web/*`).\n- `@types/bun` and `typescript` are dev dependencies.\n- `bunfig.toml` deliberately has no `bun-plugin-tailwind` entry, because the package isn't installed yet. T10 should add `[serve.static] plugins = [\"bun-plugin-tailwind\"]`.\n- `bun build --compile` with the worker entrypoint has not been exercised yet, since `src/parse/worker.ts` doesn't exist. T2 should confirm workers run in the binary.\n- Midway through, I ran a fixture heredoc from the wrong directory, and it overwrote my own root `package.json`, `tsconfig.json` and `src/cli.ts`. I moved the misplaced files into the fixture and rewrote the root files. `git status` shows only intended paths.",
+      "tier": "standard",
+      "worktree": null
+    },
+    "T10": {
+      "attempts": 4,
+      "branch": "ship/T10-1",
+      "carry": null,
+      "cost": 2.6676288,
+      "failures": 1,
+      "last_failure": [
+        "Check `visual_shell` failed:\n[blocking] visual_shell-0.png, main column, 'Tokens per symbol by fidelity' panel (y≈620-725): The panel is cut off partway through the table. The L0 row shows, but the L1 row is sliced in half: 'signature' and the '20' are clipped at the panel's bottom edge. The L2 and L3 rows are missing. The panel is clipped when it should grow to fit its content, as it does in the mockup, which shows all four levels (L0-L3).\n[minor] visual_shell-0.png, 'Index activity' panel (y≈204-317): The bars sit flush against the bottom edge of the panel. There are no axis labels (-48m … now), no legend and no p50/p95 meta, which the mockup has. The header meta reads 'no batches since start' while the chart shows several bars, so the two contradict each other. The bars also use a mix of pale and full-strength indigo with no legend to explain them.\n[minor] visual_shell-0.png, 'Edge confidence' panel next to 'Languages': The two panels have unequal heights. Edge confidence ends at y≈480 and leaves a large empty gap under it, while Languages runs to y≈603. The mockup has the pair roughly even. The Edge confidence table has only four rows, with no unresolved row.\n[minor] visual_shell-0.png, Repository stat grid (y≈95-188): The stat grid has only one row of four cells. The bottom of the row is tight and crowded: the sparklines and delta text sit close to the panel's bottom border, with a hairline directly under them (y≈184). The second row of stats in the mockup is absent. The 'Tests linked' cell uses a short purple meter where the mockup uses a wide bar.\n[minor] visual_shell-0.png, bottom of main column, 'Hotspots' panel: The panel is cramped against the bottom of the viewport. It shows only two rows and ends at y≈867 with almost no bottom margin, and the panel above it is clipped. The overview does not look fully laid out at 1440x900.\n[minor] visual_shell-0.png, Change feed: The first feed row's second line ('e5 @sqmym steps') is very faint. The rows carry no per-row status glyphs or squares like the mockup's, and the row deltas ('+1 ~7') are tiny and pushed to the far right edge. This is a small difference from the mockup's feed styling.\n[minor] visual_shell-0.png, sidebar: The 'Files' nav icon (document) and the 'Context' icon (lines) differ slightly from the mockup's. 'AGENT SESSIONS' is set as a section label, but the mockup labels it 'SESSION' and lists sessions with colored dots. The placeholder text 'none yet · connect via MCP' is very low contrast (--dim on --side)."
+      ],
+      "last_signature": [
+        "visual_shell:[blocking] visual_shell-0.png, Languages table, Files, Lines and Share columns (93, 10,900, 64% and the rows below): The numbers look like proportional Inter, n"
+      ],
+      "notes": [],
+      "status": "failed",
+      "summary": "I fixed the overview issues from the failed visual_shell check in src/ui/web/pages/overview.tsx and theme.css. `bun run typecheck`, `bun test` (124 pass) and `bun run build` all pass. I did not start the app or a browser, so none of the visual fixes have been looked at.\n\n- **Languages numbers not mono:** `td.r` and `td.num` now both get the mono font, tabular-nums and 12px in theme.css, so every right-aligned table column is mono.\n- **Edge confidence stretched:** the two paired panels no longer stretch to match each other, so the empty space under the four rows is gone.\n- **Language colours:** the stacked bar and dots now use acc, info and ok, then mut and dim for the rest. The bar track is `--line2`, so \"Other\" is visible.\n- **Stat sub-lines:** Files now reads \"16,930 lines\" and Edges reads \"1.2k calls\". Neither wraps or leaves a stray bullet.\n- **Sparklines:** they now draw only when the series changes in at least three steps, so a lone spike no longer renders as a flat line. On a freshly indexed repo they will be hidden rather than filled with invented data. A real trend line would need per-commit timestamps, which the DB doesn't store (only aggregated churn).\n- **Feed footer:** on screens wider than 1240px the overview is now exactly one viewport tall. The stats column scrolls inside itself and the change feed fills the full rail height, so the \"Showing N of N · SSE\" footer sits at the rail's bottom. Below 1240px it stacks as before.\n- **Handle format:** I left handles as `@j30b6`. docs/spec.md §3 defines handles as `@` plus five base32 characters, and `#` is already the separator in `path#qualname`, so writing `#k3f9` would break copy-paste into `find` and `show`. The design system's `#k3f9` example disagrees with the spec, and the spec takes precedence. Every handle is `@` plus five characters, so the 4–6 length variation was the reviewer's miscount.",
+      "tier": "standard",
+      "worktree": null
+    },
+    "T11": {
+      "attempts": 0,
+      "cost": 0,
+      "failures": 0,
+      "notes": [],
+      "status": "blocked"
+    },
+    "T12": {
+      "attempts": 0,
+      "cost": 0,
+      "failures": 0,
+      "notes": [],
+      "status": "blocked"
+    },
+    "T13": {
+      "attempts": 0,
+      "cost": 0,
+      "failures": 0,
+      "notes": [],
+      "status": "blocked"
+    },
+    "T14": {
+      "attempts": 0,
+      "cost": 0,
+      "failures": 0,
+      "notes": [],
+      "status": "blocked"
+    },
+    "T2": {
+      "attempts": 1,
+      "branch": "ship/T2-1",
+      "built_with": 1,
+      "carry": null,
+      "cost": 1.8599576,
+      "failures": 0,
+      "last_failure": [],
+      "notes": [],
+      "rebuild": false,
+      "status": "done",
+      "summary": "T2 is done: the fixture files in all five languages parse into the expected symbols, imports and calls, and the compiled `dist/cairn` parses through the worker pool. `bun run typecheck`, `bun test` (40 pass) and `bun run build` pass.\n\n**What exists in `src/parse/`**\n- **Runtime:** `runtime.ts` loads the tree-sitter runtime and the TS, TSX, JS, Python and Go grammars from `@vscode/tree-sitter-wasm`. Each `.wasm` is imported with `with { type: \"file\" }` and loaded from bytes; `web-tree-sitter` is not used. `wasm.d.ts` types those imports.\n- **Queries:** the query strings are in `queries/{typescript,javascript,python,go}.ts`. The extractors in `extract/{ecma,python,go}.ts` turn the captures into records, with a shared `extract/builder.ts`. `lang.ts` detects the language by extension.\n- **Records:** `types.ts` defines what a parse returns per file:\n  - Symbols carry kind, qualname, parent index, line and UTF-8 byte ranges, signature, doc, exported, complexity (1 + branch nodes) and sig/body hashes.\n  - Each file has a module symbol at index 0.\n  - Refs are call, reference, import, extends and implements, each with its enclosing symbol, receiver and import source.\n  - Imports carry their bindings; there are also exports and test markers.\n  - Test markers cover `describe`/`it`/`test`, Python `test_*` and `Test*`, and Go `TestXxx` in `_test.go` files.\n  - There is an `entry` flag.\n- **`parseFile`:** it never throws. It skips unsupported extensions, binary content (NUL byte), files over 1 MB, unreadable files and parse timeouts. A syntax error gives status `partial` with whatever was extracted. A BOM is stripped and byte offsets are shifted to match.\n- **Pool:** `worker.ts` is the worker entry and `pool.ts` holds `ParsePool`, `parseFiles` and `defaultWorkerCount`. The pool uses `min(4, cores-1)` workers, and `parseFiles` parses batches under 64 files inline. Results keep request order. If a worker crashes, its batch is re-parsed inline and counted in `pool.failures`.\n- **`cairn parse`:** I added a developer command, `cairn parse <paths> [--pool] [--workers n] [--json]`, so the binary can be driven through the pool. It is in `HIDDEN_COMMANDS` in `src/cli.ts`, so `COMMANDS`, the help text and the spec §11 table test are unchanged. It exits 1 if a worker crashed.\n\n**Compiled binary**\n- **Worker path:** `new URL(\"./worker.ts\", import.meta.url)` fails inside the compiled binary. `workerLocation()` therefore uses `/$bunfs/root/parse/worker.js` there. That path depends on the entrypoint layout in `scripts/build.ts`: `src/cli.ts` plus `src/parse/worker.ts`.\n- **Verification:** I ran `dist/cairn parse ... --pool` from `/tmp` and it parsed the fixture with no worker failures. `src/parse/binary.test.ts` compiles the CLI and the worker into a temp dir and checks the pool output.\n- **Earlier silent fallback:** my first version fell back to inline parsing without telling anyone, which hid the wrong worker path. That is why `cairn parse` now exits non-zero on a crash.\n\n**Tests**\n- **Fixtures:** `src/parse/parse.test.ts` checks the fixture symbols, signatures, docs, imports, calls, re-exports, CommonJS, Python relative imports, Go receivers and test markers.\n- **Malformed inputs:** it covers an empty file, unbalanced brackets, truncated files (TS, Python, Go), NUL bytes, BOM, stray HTML/markdown in `.ts`, an unknown extension and a file over 1 MB. It also covers 5,000-deep nesting, a 3,000-long member chain and garbage input; none throw.\n- **Pool:** it checks that pool output equals inline output and keeps request order.\n\n**Things to know**\n- **Section number:** the task says \"§3 (parsing and extraction)\", but in `docs/spec.md` parsing is section 2 (section 3 is indexing and resolution). I implemented the parsing section.\n- **Recovered trees:** tree-sitter's error recovery can drop declarations. A function that follows leading `<html>` markup, or a class cut off mid-expression, is not recovered. The result is still returned as `partial`, and the tests assert only what is actually recovered.\n- **Symbol scope:** symbols are module- or namespace-level declarations plus class members. TS/JS non-function consts and lets are symbols only when exported; Python module constants only when UPPER_CASE; Go consts and vars only when capitalized.\n- **`signature` format:** it is compact: `login(user: User): Session`, `class A extends B`, `type Role = …`. It leaves out `export` and modifiers.\n- **Local names for T3:** import bindings store the local name, but the `refs` rows carry only the imported name, so T3 resolves through the `imports` list.\n- **Dependencies:** none added.",
+      "tier": "standard",
+      "worktree": null
+    },
+    "T3": {
+      "attempts": 1,
+      "branch": "ship/T3-1",
+      "built_with": 1,
+      "carry": null,
+      "cost": 2.605985399999999,
+      "failures": 0,
+      "last_failure": [],
+      "notes": [],
+      "rebuild": false,
+      "status": "done",
+      "summary": "T3 is in: `cairn index`, `cairn find <query>` and `cairn stats` (hidden alias `status`) work, all with `--json`. `bun run typecheck` and `bun test` pass (58 tests). On a generated 2,000-file / 16,000-symbol repo, a cold index took 822 ms, a no-op refresh 17 ms, and a one-file edit about 3 ms in-process (partial index). I did not run `bun run bench`; those numbers are from a one-off script.\n\n**Spec mapping.** The indexing and resolution section is docs/spec.md §3, not §5 (§5 is the context packer). I'm claiming §3 for T3. The task's \"§5 if that is indexing/resolution\" doesn't match the numbering, so please check the plan's acceptance lists use §3.\n\n**What exists**\n- **`src/index/`:**\n  - `files.ts`: uses `git ls-files -co --exclude-standard`, or a walk that skips the spec's directories and honours the root `.gitignore`, with `cairn.json` include/exclude applied.\n  - `indexer.ts` (`indexRepo`): checks mtime+size first, then `Bun.hash`, and reparses only files whose hash changed.\n  - Files with no parser get a module symbol, so they stay searchable by path.\n  - Symbols are matched by identity and updated in place, so handles and incoming edges to unchanged symbols survive.\n  - One transaction and one epoch bump per batch.\n  - `resolve.ts` and `modules.ts` implement the resolution rules.\n  - `handles.ts` builds the handles.\n  - `search.ts`, `stats.ts` and `cli.ts` cover search, stats and the commands. `withFreshGraph` and `parseFlags` are there for later commands to reuse.\n- **`src/git/mine.ts`:** one `git log --name-only` spawn gives churn and co-change with the spec's limits. It is re-mined only when HEAD moves.\n- **`src/render/find.ts`:** the L1 `find` line in the spec §4 format.\n- **Migration 2:** adds `imports` and `exports` tables (so resolution can be replayed from the graph) and `files.entry` / `files.is_test`.\n- **Change feed:** the indexer also writes `changes` rows (added, removed, body, signature, moved) because it has the diff at hand. T6 owns the `changes` command, watcher and epoch subscribers.\n- **Existing tests:** `src/cli.test.ts` now expects the `outline` stub (T4) instead of `find`, and `src/db/graph.test.ts` lists the two new tables.\n\n**Choices and spec calls to review**\n- **More than 5 ambiguous candidates:** I emit no edge, reading \"up to 5\" as too vague to claim beyond that. The alternative is emitting the first 5.\n- **Go same-package definitions:** these resolve at 0.9 (rule 2), since Go needs no import for them.\n- **`tests` edge confidence:** the weakest link on the path.\n- **Handle alphabet:** Crockford base32, lowercase. It is lengthened to 6+ characters only on a collision.\n- **Module symbols in `find`:** hidden unless the query looks like a path (`/` or `.`) or `--kind module` is given.\n- **`cairn stats`:** the command table has `stats`, so `status` is only a hidden alias.\n\n**Verification.** `src/index/index.test.ts` covers the \"Done when\" list on the git-backed fixture:\n- **Reparse:** editing one file reparses only that file.\n- **Handles:** they are identical across re-indexes and after rebuilding the DB from scratch.\n- **Resolution:** the spec's confidences hold in TS (import, alias, re-export, cycle), Python (relative and absolute) and Go (`go.mod` prefix). Symbols appearing or disappearing re-resolve dangling refs.\n- **Find:** it returns the expected symbols and text format.\n- **Tests edges:** they are built and refreshed when code they reach changes.\n- **Churn and co-change:** login.ts and store.ts share 4 commits (support 1.0), and no other pair reaches 3 shared commits.\n- **Other cases:** `cairn.json`, the non-git walk, a partial index, an 80-file batch through the worker pool, and the CLI commands.\n\nNo new dependencies.",
+      "tier": "standard",
+      "worktree": null
+    },
+    "T4": {
+      "attempts": 1,
+      "branch": "ship/T4-1",
+      "built_with": 1,
+      "carry": null,
+      "cost": 1.8623129999999999,
+      "failures": 0,
+      "last_failure": [],
+      "notes": [],
+      "rebuild": false,
+      "status": "done",
+      "summary": "T4 is done. `cairn outline`, `show`, `map` and `context` work, each with `--json`. `bun run typecheck` passes and `bun test` is 80 pass, 0 fail, including 22 new tests. The spec section for context packing and ranking is §5, not §6; §6 is impact/tests/check (T5), and the packer follows §5.\n\n**What was built**\n- **Ladder and outlines** (`src/render/symbols.ts`, `outline.ts`): L0 is name and location, L1 the signature, L2 the outline with bodies elided (`{ … N lines }`, Python `: … N lines`), doc line and members, L3 the source with its doc comment (`--lines` numbers it).\n  - Outline headers read `path · N lines · outline ~X tok (full ~Y)`.\n  - Directory outlines, `./` and absolute paths are accepted.\n  - Notes print under their symbol as `note: …` or `note ~stale: …`.\n- **Repo map** (`src/render/map.ts`): entry points, then directories by global PageRank with exported symbols at L1, exact-budget accounting.\n- **Ranking** (`src/context/csr.ts`): an in-memory CSR adjacency (Int32Array/Float32Array) cached per epoch, with the spec's kind weights, confidence, half-weight reverse edges, parent↔child 0.7 and co-change 0.3. Personalized PageRank uses damping 0.85, at most 20 iterations, and stops at Δ < 1e-6.\n- **Seeds** (`src/context/seeds.ts`): handles, `path#name` and file paths in the task at weight 1.0, working-set files at 0.6, FTS hits at 0.4 × rank.\n- **Packer** (`src/context/pack.ts`): a heap of upgrades by score gain per estimated token, seeds allowed up to L3 and others up to L2 unless in the top 10%.\n  - The header and footer are reserved by repacking, and the header token count is a fixed point.\n  - Members already shown inside a parent's outline or source are not printed again.\n- **Tests** (`src/render/render.test.ts`, `src/context/context.test.ts`): golden outputs on the fixture for outline, ladder, map and context; byte-identical output across runs, fresh indexes and a no-op refresh; `tokens ≤ budget` across many tasks and budgets; seed fidelity never decreasing as budget rises; notes and staleness; CSR and PageRank sanity; the CLI error paths.\n- I also changed `src/cli.test.ts` (its stub probe now uses `impact`, since `outline` is no longer a stub) and added a README section with real sample output.\n\n**Choices where the spec was silent**\n- **\"Seeds first\":** a candidate that is not a primary seed can't be shown at a higher fidelity than the least-upgraded primary seed. A primary seed is one with weight at least half the best seed's. This holds at every budget in the tests, and it can only be guaranteed for a single primary seed.\n- **Footer size:** the \"not shown (N): @h score …\" footer lists at most `floor(budget/80)` handles, so small budgets aren't spent on it. The JSON `dropped` list keeps 10.\n- **`find` unchanged:** T3's `find` still prints `class  class SessionStore`. My L1 and map lines drop the doubled keyword, so `find` and `context` differ there.\n\n**Spec gaps**\n- **Spec §4 \"L2\":** it describes the outline entry but not where a standalone L2 puts its location. I print a header line only for `show --level 2`.\n- **`@m4d2e ~stale note`:** the spec's sample line for a stale note is ambiguous, so I used `note ~stale: …` under the symbol.\n\n**Speed:** Nothing in the bench targets was measured here (that is T13's job); a quick run of `context` and `map` on this repo (95 files) finished in a few tens of milliseconds.",
+      "tier": "standard",
+      "worktree": null
+    },
+    "T5": {
+      "attempts": 1,
+      "branch": "ship/T5-1",
+      "built_with": 1,
+      "carry": null,
+      "cost": 1.2090794,
+      "failures": 0,
+      "last_failure": [],
+      "notes": [],
+      "rebuild": false,
+      "status": "done",
+      "summary": "T5 is done: `cairn impact`, `tests`, `check` and `hotspots` are implemented in `src/analysis/`, each with `--json`, and `bun run typecheck` and `bun test` pass (94 tests, 0 failures). The spec's analysis section is §6, not §7 as the brief guessed; this task covers §6, and §7 (live updates) is T6's. I ran the four commands against the fixture and they returned the expected output.\n\n- **check**: on the fixture with a changed `login` signature and `validate` no longer exported, it reports:\n  - `warn signature-changed src/auth/login.ts:17 @twtp1 login … 2 call sites in unchanged files: src/cli.ts:5, tests/login.ts:4`\n  - `error removed-export src/auth/login.ts:9 validate is no longer exported but still used by tests/login.ts:1`\n\n  `check --all` on the clean fixture reports the `src/core/a.ts` ↔ `b.ts` cycle and the dead exports, `unusedHelper` among them. Changed files are compared against HEAD, all HEAD contents come from one `git cat-file --batch` call, and nothing is written to the index. Exit code is 1 only when there is an error. `--file` narrows the checked set to one file.\n- **impact and tests**: `impact` gives callers by depth with `~` on inferred edges, tests, co-change partners (support ≥ 0.3) and the spec's summary line. `tests` prints one path per line, so `cairn tests --diff | xargs bun test` works.\n- **hotspots**: ranks files by churn × complexity × ln(1 + fan-in), with ties broken by path, so the order is deterministic.\n- **Wiring**: `src/cli.ts` now routes the four commands to their implementations. I changed the stub-owner test in `src/cli.test.ts` to use `changes` (T6's) because `impact` no longer stubs.\n- **Added outside `src/analysis/`**: `gitShowMany` in `src/git/git.ts`, the batched HEAD reader.\n- **Tests**: `src/analysis/analysis.test.ts` covers the new commands on the fixture, including a deleted file whose export is still imported and a rule violation.\n\n**Heuristics and judgement calls**\n- Fan-in for hotspots counts non-test files only, and test files are left out of the ranking. `churn_90d` is measured against the real current date, so a repo with no commits in the last 90 days scores 0 everywhere and falls back to path order; the test uses current-dated commits.\n- A deleted file's importers are matched by module basename, because their target link is gone after re-indexing. Go removed-export detection is best-effort, matching same-directory and package-importing files by reference name.\n- Cycle detection ignores type-only imports.\n- Dead-export checks only top-level exported symbols.\n- `check` needs a HEAD commit to compare against; with none, every file counts as added.",
+      "tier": "standard",
+      "worktree": null
+    },
+    "T6": {
+      "attempts": 2,
+      "branch": "ship/T6-1",
+      "built_with": 1,
+      "carry": null,
+      "cost": 1.7525234,
+      "failures": 1,
+      "last_failure": [],
+      "last_signature": [
+        "review:Acceptance coverage is otherwise good. Tests cover the edit → epoch bump and change-feed entry, the second-context reference, and note staleness. The full suite passes (104 tests) and `tsc --noEmit` is clean.",
+        "review:BLOCKING: `SessionLedger` ignores a reset that happened before it was constructed. `src/watch/ledger.ts` sets `handledReset = latestReset()` in the constructor, so a process that starts after `resetLedgers()` treats that reset as already handled. It never clears the session's older `ledger` rows. The ledger is deliberately persisted so that `cairn show/context --session <id>` can share a session across CLI runs. In that flow, run 1 sends bodies, compaction writes a `ledger_resets` row, and run 2 (a new process) then prints `≡ unchanged since sent` for bodies the agent no longer holds. That is wrong information shown to the agent, and it breaks the spec §8 rule that the ledger is cleared when a reset row newer than the session's entries appears. The test only covers a long-lived `SessionLedger` instance, so it does not catch this. Fix: persist the last-handled reset per session (for example a `meta` key `ledger_reset:<session>`), or store a timestamp on ledger entries, and compare against it in the constructor and in `syncResets`.",
+        "review:In `src/watch/watcher.ts`, when a batch throws, the paths already taken from `pending` are dropped, so that edit is not retried until the file changes again. Re-queuing them on error would be more robust.",
+        "review:Low-confidence gap: in `src/watch/watcher.ts`, a deleted or moved directory is queued as the directory path itself. The indexer's partial pass only drops files whose exact path is in the list, so children are removed only if the OS also emits per-file events. I did not test this on macOS or Linux. If events for the children are missing, their symbols stay in the graph until the next full pass. Consider a rescan when a queued path is neither known nor on disk, or when it has indexed children.",
+        "review:`ChangeCursor.poll()` (`src/watch/feed.ts`) calls `changesSince` with the default limit of 500 and then advances the cursor to the current epoch. In a burst of more than 500 changes, the oldest rows are silently lost to that session. Consider reporting the truncation or looping.",
+        "review:`SessionLedger.lookup` runs a `max(ts)` query on `ledger_resets` for every symbol looked up, so a large pack does N extra queries. Cache it per pack call or check it once per call.",
+        "review:`packContext` records a level-3 symbol as sent whenever it is in `shown`. It does this even if the final `text.slice(0, limit)` truncation cut that symbol off. This is a rare edge case, but the ledger would then hold a body the agent never received."
+      ],
+      "notes": [],
+      "rebuild": false,
+      "status": "done",
+      "summary": "Fixed the blocking ledger bug and the other review findings. `bun run typecheck` is clean and `bun test` passes (106 tests, 2 of them new). I did not exercise the watcher fixes (directory delete, retry on failure) under real fs events; no test covers them.\n\n**Blocking: reset before a new process.** `src/watch/ledger.ts` no longer treats a reset that happened before construction as already handled. The last-handled reset is now stored per session in `meta` under `ledger_reset:<session>`. `syncResets` compares it with the newest `ledger_resets` row and clears the session's rows and updates the key when a newer reset exists. A new test builds a fresh `SessionLedger` per run. It covers a reset between runs: the body goes back to `new`, then `unchanged` again. It also covers a session first seen after a reset, which is not cleared.\n\n**Other findings.**\n- **Per-lookup query:** the reset check runs once per call instead of once per symbol. `record` re-arms it, so each pack or show call rechecks once.\n- **Truncated pack:** `packContext` now records a level-3 body only if its text survived the final `slice(0, limit)`.\n- **Burst over the limit:** `ChangeCursor.poll(limit = 500)` now returns `omitted` and appends a note to `text` saying how many older changes were left out. It points to `cairn changes --since N`. A new test covers it.\n- **Failed batch:** the watcher re-queues the taken paths (and a pending full rescan) after an error, then retries, giving up after 3 consecutive failures.\n- **Deleted or moved directory:** a queued path that is off disk and has indexed children now triggers a full rescan, so the children's symbols are dropped even if the OS emits no per-file events.\n\nNo spec decisions changed.",
+      "tier": "standard",
+      "worktree": null
+    },
+    "T7": {
+      "attempts": 1,
+      "branch": "ship/T7-1",
+      "built_with": 1,
+      "carry": null,
+      "cost": 1.036789,
+      "failures": 0,
+      "last_failure": [],
+      "notes": [],
+      "rebuild": false,
+      "status": "done",
+      "summary": "T7 delivers the MCP server, the two Claude Code hooks and `cairn init --claude`. `bun run typecheck`, `bun test` (118 pass, 0 fail) and `bun run build` all pass. I did not run `bun run e2e` or `bun run bench`.\n\n**Spec sections.** The MCP section is §8 and the Claude Code integration section is §9, not §9 and §10 as the task guessed. Both are covered here.\n\n**MCP server** (`src/mcp/`, wired into `cairn mcp [--root]`):\n- It runs on stdio and exposes exactly the spec's 8 tools: find, outline, show, context, impact, changes, check, note. Each has a zod schema and calls the same library functions the CLI uses.\n- Every response ends with `· epoch N`. Errors come back with `isError`.\n- Each server process holds one graph, one watcher, one `SessionLedger` and one `ChangeCursor`. Tools wait for the first index and for the watcher's debounce, so a call right after an edit sees it.\n- `show` and `context` are ledger-deduped, and `fresh` bypasses the ledger.\n- `cairn mcp --schema-cost` measures the real `tools/list` response, without opening the repo: 8 tools, 2,776 bytes, ~694 tok (est.). It also takes `--json`.\n\n**Hooks** (`src/claude/hook.ts`):\n- `cairn hook session-start` prints the repo map (≤1,500 tok, est.) plus any open `error` findings. On source `compact` it writes a `ledger_resets` row.\n- `cairn hook post-edit` reads the hook JSON from stdin, re-indexes only the edited file, and runs `check --file`. If there are findings it prints the spec's `hookSpecificOutput` JSON, otherwise nothing. A file outside the repo, a bad path or garbage input prints nothing. Hooks always exit 0.\n- Measured in the compiled binary on the fixture, after `init`: post-edit runs in about 100 ms. That is not the 2k-file figure; T13's bench covers that.\n\n**`cairn init [--claude]`** (`src/claude/init.ts`):\n- It creates `.cairn/`, runs the first index, and with `--claude` merges a `cairn` server into `.mcp.json` and the two hooks into `.claude/settings.json`.\n- It never replaces an existing entry, and an existing `cairn` server or hook is kept as it is. It parses both files before writing either, so invalid JSON aborts with nothing changed and exit 1. It writes nothing outside the repo.\n- It prints one line per change, or `unchanged`, and uses the absolute path of the running binary. From source it uses bun plus `src/cli.ts`.\n\n**Judgment calls and caveats**\n- The post-edit hook reports findings of every severity, including `info untested`, taking \"when there are findings\" literally. That could be noisy on untested code. Filtering to error and warn is a one-line change if you prefer it.\n- I resolve symlinks before checking that an edited path is inside the repo. Without that, macOS temp dirs (`/var` vs `/private/var`) made the hook silently ignore edits.\n- If the graph has never been indexed, post-edit does one full index first. Otherwise a lone file would have no callers to check against.\n- I changed the stub test in `src/cli.test.ts` from `mcp` to `ui`, since `mcp` is no longer a stub.\n- I added no dependencies.\n\n**Tests** (`src/mcp/mcp.test.ts`, `src/claude/claude.test.ts`):\n- MCP over stdio: `initialize`, `tools/list` returns the 8 tools, and `tools/call` returns spec-format text. The remaining tool behaviour runs over the in-memory transport: ledger dedupe, the `changes` cursor after a watched edit, `note`, and schema cost.\n- Hooks as real processes: the post-edit JSON for a signature change, empty output for a clean edit, session-start map, open errors, and the compact reset.\n- `init --claude` run twice on a repo with existing `.mcp.json` and `.claude/settings.json` preserves their entries and leaves the files byte-identical the second time.\n- Invalid JSON leaves everything untouched and writes nothing under `$HOME`.\n\n**Compiled binary.** I also ran `dist/cairn` by hand: `mcp --schema-cost`, `init --claude` and `hook post-edit` work, and `mcp` answers `initialize` on stdin.",
+      "tier": "standard",
+      "worktree": null
+    },
+    "T8": {
+      "artifacts": [
+        "overview screen: A dense, DevTools-style panel grid (right-aligned mono numbers, waterfall activity chart, ruled tables) rendered in Linear's quiet neutral palette with small status dots, keyboard hints, and a live change feed as a full-height right rail, with system/light/dark switching and a single-column 390px layout. Mockup HTML: /Users/tim/workspace/cairn/.taste/rounds/overview/20260919-080737-7aee58/candidates/c3.html (screenshot: /Users/tim/workspace/cairn/.taste/rounds/overview/20260919-080737-7aee58/shots/c3.png)"
+      ],
+      "attempts": 0,
+      "built_with": 0,
+      "cost": 0.46482520000000005,
+      "failures": 0,
+      "note": "picked by a person",
+      "notes": [],
+      "rebuild": false,
+      "round": "20260919-080737-7aee58",
+      "status": "done",
+      "tier": "design"
+    },
+    "T9": {
+      "artifacts": [
+        "symbol screen: A DevTools-style inspector for the symbol page: dense right-aligned tables, a token-cost bar for each L0–L3 level and a file-outline strip, all in Linear's calm indigo-on-neutral palette with small status dots and keyboard hints, shown in light and dark at 1440px and 390px. Mockup HTML: /Users/tim/workspace/cairn/.taste/rounds/symbol/20260919-081003-4735a1/candidates/c1.html (screenshot: /Users/tim/workspace/cairn/.taste/rounds/symbol/20260919-081003-4735a1/shots/c1.png)"
+      ],
+      "attempts": 0,
+      "built_with": 1,
+      "cost": 0.6124106,
+      "failures": 0,
+      "note": "picked by a person",
+      "notes": [],
+      "rebuild": false,
+      "round": "20260919-081003-4735a1",
+      "status": "done",
+      "tier": "design"
+    }
+  }
+}
