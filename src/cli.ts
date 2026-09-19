@@ -1,8 +1,10 @@
 #!/usr/bin/env bun
 import pkg from "../package.json" with { type: "json" };
 import { resolve } from "node:path";
+import { contextCommand } from "./context/cli.ts";
 import { findCommand, indexCommand, statsCommand } from "./index/cli.ts";
 import { parseCommand } from "./parse/cli.ts";
+import { mapCommand, outlineCommand, showCommand } from "./render/cli.ts";
 import { findRoot } from "./root.ts";
 
 export const VERSION: string = pkg.version;
@@ -44,10 +46,10 @@ export const COMMANDS: Record<string, Command> = {
   index: indexCommand,
   watch: stub("keep the graph current while files change", "T6"),
   find: findCommand,
-  outline: stub("skeleton of a file or directory", "T4"),
-  show: stub("full source of symbols by handle", "T4"),
-  map: stub("budgeted repo map", "T4"),
-  context: stub("pack task-relevant context into a token budget", "T4"),
+  outline: outlineCommand,
+  show: showCommand,
+  map: mapCommand,
+  context: contextCommand,
   impact: stub("callers, tests and co-change for a target or the diff", "T5"),
   tests: stub("test files to run for a target or the diff", "T5"),
   check: stub("edit-time guard findings", "T5"),

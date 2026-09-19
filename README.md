@@ -11,5 +11,56 @@ bun run build          # dist/cairn
 ./dist/cairn --version # 0.1.0
 ```
 
+## Reading code cheaply: outline, show, map, context
+
+Output is text in the formats of spec §4: deterministic (byte-identical for the same epoch), no
+timestamps, token counts are estimates (~4 characters per token) and always printed with `~`.
+Every command also takes `--json`. Samples below are real output on the test fixture.
+
+```
+$ cairn outline src/auth/store.ts
+src/auth/store.ts · 23 lines · outline ~53 tok (full ~112)
+@atvdc export class SessionStore {
+  @rtj1r get(id: string): Session | undefined { … 3 lines }
+  @f5zfk set(session: Session): void { … 3 lines }
+  @8czjn clear(): void { … 3 lines }
+}
+@hwz8t export const store
+```
+
+`cairn outline <file|dir>` prints the skeleton with a handle per symbol; notes show under their symbol
+(`note: …`, or `note ~stale: …` once the body changed).
+
+`cairn show <handle|path#name|name>... [--level 0-3] [--lines]` renders symbols on the fidelity ladder
+(default L3, the source with its doc comment):
+
+```
+$ cairn show validate --level 0
+@f0daw fn validate  src/auth/login.ts:9
+$ cairn show validate --level 1
+@f0daw fn validate(user: User): boolean  src/auth/login.ts:9
+```
+
+`cairn map [--budget 1500]` is the repo map (entry points, then the top directories with their most
+central exported symbols at L1, by global PageRank), built for SessionStart injection.
+
+`cairn context "<task>" [--budget 4000] [--working-set]` packs the relevant subgraph: seeds from handles,
+`path#name`, file paths and identifiers in the task (and the git working tree with `--working-set`),
+personalized PageRank, then the best score per estimated token, seeds first:
+
+```
+$ cairn context @twtp1 --budget 60
+context · ~46/60 tok · 2 symbols in 2 files · epoch 1
+
+src/auth/login.ts
+@twtp1 fn login(user: User, opts: LoginOpts = {}): Session  :17
+
+src/auth/types.ts
+@rxqer interface User  :1
+```
+
+Raise the budget and the same seed moves up the ladder to its source (L3) while neighbours get L1-L2; what
+did not fit is listed in a footer (`not shown (N): @handle score …`) so it can be expanded with `cairn show`.
+
 The commands, MCP tools, hooks, UI and bench numbers are documented here as the
 tasks that build them land (T14 finishes this file).

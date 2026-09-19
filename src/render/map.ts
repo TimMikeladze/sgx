@@ -1,0 +1,125 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { getCsr, pageRank } from "../context/csr.ts";
+import type { Graph } from "../db/graph.ts";
+import { l1Text } from "./symbols.ts";
+import { estimateTokens, fmtInt, plural } from "./tokens.ts";
+
+export const DEFAULT_MAP_BUDGET = 1500;
+const HEADER_RESERVE = 80;
+
+export interface MapSymbol {
+  handle: string;
+  path: string;
+  line: number;
+  score: number;
+}
+
+export interface RepoMap {
+  text: string;
+  /** Estimated tokens of `text`; never above `budget`. */
+  tokens: number;
+  budget: number;
+  epoch: number;
+  entries: string[];
+  symbols: MapSymbol[];
+}
+
+/** `bin` and `main` of the root package.json, as repo-relative paths that exist in the index. */
+function packageEntries(graph: Graph, known: Set<string>): string[] {
+  const file = join(graph.root, "package.json");
+  if (!existsSync(file)) return [];
+  let pkg: { bin?: unknown; main?: unknown };
+  try {
+    pkg = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return [];
+  }
+  const raw = typeof pkg.bin === "string" ? [pkg.bin] : pkg.bin && typeof pkg.bin === "object" ? Object.values(pkg.bin) : [];
+  if (typeof pkg.main === "string") raw.push(pkg.main);
+  return raw.filter((p): p is string => typeof p === "string").map((p) => p.replace(/^\.\//, "")).filter((p) => known.has(p));
+}
+
+interface Row {
+  id: number;
+  handle: string;
+  kind: string;
+  name: string;
+  qualname: string;
+  signature: string;
+  path: string;
+  line: number;
+}
+
+/**
+ * Repo map (docs/spec.md §4): entry points, then the top directories with their most central exported
+ * symbols at L1, ranked by global PageRank and packed into `budget` estimated tokens. Built for
+ * SessionStart injection; deterministic for a given epoch.
+ */
+export function repoMap(graph: Graph, opts: { budget?: number } = {}): RepoMap {
+  const budget = Math.max(1, Math.floor(opts.budget ?? DEFAULT_MAP_BUDGET));
+  const limit = budget * 4;
+  const epoch = graph.epoch();
+  const csr = getCsr(graph);
+  const rank = pageRank(csr);
+
+  const files = graph.stmt<{ path: string; entry: number; is_test: number }, []>("SELECT path, entry, is_test FROM files ORDER BY path").all();
+  const known = new Set(files.map((f) => f.path));
+  const dirOf = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/") + 1) : "./");
+  const dirFiles = new Map<string, number>();
+  for (const f of files) if (!f.is_test) dirFiles.set(dirOf(f.path), (dirFiles.get(dirOf(f.path)) ?? 0) + 1);
+  const entries = [...new Set([...packageEntries(graph, known), ...files.filter((f) => f.entry === 1 && !f.is_test).map((f) => f.path)])].sort();
+
+  const rows = graph
+    .stmt<Row, []>(
+      `SELECT s.id, s.handle, s.kind, s.name, s.qualname, s.signature, f.path, s.start_line AS line
+       FROM symbols s JOIN files f ON f.id = s.file_id
+       WHERE s.exported = 1 AND s.kind NOT IN ('module', 'method') AND f.is_test = 0`,
+    )
+    .all();
+  const scored = rows
+    .map((r) => ({ r, score: csr.index[r.id]! >= 0 ? rank[csr.index[r.id]!]! : 0 }))
+    .sort((a, b) => b.score - a.score || (a.r.path < b.r.path ? -1 : a.r.path > b.r.path ? 1 : 0) || a.r.line - b.r.line);
+  const top = scored.length > 0 ? scored[0]!.score || 1 : 1;
+
+  const base = (name: string) => name.slice(name.lastIndexOf("/") + 1);
+  const line = (r: Row) => `  ${r.handle} ${l1Text(r.kind, r.qualname, r.signature, r.name)}  ${base(r.path)}:${r.line}`;
+  const heading = (dir: string) => `${dir} (${plural(dirFiles.get(dir) ?? 0, "file")})`;
+
+  let avail = limit - HEADER_RESERVE;
+  const entryLine = entries.length > 0 ? `entry: ${entries.join(" · ")}` : "";
+  if (entryLine && entryLine.length + 2 <= avail) avail -= entryLine.length + 2;
+  const chosen = new Map<string, typeof scored>();
+  for (const s of scored) {
+    if (s.score <= 0) continue;
+    const dir = dirOf(s.r.path);
+    const cost = line(s.r).length + 1 + (chosen.has(dir) ? 0 : heading(dir).length + 3);
+    if (cost > avail) continue;
+    avail -= cost;
+    const list = chosen.get(dir);
+    if (list) list.push(s);
+    else chosen.set(dir, [s]);
+  }
+
+  const sections = [...chosen.keys()].sort().map((dir) => {
+    const list = chosen.get(dir)!.sort((a, b) => (a.r.path < b.r.path ? -1 : a.r.path > b.r.path ? 1 : 0) || a.r.line - b.r.line);
+    return [heading(dir), ...list.map((s) => line(s.r))].join("\n");
+  });
+  const symbols = [...chosen.values()].flat();
+  const shownEntry = entryLine && entryLine.length + 2 <= limit - HEADER_RESERVE ? [entryLine] : [];
+  const body = [...shownEntry, ...sections].join("\n\n");
+  const head = (tokens: number) => `repo map · ~${fmtInt(tokens)}/${fmtInt(budget)} tok · ${plural(files.length, "file")} · ${plural(symbols.length, "symbol")} · epoch ${epoch}`;
+  let text = `${head(0)}\n\n${body}`;
+  for (let i = 0; i < 3; i++) text = `${head(estimateTokens(text))}\n\n${body}`;
+  if (text.length > limit) text = text.slice(0, limit);
+  return {
+    text,
+    tokens: estimateTokens(text),
+    budget,
+    epoch,
+    entries,
+    symbols: symbols
+      .map((s) => ({ handle: s.r.handle, path: s.r.path, line: s.r.line, score: Math.round((s.score / top) * 100) / 100 }))
+      .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0) || a.line - b.line),
+  };
+}
