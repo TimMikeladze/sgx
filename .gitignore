@@ -8,3 +8,9 @@ dist-web/
 .ship/worktrees/
 
 .ship/live/
+
+# cairn's own repo-local db and temp dirs
+.cairn/
+tmp/
+*.tmp
+.DS_Store

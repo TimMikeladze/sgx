@@ -1,0 +1,3 @@
+{
+  "rules": [{ "name": "core-no-ui", "from": "src/core/**", "to": "src/ui/**" }]
+}

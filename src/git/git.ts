@@ -1,0 +1,69 @@
+/** Argument-array git helper. Never builds a shell string. */
+
+export interface GitResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+export interface GitOptions {
+  /** Extra environment on top of the process env. */
+  env?: Record<string, string>;
+  stdin?: string;
+}
+
+/** Run `git <args>` in `cwd`; never throws on a non-zero exit. */
+export async function git(cwd: string, args: string[], opts: GitOptions = {}): Promise<GitResult> {
+  const proc = Bun.spawn(["git", ...args], {
+    cwd,
+    env: { ...process.env, ...opts.env },
+    stdin: opts.stdin === undefined ? "ignore" : new Blob([opts.stdin]),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [stdout, stderr, code] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  return { code, stdout, stderr };
+}
+
+/** Like `git`, but throws with stderr on a non-zero exit and returns stdout. */
+export async function gitOk(cwd: string, args: string[], opts: GitOptions = {}): Promise<string> {
+  const r = await git(cwd, args, opts);
+  if (r.code !== 0) {
+    throw new Error(`git ${args.join(" ")} failed (${r.code}): ${r.stderr.trim()}`);
+  }
+  return r.stdout;
+}
+
+/** Synchronous variant for short-lived commands (hooks). */
+export function gitSync(cwd: string, args: string[], opts: GitOptions = {}): GitResult {
+  const r = Bun.spawnSync(["git", ...args], {
+    cwd,
+    env: { ...process.env, ...opts.env },
+    stdin: opts.stdin === undefined ? "ignore" : new Blob([opts.stdin]),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  return { code: r.exitCode, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
+}
+
+/** Absolute path of the enclosing work tree, or undefined outside a repo. */
+export async function gitToplevel(cwd: string): Promise<string | undefined> {
+  const r = await git(cwd, ["rev-parse", "--show-toplevel"]);
+  return r.code === 0 ? r.stdout.trim() : undefined;
+}
+
+/** Current HEAD commit sha, or undefined for a repo without commits. */
+export async function gitHead(cwd: string): Promise<string | undefined> {
+  const r = await git(cwd, ["rev-parse", "--verify", "-q", "HEAD"]);
+  return r.code === 0 ? r.stdout.trim() : undefined;
+}
+
+/** Tracked and untracked-but-not-ignored files, NUL-split, repo-relative. */
+export async function gitListFiles(cwd: string): Promise<string[]> {
+  const out = await gitOk(cwd, ["ls-files", "-co", "--exclude-standard", "-z"]);
+  return out.split("\0").filter(Boolean);
+}
