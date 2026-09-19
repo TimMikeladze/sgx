@@ -149,7 +149,7 @@
     "plan": 2.5,
     "review": 1.5
   },
-  "max_attempts": 4,
+  "max_attempts": 6,
   "max_parallel": 3,
   "models": {
     "plan": "opus",

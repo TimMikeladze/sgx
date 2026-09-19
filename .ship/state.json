@@ -28,7 +28,7 @@
     "(from T7's review) The post-edit hook takes `file_path` or `notebook_path` from the hook JSON but ignores `input.cwd`, and the repo root comes from the process cwd or `--root`. That is fine when Claude Code runs the hook from the project dir. It would target the wrong repo if the hook were run from a subdirectory outside any `.git`.",
     "(from T7's review) The MCP `check` tool treats a path scope as `{mode:'diff', file}`, matching `check --file`. It does not validate that the path is inside the repo or indexed, so a mistyped path returns 'check ok' rather than an error. This is minor."
   ],
-  "spent": 19.4881728,
+  "spent": 22.623707200000002,
   "tasks": {
     "T1": {
       "attempts": 1,
@@ -46,46 +46,62 @@
       "worktree": null
     },
     "T10": {
-      "attempts": 3,
+      "answers": [
+        "Q: T10 is complete. I re-ran the checks after the last attempt: `bun run typecheck` is clean, `bun test` gives 126 pass / 0 fail, and `bun run build` produces dist/cairn. I did not open the app or a browser, so the visual fixes below are unchecked by me.\n\nWhat the task delivers:\n- **Server:** `src/ui/server.ts` binds 127.0.0.1, honours $PORT, serves the HTML import and a typed JSON API (stats, overview, feed, search, symbol, file, modules, hotspots, context, notes), and streams epochs over SSE.\n- **Path safety:** paths from requests are resolved inside the root, and a `../` request is rejected.\n- **App shell:** React 19 with TanStack Router (code-based routes) and TanStack Query, which refetches on each SSE epoch. Every request goes through `lib/api.ts`. It uses Tailwind v4 via bun-plugin-tailwind, shadcn components in `components/ui`, and lucide icons. Theme tokens follow the design system, with Auto/Light/Dark and a toggle.\n- **Screens:** overview (stats, activity chart, languages, edge confidence, findings, and the live change feed as a right rail), search, and stub pages for symbol/file (T11) and modules/hotspots/context (T12).\n- **CLI:** `cairn ui` and `cairn demo`, which indexes cairn's own repo and then serves it.\n- **Tests:** `src/ui/ui.test.ts` covers `/api/stats`, the `../` rejection, each API endpoint, the app shell and assets, SSE epochs after an edit, and note add/remove.\n- **Previous attempt's fixes:** the wrapping delta captions, proportional language bar, handle pills, chart empty state, sidebar repo box and Graph section are all in.\n- **Cleanup:** I removed an empty `src/ui/web/hooks` directory.\n\nDesign and spec points:\n- **Sparklines:** the top-row stat cells do not have the mockup's sparklines or \"+N today\" deltas. The graph stores no per-day history, so there is nothing real to draw and I did not invent it.\n- **Handle prefix:** the design system shows handles as `#k3f9` but spec §3 stores them as `@k3f9x`. The UI strips the `@` and renders `#`. The product owner should settle which form is canonical.\n- **Feed on a fresh index:** the change feed is empty on a freshly indexed repo, because the initial index records no changes. Rows appear only after edits. A: Decisions: (1) Handles are '@' everywhere, as spec §3 says. The UI renders exactly the stored handle (@k3f9x) so people can copy it between the UI, the CLI and the agent; drop the '#' rendering. The mockup's '#' was a placeholder. (2) Sparklines: no invented data. Record real history instead: after each committed epoch, append one row (ts, files, symbols, edges) to a small table (new migration), and draw the sparklines and '+N today' from it. With fewer than 2 points, show no sparkline and no delta, and don't leave an empty gap. (3) Fresh index: the initial full index writes one feed row, 'indexed N files · M symbols', so the rail isn't empty. Everything else in your summary is accepted; finish these three and stop."
+      ],
+      "attempts": 4,
       "branch": "ship/T10-1",
+      "built_with": 1,
       "carry": null,
-      "cost": 5.0208888,
+      "cost": 5.5057414,
       "failures": 0,
       "kept": null,
-      "last_failure": [
-        "The last attempt was not finished (work left undone). Its report said: I fixed the reported visual_shell issues in the overview and sidebar. `bun run typecheck`, `bun test` (126 pass) and `bun run build` all pass. I did not open the app or a browser, so the fixes are unchecked visually.\n\n**Blocking issues**\n- **Stat cells:** the delta captions wrap instead of being cut off. \"Edges\" now reads \"1.3k calls · 6.2k imports\" and \"Dead exports\" reads \"never imported\".\n- **Languages bar:** segment width was always the same because of a bug in the flex expression. Widths are now proportional to lines, with a 2px minimum so tiny languages still show.\n- **Handle pills:** the doubled prefix is gone. The pill strips the leading `@` from the handle and renders `#m461f` as the design system shows. The finding message no longer repeats the handle. Handles are still stored as `@k3f9x` (spec §3), so the design's `#` form and the spec's `@` form differ; that is worth settling.\n\n**Minor issues**\n- **Index activity chart:** with no activity it now shows an empty-state message, and legend swatches appear only for series that have data.\n- **Languages panel:** the rows use proper names (TypeScript, JavaScript, Python) and have a Share column. The bar and dots use one indigo hue stepped down in opacity, instead of cycling ok/info colours.\n- **Edge confidence panel:** it no longer stretches to match the Languages panel.\n- **Findings panel:** the summary pluralises correctly (\"1 warning\"), and the pills sit on the same baseline as the labels. Every row has a fixed-height first line, so rows without a pill (the cycle row) line up with the rest.\n- **Change feed rail:** the filter pills show counts only once there are events. The empty state now explains what a row shows instead of one centred sentence. The rail is still short on a freshly indexed repo, because the initial index records no changes and rows only appear after an edit.\n- **Sidebar:** the repo box now shows branch, short commit, file count and top languages. A new \"Graph\" section fills the space under the nav with symbols, edges, tests linked and estimated tokens saved. `Overview.repo` in `src/ui/api.ts` gained a `branch` field, read from git with an argument-array spawn.\n\n**Not done:** the sparklines and \"+N today\" delta lines from the mockup are not in the top-row stat cells. The graph has no history data to draw them from without inventing it."
-      ],
+      "last_failure": [],
       "last_signature": [],
       "notes": [],
       "question": "q-T10-3",
+      "rebuild": false,
       "recipe_tried": false,
-      "status": "waiting",
-      "summary": "T10 is complete. I re-ran the checks after the last attempt: `bun run typecheck` is clean, `bun test` gives 126 pass / 0 fail, and `bun run build` produces dist/cairn. I did not open the app or a browser, so the visual fixes below are unchecked by me.\n\nWhat the task delivers:\n- **Server:** `src/ui/server.ts` binds 127.0.0.1, honours $PORT, serves the HTML import and a typed JSON API (stats, overview, feed, search, symbol, file, modules, hotspots, context, notes), and streams epochs over SSE.\n- **Path safety:** paths from requests are resolved inside the root, and a `../` request is rejected.\n- **App shell:** React 19 with TanStack Router (code-based routes) and TanStack Query, which refetches on each SSE epoch. Every request goes through `lib/api.ts`. It uses Tailwind v4 via bun-plugin-tailwind, shadcn components in `components/ui`, and lucide icons. Theme tokens follow the design system, with Auto/Light/Dark and a toggle.\n- **Screens:** overview (stats, activity chart, languages, edge confidence, findings, and the live change feed as a right rail), search, and stub pages for symbol/file (T11) and modules/hotspots/context (T12).\n- **CLI:** `cairn ui` and `cairn demo`, which indexes cairn's own repo and then serves it.\n- **Tests:** `src/ui/ui.test.ts` covers `/api/stats`, the `../` rejection, each API endpoint, the app shell and assets, SSE epochs after an edit, and note add/remove.\n- **Previous attempt's fixes:** the wrapping delta captions, proportional language bar, handle pills, chart empty state, sidebar repo box and Graph section are all in.\n- **Cleanup:** I removed an empty `src/ui/web/hooks` directory.\n\nDesign and spec points:\n- **Sparklines:** the top-row stat cells do not have the mockup's sparklines or \"+N today\" deltas. The graph stores no per-day history, so there is nothing real to draw and I did not invent it.\n- **Handle prefix:** the design system shows handles as `#k3f9` but spec §3 stores them as `@k3f9x`. The UI strips the `@` and renders `#`. The product owner should settle which form is canonical.\n- **Feed on a fresh index:** the change feed is empty on a freshly indexed repo, because the initial index records no changes. Rows appear only after edits.",
+      "status": "done",
+      "summary": "I made the three changes you decided on. `bun run typecheck` is clean, `bun test` gives 127 pass / 0 fail, and `bun run build` produces dist/cairn. I didn't open the app or a browser.\n\n1. **Handles are `@` everywhere.** `HandlePill` now renders the stored handle exactly (`@k3f9x`), and the symbol stub title no longer uses `#`. No `#` rendering is left in the UI.\n\n2. **Real history and sparklines.**\n   - **Storage:** migration 3 adds a `history` table with epoch, ts, files, symbols, edges and a `cold` flag for the initial index. `applyBatch` in `src/index/indexer.ts` writes one row per committed epoch, in the same transaction as the epoch bump, and keeps the last 2000. I added the table to `docs/spec.md` §1 (schema list).\n   - **API:** `/api/overview` gains `trend`, holding the last 32 points and the change over the last 24 hours. If the history is younger than 24 hours, the change is measured from the first recorded epoch.\n   - **Below two points:** `trend` is `{ points: [], today: null }`, so the stat cells show no sparkline and no delta and the tile doesn't grow.\n   - **UI:** Files, Symbols and Edges get a 64×18 sparkline (1.3px `--acc` stroke, hidden at 390px) and a \"+N today\" line, in `--ok` for up, `--bad` for down and neutral for ±0.\n   - **Existing repos:** an index built before this migration has no history, so the sparklines start after its next two edits.\n\n3. **Feed row for the initial index.** The change feed now shows \"indexed N files · M symbols\" (with its epoch) as the oldest row, so the rail isn't empty on a fresh index. It is not a row in the `changes` table, because that table's `kind` is constrained to added/removed/body/signature/moved and it is what the agent-facing change feed and the ledger read. It is read from `history WHERE cold = 1` and added by `feed()` in `src/ui/api.ts` as an event with `indexed: {files, symbols}` and an empty path. It counts toward the \"All\" filter only. If you want it in `changes` too, that means changing that table's constraint and touching the agent-facing feed.\n\nI added a test in `src/ui/ui.test.ts`. It checks that the fresh index gives exactly one indexed feed row and an empty trend. After one edit it checks two trend points with `today.symbols` at 1 and `today.files` at 0, and that the indexed row is the oldest in the feed.",
       "tier": "standard",
-      "worktree": "/Users/tim/workspace/cairn/.ship/worktrees/T10-1"
+      "worktree": null
     },
     "T11": {
-      "attempts": 0,
+      "attempts": 1,
+      "branch": "ship/T11-1",
+      "built_with": 1,
       "carry": null,
-      "cost": 0,
+      "cost": 0.9230282000000001,
       "failures": 0,
       "kept": null,
       "last_failure": [],
       "notes": [],
+      "rebuild": false,
       "recipe_tried": false,
-      "status": "pending",
+      "status": "done",
+      "summary": "Symbol page (`/symbol/:handle`) and file outline page (`/file/*`) replace the stubs, following the T9 mockup. `bun run typecheck`, `bun test` (135 pass) and `bun run build` all pass. I did not open either page in a browser (that check is the orchestrator's), so the layout at 1440px and 390px is unchecked by me.\n\n**Symbol page**\n- The header has a kind tag, a mono h2, the handle pill, and exported and extension chips. Below it are the signature, a `path:start–end` link to the file page, and the doc.\n- A 5-cell stat row shows callers, callees, tests, co-change and lines.\n- The L0–L3 ladder is four tabs, each with its token estimate (labelled est.), a bar of its share of L3, and a 1–4 key hint. Keys 1–4 switch levels. The text of the chosen level is shown below, with a line \"L2 is N% of L3 · saves ~N tokens · estimate, ~4 chars/token\".\n- \"Also in this file\" is a strip with the current symbol highlighted and a link to the file outline.\n- The right rail holds Tests (linked to file pages), Impact (summary plus co-change with a support meter), and Notes with add and dismiss.\n- Callers and Callees tables link to the other symbols and files, and show a confidence meter that turns warn below 0.6, with a \"+N more\" toggle.\n\n**File page**\n- The ladder is file-flavoured: L0 path, L1 exports, L2 outline, L3 source with a line-number gutter (first 1,500 lines).\n- Below it are the outline strip, an outline table (lines, kind, handle, symbol, callers, est. tokens), and an Imports/imported-by rail, Tests and Notes (read-only, with stale badges).\n- To feed this, `fileDetail` in `src/ui/api.ts` now also returns `ladder`, per-symbol `callers` and `tokens`, `imports`, `importedBy`, `tests` and `notes`.\n\n**Behaviour and safety**\n- Note text is a plain React text child, so markup in a note is escaped and never parsed as HTML. Stale, orphaned and fresh notes get outline-pill badges (warn or ok).\n- Both pages use TanStack Query and refetch on each SSE epoch, and use only theme tokens.\n- The `/symbol` and `/file` index pages, which the sidebar links to, now hold real content: a prompt to search, and a list of the busiest files from the hotspots API.\n\n**Notes on the design**\n- The mockup's Churn and PageRank stats and its per-symbol \"check\" banner are not on the page, because the API has no per-symbol data for them.\n- Symbol page test rows show file paths, not test names or timings, because the `tests` edges only give files.\n\n**Tests**\n- `src/ui/web/components/notes.test.tsx` renders `<img onerror>`, `<script>` and `<b>` note text and asserts the output is escaped (`&lt;img …`) with no live tags.\n- It also checks the stale and fresh badges.\n- A third test stores a marked-up note on the fixture repo and checks the symbol and file detail, and that its render is escaped.",
+      "tier": "standard",
       "worktree": null
     },
     "T12": {
-      "attempts": 0,
+      "attempts": 6,
+      "branch": "ship/T12-1",
       "carry": null,
-      "cost": 0,
-      "failures": 0,
-      "kept": null,
-      "last_failure": [],
+      "cost": 1.4264942,
+      "failures": 1,
+      "kept": "ship/T12-kept",
+      "last_failure": [
+        "Check `visual` failed:\njev-taste: claude failed (success): You've hit your weekly limit · resets Sep 20 at 11am (America/Los_Angeles)"
+      ],
+      "last_signature": [
+        "visual:jev-taste: claude failed (success): You've hit your weekly limit · resets Sep 20 at 11am (America/Los_Angeles)"
+      ],
       "notes": [],
       "recipe_tried": false,
-      "status": "pending",
+      "status": "failed",
+      "summary": "the worker crashed: jev-taste: claude failed (success): You've hit your weekly limit · resets Sep 20 at 11am (America/Los_Angeles)",
+      "tier": "standard",
       "worktree": null
     },
     "T13": {
@@ -95,7 +111,7 @@
       "last_failure": [],
       "notes": [],
       "rebuild": true,
-      "status": "pending",
+      "status": "blocked",
       "worktree": null
     },
     "T14": {
@@ -107,7 +123,7 @@
       "last_failure": [],
       "notes": [],
       "recipe_tried": false,
-      "status": "pending",
+      "status": "blocked",
       "worktree": null
     },
     "T15": {
