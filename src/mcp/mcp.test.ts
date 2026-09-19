@@ -8,7 +8,7 @@ import { fixtureWithHistory, GIT_ENV, type TempRepo } from "../../test/helpers/r
 import { McpSession } from "./session.ts";
 import { createMcpServer, renderSchemaCost, schemaCost } from "./server.ts";
 
-const TOOL_NAMES = ["changes", "check", "context", "find", "impact", "note", "outline", "show"];
+const TOOL_NAMES = ["changes", "check", "context", "find", "flavors", "impact", "note", "outline", "show"];
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -102,6 +102,7 @@ test("tools: show dedupes through the ledger, context, impact, check, note, chan
   expect((await call(client, "note", { handle: "@nope0", text: "x" })).isError).toBe(true);
 
   expect((await call(client, "changes")).text).toMatch(/^no changes since epoch \d+ · epoch \d+/);
+  expect((await call(client, "flavors", { evidence: false })).text).toContain("no flavors detected");
 });
 
 test("changes reports an edit made after the session started, then only what is newer", async () => {
@@ -120,7 +121,7 @@ test("changes reports an edit made after the session started, then only what is 
   expect((await call(client, "changes")).text).toContain("no changes since");
 });
 
-test("schema cost: eight tools, sizes measured on the real tools/list, CLI prints them", async () => {
+test("schema cost: nine tools, sizes measured on the real tools/list, CLI prints them", async () => {
   const cost = await schemaCost();
   expect(cost.tools.map((t) => t.name).sort()).toEqual(TOOL_NAMES);
   expect(cost.bytes).toBeGreaterThan(500);
@@ -129,8 +130,8 @@ test("schema cost: eight tools, sizes measured on the real tools/list, CLI print
   expect(renderSchemaCost(cost)).toContain("tok (est.)");
   const out: string[] = [];
   expect(await main(["mcp", "--schema-cost"], (t) => out.push(t))).toBe(0);
-  expect(out[0]).toMatch(/^cairn mcp schema · 8 tools · [\d,]+ bytes · ~[\d,]+ tok \(est\.\)/);
+  expect(out[0]).toMatch(/^cairn mcp schema · 9 tools · [\d,]+ bytes · ~[\d,]+ tok \(est\.\)/);
   const json: string[] = [];
   await main(["mcp", "--schema-cost", "--json"], (t) => json.push(t));
-  expect(JSON.parse(json[0]!).tools).toHaveLength(8);
+  expect(JSON.parse(json[0]!).tools).toHaveLength(9);
 });

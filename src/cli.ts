@@ -10,6 +10,7 @@ import { findCommand, indexCommand, statsCommand } from "./index/cli.ts";
 import { parseCommand } from "./parse/cli.ts";
 import { mapCommand, outlineCommand, showCommand } from "./render/cli.ts";
 import { findRoot } from "./root.ts";
+import { flavorsCommand } from "./flavors/cli.ts";
 import { demoCommand, uiCommand } from "./ui/cli.ts";
 import { changesCommand, noteCommand, watchCommand } from "./watch/cli.ts";
 
@@ -42,6 +43,7 @@ export const COMMANDS: Record<string, Command> = {
   outline: outlineCommand,
   show: showCommand,
   map: mapCommand,
+  flavors: flavorsCommand,
   context: contextCommand,
   impact: impactCommand,
   tests: testsCommand,

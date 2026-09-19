@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { COMMANDS, VERSION, helpText, main } from "./cli.ts";
 
 const SPEC_COMMANDS = [
-  "init", "index", "watch", "find", "outline", "show", "map", "context", "impact",
+  "init", "index", "watch", "find", "outline", "show", "map", "flavors", "context", "impact",
   "tests", "check", "hotspots", "changes", "note", "stats", "mcp", "hook", "ui", "demo",
 ];
 

@@ -3,6 +3,8 @@ import { check, renderCheck } from "../analysis/check.ts";
 import { DEFAULT_DEPTH, diffTargets, impact, renderImpact, resolveTargets } from "../analysis/impact.ts";
 import { DEFAULT_BUDGET, packContext } from "../context/pack.ts";
 import { findSymbols } from "../index/search.ts";
+import { renderFlavors } from "../flavors/render.ts";
+import { listFlavors } from "../flavors/store.ts";
 import { renderFind } from "../render/find.ts";
 import { outline } from "../render/outline.ts";
 import { addNote, renderNote } from "../watch/notes.ts";
@@ -29,7 +31,7 @@ function tool<S extends z.ZodRawShape>(def: ToolDef<S>): ToolDef {
 
 const fail = (text: string): ToolOutput => ({ text, isError: true });
 
-/** The spec's eight tools (docs/spec.md §8), thin adapters over the library functions the CLI also calls. */
+/** Thin adapters over the library functions the CLI also calls. */
 export const TOOLS: ToolDef[] = [
   tool({
     name: "find",
@@ -38,6 +40,15 @@ export const TOOLS: ToolDef[] = [
     async run(session, { query, limit }) {
       const { graph } = await session.ready();
       return { text: renderFind(findSymbols(graph, query, { limit })) };
+    },
+  }),
+  tool({
+    name: "flavors",
+    description: "Detected frameworks and ecosystems by package, with optional supporting evidence.",
+    shape: { evidence: z.boolean().default(false) },
+    async run(session, { evidence }) {
+      const { graph } = await session.ready();
+      return { text: renderFlavors(listFlavors(graph, { evidence }), evidence) };
     },
   }),
   tool({

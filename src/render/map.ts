@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getCsr, pageRank } from "../context/csr.ts";
 import type { Graph } from "../db/graph.ts";
+import { flavorText } from "../flavors/render.ts";
+import { listFlavors } from "../flavors/store.ts";
 import { l1Text } from "./symbols.ts";
 import { estimateTokens, fmtInt, plural } from "./tokens.ts";
 
@@ -70,6 +72,28 @@ export function repoMap(graph: Graph, opts: { budget?: number } = {}): RepoMap {
   for (const f of files) if (!f.is_test) dirFiles.set(dirOf(f.path), (dirFiles.get(dirOf(f.path)) ?? 0) + 1);
   const entries = [...new Set([...packageEntries(graph, known), ...files.filter((f) => f.entry === 1 && !f.is_test).map((f) => f.path)])].sort();
 
+  const flavorPackages = listFlavors(graph).packages.filter((pkg) => pkg.flavors.length > 0);
+  const flavorLine = flavorPackages.length > 0
+    ? `flavors: ${flavorPackages.map((pkg) => `${pkg.root === "." ? "" : `${pkg.root} · `}${pkg.flavors.map(flavorText).join(" · ")}`).join(" | ")}`
+    : "";
+  const frameworkRows = graph
+    .stmt<{ kind: string; count: number }, []>("SELECT kind, count(*) AS count FROM symbols WHERE kind IN ('route', 'page', 'layout', 'middleware', 'proxy', 'operation') GROUP BY kind")
+    .all();
+  const frameworkCounts = new Map(frameworkRows.map((row) => [row.kind, row.count]));
+  const frameworkLabels: [string, string][] = [
+    ["route", "routes"],
+    ["page", "pages"],
+    ["layout", "layouts"],
+    ["middleware", "middleware"],
+    ["proxy", "proxies"],
+    ["operation", "operations"],
+  ];
+  const frameworkParts = frameworkLabels.flatMap(([kind, label]) => {
+    const count = frameworkCounts.get(kind) ?? 0;
+    return count > 0 ? [`${label} ${count}`] : [];
+  });
+  const frameworkLine = frameworkParts.length > 0 ? `framework: ${frameworkParts.join(" · ")}` : "";
+
   const rows = graph
     .stmt<Row, []>(
       `SELECT s.id, s.handle, s.kind, s.name, s.qualname, s.signature, f.path, s.start_line AS line
@@ -88,7 +112,13 @@ export function repoMap(graph: Graph, opts: { budget?: number } = {}): RepoMap {
 
   let avail = limit - HEADER_RESERVE;
   const entryLine = entries.length > 0 ? `entry: ${entries.join(" · ")}` : "";
-  if (entryLine && entryLine.length + 2 <= avail) avail -= entryLine.length + 2;
+  const summaryLines = [flavorLine, frameworkLine, entryLine].filter(Boolean);
+  const shownSummary: string[] = [];
+  for (const summary of summaryLines) {
+    if (summary.length + 2 > avail) continue;
+    avail -= summary.length + 2;
+    shownSummary.push(summary);
+  }
   const chosen = new Map<string, typeof scored>();
   for (const s of scored) {
     if (s.score <= 0) continue;
@@ -106,8 +136,7 @@ export function repoMap(graph: Graph, opts: { budget?: number } = {}): RepoMap {
     return [heading(dir), ...list.map((s) => line(s.r))].join("\n");
   });
   const symbols = [...chosen.values()].flat();
-  const shownEntry = entryLine && entryLine.length + 2 <= limit - HEADER_RESERVE ? [entryLine] : [];
-  const body = [...shownEntry, ...sections].join("\n\n");
+  const body = [...shownSummary, ...sections].join("\n\n");
   const head = (tokens: number) => `repo map · ~${fmtInt(tokens)}/${fmtInt(budget)} tok · ${plural(files.length, "file")} · ${plural(symbols.length, "symbol")} · epoch ${epoch}`;
   let text = `${head(0)}\n\n${body}`;
   for (let i = 0; i < 3; i++) text = `${head(estimateTokens(text))}\n\n${body}`;

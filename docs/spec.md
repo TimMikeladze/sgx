@@ -82,6 +82,9 @@ Tables (columns may grow; these are the contract):
   committed epoch (the last 2000), `cold` = the initial full index; the UI
   draws its sparklines and "+N today" deltas from it (migration 3).
 - `notes(id, handle, text, author, created_ts, body_hash_at)`.
+- `packages(root, manifest_path, name)`, `flavors(package_root, flavor, label,
+  version, confidence, traits_json)`, and `flavor_evidence(...)`: deterministic,
+  package-scoped ecosystem detections and their supporting evidence.
 - `ledger(session, handle, body_hash, epoch)`; `ledger_resets(ts)`.
 - `symbols_fts` (FTS5, `tokenize='trigram'`) over name, qualname, path, doc,
   for substring and fuzzy-ish search; ranked with `bm25`, exact and prefix
@@ -126,6 +129,9 @@ Tables (columns may grow; these are the contract):
     `hx-*` route/target references.
   - **CSS**: selectors, custom properties, keyframes, imports and `var()`
     references.
+  - **GraphQL** (`.graphql`, `.gql`): types, fields, operations and fragments;
+    fragment references and `#import` links. Extraction is tolerant, so valid
+    declarations before malformed input remain available.
   - Anything else is indexed as a file with no symbols (still searchable by
     path, still in churn and co-change).
 - Parsing runs in a Bun Worker pool of `min(4, cores − 1)` workers; batches
@@ -155,6 +161,17 @@ Tables (columns may grow; these are the contract):
 - **Incremental:** when a file changes, its symbols, refs and outgoing edges
   are replaced; refs elsewhere whose name matches an added or removed symbol
   are re-resolved. Handles of unchanged symbols survive.
+- **Ecosystem flavors:** after each changed batch, a cheap package inventory
+  combines manifest dependencies, config files, conventions, imports and
+  syntax evidence. React, Next.js, Vite, Svelte/SvelteKit, FastAPI, GraphQL
+  and HTMX are built in. Detection is package-scoped, supports overlapping
+  monorepo workspace globs, and retains confidence, versions, traits and
+  evidence. Simple detectors are data-defined in `src/flavors/registry.ts`;
+  framework graph enrichment is implemented by adapters in `src/flavors/`.
+- **Framework enrichment:** Next.js Pages/App Router pages, layouts, route
+  handlers, `proxy` and legacy `middleware`; FastAPI decorated routes;
+  GraphQL declarations/operations; and normalized HTMX endpoint links are
+  ordinary symbols and edges in the main graph.
 - **Handles:** `@` + 5 lowercase base32 chars of a hash of
   `path \0 qualname \0 kind \0 overload-index`, lengthened to 6+ only on a
   collision. Stable across body edits; a rename or move is a new handle
@@ -199,7 +216,8 @@ src/auth/login.ts · 212 lines · outline ~240 tok (full ~1.9k)
 - L3 bodies print with line numbers only when asked (`--lines`); the default
   is raw source so it can be edited from directly.
 - **Repo map** (`cairn map --budget 1500`): top directories with their most
-  central exported symbols at L1, entry points (package `bin`/`main`,
+  central exported symbols at L1, preceded by compact `flavors:` and
+  `framework:` lines when present; entry points (package `bin`/`main`,
   `main()` in Go, `if __name__ == "__main__"`), ranked by global PageRank.
   Built for SessionStart injection.
 
@@ -299,6 +317,7 @@ with short descriptions, because tool schemas are paid on every turn;
 | tool | input | returns |
 | --- | --- | --- |
 | `find` | `query`, `limit=20` | L1 lines with handles |
+| `flavors` | `evidence=false` | detected ecosystems by package |
 | `outline` | `path` (file or dir) | L2 skeleton(s) |
 | `show` | `handles[]`, `fresh=false` | L3 source, ledger-deduped |
 | `context` | `task`, `budget=4000`, `working_set=false` | packed context |
@@ -339,11 +358,11 @@ embedded assets in the compiled binary). Port: `--port`, else `$PORT`, else
 - React 19, TanStack Router and Query, Tailwind v4, shadcn/ui, lucide icons,
   light and dark mode. Charts with TanStack Charts (`@tanstack/charts`).
 - JSON API under `/api/*` over the same core functions as the CLI
-  (`stats`, `find`, `symbol/:handle`, `file?path=`, `context`, `impact`,
+  (`stats`, `overview`, `find`, `symbol/:handle`, `file?path=`, `context`, `impact`,
   `hotspots`, `modules`, `check`, `changes`, `notes`), SSE at `/api/events`.
   Pages refetch on each new epoch.
 - Screens:
-  - `/` overview: counts, languages, epoch, last index timing, live change
+  - `/` overview: counts, package flavors, framework symbols, languages, epoch, last index timing, live change
     feed, current findings, ledger savings (bytes not re-sent, est. tokens).
   - `/search?q=` instant symbol search.
   - `/symbol/:handle`: signature, doc, notes (add/edit), source, callers and
@@ -361,7 +380,7 @@ embedded assets in the compiled binary). Port: `--port`, else `$PORT`, else
 ### 11. CLI (`src/cli.ts`)
 
 `cairn <command> [--root <dir>] [--json]`: `init`, `index`, `watch`, `find`,
-`outline`, `show`, `map`, `context`, `impact`, `tests`, `check`, `hotspots`,
+`outline`, `show`, `map`, `flavors`, `context`, `impact`, `tests`, `check`, `hotspots`,
 `changes`, `note`, `stats`, `mcp`, `hook`, `ui`, `demo`. `--root` defaults to
 the nearest ancestor with `.git`, else the cwd. `cairn demo` indexes the
 cairn repository itself (its own source and git history) and serves the UI on

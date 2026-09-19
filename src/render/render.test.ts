@@ -6,6 +6,8 @@ import { fixtureWithHistory, makeTempRepo, type TempRepo } from "../../test/help
 import { repoMap } from "./map.ts";
 import { outline } from "./outline.ts";
 import { estimateTokens, fmtInt, fmtTokens } from "./tokens.ts";
+import { renderFlavors } from "../flavors/render.ts";
+import type { FlavorReport } from "../flavors/types.ts";
 
 let repo: TempRepo;
 let graph: Graph;
@@ -28,6 +30,58 @@ async function cli(root: string, ...args: string[]): Promise<{ text: string; cod
 }
 
 const lines = (...l: string[]) => l.join("\n");
+
+test("flavor reports are compact, stable, and optionally explain their evidence", () => {
+  const report: FlavorReport = { packages: [
+    { root: ".", manifestPath: "package.json", name: "web", flavors: [
+      { id: "nextjs", label: "Next.js", version: "^15.2.1", confidence: 1, traits: ["app-router"], evidence: [{ kind: "dependency", source: "package.json", detail: "dependency: next@^15.2.1", weight: 0.8 }] },
+      { id: "react", label: "React", version: "19.0.0", confidence: 0.8, traits: [], evidence: [] },
+    ] },
+    { root: "apps/api", manifestPath: "apps/api/requirements.txt", name: null, flavors: [
+      { id: "fastapi", label: "FastAPI", version: ">=0.115", confidence: 0.8, traits: [], evidence: [] },
+      { id: "graphql", label: "GraphQL", version: null, confidence: 0.8, traits: ["schema"], evidence: [] },
+    ] },
+  ] };
+  expect(renderFlavors(report)).toBe(lines(
+    ". · Next.js 15.2.1 [app-router] · React 19.0.0",
+    "apps/api · FastAPI 0.115 · GraphQL [schema]",
+  ));
+  expect(renderFlavors(report, true)).toContain("  dependency package.json · dependency: next@^15.2.1 · 0.8");
+  expect(renderFlavors({ packages: [] })).toBe("no flavors detected");
+});
+
+test("flavors CLI renders compact, evidence, and JSON reports", async () => {
+  const r = await makeTempRepo("cairn-flavors-cli-");
+  try {
+    await r.write("package.json", JSON.stringify({ dependencies: { next: "^15.2.1", react: "19.0.0" } }));
+    const compact = await cli(r.root, "flavors");
+    expect(compact.code).toBe(0);
+    expect(compact.text).toContain(". · Next.js 15.2.1 · React 19.0.0");
+    expect((await cli(r.root, "flavors", "--evidence")).text).toContain("dependency package.json");
+    const json = JSON.parse((await cli(r.root, "flavors", "--json")).text);
+    expect(json.packages[0].flavors.map((f: { id: string }) => f.id)).toEqual(["nextjs", "react"]);
+  } finally {
+    await r.cleanup();
+  }
+});
+
+test("repo map carries compact flavor and framework summaries", async () => {
+  const r = await makeTempRepo("cairn-flavor-map-");
+  const g = openGraph(r.root);
+  try {
+    await r.write("package.json", JSON.stringify({ dependencies: { next: "15.2.1", react: "19.0.0" } }));
+    await r.write("app/page.tsx", "export default function Page() { return <main/> }");
+    await r.write("proxy.ts", "export function proxy() {}");
+    await r.write("schema.graphql", "query GetUser { user { id } }");
+    await indexRepo(g);
+    const text = repoMap(g, { budget: 400 }).text;
+    expect(text).toContain("flavors: GraphQL [schema] · Next.js 15.2.1 [app-router] · React 19.0.0");
+    expect(text).toContain("framework: pages 1 · proxies 1 · operations 1");
+  } finally {
+    g.close();
+    await r.cleanup();
+  }
+});
 
 test("token estimates: ~4 chars per token, compact and full forms", () => {
   expect(estimateTokens("abcd")).toBe(1);

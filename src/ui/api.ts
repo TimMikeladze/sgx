@@ -10,6 +10,8 @@ import { git } from "../git/git.ts";
 import { lookupSymbol } from "../index/handles.ts";
 import { findSymbols, type FindHit } from "../index/search.ts";
 import { graphStats, type GraphStats } from "../index/stats.ts";
+import { listFlavors } from "../flavors/store.ts";
+import type { FlavorReport } from "../flavors/types.ts";
 import { childrenOf, loadFileSyms, loadSymsById, renderFileOutline, renderSymbol, Sources, type Level, type Sym } from "../render/symbols.ts";
 import { estimateTokens } from "../render/tokens.ts";
 import { ledgerSavings } from "../watch/ledger.ts";
@@ -72,6 +74,8 @@ export interface Overview {
   version: string;
   repo: { name: string; root: string; head: string | null; branch: string | null };
   stats: GraphStats;
+  flavors: FlavorReport;
+  framework: { routes: number; pages: number; layouts: number; middleware: number; proxies: number; operations: number };
   /** Test files with a `tests` edge, of all test files. */
   testsLinked: { linked: number; total: number };
   /** Findings of `check --all` (cycles, dead exports, rule violations). */
@@ -183,10 +187,25 @@ async function currentBranch(root: string): Promise<string | null> {
 export async function overview(graph: Graph): Promise<Overview> {
   const stats = graphStats(graph);
   const found = await cachedFindings(graph);
+  const counts = new Map(
+    graph
+      .stmt<{ kind: string; count: number }, []>("SELECT kind, count(*) AS count FROM symbols WHERE kind IN ('route', 'page', 'layout', 'middleware', 'proxy', 'operation') GROUP BY kind")
+      .all()
+      .map((row) => [row.kind, row.count]),
+  );
   return {
     version: pkg.version,
     repo: { name: basename(graph.root), root: graph.root, head: stats.git.head, branch: await currentBranch(graph.root) },
     stats,
+    flavors: listFlavors(graph),
+    framework: {
+      routes: counts.get("route") ?? 0,
+      pages: counts.get("page") ?? 0,
+      layouts: counts.get("layout") ?? 0,
+      middleware: counts.get("middleware") ?? 0,
+      proxies: counts.get("proxy") ?? 0,
+      operations: counts.get("operation") ?? 0,
+    },
     testsLinked: testsLinked(graph),
     findings: {
       counts: found.counts,

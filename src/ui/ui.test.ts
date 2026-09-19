@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { join } from "node:path";
-import { fixtureWithHistory } from "../../test/helpers/repo.ts";
+import { fixtureWithHistory, makeTempRepo } from "../../test/helpers/repo.ts";
 import { cairnRepo } from "./cli.ts";
 import { startUiServer, type UiServer } from "./server.ts";
 
@@ -102,6 +102,23 @@ test("the API answers for search, symbol, file, modules, hotspots, context, over
   expect(ov.body.activity.buckets).toHaveLength(48);
   expect(Array.isArray((await get(ui, "/api/feed")).body.events)).toBe(true);
   expect((await get(ui, "/api/nope")).status).toBe(404);
+});
+
+test("overview exposes package flavors and framework symbol counts", async () => {
+  const repo = await makeTempRepo("cairn-ui-flavors-");
+  await repo.write("package.json", JSON.stringify({ dependencies: { next: "15.2.1", react: "19.0.0" } }));
+  await repo.write("app/page.tsx", "export default function Page() { return <main/> }");
+  await repo.write("proxy.ts", "export function proxy() {}");
+  await repo.write("schema.graphql", "query GetUser { user { id } }");
+  const ui = await startUiServer({ root: repo.root, port: 0 });
+  try {
+    const ov = await get(ui, "/api/overview");
+    expect(ov.body.flavors.packages[0].flavors.map((f: { id: string }) => f.id)).toEqual(["graphql", "nextjs", "react"]);
+    expect(ov.body.framework).toEqual({ routes: 0, pages: 1, layouts: 0, middleware: 0, proxies: 1, operations: 1 });
+  } finally {
+    await ui.stop();
+    await repo.cleanup();
+  }
 });
 
 test("notes can be added and removed through the API", async () => {

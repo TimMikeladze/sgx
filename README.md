@@ -15,7 +15,7 @@ bun run build          # dist/cairn
 
 Cairn deeply indexes TypeScript/TSX, JavaScript/JSX, Python, Go, Rust, C#,
 Java, PHP, and Ruby. It also builds compact structural outlines for Lua,
-Racket, Markdown, JSON, YAML, HTML/HTMX, and CSS. Local imports, module paths,
+Racket, Markdown, JSON, YAML, HTML/HTMX, CSS, and GraphQL (`.graphql`/`.gql`). Local imports, module paths,
 document links, resources, and schema references become graph edges where
 their repository targets can be resolved. Other files remain searchable by
 path and participate in churn and co-change analysis.
@@ -23,6 +23,27 @@ path and participate in churn and co-change analysis.
 Extension mappings and display metadata live in
 `src/parse/language-meta.ts`; parser implementations live behind the registry
 in `src/parse/registry.ts`.
+
+## Ecosystem flavors
+
+Cairn detects package-scoped framework and ecosystem flavors independently of
+language parsing: React, Next.js, Vite, Svelte, SvelteKit, FastAPI, GraphQL,
+and HTMX. A package can have several flavors at once, and monorepo packages
+are reported separately. Detection combines dependencies, config files, file
+conventions, imports, and syntax evidence; every result retains confidence,
+version, traits, and its supporting evidence.
+
+```
+$ cairn flavors
+. · Next.js 15 [app-router] · React 19 · GraphQL [schema]
+$ cairn flavors --evidence
+```
+
+Next.js enrichment recognizes App and Pages Router files, route handlers,
+layouts, modern `proxy` files, and backward-compatible `middleware` files.
+FastAPI routes, GraphQL declarations and operations, and HTMX endpoint
+references are added to the same symbol graph. Add simple detectors in
+`src/flavors/registry.ts`; richer graph adapters live in `src/flavors/`.
 
 ## Reading code cheaply: outline, show, map, context
 
@@ -54,8 +75,9 @@ $ cairn show validate --level 1
 @f0daw fn validate(user: User): boolean  src/auth/login.ts:9
 ```
 
-`cairn map [--budget 1500]` is the repo map (entry points, then the top directories with their most
-central exported symbols at L1, by global PageRank), built for SessionStart injection.
+`cairn map [--budget 1500]` is the repo map (compact flavor/framework summary,
+entry points, then the top directories with their most central exported symbols
+at L1, by global PageRank), built for SessionStart injection.
 
 `cairn context "<task>" [--budget 4000] [--working-set]` packs the relevant subgraph: seeds from handles,
 `path#name`, file paths and the task's words (split into identifier terms, weighted by how rare each is in
