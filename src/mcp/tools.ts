@@ -1,0 +1,123 @@
+import { z } from "zod";
+import { check, renderCheck } from "../analysis/check.ts";
+import { DEFAULT_DEPTH, diffTargets, impact, renderImpact, resolveTargets } from "../analysis/impact.ts";
+import { DEFAULT_BUDGET, packContext } from "../context/pack.ts";
+import { findSymbols } from "../index/search.ts";
+import { renderFind } from "../render/find.ts";
+import { outline } from "../render/outline.ts";
+import { addNote, renderNote } from "../watch/notes.ts";
+import { showSymbols } from "../watch/show.ts";
+import type { McpSession } from "./session.ts";
+
+/** What a tool handler returns: the response text (the epoch footer is added for it) and whether it failed. */
+export interface ToolOutput {
+  text: string;
+  isError?: boolean;
+}
+
+export interface ToolDef<S extends z.ZodRawShape = z.ZodRawShape> {
+  name: string;
+  /** Short on purpose: tool schemas are paid on every turn. */
+  description: string;
+  shape: S;
+  run(session: McpSession, args: z.infer<z.ZodObject<S>>): Promise<ToolOutput> | ToolOutput;
+}
+
+function tool<S extends z.ZodRawShape>(def: ToolDef<S>): ToolDef {
+  return def as unknown as ToolDef;
+}
+
+const fail = (text: string): ToolOutput => ({ text, isError: true });
+
+/** The spec's eight tools (docs/spec.md §8), thin adapters over the library functions the CLI also calls. */
+export const TOOLS: ToolDef[] = [
+  tool({
+    name: "find",
+    description: "Search symbols by name. One line per hit: handle, kind, signature, location.",
+    shape: { query: z.string(), limit: z.number().int().min(1).max(200).default(20) },
+    async run(session, { query, limit }) {
+      const { graph } = await session.ready();
+      return { text: renderFind(findSymbols(graph, query, { limit })) };
+    },
+  }),
+  tool({
+    name: "outline",
+    description: "Skeleton of a file or directory: signatures with handles, bodies elided.",
+    shape: { path: z.string() },
+    async run(session, { path }) {
+      const { graph } = await session.ready();
+      const result = outline(graph, path);
+      return result ? { text: result.text } : fail(`nothing indexed at '${path}'`);
+    },
+  }),
+  tool({
+    name: "show",
+    description: "Full source of symbols by handle. Bodies already sent this session come back as one-line references.",
+    shape: { handles: z.array(z.string()).min(1), fresh: z.boolean().default(false) },
+    async run(session, { handles, fresh }) {
+      const { graph, ledger } = await session.ready();
+      const { blocks, errors } = showSymbols(graph, handles, { level: 3, ledger, fresh });
+      const text = [...blocks.map((b) => b.text), ...errors.map((e) => `error: ${e}`)].join("\n\n");
+      return blocks.length === 0 ? fail(text) : { text };
+    },
+  }),
+  tool({
+    name: "context",
+    description: "Task-relevant code packed into a token budget, at the fidelity each symbol earns.",
+    shape: { task: z.string(), budget: z.number().int().min(200).max(50000).default(DEFAULT_BUDGET), working_set: z.boolean().default(false) },
+    async run(session, { task, budget, working_set }) {
+      const { graph, ledger } = await session.ready();
+      return { text: packContext(graph, task, { budget, workingSet: working_set, ledger }).text };
+    },
+  }),
+  tool({
+    name: "impact",
+    description: "What an edit affects: callers, tests and co-change partners of a symbol, file, or the working diff.",
+    shape: { target: z.string().optional(), diff: z.boolean().default(false), depth: z.number().int().min(1).max(6).default(DEFAULT_DEPTH) },
+    async run(session, { target, diff, depth }) {
+      const { graph } = await session.ready();
+      if (!diff && !target) return fail("impact needs a target (handle, path#name, name or file) or diff=true");
+      let targets;
+      if (diff) targets = await diffTargets(graph);
+      else {
+        const found = resolveTargets(graph, [target!]);
+        if ("error" in found) return fail(found.error);
+        targets = found.symbols;
+      }
+      if (targets.length === 0) return { text: "no changed symbols" };
+      return { text: renderImpact(impact(graph, targets, depth)) };
+    },
+  }),
+  tool({
+    name: "changes",
+    description: "Symbol changes since your last call to this tool.",
+    shape: {},
+    async run(session) {
+      const { cursor } = await session.ready();
+      return { text: cursor.poll().text };
+    },
+  }),
+  tool({
+    name: "check",
+    description: "Edit-time guard. scope: diff (uncommitted changes), all, or a file path. Findings one per line.",
+    shape: { scope: z.string().default("diff") },
+    async run(session, { scope }) {
+      const { graph } = await session.ready();
+      const result = await check(graph, scope === "all" ? { mode: "all" } : scope === "diff" ? { mode: "diff" } : { mode: "diff", file: scope });
+      return { text: renderCheck(result) };
+    },
+  }),
+  tool({
+    name: "note",
+    description: "Attach a note to a symbol; it shows up wherever the symbol does and goes stale when the body changes.",
+    shape: { handle: z.string(), text: z.string() },
+    async run(session, { handle, text }) {
+      const { graph } = await session.ready();
+      const r = addNote(graph, handle, text, "agent");
+      if ("none" in r) return fail(`no symbol matches '${handle}'`);
+      if ("candidates" in r) return fail(`'${handle}' is ambiguous; use a handle:\n${r.candidates.map((c) => `  ${c.handle} ${c.path}:${c.start_line}`).join("\n")}`);
+      if ("empty" in r) return fail("the note text is empty");
+      return { text: renderNote(r.note) };
+    },
+  }),
+];

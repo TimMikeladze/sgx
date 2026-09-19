@@ -2,7 +2,10 @@
 import pkg from "../package.json" with { type: "json" };
 import { resolve } from "node:path";
 import { checkCommand, hotspotsCommand, impactCommand, testsCommand } from "./analysis/cli.ts";
+import { hookCommand } from "./claude/hook.ts";
+import { initCommand } from "./claude/init.ts";
 import { contextCommand } from "./context/cli.ts";
+import { mcpCommand } from "./mcp/server.ts";
 import { findCommand, indexCommand, statsCommand } from "./index/cli.ts";
 import { parseCommand } from "./parse/cli.ts";
 import { mapCommand, outlineCommand, showCommand } from "./render/cli.ts";
@@ -44,7 +47,7 @@ function stub(summary: string, owner: string): Command {
 
 /** Command table in the order of docs/spec.md §11. Later tasks replace stubs. */
 export const COMMANDS: Record<string, Command> = {
-  init: stub("create .cairn/, run the first index (--claude wires Claude Code)", "T7"),
+  init: initCommand,
   index: indexCommand,
   watch: watchCommand,
   find: findCommand,
@@ -59,8 +62,8 @@ export const COMMANDS: Record<string, Command> = {
   changes: changesCommand,
   note: noteCommand,
   stats: statsCommand,
-  mcp: stub("MCP server on stdio", "T7"),
-  hook: stub("Claude Code hooks: session-start, post-edit", "T7"),
+  mcp: mcpCommand,
+  hook: hookCommand,
   ui: stub("local web UI", "T10"),
   demo: stub("index cairn's own repository and serve the UI", "T10"),
 };

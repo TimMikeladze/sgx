@@ -1,0 +1,136 @@
+import { afterEach, expect, test } from "bun:test";
+import { join } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { main } from "../cli.ts";
+import { fixtureWithHistory, GIT_ENV, type TempRepo } from "../../test/helpers/repo.ts";
+import { McpSession } from "./session.ts";
+import { createMcpServer, renderSchemaCost, schemaCost } from "./server.ts";
+
+const TOOL_NAMES = ["changes", "check", "context", "find", "impact", "note", "outline", "show"];
+
+const cleanups: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  while (cleanups.length) await cleanups.pop()!();
+});
+
+async function connectStdio(repo: TempRepo): Promise<Client> {
+  const client = new Client({ name: "test", version: "0" });
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [join(import.meta.dir, "..", "cli.ts"), "mcp", "--root", repo.root],
+    env: { ...process.env, ...GIT_ENV } as Record<string, string>,
+    stderr: "pipe",
+  });
+  await client.connect(transport);
+  cleanups.push(() => client.close());
+  return client;
+}
+
+async function connectInMemory(repo: TempRepo): Promise<{ client: Client; session: McpSession }> {
+  const session = new McpSession(repo.root);
+  const server = createMcpServer(session);
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "test", version: "0" });
+  await Promise.all([server.connect(a), client.connect(b)]);
+  cleanups.push(async () => {
+    await client.close();
+    await server.close();
+    await session.close();
+    await repo.cleanup();
+  });
+  return { client, session };
+}
+
+async function call(client: Client, name: string, args: Record<string, unknown> = {}): Promise<{ text: string; isError: boolean }> {
+  const res = (await client.callTool({ name, arguments: args })) as { content: { type: string; text: string }[]; isError?: boolean };
+  return { text: res.content.map((c) => c.text).join(""), isError: res.isError === true };
+}
+
+test("over stdio: initialize, tools/list returns the 8 tools, tools/call returns spec-format text", async () => {
+  const repo = await fixtureWithHistory();
+  cleanups.push(() => repo.cleanup());
+  const client = await connectStdio(repo);
+  expect(client.getServerVersion()?.name).toBe("cairn");
+
+  const { tools } = await client.listTools();
+  expect(tools.map((t) => t.name).sort()).toEqual(TOOL_NAMES);
+  for (const t of tools) expect(t.description!.length).toBeGreaterThan(10);
+
+  const found = await call(client, "find", { query: "login" });
+  expect(found.isError).toBe(false);
+  expect(found.text).toMatch(/^@\w+ +fn +login\(user: User, opts: LoginOpts = \{\}\): Session +src\/auth\/login\.ts:17$/m);
+  expect(found.text).toContain("src/auth/login.ts:");
+  expect(found.text).toMatch(/\n· epoch \d+$/);
+
+  const out = await call(client, "outline", { path: "src/auth/login.ts" });
+  expect(out.text).toContain("src/auth/login.ts ·");
+  expect(out.text).toMatch(/\n· epoch \d+$/);
+});
+
+test("tools: show dedupes through the ledger, context, impact, check, note, changes", async () => {
+  const repo = await fixtureWithHistory();
+  const { client } = await connectInMemory(repo);
+  const handle = /^(@\w+) +fn +login\(/m.exec((await call(client, "find", { query: "login" })).text)![1]!;
+
+  const first = await call(client, "show", { handles: [handle] });
+  expect(first.text).toContain("export function login(user: User, opts: LoginOpts = {}): Session {");
+  const second = await call(client, "show", { handles: [handle] });
+  expect(second.text).toMatch(new RegExp(`^${handle} login ≡ unchanged since sent \\(epoch \\d+\\)`));
+  expect(second.text).not.toContain("throw new Error");
+  const fresh = await call(client, "show", { handles: [handle], fresh: true });
+  expect(fresh.text).toContain("throw new Error");
+  const missing = await call(client, "show", { handles: ["@nope0"] });
+  expect(missing.isError).toBe(true);
+  expect(missing.text).toContain("no symbol matches");
+
+  const ctx = await call(client, "context", { task: "fix login retries", budget: 1500 });
+  expect(ctx.text).toMatch(/^context · ~[\d,]+\/1,500 tok/);
+
+  const imp = await call(client, "impact", { target: handle });
+  expect(imp.text).toMatch(/\d+ callers? in \d+ files?/);
+  expect((await call(client, "impact", {})).isError).toBe(true);
+  expect((await call(client, "impact", { diff: true })).text).toContain("no changed symbols");
+
+  expect((await call(client, "check", { scope: "diff" })).text).toMatch(/^check ok/);
+  expect((await call(client, "check", { scope: "all" })).text).toContain("dead-export");
+
+  const note = await call(client, "note", { handle, text: "retries twice" });
+  expect(note.text).toMatch(new RegExp(`^#\\d+ ${handle} login`));
+  expect((await call(client, "outline", { path: "src/auth/login.ts" })).text).toContain("note: retries twice");
+  expect((await call(client, "note", { handle: "@nope0", text: "x" })).isError).toBe(true);
+
+  expect((await call(client, "changes")).text).toMatch(/^no changes since epoch \d+ · epoch \d+/);
+});
+
+test("changes reports an edit made after the session started, then only what is newer", async () => {
+  const repo = await fixtureWithHistory();
+  const { client } = await connectInMemory(repo);
+  await call(client, "changes");
+  const file = join(repo.root, "src/auth/login.ts");
+  await Bun.write(file, (await Bun.file(file).text()).replace("opts: LoginOpts = {}", "opts: LoginOpts = {}, extra = 1"));
+  // The watcher picks the edit up; the tool waits for it to settle.
+  let text = "";
+  for (let i = 0; i < 40 && !text.includes("M sig"); i++) {
+    text = (await call(client, "changes")).text;
+    if (!text.includes("M sig")) await Bun.sleep(100);
+  }
+  expect(text).toMatch(/M sig +@\w+ login\(user: User, opts: LoginOpts = \{\}\): Session → login\(user: User, opts: LoginOpts = \{\}, extra = 1\): Session/);
+  expect((await call(client, "changes")).text).toContain("no changes since");
+});
+
+test("schema cost: eight tools, sizes measured on the real tools/list, CLI prints them", async () => {
+  const cost = await schemaCost();
+  expect(cost.tools.map((t) => t.name).sort()).toEqual(TOOL_NAMES);
+  expect(cost.bytes).toBeGreaterThan(500);
+  expect(cost.bytes).toBeLessThan(6000);
+  expect(cost.tokens).toBe(Math.ceil(cost.tokens));
+  expect(renderSchemaCost(cost)).toContain("tok (est.)");
+  const out: string[] = [];
+  expect(await main(["mcp", "--schema-cost"], (t) => out.push(t))).toBe(0);
+  expect(out[0]).toMatch(/^cairn mcp schema · 8 tools · [\d,]+ bytes · ~[\d,]+ tok \(est\.\)/);
+  const json: string[] = [];
+  await main(["mcp", "--schema-cost", "--json"], (t) => json.push(t));
+  expect(JSON.parse(json[0]!).tools).toHaveLength(8);
+});
