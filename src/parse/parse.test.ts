@@ -1,0 +1,343 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { FIXTURE_MINI } from "../../test/helpers/repo.ts";
+import { detectLanguage } from "./lang.ts";
+import { parseFile } from "./parse.ts";
+import { ParsePool, parseFiles } from "./pool.ts";
+import type { ParseResult } from "./types.ts";
+
+const fixture = (path: string): Promise<ParseResult> => parseFile({ path, absPath: join(FIXTURE_MINI, path) });
+const src = (path: string, source: string): Promise<ParseResult> => parseFile({ path, source });
+const names = (r: ParseResult): string[] => r.symbols.map((s) => `${s.kind} ${s.qualname || "<module>"}`);
+const calls = (r: ParseResult, from: string): string[] =>
+  r.refs.filter((x) => x.kind === "call" && (r.symbols[x.from]!.qualname || "<module>") === from).map((x) => (x.memberOf ? `${x.memberOf}.${x.name}` : x.name));
+
+test("language detection by extension", () => {
+  expect(detectLanguage("a/b.ts")).toBe("typescript");
+  expect(detectLanguage("a/b.MTS")).toBe("typescript");
+  expect(detectLanguage("a/B.tsx")).toBe("tsx");
+  expect(detectLanguage("x.jsx")).toBe("javascript");
+  expect(detectLanguage("x.cjs")).toBe("javascript");
+  expect(detectLanguage("x.py")).toBe("python");
+  expect(detectLanguage("x.go")).toBe("go");
+  expect(detectLanguage("README.md")).toBeNull();
+  expect(detectLanguage("Makefile")).toBeNull();
+  expect(detectLanguage(".ts")).toBeNull();
+  expect(detectLanguage("dir.ts/file")).toBeNull();
+});
+
+describe("fixture: TypeScript", () => {
+  test("login.ts symbols, doc, signature, complexity", async () => {
+    const r = await fixture("src/auth/login.ts");
+    expect(r.status).toBe("ok");
+    expect(r.lang).toBe("typescript");
+    expect(names(r)).toEqual(["module <module>", "function validate", "function login", "function logout"]);
+    const login = r.symbols.find((s) => s.name === "login" && s.kind === "function")!;
+    expect(login.signature).toBe("login(user: User, opts: LoginOpts = {}): Session");
+    expect(login.doc).toBe("Log a user in and remember the session.");
+    expect(login.exported).toBe(true);
+    expect(login.complexity).toBe(3);
+    expect(login.startLine).toBe(14);
+    expect(login.endLine).toBe(22);
+    expect(login.parent).toBe(0);
+    expect(r.symbols.find((s) => s.name === "logout")!.signature).toBe("logout(token: string): void");
+    expect(r.symbols.find((s) => s.name === "validate")!.doc).toBe("Reject users without a name.");
+  });
+
+  test("imports and calls", async () => {
+    const r = await fixture("src/auth/login.ts");
+    expect(r.imports.map((i) => [i.source, i.kind, i.typeOnly, i.bindings.map((b) => b.imported)])).toEqual([
+      ["./store.ts", "static", false, ["store"]],
+      ["../util/format.ts", "static", false, ["formatName"]],
+      ["./types.ts", "static", true, ["LoginOpts", "Session", "User"]],
+    ]);
+    expect(calls(r, "login")).toEqual(["validate", "Error", "formatName", "store.set"]);
+    expect(calls(r, "logout")).toEqual(["store.clear"]);
+    const importRefs = r.refs.filter((x) => x.kind === "import");
+    expect(importRefs.map((x) => `${x.importSource}:${x.name}`)).toContain("./store.ts:store");
+  });
+
+  test("class, members, qualified names, parent links", async () => {
+    const r = await fixture("src/auth/store.ts");
+    expect(names(r)).toEqual([
+      "module <module>", "class SessionStore", "method SessionStore.get", "method SessionStore.set", "method SessionStore.clear", "const store",
+    ]);
+    const cls = r.symbols[1]!;
+    expect(cls.doc).toBe("In-memory session storage.");
+    expect(cls.signature).toBe("class SessionStore");
+    expect(r.symbols[2]!.parent).toBe(1);
+    expect(r.symbols[2]!.signature).toBe("get(id: string): Session | undefined");
+    expect(calls(r, "SessionStore.get")).toEqual(["this.sessions.get"]);
+    expect(calls(r, "store")).toEqual(["SessionStore"]);
+  });
+
+  test("interfaces, type aliases, enums", async () => {
+    const r = await fixture("src/auth/types.ts");
+    expect(names(r)).toEqual(["module <module>", "interface User", "interface LoginOpts", "interface Session", "type Role", "enum Status"]);
+    expect(r.symbols.find((s) => s.name === "Role")!.signature).toBe('type Role = "admin" | "member"');
+    expect(r.refs.some((x) => x.kind === "reference" && x.name === "User" && r.symbols[x.from]!.name === "Session")).toBe(true);
+  });
+
+  test("re-exports and entry point", async () => {
+    const idx = await fixture("src/index.ts");
+    expect(idx.imports.map((i) => [i.source, i.kind])).toEqual([
+      ["./auth/login.ts", "reexport"], ["./auth/store.ts", "reexport"], ["./auth/types.ts", "reexport"],
+    ]);
+    expect(idx.imports[2]!.typeOnly).toBe(true);
+    expect((await fixture("src/cli.ts")).entry).toBe(true);
+    expect(idx.entry).toBe(false);
+  });
+
+  test("cycle files import each other", async () => {
+    const a = await fixture("src/core/a.ts");
+    const b = await fixture("src/core/b.ts");
+    expect(a.imports[0]!.source).toBe("./b.ts");
+    expect(b.imports[0]!.source).toBe("./a.ts");
+    expect(calls(a, "ping")).toEqual(["pong"]);
+  });
+
+  test("test files carry calls from test functions", async () => {
+    const r = await fixture("tests/login.ts");
+    expect(calls(r, "testLogin")).toContain("login");
+    expect(calls(r, "testLogin")).toContain("validate");
+  });
+});
+
+describe("fixture: TSX, JS, Python, Go", () => {
+  test("tsx component and JSX references", async () => {
+    const r = await fixture("src/ui/Button.tsx");
+    expect(r.lang).toBe("tsx");
+    expect(names(r)).toEqual(["module <module>", "interface ButtonProps", "function Button"]);
+    expect(calls(r, "Button")).toEqual(["formatName"]);
+    const jsx = await src("a.tsx", "import { Card } from './card';\nexport const A = () => <Card title=\"x\"><b>hi</b></Card>;\n");
+    expect(jsx.status).toBe("ok");
+    expect(jsx.refs.some((x) => x.kind === "reference" && x.name === "Card")).toBe(true);
+    expect(jsx.refs.some((x) => x.name === "b")).toBe(false);
+  });
+
+  test("commonjs javascript", async () => {
+    const r = await fixture("src/legacy/helper.js");
+    expect(r.lang).toBe("javascript");
+    expect(names(r)).toEqual(["module <module>", "function resolveInRoot"]);
+    expect(r.imports).toEqual([{ source: "node:path", kind: "require", typeOnly: false, line: 1, bindings: [{ imported: "*", local: "path" }] }]);
+    expect(r.exports).toEqual([{ exported: "resolveInRoot", local: "resolveInRoot", line: 8 }]);
+    expect(r.symbols[1]!.exported).toBe(true);
+    expect(r.symbols[1]!.doc).toBe("Join path parts under the app root.");
+    expect(calls(r, "resolveInRoot")).toEqual(["path.join"]);
+  });
+
+  test("python symbols, docstrings, relative imports, tests", async () => {
+    const models = await fixture("py/app/models.py");
+    expect(names(models)).toEqual(["module <module>", "const DEFAULT_GREETING", "class Person", "method Person.__init__", "method Person.greet"]);
+    expect(models.symbols[0]!.doc).toBe("Data models.");
+    expect(models.symbols.find((s) => s.name === "Person")!.doc).toBe("A person with a name.");
+    expect(models.symbols.find((s) => s.name === "greet")!.signature).toBe("greet(self, greeting=DEFAULT_GREETING)");
+    expect(models.symbols.find((s) => s.name === "greet")!.complexity).toBe(2);
+    const svc = await fixture("py/app/service.py");
+    expect(svc.imports).toEqual([{ source: ".models", kind: "static", typeOnly: false, line: 2, bindings: [{ imported: "Person", local: "Person" }] }]);
+    expect(svc.entry).toBe(true);
+    expect(calls(svc, "greet_all")).toEqual(["greet", "make_person"]);
+    expect(svc.symbols.find((s) => s.name === "make_person")!.doc).toBe("Build a Person.");
+    const t = await fixture("py/app/service_test.py");
+    expect(t.tests).toEqual([{ kind: "test", name: "test_greet_all", line: 4, symbol: 1 }]);
+    expect(t.imports[0]!.source).toBe("app.service");
+    const empty = await fixture("py/app/__init__.py");
+    expect(names(empty)).toEqual(["module <module>"]);
+  });
+
+  test("go symbols, receivers, imports, tests", async () => {
+    const g = await fixture("go/greeter/greeter.go");
+    expect(names(g)).toEqual(["module <module>", "struct Greeter", "interface Speaker", "function New", "method Greeter.Greet"]);
+    const m = g.symbols.find((s) => s.name === "Greet")!;
+    expect(m.parent).toBe(1);
+    expect(m.signature).toBe("Greet(name string) string");
+    expect(m.doc).toBe("Greet returns a greeting for name.");
+    expect(m.exported).toBe(true);
+    expect(g.symbols.find((s) => s.name === "Greeter")!.doc).toBe("Greeter builds greetings.");
+    const main = await fixture("go/cmd/main.go");
+    expect(main.imports.map((i) => [i.source, i.bindings[0]!.local])).toEqual([["fmt", "fmt"], ["example.com/mini/greeter", "greeter"]]);
+    expect(main.entry).toBe(true);
+    expect(calls(main, "main")).toEqual(["fmt.Println", "Greet", "greeter.New"]);
+    const t = await fixture("go/greeter/greeter_test.go");
+    expect(t.tests).toEqual([{ kind: "test", name: "TestGreet", line: 5, symbol: 1 }]);
+  });
+});
+
+describe("extraction details", () => {
+  test("byte offsets are UTF-8 and include the BOM", async () => {
+    const code = "// héllo ✓\nexport function f() {}\n";
+    const r = await src("a.ts", code);
+    const f = r.symbols.find((s) => s.name === "f")!;
+    const bytes = Buffer.from(code);
+    expect(bytes.subarray(f.startByte, f.endByte).toString()).toBe("export function f() {}");
+    const withBom = await src("a.ts", "﻿" + code);
+    const g = withBom.symbols.find((s) => s.name === "f")!;
+    expect(g.startByte).toBe(f.startByte + 3);
+    expect(withBom.status).toBe("ok");
+  });
+
+  test("test markers for describe/it/test", async () => {
+    const r = await src("a.test.ts", "describe('login', () => {\n  it('works', () => {});\n  test.skip('later', () => {});\n});\nx.test('no');\n");
+    expect(r.tests.map((t) => [t.kind, t.name])).toEqual([["suite", "login"], ["test", "works"], ["test", "later"]]);
+    // describe/it/test are markers, not call refs; `x.test('no')` is an ordinary member call.
+    expect(r.refs.filter((x) => x.kind === "call").map((x) => `${x.memberOf}.${x.name}`)).toEqual(["x.test"]);
+  });
+
+  test("export lists, default exports, dynamic import, require", async () => {
+    const r = await src(
+      "a.ts",
+      "function a() {}\nfunction b() {}\nexport { a, b as c };\nexport default function main() {}\nconst m = await import('./m.ts');\nconst { x, y: z } = require('./r');\nexport * from './all';\n",
+    );
+    expect(r.symbols.filter((s) => s.exported).map((s) => s.name)).toEqual(["a", "b", "main"]);
+    expect(r.exports.map((e) => `${e.exported}<-${e.local}`)).toEqual(["a<-a", "c<-b", "default<-main"]);
+    expect(r.imports.map((i) => [i.kind, i.source, i.bindings.map((b) => `${b.imported}:${b.local}`)])).toEqual([
+      ["dynamic", "./m.ts", []], ["require", "./r", ["x:x", "y:z"]], ["reexport", "./all", ["*:null"]],
+    ]);
+  });
+
+  test("extends and implements become refs", async () => {
+    const r = await src("a.ts", "export class A extends B implements C, D<E> {}\nexport interface I extends J {}\n");
+    expect(r.refs.filter((x) => x.kind === "extends" || x.kind === "implements").map((x) => `${x.from}:${x.kind}:${x.name}`)).toEqual([
+      "1:extends:B", "1:implements:C", "1:implements:D", "2:extends:J",
+    ]);
+  });
+
+  test("python from-imports, aliases, star; class bases", async () => {
+    const r = await src("m.py", "import os.path as p, sys\nfrom . import y\nfrom ..pkg.mod import a as b, c\nfrom x import *\nclass A(Base, mod.Other):\n    pass\n");
+    expect(r.imports.map((i) => [i.source, i.bindings.map((b) => `${b.imported}:${b.local}`).join(",")])).toEqual([
+      ["os.path", "*:p"], ["sys", "*:sys"], [".", "y:y"], ["..pkg.mod", "a:b,c:c"], ["x", "*:null"],
+    ]);
+    expect(r.refs.filter((x) => x.kind === "extends").map((x) => (x.memberOf ? `${x.memberOf}.` : "") + x.name)).toEqual(["Base", "mod.Other"]);
+  });
+
+  test("go grouped imports, const and var blocks, generics", async () => {
+    const r = await src(
+      "a.go",
+      'package a\n\nimport (\n\tf "fmt"\n\t"example.com/x/v2"\n)\n\nconst (\n\tMax = 3\n\tmin = 1\n)\n\nvar Default = f.Sprint(1)\n\ntype Box[T any] struct{ v T }\n\nfunc (b *Box[T]) Get() T { return b.v }\n',
+    );
+    expect(r.imports.map((i) => [i.source, i.bindings[0]!.local])).toEqual([["fmt", "f"], ["example.com/x/v2", "x"]]);
+    expect(names(r)).toEqual(["module <module>", "const Max", "variable Default", "struct Box", "method Box.Get"]);
+    expect(r.symbols.find((s) => s.name === "Get")!.parent).toBe(3);
+    expect(r.symbols.find((s) => s.name === "Box")!.signature).toBe("type Box[T any] struct");
+  });
+});
+
+describe("malformed input never throws", () => {
+  test("empty file", async () => {
+    for (const path of ["a.ts", "a.py", "a.go", "a.js", "a.tsx"]) {
+      const r = await src(path, "");
+      expect(r.status).toBe("ok");
+      expect(names(r)).toEqual(["module <module>"]);
+      expect(r.loc).toBe(0);
+    }
+  });
+
+  test("unbalanced brackets give partial results", async () => {
+    const r = await src("a.ts", "export function ok(a: number): number { return a }\nfunction broken( { ]] }\nexport function after() {}\n");
+    expect(r.status).toBe("partial");
+    expect(r.symbols.map((s) => s.name)).toContain("ok");
+  });
+
+  test("truncated file", async () => {
+    const full = await fixture("src/auth/store.ts");
+    const text = await Bun.file(join(FIXTURE_MINI, "src/auth/store.ts")).text();
+    const r = await src("src/auth/store.ts", text.slice(0, text.indexOf("  set(session")));
+    expect(r.status).toBe("partial");
+    expect(names(r)).toEqual(["module <module>", "class SessionStore", "method SessionStore.get"]);
+    expect(r.symbols.length).toBeLessThan(full.symbols.length);
+    // Cut mid-expression the recovered tree may hold nothing usable; that is still a result.
+    const midExpr = await src("src/auth/store.ts", text.slice(0, 150));
+    expect(midExpr.status).toBe("partial");
+    expect(midExpr.imports.length).toBe(1);
+    const py = await src("a.py", "def f(x):\n    return (x +\n");
+    expect(py.status).toBe("partial");
+    const go = await src("a.go", "package a\nfunc F(a int) int {\n\treturn a +");
+    expect(go.status).toBe("partial");
+    expect(go.symbols.map((s) => s.name)).toContain("F");
+  });
+
+  test("NUL bytes are skipped as binary", async () => {
+    const r = await src("a.ts", "export const a = 1;\0\0\0");
+    expect(r.status).toBe("skipped");
+    expect(r.skipped).toBe("binary");
+    expect(r.symbols).toEqual([]);
+    const dir = await mkdtemp(join(tmpdir(), "cairn-parse-"));
+    try {
+      await writeFile(join(dir, "b.py"), new Uint8Array([100, 101, 102, 0, 1, 2, 3, 0]));
+      const disk = await parseFile({ path: "b.py", absPath: join(dir, "b.py") });
+      expect(disk.skipped).toBe("binary");
+      const missing = await parseFile({ path: "gone.py", absPath: join(dir, "gone.py") });
+      expect(missing.status).toBe("skipped");
+      expect(missing.skipped).toBe("unreadable");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("BOM is stripped and parsing is clean", async () => {
+    const r = await src("a.ts", "﻿export function f(): void {}\n");
+    expect(r.status).toBe("ok");
+    expect(r.symbols[1]!.name).toBe("f");
+    const dir = await mkdtemp(join(tmpdir(), "cairn-parse-"));
+    try {
+      await writeFile(join(dir, "a.py"), Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('"""Doc."""\ndef f(): pass\n')]));
+      const disk = await parseFile({ path: "a.py", absPath: join(dir, "a.py") });
+      expect(disk.status).toBe("ok");
+      expect(disk.symbols[0]!.doc).toBe("Doc.");
+      expect(disk.size).toBe(3 + '"""Doc."""\ndef f(): pass\n'.length);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("stray markup in a .ts file", async () => {
+    const r = await src("a.ts", "export function real() { return 1 }\n<!DOCTYPE html>\n<html><body><h1>Hi</h1></body></html>\n");
+    expect(r.status).toBe("partial");
+    expect(r.symbols.map((s) => s.name)).toContain("real");
+    const leading = await src("c.ts", "<!DOCTYPE html>\n<html><body><h1>Hi</h1></body></html>\nexport function real() { return 1 }\n");
+    expect(leading.status).toBe("partial");
+    const md = await src("b.ts", "# Title\n\nSome *markdown* here\n```ts\nconst x = 1\n```\n");
+    expect(["partial", "ok"]).toContain(md.status);
+  });
+
+  test("unknown extension and oversized files are skipped", async () => {
+    const r = await src("notes.txt", "hello");
+    expect(r.status).toBe("skipped");
+    expect(r.skipped).toBe("unsupported-language");
+    expect(r.lang).toBeNull();
+    const big = await src("big.ts", "x".repeat(1_000_001));
+    expect(big.skipped).toBe("too-large");
+  });
+
+  test("hostile nesting and garbage do not throw", async () => {
+    const deep = "const a = " + "(".repeat(5000) + "1" + ")".repeat(5000) + ";\n";
+    expect(["ok", "partial", "skipped"]).toContain((await src("deep.ts", deep)).status);
+    const chain = "a" + ".b".repeat(3000) + "();\n";
+    expect(["ok", "partial", "skipped"]).toContain((await src("chain.js", chain)).status);
+    const garbage = Buffer.from(Array.from({ length: 4000 }, (_, i) => 32 + ((i * 7919) % 90))).toString("latin1");
+    for (const p of ["g.ts", "g.py", "g.go", "g.tsx", "g.js"]) expect(["ok", "partial", "skipped"]).toContain((await src(p, garbage)).status);
+  });
+});
+
+describe("worker pool", () => {
+  const pool = new ParsePool(2);
+  afterAll(() => pool.close());
+
+  test("parses batches in request order and matches inline results", async () => {
+    const paths = ["src/auth/login.ts", "src/auth/store.ts", "py/app/service.py", "go/greeter/greeter.go", "README.md", "src/ui/Button.tsx"];
+    const reqs = paths.flatMap((p) => Array.from({ length: 10 }, () => ({ path: p, absPath: join(FIXTURE_MINI, p) })));
+    const viaPool = await pool.parse(reqs);
+    expect(viaPool.map((r) => r.path)).toEqual(reqs.map((r) => r.path));
+    const inline = await Promise.all(paths.map((p) => fixture(p)));
+    for (let i = 0; i < paths.length; i++) expect(viaPool[i * 10]).toEqual(inline[i]!);
+  });
+
+  test("parseFiles goes inline under 64 files and through the pool above", async () => {
+    const small = await parseFiles([{ path: "a.ts", source: "export const a = 1;" }]);
+    expect(small[0]!.symbols.map((s) => s.name)).toContain("a");
+    const many = await parseFiles(Array.from({ length: 70 }, (_, i) => ({ path: `f${i}.py`, source: `def f${i}(): pass\n` })), { pool });
+    expect(many.map((r) => r.symbols[1]!.name)).toEqual(Array.from({ length: 70 }, (_, i) => `f${i}`));
+  });
+});
