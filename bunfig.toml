@@ -1,0 +1,4 @@
+# The UI task adds [serve.static] plugins = ["bun-plugin-tailwind"] here.
+
+[test]
+timeout = 30000
