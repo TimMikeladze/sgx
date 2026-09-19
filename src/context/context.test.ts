@@ -8,7 +8,7 @@ import { estimateTokens } from "../render/tokens.ts";
 import { fixtureWithHistory, type TempRepo } from "../../test/helpers/repo.ts";
 import { buildCsr, getCsr, pageRank } from "./csr.ts";
 import { packContext } from "./pack.ts";
-import { findSeeds } from "./seeds.ts";
+import { findSeeds, scoreTerms, terms } from "./seeds.ts";
 
 let repo: TempRepo;
 let graph: Graph;
@@ -198,4 +198,58 @@ test("cairn context: text and --json, --budget validation, --working-set", async
   expect(errors[0]).toContain("--budget needs an integer");
   out.length = 0;
   expect(await main(["context", "anything", "--working-set", "--no-refresh", "--root", repo.root], (t) => out.push(t))).toBe(0);
+});
+
+const levelOf = (r: ReturnType<typeof packContext>, path: string, qualname: string) => {
+  const handle = graph.db.query<{ handle: string }, [string, string]>("SELECT s.handle FROM symbols s JOIN files f ON f.id = s.file_id WHERE f.path = ? AND s.qualname = ?").get(path, qualname)!.handle;
+  return r.symbols.find((x) => x.handle === handle)?.level;
+};
+
+test("seed terms: identifiers split on camelCase, snake_case and dots; stopwords and short words drop out", () => {
+  expect(terms("resolveImport")).toEqual(["resolv", "import"]);
+  expect(terms("make_person.greetAll")).toEqual(["person", "greet"]);
+  expect(terms("how does the HTTPServer handle bindings")).toEqual(["http", "server", "handl", "bind"]);
+});
+
+test("seed scoring: rare terms outweigh generic ones and multi-term matches beat single hits", () => {
+  const top = (task: string) => scoreTerms(graph, task).map((h) => graph.db.query<{ qualname: string }, [number]>("SELECT qualname FROM symbols WHERE id = ?").get(h.id)!.qualname);
+  // `validate` names one symbol; `user` is in several.
+  expect(top("validate the user")[0]).toBe("validate");
+  // Both terms in one name beat either term alone.
+  expect(top("session store")[0]).toBe("SessionStore");
+  expect(top("zzzqqq nothing")).toEqual([]);
+  // Words in the task that are stopwords contribute nothing.
+  expect(scoreTerms(graph, "how does the what")).toEqual([]);
+  // A compound word naming a symbol exactly wins even against symbols matching its parts.
+  expect(top("formatname")[0]).toBe("formatName");
+});
+
+test("login validation question: login and validate come back at L3, the generic 'handle' does not seed", () => {
+  const r = packContext(graph, "how does login validation work", { budget: 600 });
+  expect(levelOf(r, "src/auth/login.ts", "login")).toBe(3);
+  expect(levelOf(r, "src/auth/login.ts", "validate")).toBe(3);
+  expect(r.tokens).toBeLessThanOrEqual(600);
+  const ids = new Set(findSeeds(graph, "how do we handle data").weights.keys());
+  expect(ids.size).toBeLessThanOrEqual(2);
+});
+
+test("more pinned cases on the fixture: depth first, seeds at L3", () => {
+  expect(levelOf(packContext(graph, "ping and pong recursion between core a and b", { budget: 500 }), "src/core/a.ts", "ping")).toBe(3);
+  const py = packContext(graph, "how does greet_all build greetings for a list of names in python", { budget: 800 });
+  expect(levelOf(py, "py/app/service.py", "greet_all")).toBe(3);
+  expect(levelOf(py, "py/app/service.py", "make_person")).toBeGreaterThanOrEqual(2);
+  const go = packContext(graph, "the Go Greeter type and its Greet method", { budget: 700 });
+  expect(levelOf(go, "go/greeter/greeter.go", "Greeter.Greet")).toBe(3);
+});
+
+test("L0 name lines take at most a quarter of the budget, and the best seed is at L3 before others get L1+", () => {
+  for (const budget of [300, 800, 1600]) {
+    const r = packContext(graph, "zzzqqq", { budget });
+    const l0 = new Set(r.symbols.filter((s) => s.level === 0).map((s) => s.handle));
+    const chars = r.text.split("\n").filter((line) => l0.has(line.split(" ")[0]!)).reduce((n, line) => n + line.length + 1, 0);
+    expect(chars).toBeLessThanOrEqual(budget * 4 * 0.25);
+  }
+  const r = packContext(graph, "how does login validation work", { budget: 300 });
+  const top = r.symbols.filter((s) => s.seed).sort((a, b) => b.score - a.score || b.level - a.level)[0]!;
+  expect(top.level).toBe(3);
 });

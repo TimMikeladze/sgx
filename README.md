@@ -45,8 +45,10 @@ $ cairn show validate --level 1
 central exported symbols at L1, by global PageRank), built for SessionStart injection.
 
 `cairn context "<task>" [--budget 4000] [--working-set]` packs the relevant subgraph: seeds from handles,
-`path#name`, file paths and identifiers in the task (and the git working tree with `--working-set`),
-personalized PageRank, then the best score per estimated token, seeds first:
+`path#name`, file paths and the task's words (split into identifier terms, weighted by how rare each is in
+the repo, so `handle` or `data` count little) and the git working tree with `--working-set`, personalized
+PageRank, then depth before breadth: the best seeds go to their source first, the rest of the budget goes
+to neighbours by score per estimated token (`bun run eval:context` measures this):
 
 ```
 $ cairn context @twtp1 --budget 60
