@@ -1,10 +1,17 @@
 import { afterEach, expect, test } from "bun:test";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
 import { makeTempRepo, type TempRepo } from "../../test/helpers/repo.ts";
+import { openGraph, type Graph } from "../db/graph.ts";
+import { indexRepo } from "../index/indexer.ts";
 import { detectFlavors } from "./detect.ts";
+import { listFlavors } from "./store.ts";
 import type { FlavorContext, FlavorId } from "./types.ts";
 
 const repos: TempRepo[] = [];
+const graphs: Graph[] = [];
 afterEach(async () => {
+  while (graphs.length) graphs.pop()!.close();
   while (repos.length) await repos.pop()!.cleanup();
 });
 
@@ -83,4 +90,36 @@ test("workspace globs create package roots even without a nested manifest", asyn
   const scan = detectFlavors(context(r.root, ["package.json", "packages/ui/src/App.svelte"]));
   expect(scan.packages.map((p) => p.root)).toEqual([".", "packages/ui"]);
   expect(scan.packages[1]!.flavors.map((f) => f.id)).toEqual(["svelte"]);
+});
+
+test("index persists flavors, removes stale evidence, and leaves a no-op epoch unchanged", async () => {
+  const r = await repo();
+  const graph = openGraph(r.root);
+  graphs.push(graph);
+  await r.write("package.json", JSON.stringify({ dependencies: { vite: "^7.0.0", react: "19.0.0" } }));
+  await r.write("vite.config.ts", "export default {}");
+  const first = await indexRepo(graph);
+  expect(listFlavors(graph).packages[0]!.flavors.map((f) => f.id)).toEqual(["react", "vite"]);
+  expect((await indexRepo(graph)).epoch).toBe(first.epoch);
+  await r.write("package.json", JSON.stringify({ dependencies: { react: "19.0.0" } }));
+  rmSync(join(r.root, "vite.config.ts"));
+  await indexRepo(graph);
+  expect(listFlavors(graph, { evidence: true }).packages[0]!.flavors.map((f) => f.id)).toEqual(["react"]);
+});
+
+test("partial indexing refreshes all flavor rows without deleting sibling packages", async () => {
+  const r = await repo();
+  const graph = openGraph(r.root);
+  graphs.push(graph);
+  await r.write("package.json", JSON.stringify({ workspaces: ["apps/*"] }));
+  await r.write("apps/web/package.json", JSON.stringify({ dependencies: { next: "15.0.0" } }));
+  await r.write("apps/api/requirements.txt", "fastapi==0.115.0\n");
+  await r.write("apps/api/app.py", "from fastapi import FastAPI\napp = FastAPI()\n");
+  await indexRepo(graph);
+  await r.write("apps/web/next.config.mjs", "export default {}\n");
+  await indexRepo(graph, { files: ["apps/web/next.config.mjs"] });
+  expect(listFlavors(graph).packages.filter((p) => p.flavors.length).map((p) => [p.root, p.flavors.map((f) => f.id)])).toEqual([
+    ["apps/api", ["fastapi"]],
+    ["apps/web", ["nextjs"]],
+  ]);
 });

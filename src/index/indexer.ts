@@ -3,6 +3,7 @@ import { basename, join } from "node:path";
 import type { Graph } from "../db/graph.ts";
 import { gitHead } from "../git/git.ts";
 import { mineHistory, storeHistory, type GitHistory } from "../git/mine.ts";
+import { listFlavors, refreshFlavors } from "../flavors/store.ts";
 import { detectLanguage } from "../parse/lang.ts";
 import { languageMeta } from "../parse/language-meta.ts";
 import { parseFiles, type ParsePool } from "../parse/pool.ts";
@@ -244,11 +245,12 @@ export async function indexRepo(graph: Graph, opts: IndexOptions = {}): Promise<
   const stats = { added: 0, updated: 0, removed: 0, feed: 0 };
   let nextEpoch = startEpoch;
 
-  if (touch.length > 0 || anyChange) {
-    graph.tx(() => {
-      const upTouch = graph.stmt("UPDATE files SET mtime_ms = ? WHERE id = ?");
-      for (const t of touch) upTouch.run(t.mtime, t.id);
-      if (!anyChange) return;
+  let flavorChanged = false;
+  graph.tx(() => {
+    const beforeFlavors = JSON.stringify(listFlavors(graph, { evidence: true }));
+    const upTouch = graph.stmt("UPDATE files SET mtime_ms = ? WHERE id = ?");
+    for (const t of touch) upTouch.run(t.mtime, t.id);
+    if (anyChange) {
       nextEpoch = startEpoch + 1;
       applyBatch(graph, {
         epoch: nextEpoch,
@@ -263,8 +265,24 @@ export async function indexRepo(graph: Graph, opts: IndexOptions = {}): Promise<
         cfgText: JSON.stringify(cfg),
         stats,
       });
-    });
-  }
+    }
+    const flavors = refreshFlavors(graph);
+    flavorChanged = beforeFlavors !== JSON.stringify(flavors);
+    if (flavorChanged && !anyChange) {
+      nextEpoch = startEpoch + 1;
+      const ts = Date.now();
+      graph.setMeta("epoch", String(nextEpoch));
+      const size = (sql: string) => graph.stmt<{ n: number }, []>(sql).get()!.n;
+      graph.stmt("INSERT OR REPLACE INTO history (epoch, ts, files, symbols, edges, cold) VALUES (?, ?, ?, ?, ?, 0)").run(
+        nextEpoch,
+        ts,
+        size("SELECT count(*) AS n FROM files"),
+        size("SELECT count(*) AS n FROM symbols WHERE kind != 'module'"),
+        size("SELECT count(*) AS n FROM edges"),
+      );
+      graph.stmt("DELETE FROM history WHERE epoch <= ?").run(nextEpoch - HISTORY_KEEP);
+    }
+  });
 
   // ---- git history -----------------------------------------------------------------------------
   let gitMined = false;
@@ -282,7 +300,7 @@ export async function indexRepo(graph: Graph, opts: IndexOptions = {}): Promise<
   const count = (sql: string) => graph.stmt<{ n: number }, []>(sql).get()!.n;
   const result: IndexResult = {
     epoch: nextEpoch,
-    changed: anyChange,
+    changed: anyChange || flavorChanged,
     scanned: listed.length,
     parsed: changedWork.length,
     added: stats.added,
@@ -298,7 +316,7 @@ export async function indexRepo(graph: Graph, opts: IndexOptions = {}): Promise<
     parseMs,
     writeMs,
   };
-  if (anyChange) {
+  if (anyChange || flavorChanged) {
     graph.setMeta(
       "last_index",
       JSON.stringify({ ms: Math.round(ms), parseMs: Math.round(parseMs), scanned: result.scanned, parsed: result.parsed, added: result.added, updated: result.updated, removed: result.removed, epoch: result.epoch, ts: Date.now() }),

@@ -20,6 +20,7 @@ function tempDir(): string {
 const TABLES = [
   "files", "symbols", "refs", "edges", "cochange", "churn", "changes",
   "notes", "ledger", "ledger_resets", "meta", "symbols_fts", "migrations", "imports", "exports",
+  "packages", "flavors", "flavor_evidence",
 ];
 
 test("migration applies to an empty db and creates every table", () => {

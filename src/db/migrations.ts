@@ -177,10 +177,43 @@ CREATE TABLE history (
 CREATE INDEX history_ts ON history(ts);
 `;
 
+/** Package-scoped ecosystem flavors and the static evidence that activated them. */
+const M4_FLAVORS = `
+CREATE TABLE packages (
+  root          TEXT PRIMARY KEY,
+  manifest_path TEXT,
+  name          TEXT
+) WITHOUT ROWID;
+
+CREATE TABLE flavors (
+  package_root TEXT NOT NULL REFERENCES packages(root) ON DELETE CASCADE,
+  flavor       TEXT NOT NULL,
+  label        TEXT NOT NULL,
+  version      TEXT,
+  confidence   REAL NOT NULL,
+  traits_json  TEXT NOT NULL DEFAULT '[]',
+  PRIMARY KEY (package_root, flavor)
+) WITHOUT ROWID;
+CREATE INDEX flavors_flavor ON flavors(flavor);
+
+CREATE TABLE flavor_evidence (
+  package_root TEXT NOT NULL,
+  flavor       TEXT NOT NULL,
+  kind         TEXT NOT NULL CHECK (kind IN ('dependency','config','convention','import','syntax')),
+  source       TEXT NOT NULL,
+  detail       TEXT NOT NULL,
+  weight       REAL NOT NULL,
+  PRIMARY KEY (package_root, flavor, kind, source, detail),
+  FOREIGN KEY (package_root, flavor) REFERENCES flavors(package_root, flavor) ON DELETE CASCADE
+) WITHOUT ROWID;
+CREATE INDEX flavor_evidence_source ON flavor_evidence(source);
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { id: 1, name: "init", sql: M1_INIT },
   { id: 2, name: "imports-exports", sql: M2_IMPORTS },
   { id: 3, name: "history", sql: M3_HISTORY },
+  { id: 4, name: "flavors", sql: M4_FLAVORS },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.id;
