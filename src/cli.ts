@@ -10,6 +10,7 @@ import { findCommand, indexCommand, statsCommand } from "./index/cli.ts";
 import { parseCommand } from "./parse/cli.ts";
 import { mapCommand, outlineCommand, showCommand } from "./render/cli.ts";
 import { findRoot } from "./root.ts";
+import { demoCommand, uiCommand } from "./ui/cli.ts";
 import { changesCommand, noteCommand, watchCommand } from "./watch/cli.ts";
 
 export const VERSION: string = pkg.version;
@@ -27,22 +28,9 @@ export interface CliContext {
 
 export interface Command {
   summary: string;
-  /** The task that implements the command; stubs report it. */
+  /** The task that implements the command. */
   owner: string;
   run(ctx: CliContext): Promise<number> | number;
-}
-
-function stub(summary: string, owner: string): Command {
-  return {
-    summary,
-    owner,
-    run(ctx) {
-      const message = `cairn ${ctx.command}: not implemented yet (${owner})`;
-      if (ctx.json) ctx.out(JSON.stringify({ error: message }));
-      else console.error(message);
-      return 2;
-    },
-  };
 }
 
 /** Command table in the order of docs/spec.md §11. Later tasks replace stubs. */
@@ -64,8 +52,8 @@ export const COMMANDS: Record<string, Command> = {
   stats: statsCommand,
   mcp: mcpCommand,
   hook: hookCommand,
-  ui: stub("local web UI", "T10"),
-  demo: stub("index cairn's own repository and serve the UI", "T10"),
+  ui: uiCommand,
+  demo: demoCommand,
 };
 
 /** Developer commands: runnable, but not part of the spec's command table or the help text. */

@@ -62,5 +62,24 @@ src/auth/types.ts
 Raise the budget and the same seed moves up the ladder to its source (L3) while neighbours get L1-L2; what
 did not fit is listed in a footer (`not shown (N): @handle score …`) so it can be expanded with `cairn show`.
 
+## The web UI: `cairn ui` and `cairn demo`
+
+```
+$ cairn ui [--root <dir>] [--port <n>]
+cairn ui · /path/to/repo · epoch 12
+listening on http://127.0.0.1:4817
+```
+
+`cairn ui` indexes the repository, starts a watcher and serves the UI on `127.0.0.1` only (port from `--port`,
+else `$PORT`, else 4817; a busy port falls through to the next). `cairn demo` does the same for cairn's own
+repository (`bun run demo`). The compiled binary embeds the app; from source, `bun run dev` serves it with HMR.
+
+- `/` overview: counts, index activity, languages, edge confidence, tokens per fidelity level (sampled
+  estimates), findings, hotspots, and the live change feed with the ledger's savings. Every page refetches on each
+  SSE epoch event (`/api/events`).
+- `/search?q=` instant symbol search. Symbol, file, modules, hotspots and context screens follow (T11, T12).
+- JSON API under `/api/*` (`stats`, `overview`, `feed`, `changes`, `search`, `symbol/:handle`, `file?path=`,
+  `modules`, `hotspots`, `context`, `impact`, `check`, `notes`). Paths that leave the repository are rejected.
+
 The commands, MCP tools, hooks, UI and bench numbers are documented here as the
 tasks that build them land (T14 finishes this file).

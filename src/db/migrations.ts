@@ -164,9 +164,23 @@ ALTER TABLE files ADD COLUMN entry INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE files ADD COLUMN is_test INTEGER NOT NULL DEFAULT 0;
 `;
 
+/** One row per committed epoch: graph size over time, for the UI's sparklines and "+N today" deltas. */
+const M3_HISTORY = `
+CREATE TABLE history (
+  epoch   INTEGER PRIMARY KEY,
+  ts      INTEGER NOT NULL,
+  files   INTEGER NOT NULL,
+  symbols INTEGER NOT NULL,
+  edges   INTEGER NOT NULL,
+  cold    INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX history_ts ON history(ts);
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { id: 1, name: "init", sql: M1_INIT },
   { id: 2, name: "imports-exports", sql: M2_IMPORTS },
+  { id: 3, name: "history", sql: M3_HISTORY },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.id;

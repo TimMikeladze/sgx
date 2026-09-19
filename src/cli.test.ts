@@ -23,14 +23,14 @@ test("--version and --help", async () => {
   expect(JSON.parse(out[0]!)).toEqual({ version: VERSION });
 });
 
-test("stubs report their owner; unknown commands fail", async () => {
+test("bad flags and unknown commands fail", async () => {
   const errors: unknown[] = [];
   const orig = console.error;
   console.error = (...a: unknown[]) => void errors.push(a.join(" "));
   try {
-    const out: string[] = [];
-    expect(await main(["ui", "--json"], (t) => out.push(t))).toBe(2);
-    expect(JSON.parse(out[0]!).error).toContain("T10");
+    expect(await main(["ui", "--port", "abc"])).toBe(2);
+    expect(String(errors[0])).toContain("--port needs a port number");
+    errors.length = 0;
     expect(await main(["nope"])).toBe(2);
     expect(String(errors[0])).toContain("unknown command 'nope'");
   } finally {
