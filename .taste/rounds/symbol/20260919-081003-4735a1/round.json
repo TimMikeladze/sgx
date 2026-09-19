@@ -1160,6 +1160,7 @@
   ],
   "finished_at": "2026-09-19T08:13:09Z",
   "id": "20260919-081003-4735a1",
+  "picked": "c1",
   "selection": {
     "attempt": 1,
     "audit": false,
@@ -1176,6 +1177,6 @@
     "trace": "assign ask-person  // the person decides\n  route clause 4, select.rkt:51\n    else\n  answered by jev-1.13.0  request req_01a0b8b9f54479cb98924ba963f22e34",
     "wildcard": null
   },
-  "status": "pending",
+  "status": "picked",
   "surface": "symbol"
 }
