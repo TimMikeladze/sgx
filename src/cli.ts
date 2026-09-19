@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import pkg from "../package.json" with { type: "json" };
 import { resolve } from "node:path";
+import { checkCommand, hotspotsCommand, impactCommand, testsCommand } from "./analysis/cli.ts";
 import { contextCommand } from "./context/cli.ts";
 import { findCommand, indexCommand, statsCommand } from "./index/cli.ts";
 import { parseCommand } from "./parse/cli.ts";
@@ -50,10 +51,10 @@ export const COMMANDS: Record<string, Command> = {
   show: showCommand,
   map: mapCommand,
   context: contextCommand,
-  impact: stub("callers, tests and co-change for a target or the diff", "T5"),
-  tests: stub("test files to run for a target or the diff", "T5"),
-  check: stub("edit-time guard findings", "T5"),
-  hotspots: stub("churn x complexity x fan-in ranking", "T5"),
+  impact: impactCommand,
+  tests: testsCommand,
+  check: checkCommand,
+  hotspots: hotspotsCommand,
   changes: stub("change feed since an epoch", "T6"),
   note: stub("attach a note to a symbol", "T6"),
   stats: statsCommand,

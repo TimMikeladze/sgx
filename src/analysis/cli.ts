@@ -1,0 +1,103 @@
+import type { Command } from "../cli.ts";
+import type { Graph } from "../db/graph.ts";
+import { parseFlags, withFreshGraph } from "../index/cli.ts";
+import { intFlag } from "../render/cli.ts";
+import { check, renderCheck } from "./check.ts";
+import { DEFAULT_LIMIT, hotspots, renderHotspots } from "./hotspots.ts";
+import { DEFAULT_DEPTH, diffTargets, impact, renderImpact, resolveTargets } from "./impact.ts";
+import type { SymLite } from "./diff.ts";
+import { testsFor } from "./tests.ts";
+
+/** Targets from `--diff` or the positional arguments; a message string when they don't resolve. */
+async function targetsOf(command: string, ctxGraph: Graph, positional: string[], diff: boolean): Promise<SymLite[] | string> {
+  if (diff) return diffTargets(ctxGraph);
+  if (positional.length === 0) return `cairn ${command}: needs a target (handle, path#name, name or file) or --diff`;
+  const found = resolveTargets(ctxGraph, positional);
+  return "error" in found ? `cairn ${command}: ${found.error}` : found.symbols;
+}
+
+export const impactCommand: Command = {
+  summary: "callers, tests and co-change for a target or the diff",
+  owner: "T5",
+  run(ctx) {
+    const flags = parseFlags(ctx.args, ["--depth"]);
+    const depth = intFlag("impact", "--depth", flags.values.get("--depth"), DEFAULT_DEPTH);
+    if (typeof depth === "string") {
+      console.error(depth);
+      return 2;
+    }
+    return withFreshGraph(ctx, async (graph) => {
+      const targets = await targetsOf("impact", graph, flags.positional, flags.bools.has("--diff"));
+      if (typeof targets === "string") {
+        console.error(targets);
+        return flags.positional.length === 0 && !flags.bools.has("--diff") ? 2 : 1;
+      }
+      if (targets.length === 0) {
+        ctx.out(ctx.json ? JSON.stringify({ targets: [], callers: [], tests: [], cochange: [], summary: "no changed symbols" }) : "no changed symbols");
+        return 0;
+      }
+      const result = impact(graph, targets, depth);
+      ctx.out(ctx.json ? JSON.stringify(result) : renderImpact(result));
+      return 0;
+    });
+  },
+};
+
+export const testsCommand: Command = {
+  summary: "test files to run for a target or the diff",
+  owner: "T5",
+  run(ctx) {
+    const flags = parseFlags(ctx.args);
+    return withFreshGraph(ctx, async (graph) => {
+      const targets = await targetsOf("tests", graph, flags.positional, flags.bools.has("--diff"));
+      if (typeof targets === "string") {
+        console.error(targets);
+        return flags.positional.length === 0 && !flags.bools.has("--diff") ? 2 : 1;
+      }
+      const files = testsFor(graph, targets);
+      if (ctx.json) ctx.out(JSON.stringify({ tests: files }));
+      else if (files.length > 0) ctx.out(files.join("\n"));
+      return 0;
+    });
+  },
+};
+
+export const checkCommand: Command = {
+  summary: "edit-time guard findings",
+  owner: "T5",
+  run(ctx) {
+    const flags = parseFlags(ctx.args, ["--file"]);
+    const file = flags.values.get("--file");
+    if (flags.bools.has("--file") || file === "") {
+      console.error("cairn check: --file needs a path");
+      return 2;
+    }
+    if (file !== undefined && flags.bools.has("--all")) {
+      console.error("cairn check: use --file or --all, not both");
+      return 2;
+    }
+    return withFreshGraph(ctx, async (graph) => {
+      const result = await check(graph, { mode: flags.bools.has("--all") ? "all" : "diff", file });
+      ctx.out(ctx.json ? JSON.stringify(result) : renderCheck(result));
+      return result.counts.error > 0 ? 1 : 0;
+    });
+  },
+};
+
+export const hotspotsCommand: Command = {
+  summary: "churn x complexity x fan-in ranking",
+  owner: "T5",
+  run(ctx) {
+    const flags = parseFlags(ctx.args, ["--limit"]);
+    const limit = intFlag("hotspots", "--limit", flags.values.get("--limit"), DEFAULT_LIMIT);
+    if (typeof limit === "string") {
+      console.error(limit);
+      return 2;
+    }
+    return withFreshGraph(ctx, (graph) => {
+      const rows = hotspots(graph, limit);
+      ctx.out(ctx.json ? JSON.stringify(rows) : renderHotspots(rows));
+      return 0;
+    });
+  },
+};
