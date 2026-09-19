@@ -1,0 +1,10 @@
+node_modules/
+.expo/
+dist/
+dist-web/
+.ship/smoke/
+.taste/checks/
+
+.ship/worktrees/
+
+.ship/live/
