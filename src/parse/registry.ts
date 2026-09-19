@@ -23,6 +23,7 @@ import { rubyFinish, rubyHandlers, rubyModuleDoc } from "./extract/ruby.ts";
 import { rustFinish, rustHandlers, rustModuleDoc } from "./extract/rust.ts";
 import { extractJson, extractYaml } from "./extract/data.ts";
 import { extractHtml } from "./extract/html.ts";
+import { extractGraphql } from "./extract/graphql.ts";
 import { extractLua } from "./extract/lua.ts";
 import { extractMarkdown } from "./extract/markdown.ts";
 import { extractRacket } from "./extract/racket.ts";
@@ -137,6 +138,10 @@ const DEFINITIONS: Record<LangId, LanguageDefinition> = {
   css: {
     parser: "tree-sitter", ...LANGUAGE_META.css,
     wasm: cssWasm, query: CSS_QUERY, handlers: cssHandlers, moduleDoc: cssModuleDoc, finish: cssFinish,
+  },
+  graphql: {
+    parser: "text", ...LANGUAGE_META.graphql,
+    moduleDoc: () => "", extractText: extractGraphql,
   },
 };
 

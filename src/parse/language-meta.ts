@@ -32,6 +32,7 @@ export const LANGUAGE_META: Record<LangId, LanguageMeta> = {
   markdown: { id: "markdown", label: "Markdown", shortLabel: "MD", extensions: [".md", ".markdown"], resolver: "relative", exportPolicy: "all", outlineStyle: "sections" },
   html: { id: "html", label: "HTML/HTMX", shortLabel: "HTML", extensions: [".html", ".htm"], resolver: "relative", exportPolicy: "all", outlineStyle: "sections" },
   css: { id: "css", label: "CSS", shortLabel: "CSS", extensions: [".css"], resolver: "relative", exportPolicy: "all", outlineStyle: "braces" },
+  graphql: { id: "graphql", label: "GraphQL", shortLabel: "GQL", extensions: [".graphql", ".gql"], resolver: "relative", exportPolicy: "all", outlineStyle: "braces" },
 };
 
 export const languageMeta = (id: string): LanguageMeta | undefined => LANGUAGE_META[id as LangId];

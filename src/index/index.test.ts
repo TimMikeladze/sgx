@@ -295,6 +295,22 @@ test("document links and Lua/Racket requires resolve repository files", async ()
   expect(edgesFrom(graph, "rkt/main.rkt", "", "imports")).toEqual(["imports>rkt/util.rkt#=1"]);
 });
 
+test("GraphQL imports resolve fragment spreads and named schema types", async () => {
+  const repo = await makeTempRepo("cairn-graphql-");
+  const graph = openGraph(repo.root);
+  cleanups.push(async () => {
+    graph.close();
+    await repo.cleanup();
+  });
+  await repo.write("schema.graphql", `#import "./fragments.graphql"\ntype Query { user: User }\nquery GetUser { user { ...UserFields } }\n`);
+  await repo.write("fragments.graphql", `type User { id: ID! }\nfragment UserFields on User { id }\n`);
+  await indexRepo(graph);
+
+  expect(edgesFrom(graph, "schema.graphql", "", "imports")).toEqual(["imports>fragments.graphql#=1"]);
+  expect(edgesFrom(graph, "schema.graphql", "GetUser", "references")).toEqual(["references>fragments.graphql#UserFields=1"]);
+  expect(edgesFrom(graph, "schema.graphql", "Query.user", "references")).toEqual(["references>fragments.graphql#User=1"]);
+});
+
 test("Rust module paths follow the logical module tree", async () => {
   const repo = await makeTempRepo("cairn-rust-tree-");
   const graph = openGraph(repo.root);

@@ -1,6 +1,6 @@
 /** Plain, worker-safe records produced by the parsers (docs/spec.md §2). */
 
-export type LangId = "typescript" | "tsx" | "javascript" | "python" | "go" | "rust" | "csharp" | "java" | "php" | "ruby" | "lua" | "racket" | "json" | "yaml" | "markdown" | "html" | "css";
+export type LangId = "typescript" | "tsx" | "javascript" | "python" | "go" | "rust" | "csharp" | "java" | "php" | "ruby" | "lua" | "racket" | "json" | "yaml" | "markdown" | "html" | "css" | "graphql";
 
 export type SymbolKind =
   | "module"
@@ -18,7 +18,10 @@ export type SymbolKind =
   | "key"
   | "selector"
   | "property"
-  | "element";
+  | "element"
+  | "field"
+  | "operation"
+  | "fragment";
 
 export interface SymbolRecord {
   name: string;

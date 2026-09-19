@@ -172,7 +172,7 @@ export class Resolver {
       const bind: Binding = { ...r, targets: this.modules.resolve(path, lang, r.source) };
       if (r.local !== null) {
         if (!b.byLocal.has(r.local)) b.byLocal.set(r.local, bind);
-      } else if (r.kind === "reexport" && r.imported === "*") b.stars.push(bind);
+      } else if ((r.imported === "*" && r.kind === "reexport") || (lang === "graphql" && r.local === null && (r.imported === "" || r.imported === "*"))) b.stars.push(bind);
     }
     this.bindMemo.set(fileId, b);
     return b;
@@ -241,6 +241,14 @@ export class Resolver {
         const dst = this.followBinding(b, 0);
         if (dst !== undefined) return one(dst, CONFIDENCE.import);
       } else {
+        if (lang === "graphql") {
+          for (const star of bindings.stars) {
+            for (const target of star.targets) {
+              const dst = this.lookupExport(target, ref.name);
+              if (dst !== undefined) return one(dst, CONFIDENCE.import);
+            }
+          }
+        }
         // 2. same scope: the enclosing functions' own members, then the file, then the Go package
         const dst = this.sameScope(from, ref.name);
         if (dst !== undefined) return one(dst, CONFIDENCE.sameScope);

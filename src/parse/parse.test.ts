@@ -41,6 +41,29 @@ test("language definitions own extension and parser metadata", () => {
   expect(languageDefinition("go")).toMatchObject({ extensions: [".go"], resolver: "go", exportPolicy: "public" });
 });
 
+test("GraphQL emits schema, field, operation, fragment, and reference records", async () => {
+  const r = await parseFile({ path: "schema.graphql", source: `
+    type User { id: ID! name: String! }
+    type Query { user(id: ID!): User }
+    query GetUser { user(id: "1") { ...UserFields } }
+    fragment UserFields on User { id name }
+  ` });
+  expect(r.status).toBe("ok");
+  expect(r.symbols.map((s) => `${s.kind}:${s.qualname}`)).toEqual([
+    "module:", "type:User", "field:User.id", "field:User.name",
+    "type:Query", "field:Query.user", "operation:GetUser", "fragment:UserFields",
+  ]);
+  expect(r.refs.map((x) => `${x.kind}:${x.name}`)).toContain("reference:UserFields");
+  expect(r.refs.map((x) => `${x.kind}:${x.name}`)).toContain("reference:User");
+});
+
+test("GraphQL preserves declarations before malformed input", async () => {
+  const r = await parseFile({ path: "broken.gql", source: "type User { id: ID! }\nquery Broken { user { id" });
+  expect(r.status).toBe("partial");
+  expect(r.symbols.map((s) => s.qualname)).toContain("User");
+  expect(r.symbols.map((s) => s.qualname)).toContain("Broken");
+});
+
 describe("fixture: TypeScript", () => {
   test("login.ts symbols, doc, signature, complexity", async () => {
     const r = await fixture("src/auth/login.ts");
