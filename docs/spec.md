@@ -189,20 +189,42 @@ src/auth/login.ts · 212 lines · outline ~240 tok (full ~1.9k)
 
 `context(task, { budget = 4000, seeds?, workingSet? })`:
 
-1. **Seeds:** handles, `path#name` and file paths named in the task; FTS hits
-   on its identifier-like words; with `workingSet`, symbols in files changed
-   in the git working tree. Seed weights: explicit 1.0, working set 0.6,
-   FTS 0.4 × normalised rank.
+1. **Seeds:** handles, `path#name` and file paths named in the task; with
+   `workingSet`, symbols in files changed in the git working tree; and the
+   symbols the task's words match. Seed weights: explicit 1.0, working set 0.6,
+   words 0.4 × score / best score.
+   *Word scoring:* words are split into terms (camelCase, snake_case, dots,
+   slashes), lowercased, lightly stemmed (`bindings`→`bind`) and stripped of
+   English and generic stopwords (`how`, `does`, `get`, `set`, `file`, …). For
+   each distinct query term a symbol scores the best place it matches, times
+   an IDF: name 1.0, qualname (parents) 0.5, path 0.35; a prefix match
+   (`resolve` in `resolver`) counts 0.6; IDF = ln(1 + N / df) with df counted
+   per place over the repo's symbols, so common terms count little and role
+   words (`handle`, `data`, `info`, …) are further scaled by 0.35. A word that is
+   a compound symbol's whole name (`findSeeds`, `pagerank` for `pageRank`)
+   adds that name's terms again; symbols in test files count half. Only symbols
+   scoring at least 30% of the best are seeds (at most 20). Multi-term matches
+   therefore beat single substring hits, and one generic word alone
+   never seeds an L3.
 2. **Rank:** personalized PageRank (damping 0.85, ≤ 20 iterations, stop at
    Δ < 1e-6) over an in-memory CSR adjacency built once per epoch
    (`Int32Array`/`Float32Array`) from `edges` × confidence. Kind weights:
    calls 1.0, extends/implements 0.8, parent↔child 0.7, references 0.6,
    imports 0.5, tests 0.4, co-change 0.3 (module level). Reverse edges at half
    weight, so callers count as well as callees.
-3. **Pack:** all candidates start unplaced; repeatedly apply the upgrade
-   (unplaced→L0→L1→L2→L3) with the best score gain per estimated token until
-   nothing fits. Seeds may reach L3; others stop at L2 unless their score is in
-   the top 10%.
+3. **Pack, depth before breadth:** the *primary* seeds (weight ≥ half the
+   best, at most 8, best first) go straight to L3 while their sources fit:
+   the best may take 90% of the budget, all of them together 80%; a class,
+   interface, struct or enum whose source would take over 40% stays at L2 (its
+   members can be seeds themselves); a seed that does not fit is shown at the
+   highest level that does. Only then does breadth start with what is left:
+   repeatedly apply the upgrade (unplaced→L0→L1→L2→L3) with the best score
+   gain per estimated token until nothing fits. Non-seeds stop at L2 unless
+   in the top 10% of rank, and below 2% of the best rank are not shown. L0 lines
+   (name and line only) take at most 25% of the budget. If the whole budget
+   could not lift a best seed to L3, nothing else is shown above that seed's
+   level. A member shown inside its parent's outline (L2) or source (L3) gets
+   no line of its own (a Go method is not inside its receiver's source).
 4. **Emit:** grouped by file in path order, symbols in line order, header
    `context · ~3,812/4,000 tok · 14 symbols in 6 files · epoch 41` and a
    footer listing up to 10 dropped handles with their scores. Notes on

@@ -54,6 +54,16 @@ const HEADER_RESERVE = 90;
 const VALUE = [0, 0.2, 0.5, 0.8, 1];
 /** Explicit seeds are worth more than their rank alone says: they are what the task named. */
 const SEED_BONUS = 2;
+/** Non-seed candidates below this share of the best rank are not shown at all. */
+const FLOOR = 0.02;
+/** Depth-first phase: at most this many of the best seeds, and the share of the budget their sources may take. */
+const PRIMARY_MAX = 8;
+const FIRST_SEED_SHARE = 0.9;
+const SEEDS_SHARE = 0.8;
+const CONTAINERS = new Set(["class", "interface", "struct", "enum"]);
+const CONTAINER_SHARE = 0.4;
+/** L0 lines (a name and a line number) take at most this share of the budget. */
+const L0_SHARE = 0.25;
 
 interface Cand {
   sym: Sym;
@@ -71,6 +81,16 @@ interface Cand {
 }
 
 const chars = (text: string) => text.length + 1;
+
+/**
+ * Whether `parent`'s block already shows `c` at `level`: its outline (L2) lists its members, its source (L3)
+ * only those written inside it (a Go method sits outside its receiver type).
+ */
+function coveredBy(parent: Cand | undefined, c: Cand, level: number): boolean {
+  if (!parent) return false;
+  if (parent.level === 3) return parent.sym.fileId === c.sym.fileId && parent.sym.startByte <= c.sym.startByte && c.sym.endByte <= parent.sym.endByte;
+  return parent.level === 2 && level <= 2;
+}
 
 class MaxHeap {
   private a: { ratio: number; cand: Cand }[] = [];
@@ -167,6 +187,10 @@ export function packContext(graph: Graph, task: string, opts: ContextOptions = {
     cands.push({ sym, node, score: rank[node]! / top, seed, primary, maxLevel: seed ? 3 : rankPos < topTenth ? 3 : 2, level: -1, dead: false, texts: [] });
   });
   const byNode = new Map(cands.map((c) => [c.node, c]));
+  const primaries = cands
+    .filter((c) => c.primary)
+    .sort((a, b) => (seeds.weights.get(b.sym.id) ?? 0) - (seeds.weights.get(a.sym.id) ?? 0) || b.score - a.score || (a.sym.handle < b.sym.handle ? -1 : 1))
+    .slice(0, PRIMARY_MAX);
 
   const sources = new Sources(graph.root);
   const fileKids = new Map<number, Map<number, Sym[]>>();
@@ -192,6 +216,51 @@ export function packContext(graph: Graph, task: string, opts: ContextOptions = {
       c.level = -1;
       c.dead = false;
     }
+    const filesPlaced = new Set<string>();
+    let used = 0;
+    let l0Chars = 0;
+    /** Members shown inside their parent's outline (L2) or source (L3) need no line of their own. */
+    const subsumed = (c: Cand, level: number) => {
+      return coveredBy(csr.parent[c.node]! >= 0 ? byNode.get(csr.parent[c.node]!) : undefined, c, level);
+    };
+    const costTo = (c: Cand, level: Level) => {
+      const before = c.level < 0 ? 0 : chars(textOf(c, c.level as Level));
+      const heading = filesPlaced.has(c.sym.path) ? 0 : c.sym.path.length + 3;
+      return Math.max(0, chars(textOf(c, level)) - before) + heading;
+    };
+    const place = (c: Cand, level: Level, cost: number) => {
+      if (c.level === 0) l0Chars -= chars(textOf(c, 0));
+      if (level === 0) l0Chars += chars(textOf(c, 0));
+      used += cost;
+      c.level = level;
+      filesPlaced.add(c.sym.path);
+    };
+
+    // Depth first: the best seeds go straight to their source (L3), as long as they fit the depth share of
+    // the budget; the best of all may take most of it. A seed too big for that is shown at its best level that fits.
+    let depth = 0;
+    /** Fidelity nobody else may exceed: a best seed the whole budget could not lift higher holds the rest back. */
+    let cap = 3;
+    for (const c of primaries) {
+      if (subsumed(c, 0)) continue;
+      const allow = (depth === 0 ? FIRST_SEED_SHARE : SEEDS_SHARE) * avail;
+      let starved = false;
+      let got = -1;
+      for (let level = c.maxLevel; level >= 1; level--) {
+        const cost = costTo(c, level as Level);
+        if (used + cost > avail) starved = true;
+        if (used + cost > allow || used + cost > avail) continue;
+        // A container's source is mostly members it can show one by one: keep it to its outline when it is big.
+        if (level === 3 && CONTAINERS.has(c.sym.kind) && cost > CONTAINER_SHARE * avail) continue;
+        place(c, level as Level, cost);
+        depth++;
+        got = level;
+        break;
+      }
+      if (starved && got < c.maxLevel) cap = Math.min(cap, Math.max(0, got));
+    }
+
+    // Breadth with what is left: upgrades by score gain per estimated token; L0 lines stay under their share.
     const heap = new MaxHeap();
     const push = (c: Cand) => {
       const next = (c.level + 1) as Level;
@@ -200,43 +269,20 @@ export function packContext(graph: Graph, task: string, opts: ContextOptions = {
       const gain = c.score * (c.seed ? SEED_BONUS : 1) * (VALUE[next + 1]! - VALUE[c.level + 1]!);
       heap.push(gain / cost, c);
     };
-    for (const c of cands) push(c);
-    const filesPlaced = new Set<string>();
-    const primaries = cands.filter((c) => c.primary);
-    // Seeds first: no other symbol may be shown at a higher fidelity than the least-upgraded primary seed.
-    const cap = () => primaries.reduce((m, c) => (c.dead && c.level < 0 ? m : Math.min(m, c.level)), 3);
-    const blocked: Cand[] = [];
-    const release = () => {
-      for (const b of blocked.splice(0)) push(b);
-    };
-    let used = 0;
+    for (const c of cands) if (c.level < c.maxLevel && (c.level >= 0 || c.seed || c.score >= FLOOR)) push(c);
     for (let c = heap.pop(); c; c = heap.pop()) {
-      const parent = csr.parent[c.node]! >= 0 ? byNode.get(csr.parent[c.node]!) : undefined;
       const next = (c.level + 1) as Level;
-      // A member already shown inside its parent's outline (L2) or source (L3) needs no line of its own.
-      if (parent && (parent.level === 3 || (parent.level === 2 && next <= 2))) {
+      if (subsumed(c, next) || (!c.primary && next > cap)) {
         c.dead = true;
-        if (c.primary) release();
         continue;
       }
-      if (!c.primary && next > cap()) {
-        blocked.push(c);
-        continue;
-      }
-      const before = c.level < 0 ? 0 : chars(textOf(c, c.level as Level));
-      const heading = filesPlaced.has(c.sym.path) ? 0 : c.sym.path.length + 3;
-      const cost = Math.max(0, chars(textOf(c, next)) - before) + heading;
-      if (used + cost > avail) {
+      const cost = costTo(c, next);
+      if (used + cost > avail || (next === 0 && l0Chars + chars(textOf(c, 0)) > L0_SHARE * limit)) {
         c.dead = true;
-        if (c.primary) release();
         continue;
       }
-      used += cost;
-      c.level = next;
-      filesPlaced.add(c.sym.path);
+      place(c, next, cost);
       if (next < c.maxLevel) push(c);
-      else if (c.primary) c.dead = false;
-      if (c.primary) release();
     }
   };
 
@@ -244,8 +290,7 @@ export function packContext(graph: Graph, task: string, opts: ContextOptions = {
     const placed = cands.filter((c) => c.level >= 0);
     // Members already shown inside their parent's block are not printed twice.
     const shown = placed.filter((c) => {
-      const parent = csr.parent[c.node]! >= 0 ? byNode.get(csr.parent[c.node]!) : undefined;
-      return !(parent && parent.level >= 0 && (parent.level === 3 || (parent.level === 2 && c.level <= 2)));
+      return !coveredBy(csr.parent[c.node]! >= 0 ? byNode.get(csr.parent[c.node]!) : undefined, c, c.level);
     });
     shown.sort((a, b) => (a.sym.path < b.sym.path ? -1 : a.sym.path > b.sym.path ? 1 : 0) || a.sym.startLine - b.sym.startLine || (a.sym.handle < b.sym.handle ? -1 : 1));
     const sections: string[] = [];
@@ -257,10 +302,7 @@ export function packContext(graph: Graph, task: string, opts: ContextOptions = {
       files++;
       i = j;
     }
-    const subsumed = (c: Cand) => {
-      const parent = csr.parent[c.node]! >= 0 ? byNode.get(csr.parent[c.node]!) : undefined;
-      return parent !== undefined && parent.level >= 2;
-    };
+    const subsumed = (c: Cand) => coveredBy(csr.parent[c.node]! >= 0 ? byNode.get(csr.parent[c.node]!) : undefined, c, 2);
     const unplaced = cands.filter((c) => c.level < 0 && !subsumed(c)).sort((a, b) => b.score - a.score || (a.sym.handle < b.sym.handle ? -1 : 1));
     const dropped = unplaced.map((c) => ({ handle: c.sym.handle, score: Math.round(c.score * 100) / 100 }));
     const listed = dropped.slice(0, Math.min(DROPPED_LISTED, footerEntries));
