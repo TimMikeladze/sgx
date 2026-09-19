@@ -1,24 +1,33 @@
 import { Builder } from "./builder.ts";
 import { TextContext, type TextExtractResult } from "./text.ts";
 
-function forms(source: string): { start: number; end: number; text: string }[] {
+function forms(source: string): { complete: { start: number; end: number; text: string }[]; partial: boolean } {
   const out: { start: number; end: number; text: string }[] = [];
-  let depth = 0, start = -1, quoted = false, escaped = false;
+  const stack: string[] = [];
+  let start = -1, quoted = false, escaped = false, comment = false, partial = false;
   for (let i = 0; i < source.length; i++) {
     const c = source[i]!;
+    if (comment) { if (c === "\n") comment = false; continue; }
     if (quoted) {
       if (escaped) escaped = false; else if (c === "\\") escaped = true; else if (c === '"') quoted = false;
       continue;
     }
-    if (c === '"') quoted = true;
-    else if (c === "(") { if (depth++ === 0) start = i; }
-    else if (c === ")" && depth > 0 && --depth === 0 && start >= 0) out.push({ start, end: i + 1, text: source.slice(start, i + 1) });
+    if (c === ";") comment = true;
+    else if (c === '"') quoted = true;
+    else if (c === "(" || c === "[" || c === "{") {
+      if (stack.length === 0) start = i;
+      stack.push(c === "(" ? ")" : c === "[" ? "]" : "}");
+    } else if (c === ")" || c === "]" || c === "}") {
+      if (stack.pop() !== c) partial = true;
+      else if (stack.length === 0 && start >= 0) out.push({ start, end: i + 1, text: source.slice(start, i + 1) });
+    }
   }
-  return out;
+  return { complete: out, partial: partial || stack.length !== 0 || quoted };
 }
 
 export function extractRacket(b: Builder, t: TextContext): TextExtractResult {
-  const top = forms(t.source);
+  const scanned = forms(t.source);
+  const top = scanned.complete;
   const provided = new Set(top.flatMap((f) => /^\(provide\s+([^)]+)\)/s.exec(f.text)?.[1]?.split(/\s+/).filter((x) => /^[-+*/!?\w]+$/.test(x)) ?? []));
   for (const f of top) {
     const span = t.span(f.start, f.end);
@@ -43,5 +52,5 @@ export function extractRacket(b: Builder, t: TextContext): TextExtractResult {
       b.addRef(t.span(start, start + call[0].length), call[1]!, "call");
     }
   }
-  return { partial: /\(/.test(t.source) && top.length === 0 };
+  return { partial: scanned.partial };
 }

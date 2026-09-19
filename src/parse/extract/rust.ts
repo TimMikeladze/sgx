@@ -79,7 +79,7 @@ function handleUse(b: Builder, node: Node): void {
     const path = alias?.[1] ?? raw;
     const parts = path.split("::");
     const imported = parts.pop() ?? "*";
-    source = parts.join("::") || imported;
+    source = path;
     bindings.push({ imported, local: alias?.[2] ?? imported });
   }
   b.addImport(node, { source, kind: "static", typeOnly: false, line: b.line(node), bindings });

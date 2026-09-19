@@ -295,6 +295,42 @@ test("document links and Lua/Racket requires resolve repository files", async ()
   expect(edgesFrom(graph, "rkt/main.rkt", "", "imports")).toEqual(["imports>rkt/util.rkt#=1"]);
 });
 
+test("Rust module paths follow the logical module tree", async () => {
+  const repo = await makeTempRepo("cairn-rust-tree-");
+  const graph = openGraph(repo.root);
+  cleanups.push(async () => {
+    graph.close();
+    await repo.cleanup();
+  });
+  await repo.write("Cargo.toml", '[package]\nname = "demo"\nversion = "0.1.0"\n');
+  await repo.write("src/lib.rs", "mod foo;\n");
+  await repo.write("src/util.rs", "pub fn help() {}\n");
+  await repo.write("src/foo.rs", "mod bar;\nuse super::util;\nuse crate;\n");
+  await repo.write("src/foo/bar.rs", "pub fn run() {}\n");
+  await indexRepo(graph);
+
+  expect(edgesFrom(graph, "src/foo.rs", "", "imports")).toEqual([
+    "imports>src/foo/bar.rs#=1",
+    "imports>src/lib.rs#=1",
+    "imports>src/util.rs#=1",
+  ]);
+});
+
+test("newly created local targets re-resolve previously missing imports", async () => {
+  const repo = await makeTempRepo("cairn-late-target-");
+  const graph = openGraph(repo.root);
+  cleanups.push(async () => {
+    graph.close();
+    await repo.cleanup();
+  });
+  await repo.write("docs/README.md", "# Guide\n[API](api.md)\n");
+  await indexRepo(graph);
+  expect(edgesFrom(graph, "docs/README.md", "Guide", "imports")).toEqual([]);
+  await repo.write("docs/api.md", "# API\n");
+  await indexRepo(graph);
+  expect(edgesFrom(graph, "docs/README.md", "Guide", "imports")).toEqual(["imports>docs/api.md#=1"]);
+});
+
 test("a rename is a new handle; a verbatim move is recorded as `moved`", async () => {
   const { repo, graph } = await history();
   await indexRepo(graph);

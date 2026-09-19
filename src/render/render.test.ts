@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { main } from "../cli.ts";
 import { openGraph, type Graph } from "../db/graph.ts";
 import { indexRepo } from "../index/indexer.ts";
-import { fixtureWithHistory, type TempRepo } from "../../test/helpers/repo.ts";
+import { fixtureWithHistory, makeTempRepo, type TempRepo } from "../../test/helpers/repo.ts";
 import { repoMap } from "./map.ts";
 import { outline } from "./outline.ts";
 import { estimateTokens, fmtInt, fmtTokens } from "./tokens.ts";
@@ -101,6 +101,25 @@ test("document and data outlines are compact and do not invent source prefixes o
   expect(json).toContain("@v1gk6 scripts");
   expect(json).not.toContain('" bin');
   expect(json).not.toContain(" { …");
+});
+
+test("structural outlines retain nested sections, keys, elements and properties", async () => {
+  const nested = await makeTempRepo("cairn-outline-structural-");
+  const nestedGraph = openGraph(nested.root);
+  try {
+    await nested.write("README.md", "# Guide\n## Install\ntext\n");
+    await nested.write("data.json", '{"outer":{"inner":{"leaf":true}}}');
+    await nested.write("index.html", '<main id="app"><section id="body"></section></main>');
+    await nested.write("site.css", ":root { --accent: red; }");
+    await indexRepo(nestedGraph);
+    expect((await cli(nested.root, "outline", "README.md", "--no-refresh")).text).toContain("  @");
+    expect((await cli(nested.root, "outline", "data.json", "--no-refresh")).text).toContain("  @");
+    expect((await cli(nested.root, "outline", "index.html", "--no-refresh")).text).toContain("  @");
+    expect((await cli(nested.root, "outline", "site.css", "--no-refresh")).text).toContain("  @");
+  } finally {
+    nestedGraph.close();
+    await nested.cleanup();
+  }
 });
 
 test("directory outline: header with totals, files in path order, files without symbols skipped", async () => {

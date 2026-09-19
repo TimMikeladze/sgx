@@ -1,5 +1,9 @@
 import { Builder } from "./builder.ts";
-import { TextContext, type TextExtractResult } from "./text.ts";
+import { isLocalResource, TextContext, type TextExtractResult } from "./text.ts";
+
+function decodeJsonString(raw: string): string | null {
+  try { return JSON.parse(`"${raw}"`) as string; } catch { return null; }
+}
 
 function closing(source: string, start: number): number {
   const open = source[start]!;
@@ -20,21 +24,24 @@ function closing(source: string, start: number): number {
 
 export function extractJson(b: Builder, t: TextContext): TextExtractResult {
   const containers: { start: number; value: number; keyEnd: number; end: number; name: string }[] = [];
+  let partial = false;
   const re = /"((?:\\.|[^"\\])*)"\s*:\s*([\[{])/g;
   for (const m of t.source.matchAll(re)) {
+    const name = decodeJsonString(m[1]!);
+    if (name === null) { partial = true; continue; }
     const value = m.index! + m[0].lastIndexOf(m[2]!);
-    containers.push({ start: m.index!, value, keyEnd: m.index! + m[0].indexOf(":")!, end: closing(t.source, value), name: JSON.parse(`"${m[1]}"`) });
+    containers.push({ start: m.index!, value, keyEnd: m.index! + m[0].indexOf(":")!, end: closing(t.source, value), name });
   }
   containers.sort((a, z) => a.start - z.start || z.end - a.end);
   for (const c of containers) b.addSymbol({ node: t.span(c.start, c.end), anchor: t.span(c.start, c.end), name: c.name, kind: "key", signature: c.name, exported: true });
   const refs = /"\$ref"\s*:\s*"((?:\\.|[^"\\])*)"/g;
   for (const m of t.source.matchAll(refs)) {
-    const source = JSON.parse(`"${m[1]}"`) as string;
-    if (!/^(?:\.|\/)/.test(source)) continue;
+    const source = decodeJsonString(m[1]!);
+    if (source === null) { partial = true; continue; }
+    if (!isLocalResource(source)) continue;
     const span = t.span(m.index!, m.index! + m[0].length);
     b.addImport(span, { source, kind: "static", typeOnly: false, line: b.line(span), bindings: [] });
   }
-  let partial = false;
   try { JSON.parse(t.source); } catch { partial = true; }
   return { partial };
 }
@@ -48,16 +55,18 @@ export function extractYaml(b: Builder, t: TextContext): TextExtractResult {
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i]!;
     if (r.name === "$ref") {
-      if (/^(?:\.|\/)/.test(r.value)) {
+      const source = r.value.replace(/^['"]|['"]$/g, "");
+      if (isLocalResource(source)) {
         const span = t.lineSpan(r.row);
-        b.addImport(span, { source: r.value.replace(/^['"]|['"]$/g, ""), kind: "static", typeOnly: false, line: r.row + 1, bindings: [] });
+        b.addImport(span, { source, kind: "static", typeOnly: false, line: r.row + 1, bindings: [] });
       }
       continue;
     }
     if (r.value !== "") continue;
     let end = t.lines.length;
     for (let j = i + 1; j < rows.length; j++) if (rows[j]!.indent <= r.indent) { end = rows[j]!.row; break; }
-    b.addSymbol({ node: t.blockSpan(r.row, end), anchor: t.lineSpan(r.row), name: r.name, kind: "key", signature: `${r.name}:`, exported: true });
+    const region = t.blockSpan(r.row, end);
+    b.addSymbol({ node: region, anchor: region, name: r.name, kind: "key", signature: `${r.name}:`, exported: true });
   }
   return {};
 }

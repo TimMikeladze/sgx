@@ -255,12 +255,17 @@ export class ModuleResolver {
   }
 
   private rust(fromPath: string, source: string): number[] {
-    const fromDir = dirname(fromPath) === "." ? "" : dirname(fromPath);
     const crate = this.cargoRoots.find((root) => root === "" || fromPath.startsWith(`${root}/`));
-    let base = fromDir;
+    const crateSrc = posix.join(crate ?? "", "src");
+    const physicalDir = posix.dirname(fromPath) === "." ? "" : posix.dirname(fromPath);
+    const file = posix.basename(fromPath);
+    const logicalDir = file === "lib.rs" || file === "main.rs" || file === "mod.rs"
+      ? physicalDir
+      : posix.join(physicalDir, file.replace(/\.rs$/, ""));
+    let base = logicalDir;
     let rest = source.replace(/^::/, "");
     if (rest === "crate" || rest.startsWith("crate::")) {
-      base = posix.join(crate ?? "", "src");
+      base = crateSrc;
       rest = rest.slice("crate".length).replace(/^::/, "");
     } else if (rest === "self" || rest.startsWith("self::")) {
       rest = rest.slice("self".length).replace(/^::/, "");
@@ -271,10 +276,22 @@ export class ModuleResolver {
       }
     }
     const stem = posix.normalize(posix.join(base, rest.replaceAll("::", "/")));
-    const candidates = [stem, `${stem}.rs`, `${stem}/mod.rs`];
+    const candidates = rest === "" && source.replace(/^::/, "") === "crate"
+      ? [`${crateSrc}/lib.rs`, `${crateSrc}/main.rs`]
+      : [`${stem}.rs`, `${stem}/mod.rs`, stem];
     for (const path of candidates) {
       const id = this.file(path);
       if (id !== undefined) return [id];
+    }
+    // A simple `use crate::module::Item` names an item in its final segment;
+    // retry the containing module after attempting the full path.
+    const split = rest.lastIndexOf("::");
+    if (split > 0) {
+      const parent = posix.normalize(posix.join(base, rest.slice(0, split).replaceAll("::", "/")));
+      for (const path of [`${parent}.rs`, `${parent}/mod.rs`, parent]) {
+        const id = this.file(path);
+        if (id !== undefined) return [id];
+      }
     }
     return [];
   }

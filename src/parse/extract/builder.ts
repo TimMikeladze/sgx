@@ -77,6 +77,7 @@ export class Builder {
   entry = false;
   private readonly branches: number[] = [];
   private readonly stack: { index: number; end: number }[] = [];
+  private readonly ranges: { start: number; end: number }[] = [];
   private readonly seen = new Set<string>();
 
   constructor(
@@ -106,6 +107,7 @@ export class Builder {
     });
     this.branches.push(0);
     this.stack.push({ index: 0, end: Infinity });
+    this.ranges.push({ start: 0, end: Infinity });
   }
 
   text(node: SourceSpan): string {
@@ -153,6 +155,7 @@ export class Builder {
     });
     this.branches.push(0);
     this.stack.push({ index, end: s.node.endIndex });
+    this.ranges.push({ start: s.node.startIndex, end: s.node.endIndex });
     return index;
   }
 
@@ -162,7 +165,17 @@ export class Builder {
 
   addRef(node: SourceSpan, name: string, kind: RefKind, memberOf: string | null = null, importSource: string | null = null): void {
     if (!name) return;
-    const from = this.enter(node);
+    // Text extractors may discover references after collecting all declarations. Resolve
+    // ownership from ranges instead of relying on the forward-only declaration stack.
+    let from = 0;
+    let width = Infinity;
+    for (let i = 1; i < this.ranges.length; i++) {
+      const r = this.ranges[i]!;
+      if (r.start <= node.startIndex && r.end >= node.endIndex && r.end - r.start < width) {
+        from = i;
+        width = r.end - r.start;
+      }
+    }
     const line = this.line(node);
     const key = `${from}\0${kind}\0${name}\0${memberOf ?? ""}\0${line}\0${importSource ?? ""}`;
     if (this.seen.has(key)) return;

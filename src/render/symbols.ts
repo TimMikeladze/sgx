@@ -142,7 +142,7 @@ export class Sources {
   }
 }
 
-const CONTAINERS = new Set(["class", "struct", "interface", "enum", "namespace"]);
+const CONTAINERS = new Set(["class", "struct", "interface", "enum", "namespace", "section", "key", "element", "selector"]);
 const CALLABLES = new Set(["function", "method"]);
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();

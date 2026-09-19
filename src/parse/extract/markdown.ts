@@ -11,7 +11,8 @@ export function extractMarkdown(b: Builder, t: TextContext): TextExtractResult {
     const h = headings[i]!;
     let endRow = t.lines.length;
     for (let j = i + 1; j < headings.length; j++) if (headings[j]!.level <= h.level) { endRow = headings[j]!.row; break; }
-    b.addSymbol({ node: t.blockSpan(h.row, endRow), anchor: t.lineSpan(h.row, h.start, h.end), name: h.name, kind: "section", signature: `${"#".repeat(h.level)} ${h.name}`, exported: true });
+    const region = t.blockSpan(h.row, endRow);
+    b.addSymbol({ node: region, anchor: region, name: h.name, kind: "section", signature: `${"#".repeat(h.level)} ${h.name}`, exported: true });
   }
   const link = /!?\[[^\]]*\]\(([^)\s]+)(?:\s+['"][^'"]*['"])?\)/g;
   for (const m of t.source.matchAll(link)) {

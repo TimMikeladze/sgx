@@ -195,6 +195,16 @@ describe("bundled code languages", () => {
     expect(r.imports.map((i) => i.source)).toEqual([...c.imports]);
     expect(r.refs.filter((x) => x.kind === "call").map((x) => x.memberOf ? `${x.memberOf}.${x.name}` : x.name)).toEqual([...c.calls]);
   });
+
+  test("Java and C# visibility is determined by declaration modifiers, not private children", async () => {
+    for (const [path, source] of [
+      ["User.java", "public class User { private int id; public void run() {} }"],
+      ["User.cs", "public class User { private int id; public void Run() {} }"],
+    ] as const) {
+      const r = await src(path, source);
+      expect(r.symbols.find((s) => s.name === "User" && s.kind === "class")?.exported).toBe(true);
+    }
+  });
 });
 
 describe("structural text languages", () => {
@@ -249,10 +259,58 @@ describe("structural text languages", () => {
     const md = await src("unicode.md", `# Café\n`);
     const heading = md.symbols[1]!;
     expect(Buffer.byteLength(`# Café`)).toBe(7);
-    expect([heading.startByte, heading.endByte]).toEqual([0, 7]);
+    expect([heading.startByte, heading.endByte]).toEqual([0, Buffer.byteLength("# Café\n")]);
     const bad = await src("bad.json", `{"ok": {}, "broken": `);
     expect(bad.status).toBe("partial");
     expect(names(bad)).toContain("key ok");
+  });
+
+  test("document regions retain their bodies and references belong to their containing region", async () => {
+    const mdSource = `# A\nbody A [one](one.md)\n\n# B\nbody B [two](two.md)\n`;
+    const md = await src("README.md", mdSource);
+    expect(md.symbols.slice(1).map((s) => mdSource.slice(s.startByte, s.endByte))).toEqual([
+      "# A\nbody A [one](one.md)\n",
+      "# B\nbody B [two](two.md)\n",
+    ]);
+    expect(md.refs.filter((r) => r.kind === "import").map((r) => md.symbols[r.from]!.name)).toEqual(["A", "B"]);
+
+    const yamlSource = "jobs:\n  build:\n    command: test\nnext: value\n";
+    const yaml = await src("workflow.yaml", yamlSource);
+    expect(yamlSource.slice(yaml.symbols.find((s) => s.name === "jobs")!.startByte, yaml.symbols.find((s) => s.name === "jobs")!.endByte)).toContain("command: test");
+
+    const htmlSource = '<main id="app"><p>body</p></main>';
+    const html = await src("index.html", htmlSource);
+    const main = html.symbols.find((s) => s.name === "#app")!;
+    expect(htmlSource.slice(main.startByte, main.endByte)).toBe(htmlSource);
+  });
+
+  test("ordinary local resource paths are imported and external paths are ignored", async () => {
+    const html = await src("index.html", '<script src="app.js"></script><link href="styles/site.css"><a href="guide.html">guide</a><a href="https://example.com/x">external</a><a href="#top">top</a>');
+    expect(html.imports.map((x) => x.source)).toEqual(["app.js", "styles/site.css", "guide.html"]);
+    const json = await src("schema.json", '{"local":{"$ref":"defs.json#/Thing"},"external":{"$ref":"https://example.com/schema.json"}}');
+    expect(json.imports.map((x) => x.source)).toEqual(["defs.json#/Thing"]);
+    const yaml = await src("schema.yaml", "local:\n  $ref: 'defs.yaml#/Thing'\nexternal:\n  $ref: https://example.com/schema.yaml\n");
+    expect(yaml.imports.map((x) => x.source)).toEqual(["defs.yaml#/Thing"]);
+  });
+
+  test("malformed JSON strings and trailing Racket forms preserve recoverable symbols", async () => {
+    const json = await src("bad.json", String.raw`{"ok":{}, "\q": {}}`);
+    expect(json.status).toBe("partial");
+    expect(names(json)).toContain("key ok");
+    const racket = await src("bad.rkt", "(define (ok) 1)\n(define (bad)");
+    expect(racket.status).toBe("partial");
+    expect(names(racket)).toContain("function ok");
+    expect((await src("bad-bracket.rkt", "(define (ok) 1)\n[")).status).toBe("partial");
+  });
+
+  test("Lua functions include nested blocks and nested function bodies", async () => {
+    const source = `function outer(x)\n  if x then\n    local function inner()\n      ping()\n    end\n    inner()\n  end\n  pong()\nend\n`;
+    const lua = await src("nested.lua", source);
+    const outer = lua.symbols.find((s) => s.name === "outer")!;
+    expect(source.slice(outer.startByte, outer.endByte)).toContain("pong()");
+    expect(names(lua)).toContain("function outer.inner");
+    expect(calls(lua, "outer")).toEqual(["inner", "pong"]);
+    expect(calls(lua, "outer.inner")).toEqual(["ping"]);
   });
 });
 

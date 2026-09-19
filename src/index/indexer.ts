@@ -4,6 +4,7 @@ import type { Graph } from "../db/graph.ts";
 import { gitHead } from "../git/git.ts";
 import { mineHistory, storeHistory, type GitHistory } from "../git/mine.ts";
 import { detectLanguage } from "../parse/lang.ts";
+import { languageMeta } from "../parse/language-meta.ts";
 import { parseFiles, type ParsePool } from "../parse/pool.ts";
 import { MAX_PARSE_BYTES, type ParseResult, type SymbolRecord } from "../parse/types.ts";
 import { compileMatchers, loadConfig } from "./config.ts";
@@ -512,7 +513,8 @@ function applyBatch(graph: Graph, b: Batch): void {
       ).all();
       for (const r of rows) {
         if (resolveFiles.has(r.file_id)) continue;
-        const local = r.source.startsWith(".") || r.source.startsWith("/") || ["python", "go", "rust", "lua", "racket"].includes(r.lang) || resolver.modules.hasAliases;
+        const family = languageMeta(r.lang)?.resolver ?? "ecma";
+        const local = r.source.startsWith(".") || r.source.startsWith("/") || family !== "ecma" || resolver.modules.hasAliases;
         if (local) resolveFiles.add(r.file_id);
       }
     }

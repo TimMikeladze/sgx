@@ -42,3 +42,9 @@ export class TextContext {
 export interface TextExtractResult {
   partial?: boolean;
 }
+
+/** Repository-local resource reference, including bare relative paths. */
+export function isLocalResource(source: string): boolean {
+  const value = source.trim();
+  return value !== "" && !value.startsWith("#") && !value.startsWith("//") && !/^[a-z][a-z\d+.-]*:/i.test(value);
+}

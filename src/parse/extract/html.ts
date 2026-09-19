@@ -1,5 +1,5 @@
 import { Builder } from "./builder.ts";
-import { TextContext, type TextExtractResult } from "./text.ts";
+import { isLocalResource, TextContext, type TextExtractResult } from "./text.ts";
 
 interface Tag { tag: string; start: number; openEnd: number; end: number; attrs: string; closing: boolean; self: boolean }
 
@@ -22,7 +22,7 @@ export function extractHtml(b: Builder, t: TextContext): TextExtractResult {
     const span = t.span(tag.start, tag.end);
     if (id || custom) {
       const name = id ? `#${id}` : tag.tag;
-      b.addSymbol({ node: span, anchor: t.span(tag.start, tag.openEnd), name, kind: "element", signature: `<${tag.tag}${id ? ` id="${id}"` : ""}>`, exported: true });
+      b.addSymbol({ node: span, anchor: span, name, kind: "element", signature: `<${tag.tag}${id ? ` id="${id}"` : ""}>`, exported: true });
     }
     const resource = tag.tag === "script" || tag.tag === "img" || tag.tag === "source"
       ? attrs.get("src")
@@ -31,7 +31,7 @@ export function extractHtml(b: Builder, t: TextContext): TextExtractResult {
         : tag.tag === "form"
           ? attrs.get("action")
           : undefined;
-    if (resource && /^(?:\.|\/)/.test(resource)) b.addImport(span, { source: resource, kind: "static", typeOnly: false, line: b.line(span), bindings: [] });
+    if (resource && isLocalResource(resource)) b.addImport(span, { source: resource, kind: "static", typeOnly: false, line: b.line(span), bindings: [] });
     for (const [key, value] of attrs) if ((/^hx-(?:get|post|put|patch|delete)$/.test(key) || key === "hx-target") && value) b.addRef(span, value, "reference");
   }
   return { partial: stack.length > 0 };
