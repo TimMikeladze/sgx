@@ -1,0 +1,198 @@
+import { afterEach, expect, test } from "bun:test";
+import { join } from "node:path";
+import { fixtureWithHistory } from "../../test/helpers/repo.ts";
+import { cairnRepo } from "./cli.ts";
+import { startUiServer, type UiServer } from "./server.ts";
+
+const cleanups: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  while (cleanups.length) await cleanups.pop()!();
+});
+
+async function serve(): Promise<{ ui: UiServer; root: string }> {
+  const repo = await fixtureWithHistory();
+  const ui = await startUiServer({ root: repo.root, port: 0 });
+  cleanups.push(async () => {
+    await ui.stop();
+    await repo.cleanup();
+  });
+  return { ui, root: repo.root };
+}
+
+const get = async <T = any>(ui: UiServer, path: string): Promise<{ status: number; body: T }> => {
+  const res = await fetch(ui.url + path);
+  return { status: res.status, body: (await res.json()) as T };
+};
+
+/** One raw HTTP request, so the path reaches the server exactly as written (fetch would normalise `..`). */
+async function raw(port: number, target: string): Promise<string> {
+  let out = "";
+  const done = Promise.withResolvers<void>();
+  const socket = await Bun.connect({
+    hostname: "127.0.0.1",
+    port,
+    socket: {
+      data(_s, d) {
+        out += d.toString();
+      },
+      close: () => done.resolve(),
+      error: () => done.resolve(),
+    },
+  });
+  socket.write(`GET ${target} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n\r\n`);
+  await Promise.race([done.promise, Bun.sleep(3000)]);
+  socket.end();
+  return out;
+}
+
+test("/api/stats responds with the indexed graph", async () => {
+  const { ui } = await serve();
+  const { status, body } = await get(ui, "/api/stats");
+  expect(status).toBe(200);
+  expect(body.files).toBeGreaterThan(5);
+  expect(body.symbols).toBeGreaterThan(10);
+  expect(body.epoch).toBeGreaterThan(0);
+  expect(ui.url.startsWith("http://127.0.0.1:")).toBe(true);
+});
+
+test("a `../` path request is rejected", async () => {
+  const { ui } = await serve();
+  for (const p of ["../package.json", "../../../etc/passwd", "%2e%2e/%2e%2e/etc/passwd", "/etc/passwd", "src/../../x"]) {
+    const { status, body } = await get(ui, `/api/file?path=${p}`);
+    expect(status).toBeGreaterThanOrEqual(400);
+    expect(status).toBeLessThan(500);
+    expect(JSON.stringify(body)).not.toContain("root:");
+  }
+  for (const target of ["/../../etc/passwd", "/api/../../etc/passwd", "/%2e%2e/etc/passwd", "/api/file?path=../package.json"]) {
+    const status = Number((await raw(ui.port, target)).split("\r\n")[0]!.split(" ")[1]);
+    expect([400, 403, 404]).toContain(status);
+  }
+});
+
+test("the API answers for search, symbol, file, modules, hotspots, context, overview and the feed", async () => {
+  const { ui } = await serve();
+  const found = await get(ui, "/api/search?q=login");
+  expect(found.status).toBe(200);
+  expect(found.body.hits.length).toBeGreaterThan(0);
+  const hit = found.body.hits[0];
+  const sym = await get(ui, `/api/symbol/${hit.handle}`);
+  expect(sym.status).toBe(200);
+  expect(sym.body.ladder.map((l: { level: number }) => l.level)).toEqual([0, 1, 2, 3]);
+  expect(sym.body.ladder[3].tokens).toBeGreaterThanOrEqual(sym.body.ladder[1].tokens);
+  expect((await get(ui, "/api/symbol/zzzzz")).status).toBe(404);
+
+  const file = await get(ui, `/api/file?path=${encodeURIComponent(hit.path)}`);
+  expect(file.status).toBe(200);
+  expect(file.body.source.length).toBeGreaterThan(0);
+  expect(file.body.symbols.length).toBeGreaterThan(0);
+  expect((await get(ui, "/api/file?path=nope.ts")).status).toBe(404);
+
+  const mods = await get(ui, "/api/modules");
+  expect(mods.body.modules.length).toBeGreaterThan(1);
+  expect(Array.isArray(mods.body.cells)).toBe(true);
+  expect((await get(ui, "/api/hotspots")).body.hotspots.length).toBeGreaterThan(0);
+  const ctx = await get(ui, "/api/context?task=login%20flow&budget=1500");
+  expect(ctx.status).toBe(200);
+  expect(ctx.body.tokens).toBeLessThanOrEqual(1500);
+  expect((await get(ui, "/api/context?task=")).status).toBe(400);
+
+  const ov = await get(ui, "/api/overview");
+  expect(ov.status).toBe(200);
+  expect(ov.body.fidelity.levels).toHaveLength(4);
+  expect(ov.body.activity.buckets).toHaveLength(48);
+  expect(Array.isArray((await get(ui, "/api/feed")).body.events)).toBe(true);
+  expect((await get(ui, "/api/nope")).status).toBe(404);
+});
+
+test("notes can be added and removed through the API", async () => {
+  const { ui } = await serve();
+  const hit = (await get(ui, "/api/search?q=login")).body.hits[0];
+  const res = await fetch(`${ui.url}/api/notes`, { method: "POST", body: JSON.stringify({ handle: hit.handle, text: "<b>why</b> retries" }) });
+  expect(res.status).toBe(201);
+  const note = (await res.json()) as { id: number; text: string };
+  expect(note.text).toBe("<b>why</b> retries");
+  expect((await get(ui, `/api/notes?handle=${hit.handle}`)).body.notes).toHaveLength(1);
+  expect((await fetch(`${ui.url}/api/notes/${note.id}`, { method: "DELETE" })).status).toBe(200);
+});
+
+test("the app shell and its assets are served", async () => {
+  const { ui } = await serve();
+  for (const path of ["/", "/search?q=context", "/symbol", "/file", "/modules", "/hotspots", "/context", "/symbol/abcde", "/file/src/index.ts"]) {
+    const res = await fetch(ui.url + path);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/html");
+  }
+  const html = await (await fetch(ui.url + "/")).text();
+  const assets = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css|svg)[^"]*)"/g)].map((m) => m[1]!).filter((u) => !u.startsWith("http"));
+  expect(assets.some((a) => a.includes(".js"))).toBe(true);
+  expect(assets.some((a) => a.includes(".css"))).toBe(true);
+  for (const a of assets) {
+    const res = await fetch(new URL(a, ui.url + "/"));
+    expect(res.status).toBe(200);
+  }
+  expect((await fetch(ui.url + "/nowhere")).status).toBe(404);
+});
+
+test("SSE announces the current epoch and each new one after an edit", async () => {
+  const { ui, root } = await serve();
+  const res = await fetch(`${ui.url}/api/events`);
+  expect(res.headers.get("content-type")).toContain("text/event-stream");
+  const reader = res.body!.getReader();
+  const decoder = new TextDecoder();
+  const events: { epoch: number; changed: number }[] = [];
+  let buf = "";
+  const until = async (n: number) => {
+    const deadline = Date.now() + 10000;
+    while (events.length < n && Date.now() < deadline) {
+      const r = await Promise.race([reader.read(), Bun.sleep(deadline - Date.now()).then(() => null)]);
+      if (!r || r.done) break;
+      buf += decoder.decode(r.value);
+      for (const block of buf.split("\n\n").slice(0, -1)) {
+        const line = block.split("\n").find((l) => l.startsWith("data: "));
+        if (line) events.push(JSON.parse(line.slice(6)));
+      }
+      buf = buf.slice(buf.lastIndexOf("\n\n") + 2 || 0);
+    }
+  };
+  await until(1);
+  expect(events[0]!.epoch).toBe(ui.graph.epoch());
+  const file = join(root, "src/auth/login.ts");
+  await Bun.write(file, (await Bun.file(file).text()) + "\nexport function uiProbe(): number {\n  return 1;\n}\n");
+  await until(2);
+  expect(events[1]!.epoch).toBeGreaterThan(events[0]!.epoch);
+  expect(events[1]!.changed).toBe(1);
+  const feed = await get(ui, "/api/feed");
+  const row = feed.body.events.find((e: { path: string }) => e.path === "src/auth/login.ts");
+  expect(row.added).toBeGreaterThan(0);
+  expect(row.epoch).toBe(events[1]!.epoch);
+  expect((await get(ui, "/api/overview")).body.activity.buckets.at(-1).files).toBeGreaterThan(0);
+  await reader.cancel();
+});
+
+test("history: the initial index is one feed row and no trend until a second epoch", async () => {
+  const { ui, root } = await serve();
+  const first = await get(ui, "/api/feed");
+  const idx = first.body.events.filter((e: { indexed?: unknown }) => e.indexed);
+  expect(idx).toHaveLength(1);
+  expect(idx[0].path).toBe("");
+  expect(idx[0].indexed.files).toBe(ui.graph.stmt<{ n: number }, []>("SELECT count(*) AS n FROM files").get()!.n);
+  const before = (await get(ui, "/api/overview")).body.trend;
+  expect(before).toEqual({ points: [], today: null });
+
+  const file = join(root, "src/auth/login.ts");
+  await Bun.write(file, (await Bun.file(file).text()) + "\nexport function trendProbe(): number {\n  return 1;\n}\n");
+  const deadline = Date.now() + 10000;
+  while (ui.graph.epoch() === first.body.epoch && Date.now() < deadline) await Bun.sleep(50);
+  const after = (await get(ui, "/api/overview")).body.trend;
+  expect(after.points).toHaveLength(2);
+  expect(after.today.symbols).toBe(1);
+  expect(after.today.files).toBe(0);
+  const events = (await get(ui, "/api/feed")).body.events;
+  expect(events.at(-1).indexed).toBeTruthy();
+  expect(events[0].path).toBe("src/auth/login.ts");
+});
+
+test("the demo finds the cairn repository", () => {
+  const root = join(import.meta.dir, "..", "..");
+  expect(cairnRepo(root)).toBe(root);
+});

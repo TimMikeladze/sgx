@@ -320,6 +320,8 @@ interface Batch {
   stats: { added: number; updated: number; removed: number; feed: number };
 }
 
+const HISTORY_KEEP = 2000;
+
 /** All graph writes of one index batch; runs inside the caller's transaction. */
 function applyBatch(graph: Graph, b: Batch): void {
   const { epoch } = b;
@@ -565,6 +567,18 @@ function applyBatch(graph: Graph, b: Batch): void {
     }
   }
   graph.setMeta("epoch", String(epoch));
+
+  // -- history: graph size at this epoch (`cold` marks the initial full index)
+  const size = (sql: string) => graph.stmt<{ n: number }, []>(sql).get()!.n;
+  graph.stmt("INSERT OR REPLACE INTO history (epoch, ts, files, symbols, edges, cold) VALUES (?, ?, ?, ?, ?, ?)").run(
+    epoch,
+    ts,
+    size("SELECT count(*) AS n FROM files"),
+    size("SELECT count(*) AS n FROM symbols WHERE kind != 'module'"),
+    size("SELECT count(*) AS n FROM edges"),
+    b.cold ? 1 : 0,
+  );
+  graph.stmt("DELETE FROM history WHERE epoch <= ?").run(epoch - HISTORY_KEEP);
 }
 
 /**

@@ -78,6 +78,9 @@ Tables (columns may grow; these are the contract):
   commits_90d, last_commit_ts, authors)` from git history.
 - `changes(epoch, ts, handle, path, kind, detail)`: the change feed (`added`,
   `removed`, `body`, `signature`, `moved`).
+- `history(epoch, ts, files, symbols, edges, cold)`: graph size after each
+  committed epoch (the last 2000), `cold` = the initial full index; the UI
+  draws its sparklines and "+N today" deltas from it (migration 3).
 - `notes(id, handle, text, author, created_ts, body_hash_at)`.
 - `ledger(session, handle, body_hash, epoch)`; `ledger_resets(ts)`.
 - `symbols_fts` (FTS5, `tokenize='trigram'`) over name, qualname, path, doc,

@@ -1,13 +1,12 @@
-import { mkdirSync } from "node:fs";
-import { existsSync } from "node:fs";
+import tailwind from "bun-plugin-tailwind";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 const root = join(import.meta.dir, "..");
 
 /**
- * Entrypoints of the compiled binary. Later tasks append: the parse worker
- * (src/parse/worker.ts) so Bun Workers run inside the binary, and the UI
- * (src/ui/web/index.html) so it is embedded.
+ * Entrypoints of the compiled binary: the CLI and the parse worker (so Bun Workers run inside the
+ * binary). The UI is embedded through the HTML import in src/ui/server.ts, bundled with Tailwind.
  */
 const entrypoints = [join(root, "src/cli.ts")];
 for (const optional of ["src/parse/worker.ts"]) {
@@ -20,6 +19,7 @@ mkdirSync(join(root, "dist"), { recursive: true });
 const result = await Bun.build({
   entrypoints,
   compile: { outfile: join(root, "dist/cairn") },
+  plugins: [tailwind],
   minify: false,
   sourcemap: "none",
 });
