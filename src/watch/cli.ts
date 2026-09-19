@@ -1,0 +1,131 @@
+import type { Command } from "../cli.ts";
+import { openGraph } from "../db/graph.ts";
+import { parseFlags, renderIndexResult, withFreshGraph } from "../index/cli.ts";
+import { indexRepo } from "../index/indexer.ts";
+import { lookupSymbol } from "../index/handles.ts";
+import { changesSince, renderChanges, renderChange } from "./feed.ts";
+import { addNote, listNotes, removeNote, renderNote } from "./notes.ts";
+import { startWatcher } from "./watcher.ts";
+
+export const watchCommand: Command = {
+  summary: "keep the graph current while files change",
+  owner: "T6",
+  async run(ctx) {
+    const graph = openGraph(ctx.root);
+    const initial = await indexRepo(graph);
+    ctx.out(ctx.json ? JSON.stringify({ event: "ready", ...initial }) : `watching ${ctx.root} · ${renderIndexResult(initial)}`);
+    const watcher = startWatcher(graph);
+    watcher.feed.subscribe((e) => {
+      if (ctx.json) ctx.out(JSON.stringify({ event: "epoch", ...e }));
+      else ctx.out([`epoch ${e.epoch} · ${e.changed} file${e.changed === 1 ? "" : "s"} changed`, ...e.changes.map(renderChange)].join("\n"));
+    });
+    await new Promise<void>((resolve) => {
+      process.once("SIGINT", resolve);
+      process.once("SIGTERM", resolve);
+    });
+    await watcher.stop();
+    graph.close();
+    return 0;
+  },
+};
+
+export const changesCommand: Command = {
+  summary: "change feed since an epoch",
+  owner: "T6",
+  run(ctx) {
+    const flags = parseFlags(ctx.args, ["--since", "--limit"]);
+    const since = flags.values.has("--since") ? Number(flags.values.get("--since")) : 0;
+    const limit = flags.values.has("--limit") ? Number(flags.values.get("--limit")) : 500;
+    if (!Number.isInteger(since) || since < 0) {
+      console.error("cairn changes: --since needs an epoch number (0 or more)");
+      return 2;
+    }
+    if (!Number.isInteger(limit) || limit < 1) {
+      console.error("cairn changes: --limit needs a positive integer");
+      return 2;
+    }
+    return withFreshGraph(ctx, (graph) => {
+      const rows = changesSince(graph, since, limit);
+      const epoch = graph.epoch();
+      ctx.out(ctx.json ? JSON.stringify({ since, epoch, changes: rows }) : renderChanges(rows, since, epoch));
+      return 0;
+    });
+  },
+};
+
+const NOTE_USAGE = "usage: cairn note add <handle|path#name|name> <text…> [--author <name>] | list [<handle>] | rm <id>";
+
+export const noteCommand: Command = {
+  summary: "attach a note to a symbol (add, list, rm)",
+  owner: "T6",
+  run(ctx) {
+    const flags = parseFlags(ctx.args, ["--author"]);
+    const [action, ...rest] = flags.positional;
+    if (action === "add") {
+      const [ref, ...words] = rest;
+      if (!ref || words.length === 0) {
+        console.error(`cairn note add: needs a symbol and the note text\n${NOTE_USAGE}`);
+        return 2;
+      }
+      return withFreshGraph(ctx, (graph) => {
+        const r = addNote(graph, ref, words.join(" "), flags.values.get("--author") ?? "");
+        if ("none" in r) {
+          console.error(`cairn note: no symbol matches '${ref}'`);
+          return 1;
+        }
+        if ("candidates" in r) {
+          console.error(`cairn note: '${ref}' is ambiguous; use a handle:\n${r.candidates.map((c) => `  ${c.handle} ${c.path}:${c.start_line}`).join("\n")}`);
+          return 1;
+        }
+        if ("empty" in r) {
+          console.error("cairn note add: the note text is empty");
+          return 2;
+        }
+        ctx.out(ctx.json ? JSON.stringify(r.note) : renderNote(r.note));
+        return 0;
+      });
+    }
+    if (action === "list" || action === "ls") {
+      const ref = rest[0];
+      return withFreshGraph(ctx, (graph) => {
+        let handle: string | undefined;
+        if (ref !== undefined) {
+          const found = lookupSymbol(graph, ref);
+          if ("none" in found) {
+            console.error(`cairn note: no symbol matches '${ref}'`);
+            return 1;
+          }
+          if ("candidates" in found) {
+            console.error(`cairn note: '${ref}' is ambiguous; use a handle:\n${found.candidates.map((c) => `  ${c.handle} ${c.path}:${c.start_line}`).join("\n")}`);
+            return 1;
+          }
+          handle = found.symbol.handle;
+        }
+        const notes = listNotes(graph, handle);
+        ctx.out(ctx.json ? JSON.stringify(notes) : notes.length === 0 ? "no notes" : notes.map(renderNote).join("\n"));
+        return 0;
+      });
+    }
+    if (action === "rm" || action === "remove") {
+      const id = Number(rest[0]);
+      if (!Number.isInteger(id) || id < 1) {
+        console.error(`cairn note rm: needs a note id\n${NOTE_USAGE}`);
+        return 2;
+      }
+      const graph = openGraph(ctx.root);
+      try {
+        const removed = removeNote(graph, id);
+        if (!removed) {
+          console.error(`cairn note rm: no note #${id}`);
+          return 1;
+        }
+        ctx.out(ctx.json ? JSON.stringify({ removed: id }) : `removed note #${id}`);
+        return 0;
+      } finally {
+        graph.close();
+      }
+    }
+    console.error(NOTE_USAGE);
+    return 2;
+  },
+};

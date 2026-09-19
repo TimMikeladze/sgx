@@ -7,6 +7,7 @@ import { findCommand, indexCommand, statsCommand } from "./index/cli.ts";
 import { parseCommand } from "./parse/cli.ts";
 import { mapCommand, outlineCommand, showCommand } from "./render/cli.ts";
 import { findRoot } from "./root.ts";
+import { changesCommand, noteCommand, watchCommand } from "./watch/cli.ts";
 
 export const VERSION: string = pkg.version;
 
@@ -45,7 +46,7 @@ function stub(summary: string, owner: string): Command {
 export const COMMANDS: Record<string, Command> = {
   init: stub("create .cairn/, run the first index (--claude wires Claude Code)", "T7"),
   index: indexCommand,
-  watch: stub("keep the graph current while files change", "T6"),
+  watch: watchCommand,
   find: findCommand,
   outline: outlineCommand,
   show: showCommand,
@@ -55,8 +56,8 @@ export const COMMANDS: Record<string, Command> = {
   tests: testsCommand,
   check: checkCommand,
   hotspots: hotspotsCommand,
-  changes: stub("change feed since an epoch", "T6"),
-  note: stub("attach a note to a symbol", "T6"),
+  changes: changesCommand,
+  note: noteCommand,
   stats: statsCommand,
   mcp: stub("MCP server on stdio", "T7"),
   hook: stub("Claude Code hooks: session-start, post-edit", "T7"),
