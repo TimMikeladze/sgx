@@ -29,8 +29,8 @@ test("stubs report their owner; unknown commands fail", async () => {
   console.error = (...a: unknown[]) => void errors.push(a.join(" "));
   try {
     const out: string[] = [];
-    expect(await main(["outline", "x", "--json"], (t) => out.push(t))).toBe(2);
-    expect(JSON.parse(out[0]!).error).toContain("T4");
+    expect(await main(["impact", "x", "--json"], (t) => out.push(t))).toBe(2);
+    expect(JSON.parse(out[0]!).error).toContain("T5");
     expect(await main(["nope"])).toBe(2);
     expect(String(errors[0])).toContain("unknown command 'nope'");
   } finally {
