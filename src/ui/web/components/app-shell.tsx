@@ -10,6 +10,7 @@ import { compact, fmt } from "@/lib/format";
 import { useLive } from "@/lib/live";
 import { useTheme, type ThemeChoice } from "@/lib/theme";
 import { cn } from "@/lib/utils";
+import { languageMeta } from "../../../parse/language-meta";
 
 interface NavItem {
   to: "/" | "/search" | "/symbol" | "/file" | "/modules" | "/hotspots" | "/context";
@@ -68,14 +69,12 @@ function ThemeSwitch() {
   );
 }
 
-const LANG_LABEL: Record<string, string> = { typescript: "TS", tsx: "TSX", javascript: "JS", jsx: "JSX", python: "Py", go: "Go" };
-
 function topLanguages(o: Overview): string {
   return (
     o.stats.languages
       .filter((l) => l.lang !== "other")
       .slice(0, 2)
-      .map((l) => LANG_LABEL[l.lang] ?? l.lang)
+      .map((l) => languageMeta(l.lang)?.shortLabel ?? l.lang)
       .join(" · ") || "no source"
   );
 }

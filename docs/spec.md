@@ -90,19 +90,21 @@ Tables (columns may grow; these are the contract):
 
 ### 2. Parsing (`src/parse/`)
 
-- Runtime and grammars from `@vscode/tree-sitter-wasm` (runtime, TS, TSX, JS,
-  Python, Go, Rust in one ABI-consistent bundle). **Do not** use
+- Runtime and bundled grammars from `@vscode/tree-sitter-wasm` (runtime, TS,
+  TSX, JS, Python, Go, Rust, C#, Java, PHP, Ruby, and CSS in one
+  ABI-consistent bundle). **Do not** use
   `web-tree-sitter` with `tree-sitter-wasms`: their ABIs don't match and every
   grammar fails to load (verified).
 - Every `.wasm` is imported with `with { type: "file" }` and loaded from
   bytes (`Parser.init({ wasmBinary })`, `Language.load(bytes)`), so the
   compiled binary runs alone from any directory (verified with
   `bun build --compile`).
-- One extractor per language, driven by tree-sitter queries kept as string
-  constants in `src/parse/queries/<lang>.ts`. Output per file (plain data,
-  worker-safe): symbols (name, qualname, kind, ranges, signature text, first
-  doc comment, exported flag, complexity = 1 + branch nodes), refs, imports.
-- Languages in v0.1:
+- One extractor per language. Bundled code grammars use tree-sitter queries
+  in `src/parse/queries/<lang>.ts`; lightweight document/configuration
+  extractors use source spans and emit the same worker-safe records. Output
+  includes symbols (name, qualname, kind, ranges, signature text, first doc
+  comment, exported flag, complexity = 1 + branch nodes), refs and imports.
+- Deep code-language support:
   - **TypeScript, TSX, JavaScript** (deep): functions, arrow functions bound
     to consts, classes, methods, interfaces, type aliases, enums, exported
     consts; ES imports/exports, re-exports, `require`, dynamic `import()` with
@@ -111,6 +113,19 @@ Tables (columns may grow; these are the contract):
     `from … import`, relative imports; docstrings as doc.
   - **Go**: funcs, methods (receiver in qualname `T.Method`), types,
     interfaces; imports; doc comments.
+  - **Rust**: functions, structs, enums, traits, impl methods, types and
+    constants; `mod`/`use`; crate-local resolution; doc comments and tests.
+  - **C#, Java, PHP, Ruby**: namespaces/modules, classes and interfaces,
+    functions/methods, imports and calls, with repository-local resolution.
+- Structural support optimized for compact agent context:
+  - **Lua and Racket**: definitions, imports/requires and calls.
+  - **Markdown**: heading hierarchy and local links.
+  - **JSON and YAML**: container key paths and local `$ref` links, without
+    indexing scalar noise.
+  - **HTML/HTMX**: IDs, templates, custom elements, local resources and
+    `hx-*` route/target references.
+  - **CSS**: selectors, custom properties, keyframes, imports and `var()`
+    references.
   - Anything else is indexed as a file with no symbols (still searchable by
     path, still in churn and co-change).
 - Parsing runs in a Bun Worker pool of `min(4, cores − 1)` workers; batches

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Graph } from "../db/graph.ts";
+import { languageMeta, type OutlineStyle } from "../parse/language-meta.ts";
 import { kindLabel, l1Signature } from "./find.ts";
 import { estimateTokens, fmtTokens, plural } from "./tokens.ts";
 
@@ -152,6 +153,8 @@ const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
  */
 export function declHeader(s: Sym, sources: Sources): string {
   const sig = oneLine(s.signature || s.name);
+  const style = languageMeta(s.lang)?.outlineStyle;
+  if (style === "sections" || style === "data") return sig;
   const src = sources.get(s.path);
   if (!src) return sig;
   const text = src.buf.subarray(s.startByte, Math.min(s.endByte, s.startByte + 600)).toString("utf8");
@@ -167,9 +170,9 @@ export function declHeader(s: Sym, sources: Sources): string {
   return `${pre}${sig}`;
 }
 
-const elision = (s: Sym, python: boolean): string => {
+const elision = (s: Sym, style: OutlineStyle): string => {
   const n = s.endLine - s.startLine + 1;
-  return python ? `: … ${plural(n, "line")}` : ` { … ${plural(n, "line")} }`;
+  return style === "indent" ? `: … ${plural(n, "line")}` : ` { … ${plural(n, "line")} }`;
 };
 
 /** First paragraph of a doc comment on one line, capped. */
@@ -192,16 +195,19 @@ export interface EntryOptions {
  */
 export function outlineEntry(s: Sym, kids: Map<number, Sym[]>, sources: Sources, indent: number, opts: EntryOptions, out: string[]): void {
   const pad = "  ".repeat(indent);
-  const python = s.lang === "python";
+  const style = languageMeta(s.lang)?.outlineStyle ?? "braces";
   const head = `${pad}${s.handle} ${declHeader(s, sources)}`;
   const members = CONTAINERS.has(s.kind) ? kids.get(s.id) ?? [] : [];
   const extra = (): string[] => [...(opts.docs && s.doc ? [`${pad}  doc: ${docLine(s.doc)}`] : []), ...noteLines(s, `${pad}  `)];
-  if (members.length > 0) {
-    out.push(python ? `${head}:` : `${head} {`, ...extra());
+  if (style === "sections" || style === "data") {
+    out.push(head, ...extra());
     for (const m of members) outlineEntry(m, kids, sources, indent + 1, opts, out);
-    if (!python) out.push(`${pad}}`);
+  } else if (members.length > 0) {
+    out.push(style === "indent" ? `${head}:` : `${head} {`, ...extra());
+    for (const m of members) outlineEntry(m, kids, sources, indent + 1, opts, out);
+    if (style !== "indent") out.push(`${pad}}`);
   } else {
-    out.push(CALLABLES.has(s.kind) || CONTAINERS.has(s.kind) ? `${head}${elision(s, python)}` : head, ...extra());
+    out.push(CALLABLES.has(s.kind) || CONTAINERS.has(s.kind) ? `${head}${elision(s, style)}` : head, ...extra());
   }
 }
 

@@ -12,6 +12,11 @@ const KIND_LABEL: Record<string, string> = {
   const: "const",
   variable: "var",
   module: "module",
+  section: "section",
+  key: "key",
+  selector: "selector",
+  property: "property",
+  element: "element",
 };
 
 export const kindLabel = (kind: string): string => KIND_LABEL[kind] ?? kind;

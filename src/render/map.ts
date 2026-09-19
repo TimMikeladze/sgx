@@ -74,7 +74,7 @@ export function repoMap(graph: Graph, opts: { budget?: number } = {}): RepoMap {
     .stmt<Row, []>(
       `SELECT s.id, s.handle, s.kind, s.name, s.qualname, s.signature, f.path, s.start_line AS line
        FROM symbols s JOIN files f ON f.id = s.file_id
-       WHERE s.exported = 1 AND s.kind NOT IN ('module', 'method') AND f.is_test = 0`,
+       WHERE s.exported = 1 AND s.kind NOT IN ('module', 'method', 'section', 'key', 'selector', 'property', 'element') AND f.is_test = 0`,
     )
     .all();
   const scored = rows

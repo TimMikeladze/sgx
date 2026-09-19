@@ -11,6 +11,19 @@ bun run build          # dist/cairn
 ./dist/cairn --version # 0.1.0
 ```
 
+## Language support
+
+Cairn deeply indexes TypeScript/TSX, JavaScript/JSX, Python, Go, Rust, C#,
+Java, PHP, and Ruby. It also builds compact structural outlines for Lua,
+Racket, Markdown, JSON, YAML, HTML/HTMX, and CSS. Local imports, module paths,
+document links, resources, and schema references become graph edges where
+their repository targets can be resolved. Other files remain searchable by
+path and participate in churn and co-change analysis.
+
+Extension mappings and display metadata live in
+`src/parse/language-meta.ts`; parser implementations live behind the registry
+in `src/parse/registry.ts`.
+
 ## Reading code cheaply: outline, show, map, context
 
 Output is text in the formats of spec §4: deterministic (byte-identical for the same epoch), no

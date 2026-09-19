@@ -7,6 +7,7 @@ import { api, type FeedEvent, type Overview } from "@/lib/api";
 import { ago, bytes, clock, compact, fmt } from "@/lib/format";
 import { useLive } from "@/lib/live";
 import { cn } from "@/lib/utils";
+import { languageMeta } from "../../../parse/language-meta";
 
 /** "+12 today" line; absent (not blank) when there is no history to compare. */
 function delta(n: number | undefined): { text: string; tone: "ok" | "bad" | undefined } | undefined {
@@ -119,7 +120,7 @@ function Activity({ o }: { o: Overview }) {
 }
 
 /** Language names as the mockup writes them; anything else shows as reported. */
-const LANG_NAMES: Record<string, string> = { typescript: "TypeScript", tsx: "TSX", javascript: "JavaScript", jsx: "JSX", python: "Python", go: "Go", other: "Other" };
+const languageName = (lang: string): string => lang === "other" ? "Other" : languageMeta(lang)?.label ?? lang;
 
 /** One accent hue, stepped down in opacity (the palette reserves the other hues for meaning). */
 const LANG_SHADES = ["opacity-100", "opacity-75", "opacity-55", "opacity-40", "opacity-30", "opacity-20"];
@@ -132,7 +133,7 @@ function Languages({ o }: { o: Overview }) {
     <Panel title="Languages" sub="by lines">
       <div className="m-3 flex h-2.5 gap-px overflow-hidden rounded-[2px]" role="img" aria-label="Lines by language">
         {langs.map((l, i) => (
-          <i key={l.lang} title={`${LANG_NAMES[l.lang] ?? l.lang}: ${fmt(l.loc)} lines`} className={cn("block min-w-[2px] bg-acc", shade(i))} style={{ flex: `${l.loc / total} 1 0` }} />
+          <i key={l.lang} title={`${languageName(l.lang)}: ${fmt(l.loc)} lines`} className={cn("block min-w-[2px] bg-acc", shade(i))} style={{ flex: `${l.loc / total} 1 0` }} />
         ))}
       </div>
       <table className={t.table}>
@@ -150,7 +151,7 @@ function Languages({ o }: { o: Overview }) {
               <td className={t.td}>
                 <span className="inline-flex items-center gap-1.5">
                   <i aria-hidden className={cn("inline-block size-[7px] flex-none rounded-full bg-acc", shade(i))} />
-                  {LANG_NAMES[l.lang] ?? l.lang}
+                  {languageName(l.lang)}
                 </span>
               </td>
               <td className={cn(t.td, t.num)}>{fmt(l.files)}</td>

@@ -37,21 +37,10 @@ import { PYTHON_QUERY } from "./queries/python.ts";
 import { RUBY_QUERY } from "./queries/ruby.ts";
 import { RUST_QUERY } from "./queries/rust.ts";
 import { TSX_QUERY, TYPESCRIPT_QUERY } from "./queries/typescript.ts";
+import { LANGUAGE_META, type LanguageMeta } from "./language-meta.ts";
 import type { LangId } from "./types.ts";
 
-export type ResolverFamily = "ecma" | "python" | "go" | "rust" | "dotnet" | "java" | "php" | "ruby" | "lua" | "relative";
-export type ExportPolicy = "explicit" | "public" | "all";
-export type OutlineStyle = "braces" | "indent" | "sections" | "data";
-
-interface BaseLanguageDefinition {
-  id: LangId;
-  label: string;
-  shortLabel: string;
-  extensions: readonly string[];
-  resolver: ResolverFamily;
-  exportPolicy: ExportPolicy;
-  outlineStyle: OutlineStyle;
-}
+interface BaseLanguageDefinition extends LanguageMeta {}
 
 export interface TreeLanguageDefinition extends BaseLanguageDefinition {
   parser: "tree-sitter";
@@ -73,103 +62,84 @@ export type LanguageDefinition = TreeLanguageDefinition | TextLanguageDefinition
 const DEFINITIONS: Record<LangId, LanguageDefinition> = {
   typescript: {
     parser: "tree-sitter",
-    id: "typescript", label: "TypeScript", shortLabel: "TS", extensions: [".ts", ".mts", ".cts"],
+    ...LANGUAGE_META.typescript,
     wasm: typescriptWasm, query: TYPESCRIPT_QUERY, handlers: ecmaHandlers, moduleDoc: ecmaModuleDoc, finish: ecmaFinish,
-    resolver: "ecma", exportPolicy: "explicit", outlineStyle: "braces",
   },
   tsx: {
     parser: "tree-sitter",
-    id: "tsx", label: "TSX", shortLabel: "TSX", extensions: [".tsx"],
+    ...LANGUAGE_META.tsx,
     wasm: tsxWasm, query: TSX_QUERY, handlers: ecmaHandlers, moduleDoc: ecmaModuleDoc, finish: ecmaFinish,
-    resolver: "ecma", exportPolicy: "explicit", outlineStyle: "braces",
   },
   javascript: {
     parser: "tree-sitter",
-    id: "javascript", label: "JavaScript", shortLabel: "JS", extensions: [".js", ".mjs", ".cjs", ".jsx"],
+    ...LANGUAGE_META.javascript,
     wasm: javascriptWasm, query: JAVASCRIPT_QUERY, handlers: ecmaHandlers, moduleDoc: ecmaModuleDoc, finish: ecmaFinish,
-    resolver: "ecma", exportPolicy: "explicit", outlineStyle: "braces",
   },
   python: {
     parser: "tree-sitter",
-    id: "python", label: "Python", shortLabel: "Py", extensions: [".py", ".pyi"],
+    ...LANGUAGE_META.python,
     wasm: pythonWasm, query: PYTHON_QUERY, handlers: pythonHandlers, moduleDoc: pythonModuleDoc, finish: pythonFinish,
-    resolver: "python", exportPolicy: "all", outlineStyle: "indent",
   },
   go: {
     parser: "tree-sitter",
-    id: "go", label: "Go", shortLabel: "Go", extensions: [".go"],
+    ...LANGUAGE_META.go,
     wasm: goWasm, query: GO_QUERY, handlers: goHandlers, moduleDoc: goModuleDoc, finish: goFinish,
-    resolver: "go", exportPolicy: "public", outlineStyle: "braces",
   },
   rust: {
     parser: "tree-sitter",
-    id: "rust", label: "Rust", shortLabel: "Rust", extensions: [".rs"],
+    ...LANGUAGE_META.rust,
     wasm: rustWasm, query: RUST_QUERY, handlers: rustHandlers, moduleDoc: rustModuleDoc, finish: rustFinish,
-    resolver: "rust", exportPolicy: "public", outlineStyle: "braces",
   },
   csharp: {
     parser: "tree-sitter",
-    id: "csharp", label: "C#", shortLabel: "C#", extensions: [".cs"],
+    ...LANGUAGE_META.csharp,
     wasm: csharpWasm, query: CSHARP_QUERY, handlers: csharpHandlers, moduleDoc: csharpModuleDoc, finish: csharpFinish,
-    resolver: "dotnet", exportPolicy: "explicit", outlineStyle: "braces",
   },
   java: {
     parser: "tree-sitter",
-    id: "java", label: "Java", shortLabel: "Java", extensions: [".java"],
+    ...LANGUAGE_META.java,
     wasm: javaWasm, query: JAVA_QUERY, handlers: javaHandlers, moduleDoc: javaModuleDoc, finish: javaFinish,
-    resolver: "java", exportPolicy: "explicit", outlineStyle: "braces",
   },
   php: {
     parser: "tree-sitter",
-    id: "php", label: "PHP", shortLabel: "PHP", extensions: [".php", ".phtml"],
+    ...LANGUAGE_META.php,
     wasm: phpWasm, query: PHP_QUERY, handlers: phpHandlers, moduleDoc: phpModuleDoc, finish: phpFinish,
-    resolver: "php", exportPolicy: "all", outlineStyle: "braces",
   },
   ruby: {
     parser: "tree-sitter",
-    id: "ruby", label: "Ruby", shortLabel: "Rb", extensions: [".rb", ".rake"],
+    ...LANGUAGE_META.ruby,
     wasm: rubyWasm, query: RUBY_QUERY, handlers: rubyHandlers, moduleDoc: rubyModuleDoc, finish: rubyFinish,
-    resolver: "ruby", exportPolicy: "all", outlineStyle: "indent",
   },
   lua: {
-    parser: "text", id: "lua", label: "Lua", shortLabel: "Lua", extensions: [".lua"],
-    moduleDoc: () => "", extractText: extractLua, resolver: "lua", exportPolicy: "all", outlineStyle: "indent",
+    parser: "text", ...LANGUAGE_META.lua,
+    moduleDoc: () => "", extractText: extractLua,
   },
   racket: {
-    parser: "text", id: "racket", label: "Racket", shortLabel: "Rkt", extensions: [".rkt", ".rktl", ".scrbl"],
-    moduleDoc: () => "", extractText: extractRacket, resolver: "relative", exportPolicy: "explicit", outlineStyle: "sections",
+    parser: "text", ...LANGUAGE_META.racket,
+    moduleDoc: () => "", extractText: extractRacket,
   },
   json: {
-    parser: "text", id: "json", label: "JSON", shortLabel: "JSON", extensions: [".json", ".jsonc"],
-    moduleDoc: () => "", extractText: extractJson, resolver: "relative", exportPolicy: "all", outlineStyle: "data",
+    parser: "text", ...LANGUAGE_META.json,
+    moduleDoc: () => "", extractText: extractJson,
   },
   yaml: {
-    parser: "text", id: "yaml", label: "YAML", shortLabel: "YAML", extensions: [".yaml", ".yml"],
-    moduleDoc: () => "", extractText: extractYaml, resolver: "relative", exportPolicy: "all", outlineStyle: "data",
+    parser: "text", ...LANGUAGE_META.yaml,
+    moduleDoc: () => "", extractText: extractYaml,
   },
   markdown: {
-    parser: "text", id: "markdown", label: "Markdown", shortLabel: "MD", extensions: [".md", ".markdown"],
-    moduleDoc: () => "", extractText: extractMarkdown, resolver: "relative", exportPolicy: "all", outlineStyle: "sections",
+    parser: "text", ...LANGUAGE_META.markdown,
+    moduleDoc: () => "", extractText: extractMarkdown,
   },
   html: {
-    parser: "text", id: "html", label: "HTML/HTMX", shortLabel: "HTML", extensions: [".html", ".htm"],
-    moduleDoc: () => "", extractText: extractHtml, resolver: "relative", exportPolicy: "all", outlineStyle: "sections",
+    parser: "text", ...LANGUAGE_META.html,
+    moduleDoc: () => "", extractText: extractHtml,
   },
   css: {
-    parser: "tree-sitter", id: "css", label: "CSS", shortLabel: "CSS", extensions: [".css"],
+    parser: "tree-sitter", ...LANGUAGE_META.css,
     wasm: cssWasm, query: CSS_QUERY, handlers: cssHandlers, moduleDoc: cssModuleDoc, finish: cssFinish,
-    resolver: "relative", exportPolicy: "all", outlineStyle: "braces",
   },
 };
 
 export function languageDefinition(id: LangId): LanguageDefinition {
   return DEFINITIONS[id];
-}
-
-export function registeredLanguage(id: string): LanguageDefinition | undefined {
-  return DEFINITIONS[id as LangId];
-}
-
-export function languageDefinitions(): readonly LanguageDefinition[] {
-  return Object.values(DEFINITIONS);
 }

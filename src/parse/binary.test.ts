@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import tailwind from "bun-plugin-tailwind";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { copyFixture, FIXTURE_MINI } from "../../test/helpers/repo.ts";
@@ -28,6 +28,31 @@ test("compiled binary parses through the worker pool", async () => {
     expect(login.status).toBe("ok");
     expect(login.symbols.length).toBe(4);
     expect(results.find((r) => r.path.endsWith("greeter.go"))!.symbols.length).toBe(5);
+
+    const samples = join(dir, "languages");
+    await mkdir(samples);
+    const sources: Record<string, string> = {
+      "lib.rs": "pub struct User; pub fn make() -> User { User }\n",
+      "User.cs": "public class User { public void Save() {} }\n",
+      "User.java": "public class User { public void save() {} }\n",
+      "user.php": "<?php class User { public function save(): void {} }\n",
+      "user.rb": "class User\n def save() end\nend\n",
+      "app.lua": "function run() return 1 end\n",
+      "main.rkt": "#lang racket\n(struct user (name))\n",
+      "config.json": '{"scripts":{"build":"bun run build"}}\n',
+      "config.yaml": "jobs:\n  build:\n    steps: []\n",
+      "README.md": "# Guide\n",
+      "index.html": '<main id="app"></main>\n',
+      "site.css": ".card { color: red; }\n",
+    };
+    await Promise.all(Object.entries(sources).map(([path, source]) => writeFile(join(samples, path), source)));
+    const multi = Bun.spawn([outfile, "parse", samples, "--json", "--root", dir], { cwd: dir, stdout: "pipe", stderr: "pipe" });
+    const [multiOut, multiErr, multiCode] = await Promise.all([new Response(multi.stdout).text(), new Response(multi.stderr).text(), multi.exited]);
+    expect(multiErr).toBe("");
+    expect(multiCode).toBe(0);
+    const parsed = JSON.parse(multiOut) as { path: string; status: string; symbols: unknown[] }[];
+    expect(parsed.map((r) => r.status)).toEqual(Array(12).fill("ok"));
+    expect(parsed.every((r) => r.symbols.length > 1)).toBe(true);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

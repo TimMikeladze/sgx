@@ -92,14 +92,25 @@ test("outlines of Go, Python and interface files", async () => {
   );
 });
 
+test("document and data outlines are compact and do not invent source prefixes or braces", async () => {
+  expect((await cli(repo.root, "outline", "README.md")).text).toBe(
+    lines("README.md · 8 lines · outline ~4 tok (full ~91)", "@bweb9 # mini"),
+  );
+  const json = (await cli(repo.root, "outline", "package.json")).text;
+  expect(json).toContain("@4zg4z bin");
+  expect(json).toContain("@v1gk6 scripts");
+  expect(json).not.toContain('" bin');
+  expect(json).not.toContain(" { …");
+});
+
 test("directory outline: header with totals, files in path order, files without symbols skipped", async () => {
   const text = (await cli(repo.root, "outline", "src/auth/")).text;
   const parts = text.split("\n\n");
   expect(parts[0]).toBe("src/auth/ · 3 files · outline ~164 tok (full ~365)");
   expect(parts.slice(1).map((p) => p.split(" · ")[0])).toEqual(["src/auth/login.ts", "src/auth/store.ts", "src/auth/types.ts"]);
-  // The repo root lists code files only (package.json, README.md and the like are not code).
+  // Supported documentation files participate in explicit outlines.
   const root = outline(graph, ".")!;
-  expect(root.files.some((f) => f.path === "README.md")).toBe(false);
+  expect(root.files.some((f) => f.path === "README.md")).toBe(true);
   expect(root.files.some((f) => f.path === "src/cli.ts")).toBe(true);
 });
 

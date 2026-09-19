@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
-import { registeredLanguage, type ResolverFamily } from "../parse/registry.ts";
+import { languageMeta, type ResolverFamily } from "../parse/language-meta.ts";
 
 /** What module resolution needs to know about the file set. */
 export interface FileIndex {
@@ -153,7 +153,7 @@ export class ModuleResolver {
 
   /** Files an import specifier written in `fromPath` refers to (empty when external or unknown). */
   resolve(fromPath: string, lang: string, source: string): number[] {
-    const family: ResolverFamily = registeredLanguage(lang)?.resolver ?? "ecma";
+    const family: ResolverFamily = languageMeta(lang)?.resolver ?? "ecma";
     const key = `${family}\0${family === "go" ? "" : fromPath}\0${source}`;
     const hit = this.memo.get(key);
     if (hit) return hit;

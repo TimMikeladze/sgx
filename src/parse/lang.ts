@@ -1,7 +1,7 @@
 import type { LangId } from "./types.ts";
-import { languageDefinitions } from "./registry.ts";
+import { languageMetas } from "./language-meta.ts";
 
-const BY_EXT = new Map<string, LangId>(languageDefinitions().flatMap((d) => d.extensions.map((ext) => [ext, d.id] as const)));
+const BY_EXT = new Map<string, LangId>(languageMetas().flatMap((d) => d.extensions.map((ext) => [ext, d.id] as const)));
 
 /** Language by file extension (case-insensitive); null when cairn has no parser for it. */
 export function detectLanguage(path: string): LangId | null {
