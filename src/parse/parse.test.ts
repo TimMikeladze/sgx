@@ -6,6 +6,7 @@ import { FIXTURE_MINI } from "../../test/helpers/repo.ts";
 import { detectLanguage } from "./lang.ts";
 import { parseFile } from "./parse.ts";
 import { ParsePool, parseFiles } from "./pool.ts";
+import { languageDefinition } from "./registry.ts";
 import type { ParseResult } from "./types.ts";
 
 const fixture = (path: string): Promise<ParseResult> => parseFile({ path, absPath: join(FIXTURE_MINI, path) });
@@ -26,6 +27,17 @@ test("language detection by extension", () => {
   expect(detectLanguage("Makefile")).toBeNull();
   expect(detectLanguage(".ts")).toBeNull();
   expect(detectLanguage("dir.ts/file")).toBeNull();
+});
+
+test("language definitions own extension and parser metadata", () => {
+  expect(languageDefinition("typescript")).toMatchObject({
+    extensions: [".ts", ".mts", ".cts"],
+    resolver: "ecma",
+    exportPolicy: "explicit",
+    outlineStyle: "braces",
+  });
+  expect(languageDefinition("python")).toMatchObject({ extensions: [".py", ".pyi"], resolver: "python", outlineStyle: "indent" });
+  expect(languageDefinition("go")).toMatchObject({ extensions: [".go"], resolver: "go", exportPolicy: "public" });
 });
 
 describe("fixture: TypeScript", () => {

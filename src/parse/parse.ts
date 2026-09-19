@@ -1,26 +1,9 @@
-import type { Node, Tree } from "@vscode/tree-sitter-wasm";
+import type { Tree } from "@vscode/tree-sitter-wasm";
 import { Builder, ByteMap, hashOf } from "./extract/builder.ts";
-import { ecmaFinish, ecmaHandlers, ecmaModuleDoc } from "./extract/ecma.ts";
-import { goFinish, goHandlers, goModuleDoc } from "./extract/go.ts";
-import type { Handlers } from "./extract/handlers.ts";
-import { pythonFinish, pythonHandlers, pythonModuleDoc } from "./extract/python.ts";
 import { detectLanguage } from "./lang.ts";
+import { languageDefinition } from "./registry.ts";
 import { loadLanguage } from "./runtime.ts";
 import { MAX_PARSE_BYTES, type LangId, type ParseRequest, type ParseResult, type SkipReason } from "./types.ts";
-
-interface Extractor {
-  handlers: Handlers;
-  moduleDoc(source: string, root: Node): string;
-  finish(b: Builder, root: Node): void;
-}
-
-const EXTRACTORS: Record<LangId, Extractor> = {
-  typescript: { handlers: ecmaHandlers, moduleDoc: ecmaModuleDoc, finish: ecmaFinish },
-  tsx: { handlers: ecmaHandlers, moduleDoc: ecmaModuleDoc, finish: ecmaFinish },
-  javascript: { handlers: ecmaHandlers, moduleDoc: ecmaModuleDoc, finish: ecmaFinish },
-  python: { handlers: pythonHandlers, moduleDoc: pythonModuleDoc, finish: pythonFinish },
-  go: { handlers: goHandlers, moduleDoc: goModuleDoc, finish: goFinish },
-};
 
 function empty(path: string, lang: LangId | null, skipped: SkipReason, extra: Partial<ParseResult> = {}): ParseResult {
   return { path, lang, status: "skipped", skipped, size: 0, loc: 0, hash: "", symbols: [], refs: [], imports: [], exports: [], tests: [], entry: false, ...extra };
@@ -95,7 +78,7 @@ async function extract(path: string, lang: LangId, source: string, size: number,
   if (!tree) return empty(path, lang, "timeout", { size, hash });
   try {
     const root = tree.rootNode;
-    const ex = EXTRACTORS[lang];
+    const ex = languageDefinition(lang);
     const loc = countLines(source);
     const b = new Builder(source, path, new ByteMap(source, bom), loc, size, ex.moduleDoc(source, root));
     b.symbols[0]!.bodyHash = hash;
