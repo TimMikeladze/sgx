@@ -1,5 +1,6 @@
 import type { Node } from "@vscode/tree-sitter-wasm";
 import csharpWasm from "@vscode/tree-sitter-wasm/wasm/tree-sitter-c-sharp.wasm" with { type: "file" };
+import cssWasm from "@vscode/tree-sitter-wasm/wasm/tree-sitter-css.wasm" with { type: "file" };
 import javascriptWasm from "@vscode/tree-sitter-wasm/wasm/tree-sitter-javascript.wasm" with { type: "file" };
 import goWasm from "@vscode/tree-sitter-wasm/wasm/tree-sitter-go.wasm" with { type: "file" };
 import javaWasm from "@vscode/tree-sitter-wasm/wasm/tree-sitter-java.wasm" with { type: "file" };
@@ -11,6 +12,7 @@ import tsxWasm from "@vscode/tree-sitter-wasm/wasm/tree-sitter-tsx.wasm" with { 
 import typescriptWasm from "@vscode/tree-sitter-wasm/wasm/tree-sitter-typescript.wasm" with { type: "file" };
 import { ecmaFinish, ecmaHandlers, ecmaModuleDoc } from "./extract/ecma.ts";
 import { csharpFinish, csharpHandlers, csharpModuleDoc } from "./extract/csharp.ts";
+import { cssFinish, cssHandlers, cssModuleDoc } from "./extract/css.ts";
 import { goFinish, goHandlers, goModuleDoc } from "./extract/go.ts";
 import { javaFinish, javaHandlers, javaModuleDoc } from "./extract/java.ts";
 import { phpFinish, phpHandlers, phpModuleDoc } from "./extract/php.ts";
@@ -28,6 +30,7 @@ import type { TextContext, TextExtractResult } from "./extract/text.ts";
 import { GO_QUERY } from "./queries/go.ts";
 import { JAVASCRIPT_QUERY } from "./queries/javascript.ts";
 import { CSHARP_QUERY } from "./queries/csharp.ts";
+import { CSS_QUERY } from "./queries/css.ts";
 import { JAVA_QUERY } from "./queries/java.ts";
 import { PHP_QUERY } from "./queries/php.ts";
 import { PYTHON_QUERY } from "./queries/python.ts";
@@ -151,6 +154,11 @@ const DEFINITIONS: Record<LangId, LanguageDefinition> = {
   html: {
     parser: "text", id: "html", label: "HTML/HTMX", shortLabel: "HTML", extensions: [".html", ".htm"],
     moduleDoc: () => "", extractText: extractHtml, resolver: "relative", exportPolicy: "all", outlineStyle: "sections",
+  },
+  css: {
+    parser: "tree-sitter", id: "css", label: "CSS", shortLabel: "CSS", extensions: [".css"],
+    wasm: cssWasm, query: CSS_QUERY, handlers: cssHandlers, moduleDoc: cssModuleDoc, finish: cssFinish,
+    resolver: "relative", exportPolicy: "all", outlineStyle: "braces",
   },
 };
 

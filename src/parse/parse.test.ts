@@ -230,11 +230,19 @@ describe("structural text languages", () => {
     expect(names(md)).toEqual(["module <module>", "section Guide", "section Guide.Install"]);
     expect(md.imports.map((x) => x.source)).toEqual(["./api.md"]);
 
-    const html = await src("index.html", `<main id="app"><template id="row"></template><my-card hx-get="/cards"></my-card></main><script src="./app.js"></script><link rel="stylesheet" href="./site.css">`);
+    const html = await src("index.html", `<main id="app"><template id="row"></template><my-card hx-get="/cards"></my-card></main><form id="search" action="./search.html" hx-post="/search" hx-target="#result"></form><script src="./app.js"></script><link rel="stylesheet" href="./site.css">`);
     expect(html.status).toBe("ok");
-    expect(names(html)).toEqual(["module <module>", "element #app", "element #app.#row", "element #app.my-card"]);
-    expect(html.imports.map((x) => x.source)).toEqual(["./app.js", "./site.css"]);
-    expect(html.refs.some((x) => x.kind === "reference" && x.name === "/cards")).toBe(true);
+    expect(names(html)).toEqual(["module <module>", "element #app", "element #app.#row", "element #app.my-card", "element #search"]);
+    expect(html.imports.map((x) => x.source)).toEqual(["./search.html", "./app.js", "./site.css"]);
+    expect(html.refs.filter((x) => x.kind === "reference").map((x) => x.name)).toEqual(["/cards", "/search", "#result"]);
+  });
+
+  test("CSS exposes selectors, custom properties, keyframes, imports and var references", async () => {
+    const css = await src("site.css", `@import "./theme.css";\n:root { --accent: red; }\n.card:hover { color: var(--accent); }\n@keyframes spin { to { transform: rotate(1turn); } }\n`);
+    expect(css.status).toBe("ok");
+    expect(names(css)).toEqual(["module <module>", "selector :root", "property :root.--accent", "selector .card:hover", "selector @keyframes spin"]);
+    expect(css.imports.map((x) => x.source)).toEqual(["./theme.css"]);
+    expect(css.refs.filter((x) => x.kind === "reference").map((x) => x.name)).toEqual(["--accent"]);
   });
 
   test("text extraction keeps UTF-8 offsets and malformed JSON degrades to partial", async () => {
