@@ -512,7 +512,7 @@ function applyBatch(graph: Graph, b: Batch): void {
       ).all();
       for (const r of rows) {
         if (resolveFiles.has(r.file_id)) continue;
-        const local = r.source.startsWith(".") || r.source.startsWith("/") || r.lang === "python" || r.lang === "go" || resolver.modules.hasAliases;
+        const local = r.source.startsWith(".") || r.source.startsWith("/") || ["python", "go", "rust", "lua", "racket"].includes(r.lang) || resolver.modules.hasAliases;
         if (local) resolveFiles.add(r.file_id);
       }
     }

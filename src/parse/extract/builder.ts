@@ -37,9 +37,9 @@ export class ByteMap {
 
 export interface NewSymbol {
   /** The captured node; nesting of later captures is decided by its range. */
-  node: Node;
+  node: SourceSpan;
   /** The node whose range, doc and hash define the symbol (wraps `export`, decorators). */
-  anchor: Node;
+  anchor: SourceSpan;
   name: string;
   kind: SymbolKind;
   signature: string;
@@ -48,6 +48,14 @@ export interface NewSymbol {
   /** Override the parent and qualified name (Go methods). */
   parent?: number;
   qualname?: string;
+}
+
+/** Tree-sitter nodes and text scanners share this source-location interface. */
+export interface SourceSpan {
+  startIndex: number;
+  endIndex: number;
+  startPosition: { row: number; column: number };
+  endPosition: { row: number; column: number };
 }
 
 export const hashOf = (s: string): string => Bun.hash(s).toString(36);
@@ -100,16 +108,16 @@ export class Builder {
     this.stack.push({ index: 0, end: Infinity });
   }
 
-  text(node: Node): string {
+  text(node: SourceSpan): string {
     return this.source.slice(node.startIndex, node.endIndex);
   }
 
-  line(node: Node): number {
+  line(node: SourceSpan): number {
     return node.startPosition.row + 1;
   }
 
   /** Pop symbols that ended before `node` and return the innermost enclosing symbol. */
-  enter(node: Node): number {
+  enter(node: SourceSpan): number {
     const stack = this.stack;
     while (stack.length > 1 && stack[stack.length - 1]!.end <= node.startIndex) stack.pop();
     return stack[stack.length - 1]!.index;
@@ -148,11 +156,11 @@ export class Builder {
     return index;
   }
 
-  branch(node: Node): void {
+  branch(node: SourceSpan): void {
     this.branches[this.enter(node)]!++;
   }
 
-  addRef(node: Node, name: string, kind: RefKind, memberOf: string | null = null, importSource: string | null = null): void {
+  addRef(node: SourceSpan, name: string, kind: RefKind, memberOf: string | null = null, importSource: string | null = null): void {
     if (!name) return;
     const from = this.enter(node);
     const line = this.line(node);
@@ -162,13 +170,13 @@ export class Builder {
     this.refs.push({ from, name, memberOf, kind, line, importSource });
   }
 
-  addImport(node: Node, rec: ImportRecord): void {
+  addImport(node: SourceSpan, rec: ImportRecord): void {
     this.imports.push(rec);
     for (const b of rec.bindings) this.addRef(node, b.imported, "import", null, rec.source);
     if (rec.bindings.length === 0) this.addRef(node, "*", "import", null, rec.source);
   }
 
-  addTest(node: Node, kind: "suite" | "test", name: string): void {
+  addTest(node: SourceSpan, kind: "suite" | "test", name: string): void {
     this.tests.push({ kind, name, line: this.line(node), symbol: this.enter(node) });
   }
 

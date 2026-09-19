@@ -272,6 +272,29 @@ test("Java, C#, PHP and Ruby repository-local imports resolve", async () => {
   expect(edgesFrom(graph, "rb/use.rb", "", "imports")).toEqual(["imports>rb/tool.rb#=1"]);
 });
 
+test("document links and Lua/Racket requires resolve repository files", async () => {
+  const repo = await makeTempRepo("cairn-structural-");
+  const graph = openGraph(repo.root);
+  cleanups.push(async () => {
+    graph.close();
+    await repo.cleanup();
+  });
+  await repo.write("docs/README.md", `# Guide\n[API](./api.md)\n`);
+  await repo.write("docs/api.md", `# API\n`);
+  await repo.write("config/main.json", `{"schema":{"$ref":"./base.json"}}`);
+  await repo.write("config/base.json", `{}`);
+  await repo.write("lua/app.lua", `require("util")\n`);
+  await repo.write("lua/util.lua", `return {}`);
+  await repo.write("rkt/main.rkt", `(require "util.rkt")\n`);
+  await repo.write("rkt/util.rkt", `#lang racket\n`);
+  await indexRepo(graph);
+
+  expect(edgesFrom(graph, "docs/README.md", "Guide", "imports")).toEqual(["imports>docs/api.md#=1"]);
+  expect(edgesFrom(graph, "config/main.json", "schema", "imports")).toEqual(["imports>config/base.json#=1"]);
+  expect(edgesFrom(graph, "lua/app.lua", "", "imports")).toEqual(["imports>lua/util.lua#=1"]);
+  expect(edgesFrom(graph, "rkt/main.rkt", "", "imports")).toEqual(["imports>rkt/util.rkt#=1"]);
+});
+
 test("a rename is a new handle; a verbatim move is recorded as `moved`", async () => {
   const { repo, graph } = await history();
   await indexRepo(graph);

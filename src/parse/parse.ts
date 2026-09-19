@@ -1,5 +1,6 @@
 import type { Tree } from "@vscode/tree-sitter-wasm";
 import { Builder, ByteMap, hashOf } from "./extract/builder.ts";
+import { TextContext } from "./extract/text.ts";
 import { detectLanguage } from "./lang.ts";
 import { languageDefinition } from "./registry.ts";
 import { loadLanguage } from "./runtime.ts";
@@ -73,13 +74,22 @@ export async function parseFile(req: ParseRequest): Promise<ParseResult> {
 }
 
 async function extract(path: string, lang: LangId, source: string, size: number, bom: number, hash: string): Promise<ParseResult> {
+  const ex = languageDefinition(lang);
+  const loc = countLines(source);
+  if (ex.parser === "text") {
+    const b = new Builder(source, path, new ByteMap(source, bom), loc, size, ex.moduleDoc(source));
+    b.symbols[0]!.bodyHash = hash;
+    const result = ex.extractText(b, new TextContext(source));
+    return {
+      path, lang, status: result.partial ? "partial" : "ok", size, loc, hash,
+      symbols: b.finish(), refs: b.refs, imports: b.imports, exports: b.exports, tests: b.tests, entry: b.entry,
+    };
+  }
   const { parser, query } = await loadLanguage(lang);
   const tree: Tree | null = parser.parse(source);
   if (!tree) return empty(path, lang, "timeout", { size, hash });
   try {
     const root = tree.rootNode;
-    const ex = languageDefinition(lang);
-    const loc = countLines(source);
     const b = new Builder(source, path, new ByteMap(source, bom), loc, size, ex.moduleDoc(source, root));
     b.symbols[0]!.bodyHash = hash;
     const caps = query.captures(root);

@@ -165,6 +165,8 @@ export class ModuleResolver {
     else if (family === "java") out = this.java(source);
     else if (family === "php") out = this.php(source);
     else if (family === "ruby") out = this.ruby(fromPath, source);
+    else if (family === "lua") out = this.lua(fromPath, source);
+    else if (family === "relative") out = this.relative(fromPath, source);
     else out = this.ecma(fromPath, source);
     this.memo.set(key, out);
     return out;
@@ -307,6 +309,26 @@ export class ModuleResolver {
     for (const path of [`${stem}.rb`, `${stem}/init.rb`, `${source}.rb`]) {
       const id = this.file(path);
       if (id !== undefined) return [id];
+    }
+    return [];
+  }
+
+  private relative(fromPath: string, source: string): number[] {
+    const clean = source.replace(/[?#].*$/, "");
+    const fromDir = dirname(fromPath) === "." ? "" : dirname(fromPath);
+    const path = clean.startsWith("/") ? clean.slice(1) : posix.normalize(posix.join(fromDir, clean));
+    const id = this.file(path);
+    return id === undefined ? [] : [id];
+  }
+
+  private lua(fromPath: string, source: string): number[] {
+    const fromDir = dirname(fromPath) === "." ? "" : dirname(fromPath);
+    const rel = source.replaceAll(".", "/");
+    for (const stem of [posix.join(fromDir, rel), rel]) {
+      for (const path of [`${stem}.lua`, `${stem}/init.lua`]) {
+        const id = this.file(path);
+        if (id !== undefined) return [id];
+      }
     }
     return [];
   }

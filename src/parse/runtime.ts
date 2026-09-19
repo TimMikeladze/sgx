@@ -26,6 +26,7 @@ export function loadLanguage(lang: LangId): Promise<LangRuntime> {
   let p = loaded.get(lang);
   if (!p) {
     const g = languageDefinition(lang);
+    if (g.parser !== "tree-sitter") throw new Error(`${lang} does not use tree-sitter`);
     p = (async () => {
       await init();
       const language = await Language.load(new Uint8Array(await Bun.file(g.wasm).arrayBuffer()));

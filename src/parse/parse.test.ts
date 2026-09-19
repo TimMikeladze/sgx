@@ -24,7 +24,7 @@ test("language detection by extension", () => {
   expect(detectLanguage("x.py")).toBe("python");
   expect(detectLanguage("x.go")).toBe("go");
   expect(detectLanguage("x.RS")).toBe("rust");
-  expect(detectLanguage("README.md")).toBeNull();
+  expect(detectLanguage("README.md")).toBe("markdown");
   expect(detectLanguage("Makefile")).toBeNull();
   expect(detectLanguage(".ts")).toBeNull();
   expect(detectLanguage("dir.ts/file")).toBeNull();
@@ -194,6 +194,57 @@ describe("bundled code languages", () => {
     expect(names(r)).toEqual([...c.symbols]);
     expect(r.imports.map((i) => i.source)).toEqual([...c.imports]);
     expect(r.refs.filter((x) => x.kind === "call").map((x) => x.memberOf ? `${x.memberOf}.${x.name}` : x.name)).toEqual([...c.calls]);
+  });
+});
+
+describe("structural text languages", () => {
+  test("Lua and Racket expose definitions and local imports", async () => {
+    const lua = await src("app.lua", `local util = require("util")\nlocal function helper(x) return x end\nfunction App.run(x) return helper(x) end\n`);
+    expect(lua.status).toBe("ok");
+    expect(names(lua)).toEqual(["module <module>", "function helper", "function App.run"]);
+    expect(lua.imports.map((x) => x.source)).toEqual(["util"]);
+    expect(calls(lua, "App.run")).toEqual(["helper"]);
+
+    const racket = await src("main.rkt", `#lang racket\n(require "util.rkt")\n(provide greet)\n(struct user (name))\n(define (greet name) (helper name))\n`);
+    expect(racket.status).toBe("ok");
+    expect(names(racket)).toEqual(["module <module>", "struct user", "function greet"]);
+    expect(racket.imports.map((x) => x.source)).toEqual(["util.rkt"]);
+    expect(calls(racket, "greet")).toEqual(["helper"]);
+  });
+
+  test("JSON and YAML index container paths and local references, not scalar noise", async () => {
+    const json = await src("package.json", `{"name":"demo","scripts":{"build":"bun build"},"config":{"$ref":"./base.json"}}`);
+    expect(json.status).toBe("ok");
+    expect(names(json)).toEqual(["module <module>", "key scripts", "key config"]);
+    expect(json.imports.map((x) => x.source)).toEqual(["./base.json"]);
+
+    const yaml = await src("workflow.yaml", `name: demo\njobs:\n  build:\n    steps:\n      - uses: actions/checkout@v4\nschema:\n  $ref: ./schema.yaml\n`);
+    expect(yaml.status).toBe("ok");
+    expect(names(yaml)).toEqual(["module <module>", "key jobs", "key jobs.build", "key jobs.build.steps", "key schema"]);
+    expect(yaml.imports.map((x) => x.source)).toEqual(["./schema.yaml"]);
+  });
+
+  test("Markdown and HTML expose addressable regions and links", async () => {
+    const md = await src("README.md", `# Guide\n\n## Install\n\nSee [API](./api.md).\n`);
+    expect(md.status).toBe("ok");
+    expect(names(md)).toEqual(["module <module>", "section Guide", "section Guide.Install"]);
+    expect(md.imports.map((x) => x.source)).toEqual(["./api.md"]);
+
+    const html = await src("index.html", `<main id="app"><template id="row"></template><my-card hx-get="/cards"></my-card></main><script src="./app.js"></script><link rel="stylesheet" href="./site.css">`);
+    expect(html.status).toBe("ok");
+    expect(names(html)).toEqual(["module <module>", "element #app", "element #app.#row", "element #app.my-card"]);
+    expect(html.imports.map((x) => x.source)).toEqual(["./app.js", "./site.css"]);
+    expect(html.refs.some((x) => x.kind === "reference" && x.name === "/cards")).toBe(true);
+  });
+
+  test("text extraction keeps UTF-8 offsets and malformed JSON degrades to partial", async () => {
+    const md = await src("unicode.md", `# Café\n`);
+    const heading = md.symbols[1]!;
+    expect(Buffer.byteLength(`# Café`)).toBe(7);
+    expect([heading.startByte, heading.endByte]).toEqual([0, 7]);
+    const bad = await src("bad.json", `{"ok": {}, "broken": `);
+    expect(bad.status).toBe("partial");
+    expect(names(bad)).toContain("key ok");
   });
 });
 
