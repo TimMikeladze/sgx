@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import pkg from "../package.json" with { type: "json" };
 import { resolve } from "node:path";
+import { parseCommand } from "./parse/cli.ts";
 import { findRoot } from "./root.ts";
 
 export const VERSION: string = pkg.version;
@@ -59,6 +60,9 @@ export const COMMANDS: Record<string, Command> = {
   demo: stub("index cairn's own repository and serve the UI", "T10"),
 };
 
+/** Developer commands: runnable, but not part of the spec's command table or the help text. */
+export const HIDDEN_COMMANDS: Record<string, Command> = { parse: parseCommand };
+
 export function helpText(): string {
   const width = Math.max(...Object.keys(COMMANDS).map((c) => c.length));
   const lines = Object.entries(COMMANDS).map(([name, c]) => `  ${name.padEnd(width)}  ${c.summary}`);
@@ -114,7 +118,7 @@ export async function main(argv: string[], out: (text: string) => void = (t) => 
     out(helpText());
     return command === undefined && !help ? 2 : 0;
   }
-  const cmd = Object.hasOwn(COMMANDS, command) ? COMMANDS[command] : undefined;
+  const cmd = Object.hasOwn(COMMANDS, command) ? COMMANDS[command] : Object.hasOwn(HIDDEN_COMMANDS, command) ? HIDDEN_COMMANDS[command] : undefined;
   if (!cmd) {
     console.error(`cairn: unknown command '${command}'\n\n${helpText()}`);
     return 2;
