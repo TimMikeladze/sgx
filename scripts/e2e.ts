@@ -32,6 +32,10 @@ try {
   assert(route.includes("GET /users/:id"), "FastAPI route symbol was not queryable");
   const operation = run(["find", "GetUser", "--no-refresh"]);
   assert(operation.includes("operation") && operation.includes("GetUser"), "GraphQL operation was not queryable");
+  const page = run(["outline", "apps/web/app/page.tsx", "--no-refresh"]);
+  assert(page.includes("page /"), "nested Next.js page enrichment was not queryable");
+  const proxy = run(["find", "proxy", "--no-refresh"]);
+  assert(proxy.includes("proxy proxy /"), "nested Next.js proxy enrichment was not queryable");
 
   const map = run(["map", "--budget", "700", "--no-refresh"]);
   assert(map.includes("flavors:"), "repo map omitted its flavor summary");

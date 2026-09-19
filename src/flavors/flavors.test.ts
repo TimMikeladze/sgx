@@ -92,6 +92,37 @@ test("workspace globs create package roots even without a nested manifest", asyn
   expect(scan.packages[1]!.flavors.map((f) => f.id)).toEqual(["svelte"]);
 });
 
+test("overlapping and nested workspace globs preserve the deepest package root", async () => {
+  const r = await repo();
+  await r.write("package.json", JSON.stringify({ workspaces: ["packages/*", "packages/*/plugins/*"] }));
+  await r.write("packages/web/package.json", JSON.stringify({ workspaces: ["plugins/*"] }));
+  await r.write("packages/web/plugins/forms/src/App.svelte", "<main />");
+  const files = ["package.json", "packages/web/package.json", "packages/web/plugins/forms/src/App.svelte"];
+  const scan = detectFlavors(context(r.root, files));
+  expect(scan.packages.map((pkg) => pkg.root)).toEqual([".", "packages/web", "packages/web/plugins/forms"]);
+  expect(scan.packages.at(-1)!.flavors.map((flavor) => flavor.id)).toEqual(["svelte"]);
+  expect(scan.packages[1]!.flavors).toEqual([]);
+});
+
+test("workspace exclusions do not create excluded package roots", async () => {
+  const r = await repo();
+  await r.write("package.json", JSON.stringify({ workspaces: ["packages/*", "!packages/legacy"] }));
+  await r.write("packages/current/src/App.svelte", "<main />");
+  await r.write("packages/legacy/src/App.svelte", "<main />");
+  const scan = detectFlavors(context(r.root, ["package.json", "packages/current/src/App.svelte", "packages/legacy/src/App.svelte"]));
+  expect(scan.packages.map((pkg) => pkg.root)).toEqual([".", "packages/current"]);
+});
+
+test("pyproject metadata is not dependency evidence", async () => {
+  const r = await repo();
+  await r.write("pyproject.toml", `[project]\nname = "fastapi"\nversion = "1.0"\n`);
+  expect(detectFlavors(context(r.root, ["pyproject.toml"])).packages[0]!.flavors).toEqual([]);
+  await r.write("pyproject.toml", `[project]\nname = "service"\ndependencies = ["fastapi>=0.115"]\n`);
+  expect(detectFlavors(context(r.root, ["pyproject.toml"])).packages[0]!.flavors.map((flavor) => flavor.id)).toEqual(["fastapi"]);
+  await r.write("pyproject.toml", `[project]\ndependencies = ["fastapi"\n`);
+  expect(detectFlavors(context(r.root, ["pyproject.toml"])).packages[0]!.flavors).toEqual([]);
+});
+
 test("modern Next.js proxy and legacy middleware conventions detect Next.js", async () => {
   for (const path of ["proxy.ts", "src/proxy.ts", "middleware.ts"]) {
     const r = await repo();
@@ -113,6 +144,17 @@ test("index persists flavors, removes stale evidence, and leaves a no-op epoch u
   rmSync(join(r.root, "vite.config.ts"));
   await indexRepo(graph);
   expect(listFlavors(graph, { evidence: true }).packages[0]!.flavors.map((f) => f.id)).toEqual(["react"]);
+});
+
+test("mixed-case evidence order remains stable across no-op refreshes", async () => {
+  const r = await repo();
+  const graph = openGraph(r.root);
+  graphs.push(graph);
+  await r.write("a.html", "<button hx-get='/a'>A</button>");
+  await r.write("Z.html", "<button hx-get='/z'>Z</button>");
+  const first = await indexRepo(graph);
+  expect((await indexRepo(graph)).epoch).toBe(first.epoch);
+  expect((await indexRepo(graph)).epoch).toBe(first.epoch);
 });
 
 test("partial indexing refreshes all flavor rows without deleting sibling packages", async () => {

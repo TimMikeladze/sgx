@@ -58,18 +58,54 @@ function workspacePatterns(json: Record<string, unknown> | null): string[] {
   return list.filter((x): x is string => typeof x === "string").map(cleanPath);
 }
 
-function globRoot(pattern: string, path: string): string | null {
-  const star = pattern.indexOf("*");
-  if (star < 0) return path === pattern || path.startsWith(`${pattern}/`) ? pattern : null;
-  const prefix = pattern.slice(0, star).replace(/\/$/, "");
-  if (prefix && !path.startsWith(`${prefix}/`)) return null;
-  const rest = prefix ? path.slice(prefix.length + 1) : path;
-  const segment = rest.split("/")[0];
-  return segment ? (prefix ? `${prefix}/${segment}` : segment) : null;
+function lexical(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function globExpression(pattern: string): RegExp {
+  let source = "";
+  for (let i = 0; i < pattern.length; i++) {
+    const char = pattern[i]!;
+    if (char === "*") {
+      if (pattern[i + 1] === "*") {
+        source += ".*";
+        i++;
+      } else source += "[^/]*";
+    } else if (char === "?") source += "[^/]";
+    else if (char === "{" && pattern.indexOf("}", i + 1) >= 0) {
+      const end = pattern.indexOf("}", i + 1);
+      const choices = pattern.slice(i + 1, end).split(",").map((choice) => choice.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+      source += `(?:${choices.join("|")})`;
+      i = end;
+    } else source += char.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+  return new RegExp(`^${source.replace(/\/$/, "")}$`);
+}
+
+function workspaceRoots(declaringRoot: string, patterns: readonly string[], paths: readonly string[]): string[] {
+  const dirs = new Set<string>();
+  for (const path of paths) {
+    let dir = packageDir(path);
+    while (dir !== ".") {
+      dirs.add(dir);
+      dir = packageDir(dir);
+    }
+  }
+  const rules = patterns.map((raw) => {
+    const exclude = raw.startsWith("!");
+    return { exclude, expression: globExpression(cleanPath(exclude ? raw.slice(1) : raw)) };
+  });
+  return [...dirs].filter((dir) => {
+    if (declaringRoot !== "." && dir !== declaringRoot && !dir.startsWith(`${declaringRoot}/`)) return false;
+    const rel = declaringRoot === "." ? dir : dir === declaringRoot ? "." : dir.slice(declaringRoot.length + 1);
+    let included = false;
+    for (const rule of rules) if (rule.expression.test(rel)) included = !rule.exclude;
+    return included;
+  });
 }
 
 function discoverPackages(ctx: FlavorContext): PackageInfo[] {
-  const paths = [...new Set(ctx.files.map((f) => cleanPath(f.path)))].sort();
+  const paths = [...new Set(ctx.files.map((f) => cleanPath(f.path)))].sort(lexical);
   const roots = new Set<string>(["."]);
   const manifests = new Map<string, string[]>();
   for (const path of paths) {
@@ -82,19 +118,14 @@ function discoverPackages(ctx: FlavorContext): PackageInfo[] {
     else manifests.set(root, [path]);
     if (base === "package.json") {
       const json = packageJson(safeRead(ctx.root, path));
-      for (const pattern of workspacePatterns(json)) {
-        for (const candidate of paths) {
-          const matched = globRoot(pattern, candidate);
-          if (matched) roots.add(matched);
-        }
-      }
+      for (const matched of workspaceRoots(root, workspacePatterns(json), paths)) roots.add(matched);
     }
   }
-  return [...roots].sort().map((root): PackageInfo => {
+  return [...roots].sort(lexical).map((root): PackageInfo => {
     const choices = (manifests.get(root) ?? []).sort((a, b) => {
       const ai = MANIFEST_PRIORITY.indexOf(posix.basename(a));
       const bi = MANIFEST_PRIORITY.indexOf(posix.basename(b));
-      return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi) || a.localeCompare(b);
+      return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi) || lexical(a, b);
     });
     const manifestPath = choices[0] ?? null;
     let name: string | null = null;
@@ -112,7 +143,7 @@ function owns(root: string, path: string): boolean {
 }
 
 function owner(packages: readonly PackageInfo[], path: string): PackageInfo {
-  return packages.filter((p) => owns(p.root, path)).sort((a, b) => b.root.length - a.root.length || a.root.localeCompare(b.root))[0]!;
+  return packages.filter((p) => owns(p.root, path)).sort((a, b) => b.root.length - a.root.length || lexical(a.root, b.root))[0]!;
 }
 
 function depName(name: string): string {
@@ -124,6 +155,41 @@ function parseRequirement(line: string): { name: string; version: string | null 
   if (!clean || clean.startsWith("-") || clean.startsWith("#")) return null;
   const m = /^([A-Za-z0-9_.-]+)(?:\[[^\]]*\])?\s*(?:(?:===|==|~=|>=|<=|>|<)\s*([^;\s]+))?/.exec(clean);
   return m ? { name: depName(m[1]!), version: m[2] ?? null } : null;
+}
+
+function pyprojectDependencies(source: string): { name: string; version: string | null }[] {
+  const out: { name: string; version: string | null }[] = [];
+  let document: Record<string, unknown>;
+  try {
+    const parsed: unknown = Bun.TOML.parse(source);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return out;
+    document = parsed as Record<string, unknown>;
+  } catch {
+    return out;
+  }
+  const record = (value: unknown): Record<string, unknown> | null => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  const project = record(document.project);
+  const addPep = (value: unknown) => {
+    if (!Array.isArray(value)) return;
+    for (const item of value) if (typeof item === "string") {
+      const dependency = parseRequirement(item);
+      if (dependency) out.push(dependency);
+    }
+  };
+  addPep(project?.dependencies);
+  for (const value of Object.values(record(project?.["optional-dependencies"]) ?? {})) addPep(value);
+
+  const poetry = record(record(document.tool)?.poetry);
+  const addPoetry = (value: unknown) => {
+    for (const [name, raw] of Object.entries(record(value) ?? {})) {
+      if (depName(name) === "python") continue;
+      const version = typeof raw === "string" ? raw : typeof record(raw)?.version === "string" ? record(raw)!.version as string : null;
+      out.push({ name: depName(name), version });
+    }
+  };
+  addPoetry(poetry?.dependencies);
+  for (const group of Object.values(record(poetry?.group) ?? {})) addPoetry(record(group)?.dependencies);
+  return out;
 }
 
 function dependencies(ctx: FlavorContext, packages: readonly PackageInfo[]): Map<string, Dependency[]> {
@@ -146,13 +212,7 @@ function dependencies(ctx: FlavorContext, packages: readonly PackageInfo[]): Map
         if (dep) out.get(pkg.root)!.push({ ...dep, source: path });
       }
     } else if (base === "pyproject.toml") {
-      for (const line of source.split(/\r?\n/)) {
-        for (const quoted of line.matchAll(/["']([A-Za-z0-9_.-]+)(?:\[[^\]]*\])?\s*(?:(?:===|==|~=|>=|<=|>|<|\^)\s*([^"',;\s]+))?[^"']*["']/g)) {
-          out.get(pkg.root)!.push({ name: depName(quoted[1]!), version: quoted[2] ?? null, source: path });
-        }
-        const poetry = /^\s*([A-Za-z0-9_.-]+)\s*=\s*["']([^"']+)["']/.exec(line);
-        if (poetry) out.get(pkg.root)!.push({ name: depName(poetry[1]!), version: poetry[2]!, source: path });
-      }
+      for (const dep of pyprojectDependencies(source)) out.get(pkg.root)!.push({ ...dep, source: path });
     }
   }
   return out;
@@ -221,9 +281,9 @@ function activate(def: FlavorDefinition, candidates: readonly Candidate[]): Dete
   const evidence = relevant
     .map(({ kind, source, detail, weight }) => ({ kind, source, detail, weight }))
     .filter((e, i, all) => all.findIndex((x) => x.kind === e.kind && x.source === e.source && x.detail === e.detail) === i)
-    .sort((a, b) => evidenceOrder[a.kind] - evidenceOrder[b.kind] || a.source.localeCompare(b.source) || a.detail.localeCompare(b.detail));
-  const version = relevant.filter((e) => e.version).sort((a, b) => a.source.localeCompare(b.source))[0]?.version ?? null;
-  const traits = [...new Set(relevant.map((e) => e.trait).filter((x): x is string => !!x))].sort();
+    .sort((a, b) => evidenceOrder[a.kind] - evidenceOrder[b.kind] || lexical(a.source, b.source) || lexical(a.detail, b.detail));
+  const version = relevant.filter((e) => e.version).sort((a, b) => lexical(a.source, b.source))[0]?.version ?? null;
+  const traits = [...new Set(relevant.map((e) => e.trait).filter((x): x is string => !!x))].sort(lexical);
   return { id: def.id, label: def.label, version, confidence: Math.round(confidence * 100) / 100, traits, evidence };
 }
 
@@ -231,15 +291,15 @@ function activate(def: FlavorDefinition, candidates: readonly Candidate[]): Dete
 export function detectFlavors(context: FlavorContext): FlavorScan {
   const ctx: FlavorContext = {
     root: context.root,
-    files: context.files.map((f) => ({ ...f, path: cleanPath(f.path) })).sort((a, b) => a.path.localeCompare(b.path)),
-    imports: context.imports.map((i) => ({ ...i, path: cleanPath(i.path) })).sort((a, b) => a.path.localeCompare(b.path) || a.source.localeCompare(b.source)),
+    files: context.files.map((f) => ({ ...f, path: cleanPath(f.path) })).sort((a, b) => lexical(a.path, b.path)),
+    imports: context.imports.map((i) => ({ ...i, path: cleanPath(i.path) })).sort((a, b) => lexical(a.path, b.path) || lexical(a.source, b.source)),
   };
   const packages = discoverPackages(ctx);
   const candidates = collect(ctx, packages, FLAVOR_DEFINITIONS);
   return {
     packages: packages.map((pkg): DetectedPackage => ({
       ...pkg,
-      flavors: FLAVOR_DEFINITIONS.map((def) => activate(def, candidates.get(pkg.root) ?? [])).filter((x): x is DetectedFlavor => x !== null).sort((a, b) => a.id.localeCompare(b.id)),
+      flavors: FLAVOR_DEFINITIONS.map((def) => activate(def, candidates.get(pkg.root) ?? [])).filter((x): x is DetectedFlavor => x !== null).sort((a, b) => lexical(a.id, b.id)),
     })),
   };
 }

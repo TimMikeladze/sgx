@@ -22,6 +22,8 @@ test("Next app conventions produce normalized page and route symbols", () => {
   ]);
   expect(generated("src/app/@modal/(.)photo/[id]/page.tsx")).toEqual([["page", "/photo/:id", "page /photo/:id"]]);
   expect(generated("src/app/docs/[[...slug]]/layout.tsx")).toEqual([["layout", "/docs/*slug?", "layout /docs/*slug?"]]);
+  expect(generated("apps/web/app/page.tsx")).toEqual([["page", "/", "page /"]]);
+  expect(generated("apps/web/src/app/feed/@modal/(..)photo/[id]/page.tsx")).toEqual([["page", "/photo/:id", "page /photo/:id"]]);
 });
 
 test("Next pages and middleware conventions exclude lookalikes", () => {
@@ -29,6 +31,7 @@ test("Next pages and middleware conventions exclude lookalikes", () => {
   expect(generated("pages/index.tsx")).toEqual([["page", "/", "page /"]]);
   expect(generated("middleware.ts", "export function middleware() {}" )).toEqual([["middleware", "/", "middleware /"]]);
   expect(generated("src/proxy.ts", "export function proxy() {}" )).toEqual([["proxy", "/", "proxy /"]]);
+  expect(generated("apps/web/proxy.ts", "export function proxy() {}" )).toEqual([["proxy", "/", "proxy /"]]);
   expect(generated("pages/_middleware.ts", "export default function middleware() {}" )).toEqual([["middleware", "/", "middleware /"]]);
   expect(generated("components/page.tsx")).toEqual([]);
   expect(generated("src/app/page-helper.tsx")).toEqual([]);
@@ -55,4 +58,22 @@ async def order(rest: str): return rest
 
 test("malformed FastAPI decorators do not invent endpoints", () => {
   expect(generated("api.py", "app = FastAPI()\n@app.get('/broken'\ndef nope(): pass")).toEqual([]);
+});
+
+test("FastAPI handles stacked decorators, nested options, and router mount chains", () => {
+  const source = `from fastapi import FastAPI, APIRouter, Depends
+app = FastAPI()
+v1 = APIRouter()
+users = APIRouter()
+v1.include_router(users, prefix="/v1")
+app.include_router(v1, prefix="/api")
+
+@users.get("/users", dependencies=[Depends(auth)])
+@users.post("/users")
+def all_users(): return []
+`;
+  expect(generated("apps/api/app.py", source)).toEqual([
+    ["route", "GET /api/v1/users", "GET /api/v1/users"],
+    ["route", "POST /api/v1/users", "POST /api/v1/users"],
+  ]);
 });

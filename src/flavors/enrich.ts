@@ -5,8 +5,6 @@ const CODE_EXT = /\.(?:js|jsx|ts|tsx|mjs|cjs|mts|cts)$/i;
 
 function routeSegment(segment: string): string | null {
   if (!segment || /^\(.*\)$/.test(segment) || segment.startsWith("@")) return null;
-  const intercepted = /^\((?:\.{1,3})\)(.+)$/.exec(segment);
-  if (intercepted) segment = intercepted[1]!;
   let m = /^\[\[\.\.\.([^\]]+)\]\]$/.exec(segment);
   if (m) return `*${m[1]}?`;
   m = /^\[\.\.\.([^\]]+)\]$/.exec(segment);
@@ -17,7 +15,21 @@ function routeSegment(segment: string): string | null {
 }
 
 function routePath(segments: readonly string[]): string {
-  const kept = segments.map(routeSegment).filter((x): x is string => x !== null);
+  const kept: string[] = [];
+  for (let segment of segments) {
+    if (segment.startsWith("@") || /^\((?!\.).*\)$/.test(segment)) continue;
+    while (segment.startsWith("(.)") || segment.startsWith("(..)") || segment.startsWith("(...)") ) {
+      if (segment.startsWith("(...)")) {
+        kept.length = 0;
+        segment = segment.slice(5);
+      } else if (segment.startsWith("(..)")) {
+        kept.pop();
+        segment = segment.slice(4);
+      } else segment = segment.slice(3);
+    }
+    const normalized = routeSegment(segment);
+    if (normalized !== null) kept.push(normalized);
+  }
   return kept.length === 0 ? "/" : `/${kept.join("/")}`;
 }
 
@@ -44,7 +56,7 @@ function nextSymbols(result: ParseResult, source: string): SymbolRecord[] {
   if (!CODE_EXT.test(result.path)) return [];
   const parts = result.path.replaceAll("\\", "/").split("/");
   const file = parts[parts.length - 1]!.replace(CODE_EXT, "");
-  const app = parts[0] === "app" ? 0 : parts[0] === "src" && parts[1] === "app" ? 1 : -1;
+  const app = parts.lastIndexOf("app", parts.length - 2);
   if (app >= 0 && ["page", "layout", "route"].includes(file)) {
     const path = routePath(parts.slice(app + 1, -1));
     if (file === "page" || file === "layout") return [symbol(result, source, file, path, `${file} ${path}`)];
@@ -52,7 +64,7 @@ function nextSymbols(result: ParseResult, source: string): SymbolRecord[] {
     return methods.map((method) => symbol(result, source, "route", `${method} ${path}`, `${method} ${path}`));
   }
 
-  const pages = parts[0] === "pages" ? 0 : parts[0] === "src" && parts[1] === "pages" ? 1 : -1;
+  const pages = parts.lastIndexOf("pages", parts.length - 2);
   if (pages >= 0) {
     const rel = [...parts.slice(pages + 1, -1), file];
     if (file === "_middleware") {
@@ -66,7 +78,7 @@ function nextSymbols(result: ParseResult, source: string): SymbolRecord[] {
     return [symbol(result, source, isApi ? "route" : "page", isApi ? `ANY ${path}` : path, isApi ? `ANY ${path}` : `page ${path}`)];
   }
 
-  if ((parts.length === 1 || (parts.length === 2 && parts[0] === "src")) && (file === "middleware" || file === "proxy")) {
+  if (file === "middleware" || file === "proxy") {
     return [symbol(result, source, file, "/", `${file} /`)];
   }
   return [];
@@ -77,27 +89,83 @@ function stringOption(args: string, name: string): string {
   return match?.[2] ?? "";
 }
 
+function callEnd(source: string, open: number): number {
+  let depth = 0;
+  let quote = "";
+  let escaped = false;
+  for (let i = open; i < source.length; i++) {
+    const char = source[i]!;
+    if (quote) {
+      if (escaped) escaped = false;
+      else if (char === "\\") escaped = true;
+      else if (char === quote) quote = "";
+      continue;
+    }
+    if (char === "\"" || char === "'") quote = char;
+    else if (char === "(") depth++;
+    else if (char === ")" && --depth === 0) return i;
+  }
+  return -1;
+}
+
+function firstString(args: string): string | null {
+  const match = /^\s*(?:[rubf]+)?(["'])(.*?)\1/is.exec(args);
+  return match?.[2] ?? null;
+}
+
 function joinedPath(...parts: string[]): string {
   return normalizeRoute("ANY", parts.filter(Boolean).join("/")).path;
 }
 
 function fastApiSymbols(result: ParseResult, source: string): SymbolRecord[] {
   if (result.lang !== "python") return [];
-  const prefixes = new Map<string, string>();
-  for (const match of source.matchAll(/\b([A-Za-z_]\w*)\s*=\s*(FastAPI|APIRouter)\s*\(([^)]*)\)/g)) {
-    prefixes.set(match[1]!, match[2] === "APIRouter" ? stringOption(match[3]!, "prefix") : "");
+  const nodes = new Map<string, { app: boolean; prefix: string }>();
+  const constructor = /\b([A-Za-z_]\w*)\s*=\s*(FastAPI|APIRouter)\s*\(/g;
+  for (let match = constructor.exec(source); match; match = constructor.exec(source)) {
+    const open = constructor.lastIndex - 1;
+    const end = callEnd(source, open);
+    if (end < 0) continue;
+    const args = source.slice(open + 1, end);
+    nodes.set(match[1]!, { app: match[2] === "FastAPI", prefix: match[2] === "APIRouter" ? stringOption(args, "prefix") : "" });
+    constructor.lastIndex = end + 1;
   }
-  const included = new Map<string, string>();
-  for (const match of source.matchAll(/\b[A-Za-z_]\w*\.include_router\s*\(\s*([A-Za-z_]\w*)\s*([^)]*)\)/g)) {
-    included.set(match[1]!, stringOption(match[2]!, "prefix"));
+  const includes: { parent: string; child: string; prefix: string }[] = [];
+  const include = /\b([A-Za-z_]\w*)\.include_router\s*\(/g;
+  for (let match = include.exec(source); match; match = include.exec(source)) {
+    const open = include.lastIndex - 1;
+    const end = callEnd(source, open);
+    if (end < 0) continue;
+    const args = source.slice(open + 1, end);
+    const child = /^\s*([A-Za-z_]\w*)/.exec(args)?.[1];
+    if (child) includes.push({ parent: match[1]!, child, prefix: stringOption(args, "prefix") });
+    include.lastIndex = end + 1;
   }
+
+  const prefixesFor = (name: string, seen = new Set<string>()): string[] => {
+    const node = nodes.get(name);
+    if (!node || seen.has(name)) return [];
+    const nextSeen = new Set(seen).add(name);
+    if (node.app) return [node.prefix];
+    const incoming = includes.filter((edge) => edge.child === name);
+    if (incoming.length === 0) return [node.prefix];
+    return incoming.flatMap((edge) => prefixesFor(edge.parent, nextSeen).map((parent) => joinedPath(parent, edge.prefix, node.prefix)));
+  };
+
   const out: SymbolRecord[] = [];
-  const decorator = /@([A-Za-z_]\w*)\.(get|post|put|patch|delete|options|head)\s*\(\s*(["'])(.*?)\3[^)]*\)\s*\r?\n\s*(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(/gims;
-  for (const match of source.matchAll(decorator)) {
+  const decorator = /@([A-Za-z_]\w*)\.(get|post|put|patch|delete|options|head)\s*\(/gi;
+  for (let match = decorator.exec(source); match; match = decorator.exec(source)) {
     const router = match[1]!;
-    if (!prefixes.has(router)) continue;
-    const route = normalizeRoute(match[2]!, joinedPath(included.get(router) ?? "", prefixes.get(router) ?? "", match[4]!));
-    out.push(symbol(result, source, "route", route.key, route.key));
+    if (!nodes.has(router)) continue;
+    const open = decorator.lastIndex - 1;
+    const end = callEnd(source, open);
+    if (end < 0) continue;
+    const path = firstString(source.slice(open + 1, end));
+    if (path === null) continue;
+    for (const prefix of prefixesFor(router)) {
+      const route = normalizeRoute(match[2]!, joinedPath(prefix, path));
+      if (!out.some((item) => item.name === route.key)) out.push(symbol(result, source, "route", route.key, route.key));
+    }
+    decorator.lastIndex = end + 1;
   }
   return out;
 }
