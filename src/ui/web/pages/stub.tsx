@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { Panel } from "@/components/bits";
 
-/** Placeholder body for screens built by later tasks (symbol and file: T11; modules, hotspots, context: T12). */
+/** Placeholder body for screens built by later tasks (modules, hotspots, context: T12). */
 export function Stub({ title, sub, children }: { title: string; sub: string; children?: ReactNode }) {
   return (
     <main className="flex flex-col gap-3.5 px-5 pb-8 pt-4 max-[760px]:p-3">

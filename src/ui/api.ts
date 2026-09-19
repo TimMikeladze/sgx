@@ -10,7 +10,7 @@ import { git } from "../git/git.ts";
 import { lookupSymbol } from "../index/handles.ts";
 import { findSymbols, type FindHit } from "../index/search.ts";
 import { graphStats, type GraphStats } from "../index/stats.ts";
-import { childrenOf, loadFileSyms, loadSymsById, renderSymbol, Sources, type Level, type Sym } from "../render/symbols.ts";
+import { childrenOf, loadFileSyms, loadSymsById, renderFileOutline, renderSymbol, Sources, type Level, type Sym } from "../render/symbols.ts";
 import { estimateTokens } from "../render/tokens.ts";
 import { ledgerSavings } from "../watch/ledger.ts";
 import { listNotes, type NoteRecord } from "../watch/notes.ts";
@@ -338,14 +338,37 @@ export interface FileDetail {
   lang: string;
   loc: number;
   source: string;
-  symbols: { handle: string; kind: string; qualname: string; signature: string; startLine: number; endLine: number; depth: number; exported: boolean }[];
+  symbols: {
+    handle: string;
+    kind: string;
+    qualname: string;
+    signature: string;
+    startLine: number;
+    endLine: number;
+    depth: number;
+    exported: boolean;
+    /** Distinct symbols with an edge into this one. */
+    callers: number;
+    /** Estimated tokens of the symbol's full source (L3). */
+    tokens: number;
+  }[];
   outlineTokens: number;
   fullTokens: number;
+  /** The file's L0 (path), L1 (exports), L2 (outline) and L3 (source) with estimated tokens. */
+  ladder: { level: Level; text: string; tokens: number }[];
+  /** Files this one imports, and files that import it, with the number of import edges. */
+  imports: { path: string; count: number }[];
+  importedBy: { path: string; count: number }[];
+  /** Test files with a `tests` edge into this file. */
+  tests: string[];
+  notes: NoteRecord[];
 }
+
+const FILE_LINK_LIMIT = 30;
 
 export function fileDetail(graph: Graph, path: string): FileDetail {
   const rel = safePath(graph.root, path);
-  const file = graph.stmt<{ id: number; lang: string; loc: number }, [string]>("SELECT id, lang, loc FROM files WHERE path = ?").get(rel);
+  const file = graph.stmt<{ id: number; lang: string; loc: number; size: number }, [string]>("SELECT id, lang, loc, size FROM files WHERE path = ?").get(rel);
   if (!file) throw new ApiError(404, `'${rel}' is not in the index`);
   let source: string;
   try {
@@ -363,15 +386,63 @@ export function fileDetail(graph: Graph, path: string): FileDetail {
   };
   const sources = new Sources(graph.root);
   const kids = childrenOf(all);
-  const outlineText = syms.map((s) => renderSymbol(s, 1, sources, kids, { location: "path" })).join("\n");
+  const callers = new Map(
+    graph
+      .stmt<{ dst: number; n: number }, [number]>(
+        `SELECT e.dst, count(DISTINCT e.src) AS n FROM edges e JOIN symbols d ON d.id = e.dst
+         WHERE d.file_id = ? AND e.kind != 'tests' AND e.kind != 'imports' GROUP BY e.dst`,
+      )
+      .all(file.id)
+      .map((r) => [r.dst, r.n]),
+  );
+  const outline = renderFileOutline(graph, { id: file.id, path: rel, loc: file.loc, size: file.size }, sources);
+  const ladderTexts = [
+    rel,
+    syms.filter((s) => s.exported && s.parentId === null).map((s) => renderSymbol(s, 1, sources, kids, { location: "path" })).join("\n") || rel,
+    outline.text,
+    source,
+  ];
+  const links = (dir: "out" | "in") => {
+    const [near, far] = dir === "out" ? ["src", "dst"] : ["dst", "src"];
+    return graph
+      .stmt<{ path: string; count: number }, [number, number]>(
+        `SELECT ff.path AS path, count(*) AS count FROM edges e
+         JOIN symbols n ON n.id = e.${near} JOIN symbols f ON f.id = e.${far} JOIN files ff ON ff.id = f.file_id
+         WHERE n.file_id = ? AND e.kind = 'imports' AND f.file_id != n.file_id GROUP BY ff.id ORDER BY count DESC, ff.path LIMIT ?`,
+      )
+      .all(file.id, FILE_LINK_LIMIT);
+  };
+  const tests = graph
+    .stmt<{ path: string }, [number]>(
+      `SELECT DISTINCT tf.path AS path FROM edges e JOIN symbols d ON d.id = e.dst JOIN symbols s ON s.id = e.src JOIN files tf ON tf.id = s.file_id
+       WHERE e.kind = 'tests' AND d.file_id = ? AND tf.id != d.file_id ORDER BY tf.path`,
+    )
+    .all(file.id)
+    .map((r) => r.path);
   return {
     path: rel,
     lang: file.lang,
     loc: file.loc,
     source,
-    symbols: syms.map((s) => ({ handle: s.handle, kind: s.kind, qualname: s.qualname, signature: s.signature, startLine: s.startLine, endLine: s.endLine, depth: depthOf(s), exported: s.exported })),
-    outlineTokens: estimateTokens(outlineText),
-    fullTokens: estimateTokens(source),
+    symbols: syms.map((s) => ({
+      handle: s.handle,
+      kind: s.kind,
+      qualname: s.qualname,
+      signature: s.signature,
+      startLine: s.startLine,
+      endLine: s.endLine,
+      depth: depthOf(s),
+      exported: s.exported,
+      callers: callers.get(s.id) ?? 0,
+      tokens: estimateTokens(renderSymbol(s, 3, sources, kids, { location: "path" })),
+    })),
+    outlineTokens: outline.outlineTokens,
+    fullTokens: outline.fullTokens,
+    ladder: ladderTexts.map((text, i) => ({ level: i as Level, text, tokens: estimateTokens(text) })),
+    imports: links("out"),
+    importedBy: links("in"),
+    tests,
+    notes: listNotes(graph).filter((n) => n.path === rel),
   };
 }
 
