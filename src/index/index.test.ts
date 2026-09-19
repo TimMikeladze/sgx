@@ -9,6 +9,7 @@ import { freshHandle, handleFor, lookupSymbol } from "./handles.ts";
 import { indexRepo } from "./indexer.ts";
 import { findSymbols } from "./search.ts";
 import { graphStats } from "./stats.ts";
+import { compileMatchers, loadConfig } from "./config.ts";
 import { renderFind } from "../render/find.ts";
 import { main } from "../cli.ts";
 
@@ -47,6 +48,12 @@ function edgesFrom(graph: Graph, path: string, qualname: string, kind?: string):
 
 const feed = (graph: Graph, epoch: number) =>
   graph.db.query<{ kind: string; path: string; detail: string }, [number]>("SELECT kind, path, detail FROM changes WHERE epoch = ? ORDER BY id").all(epoch);
+
+test("default test globs recognize supported language conventions", () => {
+  const m = compileMatchers(loadConfig("/definitely/missing"));
+  for (const path of ["src/UserTest.java", "src/UserTests.cs", "src/UserTest.php", "lib/user_test.rb", "spec/user_spec.rb", "src/lib.rs", "tests/integration.rs"])
+    expect(m.isTest(path)).toBe(path.includes("Test") || path.includes("_test") || path.includes("_spec") || path.startsWith("tests/"));
+});
 
 test("cold index of the fixture: files, symbols, handles, module symbols", async () => {
   const { graph } = await history();
@@ -239,6 +246,30 @@ test("Rust crate modules and use bindings resolve across files", async () => {
     "imports>src/model.rs#User=1",
   ]);
   expect(edgesFrom(graph, "src/lib.rs", "make", "calls")).toEqual(["calls>src/model.rs#User.new=0.9"]);
+});
+
+test("Java, C#, PHP and Ruby repository-local imports resolve", async () => {
+  const repo = await makeTempRepo("cairn-multilang-");
+  const graph = openGraph(repo.root);
+  cleanups.push(async () => {
+    graph.close();
+    await repo.cleanup();
+  });
+  await repo.write("java/app/Core.java", `package app; public class Core { public static void go() {} }`);
+  await repo.write("java/app/Use.java", `package app; import app.Core; class Use { void run() { Core.go(); } }`);
+  await repo.write("App/Core.cs", `namespace App.Core; public class Helper { public static void Go() {} }`);
+  await repo.write("App/Use.cs", `using App.Core; class Use { void Run() { Helper.Go(); } }`);
+  await repo.write("src/App/Tool.php", `<?php namespace App; class Tool { public static function go(): void {} }`);
+  await repo.write("src/use.php", `<?php use App\\Tool; function run(): void { Tool::go(); }`);
+  await repo.write("rb/tool.rb", `module Tool\n def self.go() end\nend\n`);
+  await repo.write("rb/use.rb", `require_relative "tool"\nTool.go()\n`);
+  await indexRepo(graph);
+
+  expect(edgesFrom(graph, "java/app/Use.java", "", "imports")).toEqual(["imports>java/app/Core.java#Core=1"]);
+  expect(edgesFrom(graph, "java/app/Use.java", "Use.run", "calls")).toEqual(["calls>java/app/Core.java#Core.go=0.9"]);
+  expect(edgesFrom(graph, "App/Use.cs", "", "imports")).toEqual(["imports>App/Core.cs#=1"]);
+  expect(edgesFrom(graph, "src/use.php", "", "imports")).toEqual(["imports>src/App/Tool.php#Tool=1"]);
+  expect(edgesFrom(graph, "rb/use.rb", "", "imports")).toEqual(["imports>rb/tool.rb#=1"]);
 });
 
 test("a rename is a new handle; a verbatim move is recorded as `moved`", async () => {

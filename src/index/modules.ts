@@ -161,6 +161,10 @@ export class ModuleResolver {
     if (family === "python") out = this.python(fromPath, source);
     else if (family === "go") out = this.go(source);
     else if (family === "rust") out = this.rust(fromPath, source);
+    else if (family === "dotnet") out = this.dotnet(source);
+    else if (family === "java") out = this.java(source);
+    else if (family === "php") out = this.php(source);
+    else if (family === "ruby") out = this.ruby(fromPath, source);
     else out = this.ecma(fromPath, source);
     this.memo.set(key, out);
     return out;
@@ -267,6 +271,40 @@ export class ModuleResolver {
     const stem = posix.normalize(posix.join(base, rest.replaceAll("::", "/")));
     const candidates = [stem, `${stem}.rs`, `${stem}/mod.rs`];
     for (const path of candidates) {
+      const id = this.file(path);
+      if (id !== undefined) return [id];
+    }
+    return [];
+  }
+
+  private bySuffix(suffix: string): number[] {
+    const exact = this.file(suffix);
+    if (exact !== undefined) return [exact];
+    const matched: number[] = [];
+    for (const [path, id] of this.index.paths) if (path.endsWith(`/${suffix}`)) matched.push(id);
+    return matched.sort((a, b) => (this.index.byId.get(a) ?? "").localeCompare(this.index.byId.get(b) ?? ""));
+  }
+
+  private dotnet(source: string): number[] {
+    const stem = source.replaceAll(".", "/");
+    const file = this.bySuffix(`${stem}.cs`);
+    if (file.length) return file;
+    const dir = `/${stem}/`;
+    return [...this.index.paths].filter(([path]) => path.endsWith(".cs") && (`/${path}`).includes(dir)).map(([, id]) => id);
+  }
+
+  private java(source: string): number[] {
+    return this.bySuffix(`${source.replaceAll(".", "/")}.java`);
+  }
+
+  private php(source: string): number[] {
+    return this.bySuffix(`${source.replace(/^\\+/, "").replaceAll("\\", "/")}.php`);
+  }
+
+  private ruby(fromPath: string, source: string): number[] {
+    const fromDir = dirname(fromPath) === "." ? "" : dirname(fromPath);
+    const stem = posix.normalize(posix.join(fromDir, source));
+    for (const path of [`${stem}.rb`, `${stem}/init.rb`, `${source}.rb`]) {
       const id = this.file(path);
       if (id !== undefined) return [id];
     }

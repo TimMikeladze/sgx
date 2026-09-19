@@ -151,6 +151,52 @@ fn works() { assert!(true); }
   });
 });
 
+describe("bundled code languages", () => {
+  const cases = [
+    {
+      path: "Service.cs",
+      source: `using App.Core;\nnamespace Demo;\npublic record User(int Id);\npublic interface IService { void Run(); }\npublic class Service : IService { public void Run() { Helper.Go(); } }\n`,
+      lang: "csharp",
+      symbols: ["module <module>", "namespace Demo", "class User", "interface IService", "method IService.Run", "class Service", "method Service.Run"],
+      imports: ["App.Core"],
+      calls: ["Helper.Go"],
+    },
+    {
+      path: "Service.java",
+      source: `package demo;\nimport app.Core;\npublic record User(int id) {}\ninterface IService { void run(); }\nclass Service implements IService { public void run() { Core.go(); } }\n`,
+      lang: "java",
+      symbols: ["module <module>", "class User", "interface IService", "method IService.run", "class Service", "method Service.run"],
+      imports: ["app.Core"],
+      calls: ["Core.go"],
+    },
+    {
+      path: "service.php",
+      source: `<?php\nnamespace App;\nuse Lib\\Tool;\nfunction run(): void { Tool::go(); }\nclass User { public function save(): void {} }\n`,
+      lang: "php",
+      symbols: ["module <module>", "namespace App", "function run", "class User", "method User.save"],
+      imports: ["Lib\\Tool"],
+      calls: ["Tool.go"],
+    },
+    {
+      path: "service.rb",
+      source: `require_relative "tool"\nmodule App\n  class User\n    def save(x)\n      Tool.go(x)\n    end\n  end\nend\n`,
+      lang: "ruby",
+      symbols: ["module <module>", "namespace App", "class App.User", "method App.User.save"],
+      imports: ["tool"],
+      calls: ["Tool.go"],
+    },
+  ] as const;
+
+  for (const c of cases) test(`${c.lang} declarations, imports and calls`, async () => {
+    const r = await src(c.path, c.source);
+    expect(r.status).toBe("ok");
+    expect(r.lang).toBe(c.lang);
+    expect(names(r)).toEqual([...c.symbols]);
+    expect(r.imports.map((i) => i.source)).toEqual([...c.imports]);
+    expect(r.refs.filter((x) => x.kind === "call").map((x) => x.memberOf ? `${x.memberOf}.${x.name}` : x.name)).toEqual([...c.calls]);
+  });
+});
+
 describe("fixture: TSX, JS, Python, Go", () => {
   test("tsx component and JSX references", async () => {
     const r = await fixture("src/ui/Button.tsx");

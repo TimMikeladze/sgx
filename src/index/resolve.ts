@@ -59,7 +59,7 @@ const EDGE_KIND: Record<string, string> = {
 const SELF_RECEIVERS = new Set(["this", "self", "cls", "super"]);
 const SCOPE_KINDS = new Set(["function", "method", "const", "variable"]);
 const CLASS_KINDS = new Set(["class", "struct", "interface", "enum"]);
-const STRICT_EXPORT = new Set(["typescript", "tsx", "javascript", "rust"]);
+const STRICT_EXPORT = new Set(["typescript", "tsx", "javascript", "rust", "csharp", "java"]);
 
 const SYM_COLS = "id, file_id, parent_id, name, qualname, kind, exported";
 
