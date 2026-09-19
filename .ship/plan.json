@@ -201,13 +201,29 @@
     {
       "checks": [
         "typecheck",
+        "test"
+      ],
+      "depends_on": [
+        "T7"
+      ],
+      "description": "The packer spreads its budget too thin and matches generic words. On cairn's own source, `cairn context \"how does resolve handle import bindings\" --budget 1500` packed 81 symbols mostly at L0/L1: resolveImport and resolveRef got only L2, while the unrelated parser function handleNew got L3 because it matched the word 'handle'. Fix it, measured.\n1. Eval first: scripts/eval-context.ts (`bun run eval:context`) indexes a repo (default: this repository itself; also test/fixtures/mini) and runs a checked-in set of at least 20 cases in test/eval/context-cases.json. Each case is a task text, a budget, and the qualnames that must appear, with the minimum level for each (for example resolveImport at L3). It prints per case and overall: recall of expected symbols at their level, tokens used, and how many symbols were packed. Run it on current main first and put those before-numbers in your summary.\n2. Seeds: split identifiers (camelCase, snake_case, dots) into terms. Score a symbol by how many distinct query terms its name, qualname and path match, weighted by IDF over the repo's name terms, so generic words ('handle', 'get', 'data') count little. Drop English stopwords. Prefer exact and multi-term matches over single substring hits.\n3. Packing: depth before breadth. The best seeds reach L3 before any symbol gets L1+. L0 lines take at most 25% of the budget. Keep the output deterministic, in the spec §5 format.\n4. After: rerun the eval, with the after-numbers in your summary. Add a bun test on test/fixtures/mini that pins the key cases (for example, the login-validation question returns login and validate at L3). Update docs/spec.md §5 to describe the new seed scoring and packing rule. Don't change the MCP or CLI surface.",
+      "done_when": "bun run eval:context shows higher recall than before on the cairn repo, with the before and after numbers in the summary; the resolve/import-bindings case returns resolveImport at L3 and no longer puts handleNew at L3.",
+      "id": "T15",
+      "kind": "code",
+      "surface": "",
+      "title": "Context packer relevance: an eval set, then better seeds and depth-first packing"
+    },
+    {
+      "checks": [
+        "typecheck",
         "test",
         "build",
         "e2e",
         "bench"
       ],
       "depends_on": [
-        "T12"
+        "T12",
+        "T15"
       ],
       "description": "scripts/e2e.ts: build if dist/cairn missing, temp copy of the fixture with git history, drive the binary through init, index, find, outline, show, context, impact, tests, check catching a signature change, change feed after an edit under watch, MCP stdio initialize + tools/list + tools/call, post-edit hook JSON, `ui` on a free port serving /api/stats; one line per step, non-zero exit on failure, cleans up. scripts/bench.ts: deterministic generator of a ~100k-line TS/Python/Go repo, measures cold index, incremental re-index, query latencies and bytes/estimated tokens saved vs raw files; `--check` fails above 2x the spec's targets. Acceptance list: the spec's performance targets section (§11) and the bench.",
       "done_when": "`bun run e2e` prints a passing line per step and `bun run bench --check` passes with its numbers printed.",
