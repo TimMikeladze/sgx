@@ -67,3 +67,40 @@ export async function gitListFiles(cwd: string): Promise<string[]> {
   const out = await gitOk(cwd, ["ls-files", "-co", "--exclude-standard", "-z"]);
   return out.split("\0").filter(Boolean);
 }
+
+/**
+ * Contents of many `<rev>:<path>` objects in one `git cat-file --batch` process (no spawn per file).
+ * A missing object (new file, no HEAD) maps to null.
+ */
+export async function gitShowMany(cwd: string, specs: string[]): Promise<Map<string, string | null>> {
+  const out = new Map<string, string | null>();
+  if (specs.length === 0) return out;
+  const proc = Bun.spawn(["git", "cat-file", "--batch"], {
+    cwd,
+    env: process.env,
+    stdin: new Blob([`${specs.join("\n")}\n`]),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [bytes] = await Promise.all([new Response(proc.stdout).bytes(), new Response(proc.stderr).text(), proc.exited]);
+  const dec = new TextDecoder();
+  let pos = 0;
+  for (const spec of specs) {
+    let nl = bytes.indexOf(10, pos);
+    if (nl < 0) {
+      out.set(spec, null);
+      continue;
+    }
+    const header = dec.decode(bytes.subarray(pos, nl));
+    pos = nl + 1;
+    const m = /^\S+ (\w+) (\d+)$/.exec(header);
+    if (!m || m[1] !== "blob") {
+      out.set(spec, null);
+      continue;
+    }
+    const size = Number(m[2]);
+    out.set(spec, dec.decode(bytes.subarray(pos, pos + size)));
+    pos += size + 1;
+  }
+  return out;
+}
