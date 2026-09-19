@@ -1,10 +1,10 @@
 import type { Command } from "../cli.ts";
-import { lookupSymbol } from "../index/handles.ts";
 import { parseFlags, withFreshGraph } from "../index/cli.ts";
 import { DEFAULT_MAP_BUDGET, repoMap } from "./map.ts";
 import { outline } from "./outline.ts";
-import { childrenOf, loadFileSyms, loadSymsById, renderSymbol, Sources, type Level } from "./symbols.ts";
-import { estimateTokens } from "./tokens.ts";
+import { SessionLedger } from "../watch/ledger.ts";
+import { showSymbols } from "../watch/show.ts";
+import type { Level } from "./symbols.ts";
 
 /** A positive integer from a `--flag <n>` value, or a message naming the flag. */
 export function intFlag(command: string, name: string, raw: string | undefined, fallback: number, min = 1): number | string {
@@ -39,7 +39,7 @@ export const showCommand: Command = {
   summary: "full source of symbols by handle",
   owner: "T4",
   run(ctx) {
-    const flags = parseFlags(ctx.args, ["--level"]);
+    const flags = parseFlags(ctx.args, ["--level", "--session"]);
     if (flags.positional.length === 0) {
       console.error("cairn show: needs a handle, `path#name` or unique name, e.g. `cairn show @k3f9a`");
       return 2;
@@ -50,29 +50,15 @@ export const showCommand: Command = {
       return 2;
     }
     return withFreshGraph(ctx, (graph) => {
-      const sources = new Sources(graph.root);
-      const blocks: { handle: string; kind: string; path: string; startLine: number; endLine: number; level: number; tokens: number; text: string }[] = [];
-      let status = 0;
-      for (const ref of flags.positional) {
-        const found = lookupSymbol(graph, ref);
-        if ("none" in found) {
-          console.error(`cairn show: no symbol matches '${ref}'`);
-          status = 1;
-          continue;
-        }
-        if ("candidates" in found) {
-          console.error(`cairn show: '${ref}' is ambiguous; use a handle:\n${found.candidates.map((c) => `  ${c.handle} ${c.path}:${c.start_line}`).join("\n")}`);
-          status = 1;
-          continue;
-        }
-        const [sym] = loadSymsById(graph, [found.symbol.id]);
-        if (!sym) continue;
-        const kids = level === 2 ? childrenOf(loadFileSyms(graph, sym.fileId)) : new Map();
-        const text = renderSymbol(sym, level as Level, sources, kids, { location: "path", lines: flags.bools.has("--lines") });
-        blocks.push({ handle: sym.handle, kind: sym.kind, path: sym.path, startLine: sym.startLine, endLine: sym.endLine, level, tokens: estimateTokens(text), text });
-      }
+      const session = flags.values.get("--session");
+      const { blocks, errors } = showSymbols(graph, flags.positional, {
+        level: level as Level,
+        lines: flags.bools.has("--lines"),
+        ...(session ? { ledger: new SessionLedger(graph, session), fresh: flags.bools.has("--fresh") } : {}),
+      });
+      for (const e of errors) console.error(`cairn show: ${e}`);
       if (blocks.length > 0) ctx.out(ctx.json ? JSON.stringify(blocks) : blocks.map((b) => b.text).join("\n\n"));
-      return status;
+      return errors.length > 0 ? 1 : 0;
     });
   },
 };

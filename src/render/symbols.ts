@@ -179,7 +179,7 @@ export function docLine(doc: string): string {
   return one.length > 160 ? `${one.slice(0, 159)}…` : one;
 }
 
-const noteLines = (s: Sym, pad: string): string[] => s.notes.map((n) => `${pad}note${n.stale ? " ~stale" : ""}: ${oneLine(n.text)}`);
+export const noteLines = (s: Sym, pad: string): string[] => s.notes.map((n) => `${pad}note${n.stale ? " ~stale" : ""}: ${oneLine(n.text)}`);
 
 export interface EntryOptions {
   /** Add a `doc:` line under each entry (L2 of a single symbol); file outlines omit docs. */

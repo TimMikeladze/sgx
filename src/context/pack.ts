@@ -2,6 +2,7 @@ import type { Graph } from "../db/graph.ts";
 import { lookupSymbol } from "../index/handles.ts";
 import { childrenOf, loadFileSyms, loadSymsById, renderSymbol, Sources, type Level, type Sym } from "../render/symbols.ts";
 import { estimateTokens, fmtInt, plural } from "../render/tokens.ts";
+import { dedupeBody, type Dedup, type SessionLedger } from "../watch/ledger.ts";
 import { getCsr, pageRank } from "./csr.ts";
 import { findSeeds, personalization } from "./seeds.ts";
 
@@ -12,6 +13,13 @@ export interface ContextOptions {
   seeds?: string[];
   /** Also seed with symbols in files changed in the git working tree. */
   workingSet?: boolean;
+  /**
+   * The session's ledger: bodies it already holds at the same hash print as one-line references,
+   * changed ones are marked, and the bodies sent now are recorded (docs/spec.md §8).
+   */
+  ledger?: SessionLedger;
+  /** Bypass the ledger: send every body in full (they are still recorded). */
+  fresh?: boolean;
 }
 
 export interface ContextSymbol {
@@ -34,6 +42,8 @@ export interface ContextResult {
   symbols: ContextSymbol[];
   /** Best candidates that did not fit, by score. */
   dropped: { handle: string; score: number }[];
+  /** With a ledger: bodies referenced instead of re-sent, and the bytes that saved. */
+  ledger?: { references: number; savedBytes: number };
 }
 
 export const DEFAULT_BUDGET = 4000;
@@ -56,6 +66,8 @@ interface Cand {
   level: number;
   dead: boolean;
   texts: (string | undefined)[];
+  /** Ledger verdict on the L3 text, when a ledger is in play. */
+  dedup?: Dedup;
 }
 
 const chars = (text: string) => text.length + 1;
@@ -163,7 +175,17 @@ export function packContext(graph: Graph, task: string, opts: ContextOptions = {
     if (!k) fileKids.set(s.fileId, (k = childrenOf(loadFileSyms(graph, s.fileId))));
     return k;
   };
-  const textOf = (c: Cand, level: Level): string => (c.texts[level] ??= renderSymbol(c.sym, level, sources, level === 2 ? kidsFor(c.sym) : new Map(), { location: "file" }));
+  const textOf = (c: Cand, level: Level): string => {
+    if (c.texts[level] === undefined) {
+      let text = renderSymbol(c.sym, level, sources, level === 2 ? kidsFor(c.sym) : new Map(), { location: "file" });
+      if (level === 3 && opts.ledger) {
+        c.dedup = dedupeBody(opts.ledger, c.sym, text, opts.fresh);
+        text = c.dedup.text;
+      }
+      c.texts[level] = text;
+    }
+    return c.texts[level]!;
+  };
 
   const pack = (avail: number) => {
     for (const c of cands) {
@@ -269,6 +291,15 @@ export function packContext(graph: Graph, task: string, opts: ContextOptions = {
   for (let n = footerEntries - 1; n >= 0 && out.text.length > limit; n--) out = assemble(n);
   let text = out.text;
   if (text.length > limit) text = text.slice(0, limit);
+  let ledger: ContextResult["ledger"];
+  if (opts.ledger) {
+    // Only bodies that survived the final truncation were received.
+    const full = out.shown.filter((c) => c.level === 3 && text.includes(c.texts[3] ?? "\0"));
+    const held = full.filter((c) => c.dedup?.state === "unchanged");
+    ledger = { references: held.length, savedBytes: held.reduce((n, c) => n + c.dedup!.savedBytes, 0) };
+    opts.ledger.record(full.filter((c) => c.dedup?.state !== "unchanged").map((c) => ({ handle: c.sym.handle, bodyHash: c.sym.bodyHash })), epoch);
+    opts.ledger.addSavings(ledger.savedBytes, ledger.references);
+  }
   return {
     text,
     tokens: estimateTokens(text),
@@ -277,5 +308,6 @@ export function packContext(graph: Graph, task: string, opts: ContextOptions = {
     files: out.files,
     symbols: out.shown.map((c) => ({ handle: c.sym.handle, path: c.sym.path, line: c.sym.startLine, level: c.level as Level, score: Math.round(c.score * 100) / 100, seed: c.seed })),
     dropped: out.dropped.slice(0, DROPPED_LISTED),
+    ...(ledger ? { ledger } : {}),
   };
 }
