@@ -222,6 +222,25 @@ test("tsconfig paths, ambiguous names, and re-resolution when symbols appear and
   expect(edgesFrom(graph, "src/user.ts", "later", "calls")).toEqual([]);
 });
 
+test("Rust crate modules and use bindings resolve across files", async () => {
+  const repo = await makeTempRepo("cairn-rust-");
+  const graph = openGraph(repo.root);
+  cleanups.push(async () => {
+    graph.close();
+    await repo.cleanup();
+  });
+  await repo.write("Cargo.toml", `[package]\nname = "demo"\nversion = "0.1.0"\n`);
+  await repo.write("src/lib.rs", `pub mod model;\nuse crate::model::User;\npub fn make() -> User { User::new() }\n`);
+  await repo.write("src/model.rs", `pub struct User;\nimpl User { pub fn new() -> Self { Self } }\n`);
+  await indexRepo(graph);
+
+  expect(edgesFrom(graph, "src/lib.rs", "", "imports")).toEqual([
+    "imports>src/model.rs#=1",
+    "imports>src/model.rs#User=1",
+  ]);
+  expect(edgesFrom(graph, "src/lib.rs", "make", "calls")).toEqual(["calls>src/model.rs#User.new=0.9"]);
+});
+
 test("a rename is a new handle; a verbatim move is recorded as `moved`", async () => {
   const { repo, graph } = await history();
   await indexRepo(graph);

@@ -1,6 +1,6 @@
 /** Plain, worker-safe records produced by the parsers (docs/spec.md §2). */
 
-export type LangId = "typescript" | "tsx" | "javascript" | "python" | "go";
+export type LangId = "typescript" | "tsx" | "javascript" | "python" | "go" | "rust";
 
 export type SymbolKind =
   | "module"

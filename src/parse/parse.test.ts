@@ -23,6 +23,7 @@ test("language detection by extension", () => {
   expect(detectLanguage("x.cjs")).toBe("javascript");
   expect(detectLanguage("x.py")).toBe("python");
   expect(detectLanguage("x.go")).toBe("go");
+  expect(detectLanguage("x.RS")).toBe("rust");
   expect(detectLanguage("README.md")).toBeNull();
   expect(detectLanguage("Makefile")).toBeNull();
   expect(detectLanguage(".ts")).toBeNull();
@@ -114,6 +115,39 @@ describe("fixture: TypeScript", () => {
     const r = await fixture("tests/login.ts");
     expect(calls(r, "testLogin")).toContain("login");
     expect(calls(r, "testLogin")).toContain("validate");
+  });
+});
+
+describe("Rust", () => {
+  test("symbols, docs, use imports, calls, impl methods and tests", async () => {
+    const r = await src("src/lib.rs", `//! Account crate.
+pub mod model;
+use crate::model::{User, Role as UserRole};
+pub type Id = u64;
+pub const LIMIT: usize = 3;
+pub enum Role { Admin, User }
+/// Stored account.
+pub struct Account { pub id: Id }
+pub trait Save { fn save(&self) -> bool; }
+impl Save for Account {
+    pub fn save(&self) -> bool { helper(self.id); Self::new(); true }
+}
+#[test]
+fn works() { assert!(true); }
+`);
+    expect(r.status).toBe("ok");
+    expect(r.lang).toBe("rust");
+    expect(names(r)).toEqual([
+      "module <module>", "namespace model", "type Id", "const LIMIT", "enum Role", "struct Account",
+      "interface Save", "method Save.save", "method Account.save", "function works",
+    ]);
+    expect(r.symbols.find((s) => s.qualname === "Account")!.doc).toBe("Stored account.");
+    expect(r.imports).toEqual([
+      { source: "model", kind: "static", typeOnly: false, line: 2, bindings: [{ imported: "*", local: "model" }] },
+      { source: "crate::model", kind: "static", typeOnly: false, line: 3, bindings: [{ imported: "User", local: "User" }, { imported: "Role", local: "UserRole" }] },
+    ]);
+    expect(calls(r, "Account.save")).toEqual(["helper", "Self.new"]);
+    expect(r.tests.map((t) => `${t.kind}:${t.name}`)).toEqual(["test:works"]);
   });
 });
 

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
+import { registeredLanguage, type ResolverFamily } from "../parse/registry.ts";
 
 /** What module resolution needs to know about the file set. */
 export interface FileIndex {
@@ -72,6 +73,7 @@ const JS_TO_TS: Record<string, string[]> = {
 export class ModuleResolver {
   private tsconfigs = new Map<string, TsConfig>();
   private goMods: { dir: string; module: string }[] = [];
+  private cargoRoots: string[] = [];
   private memo = new Map<string, number[]>();
 
   /** True when a tsconfig maps bare specifiers (`paths` or `baseUrl`) to repo files. */
@@ -86,8 +88,10 @@ export class ModuleResolver {
       const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
       if (base === "tsconfig.json") this.loadTsConfig(path, dir);
       else if (base === "go.mod") this.loadGoMod(path, dir);
+      else if (base === "Cargo.toml") this.cargoRoots.push(dir);
     }
     this.goMods.sort((a, b) => b.dir.length - a.dir.length);
+    this.cargoRoots.sort((a, b) => b.length - a.length);
   }
 
   /** Text of tsconfig.json and go.mod files: hashed so a change forces re-resolution. */
@@ -95,7 +99,7 @@ export class ModuleResolver {
     let s = "";
     for (const path of [...index.paths.keys()].sort()) {
       const base = path.slice(path.lastIndexOf("/") + 1);
-      if (base !== "tsconfig.json" && base !== "go.mod") continue;
+      if (base !== "tsconfig.json" && base !== "go.mod" && base !== "Cargo.toml") continue;
       try {
         s += `${path}\0${readFileSync(join(root, path), "utf8")}\0`;
       } catch {
@@ -149,12 +153,14 @@ export class ModuleResolver {
 
   /** Files an import specifier written in `fromPath` refers to (empty when external or unknown). */
   resolve(fromPath: string, lang: string, source: string): number[] {
-    const key = `${lang === "go" || lang === "python" ? lang : "ts"}\0${lang === "go" ? "" : fromPath}\0${source}`;
+    const family: ResolverFamily = registeredLanguage(lang)?.resolver ?? "ecma";
+    const key = `${family}\0${family === "go" ? "" : fromPath}\0${source}`;
     const hit = this.memo.get(key);
     if (hit) return hit;
     let out: number[] = [];
-    if (lang === "python") out = this.python(fromPath, source);
-    else if (lang === "go") out = this.go(source);
+    if (family === "python") out = this.python(fromPath, source);
+    else if (family === "go") out = this.go(source);
+    else if (family === "rust") out = this.rust(fromPath, source);
     else out = this.ecma(fromPath, source);
     this.memo.set(key, out);
     return out;
@@ -238,6 +244,31 @@ export class ModuleResolver {
         const p = this.index.byId.get(id)!;
         return p.endsWith(".go") && !p.endsWith("_test.go");
       });
+    }
+    return [];
+  }
+
+  private rust(fromPath: string, source: string): number[] {
+    const fromDir = dirname(fromPath) === "." ? "" : dirname(fromPath);
+    const crate = this.cargoRoots.find((root) => root === "" || fromPath.startsWith(`${root}/`));
+    let base = fromDir;
+    let rest = source.replace(/^::/, "");
+    if (rest === "crate" || rest.startsWith("crate::")) {
+      base = posix.join(crate ?? "", "src");
+      rest = rest.slice("crate".length).replace(/^::/, "");
+    } else if (rest === "self" || rest.startsWith("self::")) {
+      rest = rest.slice("self".length).replace(/^::/, "");
+    } else {
+      while (rest === "super" || rest.startsWith("super::")) {
+        base = base.includes("/") ? base.slice(0, base.lastIndexOf("/")) : "";
+        rest = rest.slice("super".length).replace(/^::/, "");
+      }
+    }
+    const stem = posix.normalize(posix.join(base, rest.replaceAll("::", "/")));
+    const candidates = [stem, `${stem}.rs`, `${stem}/mod.rs`];
+    for (const path of candidates) {
+      const id = this.file(path);
+      if (id !== undefined) return [id];
     }
     return [];
   }
