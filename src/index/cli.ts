@@ -1,0 +1,98 @@
+import { openGraph, type Graph } from "../db/graph.ts";
+import { renderFind } from "../render/find.ts";
+import type { CliContext, Command } from "../cli.ts";
+import { indexRepo, type IndexResult } from "./indexer.ts";
+import { findSymbols } from "./search.ts";
+import { graphStats, renderStats } from "./stats.ts";
+
+export interface Flags {
+  positional: string[];
+  values: Map<string, string>;
+  bools: Set<string>;
+}
+
+/** Split command arguments into positionals, `--flag value` pairs (for `valued` flags) and bare flags. */
+export function parseFlags(args: string[], valued: string[] = []): Flags {
+  const f: Flags = { positional: [], values: new Map(), bools: new Set() };
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (a.startsWith("--")) {
+      const eq = a.indexOf("=");
+      const name = eq < 0 ? a : a.slice(0, eq);
+      if (valued.includes(name)) f.values.set(name, eq < 0 ? (args[++i] ?? "") : a.slice(eq + 1));
+      else f.bools.add(name);
+    } else f.positional.push(a);
+  }
+  return f;
+}
+
+/**
+ * Open the graph for `ctx.root` and run the freshness pass first (skipped with --no-refresh).
+ * Other commands build on this so short-lived CLI runs always see current code.
+ */
+export async function withFreshGraph<T>(ctx: CliContext, fn: (graph: Graph) => Promise<T> | T): Promise<T> {
+  const graph = openGraph(ctx.root);
+  try {
+    if (!ctx.noRefresh) await indexRepo(graph);
+    return await fn(graph);
+  } finally {
+    graph.close();
+  }
+}
+
+export function renderIndexResult(r: IndexResult): string {
+  const counts = `${r.files} files · ${r.symbols} symbols · ${r.edges} edges`;
+  if (!r.changed) return `up to date · ${counts} · epoch ${r.epoch} · ${Math.round(r.ms)} ms`;
+  return `indexed ${r.parsed} of ${r.scanned} files (+${r.added} ~${r.updated} -${r.removed}) · ${counts} · epoch ${r.epoch} · ${Math.round(r.ms)} ms${r.gitMined ? " · history mined" : ""}`;
+}
+
+export const indexCommand: Command = {
+  summary: "index or refresh the repository",
+  owner: "T3",
+  async run(ctx) {
+    const flags = parseFlags(ctx.args);
+    const graph = openGraph(ctx.root);
+    try {
+      const r = await indexRepo(graph, { force: flags.bools.has("--force") });
+      ctx.out(ctx.json ? JSON.stringify(r) : renderIndexResult(r));
+      return 0;
+    } finally {
+      graph.close();
+    }
+  },
+};
+
+export const findCommand: Command = {
+  summary: "search symbols by name",
+  owner: "T3",
+  run(ctx) {
+    const flags = parseFlags(ctx.args, ["--limit", "--kind"]);
+    const query = flags.positional.join(" ");
+    if (!query) {
+      console.error("cairn find: needs a query, e.g. `cairn find login`");
+      return 2;
+    }
+    const limit = flags.values.has("--limit") ? Number(flags.values.get("--limit")) : 20;
+    if (!Number.isFinite(limit) || limit < 1) {
+      console.error("cairn find: --limit needs a positive number");
+      return 2;
+    }
+    return withFreshGraph(ctx, (graph) => {
+      const hits = findSymbols(graph, query, { limit, kind: flags.values.get("--kind") });
+      ctx.out(ctx.json ? JSON.stringify(hits) : renderFind(hits));
+      return 0;
+    });
+  },
+};
+
+export const statsCommand: Command = {
+  summary: "counts, languages, epoch and timings",
+  owner: "T3",
+  run(ctx) {
+    return withFreshGraph(ctx, (graph) => {
+      const s = graphStats(graph);
+      ctx.out(ctx.json ? JSON.stringify(s) : renderStats(s));
+      return 0;
+    });
+  },
+};

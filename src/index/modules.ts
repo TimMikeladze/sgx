@@ -1,0 +1,244 @@
+import { readFileSync } from "node:fs";
+import { dirname, join, posix } from "node:path";
+
+/** What module resolution needs to know about the file set. */
+export interface FileIndex {
+  /** repo-relative path -> file id */
+  paths: Map<string, number>;
+  byId: Map<number, string>;
+  /** directory ("" for the root) -> file ids of files directly inside it */
+  dirs: Map<string, number[]>;
+}
+
+export function buildFileIndex(files: { id: number; path: string }[]): FileIndex {
+  const paths = new Map<string, number>();
+  const byId = new Map<number, string>();
+  const dirs = new Map<string, number[]>();
+  for (const f of files) {
+    paths.set(f.path, f.id);
+    byId.set(f.id, f.path);
+    const i = f.path.lastIndexOf("/");
+    const d = i < 0 ? "" : f.path.slice(0, i);
+    const list = dirs.get(d);
+    if (list) list.push(f.id);
+    else dirs.set(d, [f.id]);
+  }
+  return { paths, byId, dirs };
+}
+
+/** Strip comments and trailing commas so tsconfig.json parses as JSON. */
+function parseJsonc(text: string): unknown {
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (c === '"') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
+      out += text.slice(i, j + 1);
+      i = j;
+    } else if (c === "/" && text[i + 1] === "/") {
+      while (i < text.length && text[i] !== "\n") i++;
+      out += "\n";
+    } else if (c === "/" && text[i + 1] === "*") {
+      i = text.indexOf("*/", i + 2);
+      if (i < 0) break;
+      i++;
+    } else out += c;
+  }
+  return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"));
+}
+
+interface TsConfig {
+  /** Directory of the tsconfig.json, repo-relative ("" for the root). */
+  dir: string;
+  /** Repo-relative base for `paths` and bare specifiers, when set. */
+  baseUrl: string | null;
+  paths: { prefix: string; suffix: string; wildcard: boolean; targets: string[] }[];
+}
+
+const TS_EXTS = [".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts"];
+const JS_TO_TS: Record<string, string[]> = {
+  ".js": [".ts", ".tsx"],
+  ".jsx": [".tsx"],
+  ".mjs": [".mts"],
+  ".cjs": [".cts"],
+};
+
+/**
+ * Maps import specifiers to repo files: TypeScript/JavaScript (relative paths, index files,
+ * extensions, tsconfig `paths`/`baseUrl`), Python (package-relative and repo-absolute) and
+ * Go (`go.mod` module prefix -> package directory). Built once per index batch.
+ */
+export class ModuleResolver {
+  private tsconfigs = new Map<string, TsConfig>();
+  private goMods: { dir: string; module: string }[] = [];
+  private memo = new Map<string, number[]>();
+
+  /** True when a tsconfig maps bare specifiers (`paths` or `baseUrl`) to repo files. */
+  get hasAliases(): boolean {
+    for (const c of this.tsconfigs.values()) if (c.baseUrl !== null || c.paths.length > 0) return true;
+    return false;
+  }
+
+  constructor(private readonly root: string, private readonly index: FileIndex) {
+    for (const path of index.paths.keys()) {
+      const base = path.slice(path.lastIndexOf("/") + 1);
+      const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+      if (base === "tsconfig.json") this.loadTsConfig(path, dir);
+      else if (base === "go.mod") this.loadGoMod(path, dir);
+    }
+    this.goMods.sort((a, b) => b.dir.length - a.dir.length);
+  }
+
+  /** Text of tsconfig.json and go.mod files: hashed so a change forces re-resolution. */
+  static contextText(root: string, index: FileIndex): string {
+    let s = "";
+    for (const path of [...index.paths.keys()].sort()) {
+      const base = path.slice(path.lastIndexOf("/") + 1);
+      if (base !== "tsconfig.json" && base !== "go.mod") continue;
+      try {
+        s += `${path}\0${readFileSync(join(root, path), "utf8")}\0`;
+      } catch {
+        // unreadable: contributes nothing
+      }
+    }
+    return s;
+  }
+
+  private loadTsConfig(path: string, dir: string): void {
+    try {
+      const raw = parseJsonc(readFileSync(join(this.root, path), "utf8")) as { compilerOptions?: Record<string, unknown> };
+      const co = raw.compilerOptions ?? {};
+      const baseUrl = typeof co.baseUrl === "string" ? posix.normalize(posix.join(dir, co.baseUrl)).replace(/^\.$/, "") : null;
+      const paths: TsConfig["paths"] = [];
+      const p = co.paths as Record<string, string[]> | undefined;
+      if (p && typeof p === "object") {
+        for (const [pattern, targets] of Object.entries(p)) {
+          const star = pattern.indexOf("*");
+          paths.push({
+            prefix: star < 0 ? pattern : pattern.slice(0, star),
+            suffix: star < 0 ? "" : pattern.slice(star + 1),
+            wildcard: star >= 0,
+            targets: Array.isArray(targets) ? targets.filter((t) => typeof t === "string") : [],
+          });
+        }
+        paths.sort((a, b) => b.prefix.length - a.prefix.length);
+      }
+      this.tsconfigs.set(dir, { dir, baseUrl, paths });
+    } catch {
+      // malformed tsconfig: ignored
+    }
+  }
+
+  private loadGoMod(path: string, dir: string): void {
+    try {
+      const m = /^\s*module\s+(\S+)/m.exec(readFileSync(join(this.root, path), "utf8"));
+      if (m) this.goMods.push({ dir, module: m[1]!.replace(/^"|"$/g, "") });
+    } catch {
+      // unreadable go.mod: ignored
+    }
+  }
+
+  private tsconfigFor(fromDir: string): TsConfig | undefined {
+    for (let d = fromDir; ; d = d.includes("/") ? d.slice(0, d.lastIndexOf("/")) : "") {
+      const c = this.tsconfigs.get(d);
+      if (c) return c;
+      if (d === "") return undefined;
+    }
+  }
+
+  /** Files an import specifier written in `fromPath` refers to (empty when external or unknown). */
+  resolve(fromPath: string, lang: string, source: string): number[] {
+    const key = `${lang === "go" || lang === "python" ? lang : "ts"}\0${lang === "go" ? "" : fromPath}\0${source}`;
+    const hit = this.memo.get(key);
+    if (hit) return hit;
+    let out: number[] = [];
+    if (lang === "python") out = this.python(fromPath, source);
+    else if (lang === "go") out = this.go(source);
+    else out = this.ecma(fromPath, source);
+    this.memo.set(key, out);
+    return out;
+  }
+
+  private file(path: string): number | undefined {
+    return this.index.paths.get(path);
+  }
+
+  private ecmaStem(stem: string): number | undefined {
+    stem = posix.normalize(stem);
+    const exact = this.file(stem);
+    if (exact !== undefined) return exact;
+    const dot = stem.lastIndexOf(".");
+    const ext = dot > stem.lastIndexOf("/") ? stem.slice(dot) : "";
+    for (const alt of JS_TO_TS[ext] ?? []) {
+      const f = this.file(stem.slice(0, -ext.length) + alt);
+      if (f !== undefined) return f;
+    }
+    for (const e of TS_EXTS) {
+      const f = this.file(stem + e);
+      if (f !== undefined) return f;
+    }
+    for (const e of TS_EXTS) {
+      const f = this.file(`${stem}/index${e}`);
+      if (f !== undefined) return f;
+    }
+    return undefined;
+  }
+
+  private ecma(fromPath: string, source: string): number[] {
+    const fromDir = dirname(fromPath) === "." ? "" : dirname(fromPath);
+    let f: number | undefined;
+    if (source.startsWith(".")) f = this.ecmaStem(posix.join(fromDir, source));
+    else if (source.startsWith("/")) f = this.ecmaStem(source.slice(1));
+    else {
+      const cfg = this.tsconfigFor(fromDir);
+      if (cfg) {
+        for (const p of cfg.paths) {
+          if (p.wildcard ? !(source.startsWith(p.prefix) && source.endsWith(p.suffix) && source.length >= p.prefix.length + p.suffix.length) : source !== p.prefix) continue;
+          const mid = p.wildcard ? source.slice(p.prefix.length, source.length - p.suffix.length) : "";
+          for (const t of p.targets) {
+            f = this.ecmaStem(posix.join(cfg.baseUrl ?? cfg.dir, t.replace("*", mid)));
+            if (f !== undefined) break;
+          }
+          if (f !== undefined) break;
+        }
+        if (f === undefined && cfg.baseUrl !== null) f = this.ecmaStem(posix.join(cfg.baseUrl, source));
+      }
+    }
+    return f === undefined ? [] : [f];
+  }
+
+  private python(fromPath: string, source: string): number[] {
+    const fromDir = dirname(fromPath) === "." ? "" : dirname(fromPath);
+    const module = (base: string, dotted: string): number | undefined => {
+      const rel = dotted ? dotted.split(".").join("/") : "";
+      const stem = posix.join(base, rel);
+      return this.file(stem ? `${stem}.py` : "") ?? this.file(stem ? `${stem}/__init__.py` : "__init__.py") ?? this.file(stem ? `${stem}.pyi` : "");
+    };
+    const dots = /^\.+/.exec(source)?.[0].length ?? 0;
+    let f: number | undefined;
+    if (dots > 0) {
+      let base = fromDir;
+      for (let i = 1; i < dots; i++) base = base.includes("/") ? base.slice(0, base.lastIndexOf("/")) : "";
+      f = module(base, source.slice(dots));
+    } else {
+      // Repo-absolute first, then relative to each ancestor of the importing file (a `py/` source root).
+      f = module("", source);
+      for (let d = fromDir; f === undefined && d !== ""; d = d.includes("/") ? d.slice(0, d.lastIndexOf("/")) : "") f = module(d, source);
+    }
+    return f === undefined ? [] : [f];
+  }
+
+  private go(source: string): number[] {
+    for (const m of this.goMods) {
+      if (source !== m.module && !source.startsWith(`${m.module}/`)) continue;
+      const dir = posix.join(m.dir, source.slice(m.module.length + 1));
+      const key = dir === "." ? "" : dir;
+      return (this.index.dirs.get(key) ?? []).filter((id) => {
+        const p = this.index.byId.get(id)!;
+        return p.endsWith(".go") && !p.endsWith("_test.go");
+      });
+    }
+    return [];
+  }
+}

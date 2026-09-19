@@ -133,8 +133,40 @@ CREATE VIRTUAL TABLE symbols_fts USING fts5(
 INSERT INTO meta (key, value) VALUES ('epoch', '0');
 `;
 
+/**
+ * Import bindings and export records as written (so resolution can be replayed from the
+ * graph alone), the entry-point and test-file flags on files.
+ */
+const M2_IMPORTS = `
+CREATE TABLE imports (
+  id             INTEGER PRIMARY KEY,
+  file_id        INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+  source         TEXT NOT NULL,
+  imported       TEXT NOT NULL DEFAULT '',
+  local          TEXT,
+  kind           TEXT NOT NULL DEFAULT 'static',
+  type_only      INTEGER NOT NULL DEFAULT 0,
+  line           INTEGER NOT NULL DEFAULT 0,
+  target_file_id INTEGER REFERENCES files(id) ON DELETE SET NULL
+);
+CREATE INDEX imports_file ON imports(file_id);
+CREATE INDEX imports_target ON imports(target_file_id);
+
+CREATE TABLE exports (
+  file_id  INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+  exported TEXT NOT NULL,
+  local    TEXT NOT NULL,
+  line     INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX exports_file ON exports(file_id);
+
+ALTER TABLE files ADD COLUMN entry INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE files ADD COLUMN is_test INTEGER NOT NULL DEFAULT 0;
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { id: 1, name: "init", sql: M1_INIT },
+  { id: 2, name: "imports-exports", sql: M2_IMPORTS },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.id;

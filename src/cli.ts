@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import pkg from "../package.json" with { type: "json" };
 import { resolve } from "node:path";
+import { findCommand, indexCommand, statsCommand } from "./index/cli.ts";
 import { parseCommand } from "./parse/cli.ts";
 import { findRoot } from "./root.ts";
 
@@ -40,9 +41,9 @@ function stub(summary: string, owner: string): Command {
 /** Command table in the order of docs/spec.md §11. Later tasks replace stubs. */
 export const COMMANDS: Record<string, Command> = {
   init: stub("create .cairn/, run the first index (--claude wires Claude Code)", "T7"),
-  index: stub("index or refresh the repository", "T3"),
+  index: indexCommand,
   watch: stub("keep the graph current while files change", "T6"),
-  find: stub("search symbols by name", "T3"),
+  find: findCommand,
   outline: stub("skeleton of a file or directory", "T4"),
   show: stub("full source of symbols by handle", "T4"),
   map: stub("budgeted repo map", "T4"),
@@ -53,7 +54,7 @@ export const COMMANDS: Record<string, Command> = {
   hotspots: stub("churn x complexity x fan-in ranking", "T5"),
   changes: stub("change feed since an epoch", "T6"),
   note: stub("attach a note to a symbol", "T6"),
-  stats: stub("counts, languages, epoch and timings", "T3"),
+  stats: statsCommand,
   mcp: stub("MCP server on stdio", "T7"),
   hook: stub("Claude Code hooks: session-start, post-edit", "T7"),
   ui: stub("local web UI", "T10"),
@@ -61,7 +62,7 @@ export const COMMANDS: Record<string, Command> = {
 };
 
 /** Developer commands: runnable, but not part of the spec's command table or the help text. */
-export const HIDDEN_COMMANDS: Record<string, Command> = { parse: parseCommand };
+export const HIDDEN_COMMANDS: Record<string, Command> = { parse: parseCommand, status: statsCommand };
 
 export function helpText(): string {
   const width = Math.max(...Object.keys(COMMANDS).map((c) => c.length));

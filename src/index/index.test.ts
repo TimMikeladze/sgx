@@ -1,0 +1,436 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { openGraph, type Graph } from "../db/graph.ts";
+import { mineHistory } from "../git/mine.ts";
+import { fixtureWithHistory, makeTempRepo, type TempRepo } from "../../test/helpers/repo.ts";
+import { freshHandle, handleFor, lookupSymbol } from "./handles.ts";
+import { indexRepo } from "./indexer.ts";
+import { findSymbols } from "./search.ts";
+import { graphStats } from "./stats.ts";
+import { renderFind } from "../render/find.ts";
+import { main } from "../cli.ts";
+
+const cleanups: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  while (cleanups.length) await cleanups.pop()!();
+});
+
+async function history(): Promise<{ repo: TempRepo; graph: Graph }> {
+  const repo = await fixtureWithHistory();
+  const graph = openGraph(repo.root);
+  cleanups.push(async () => {
+    graph.close();
+    await repo.cleanup();
+  });
+  return { repo, graph };
+}
+
+function handles(graph: Graph): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const r of graph.db.query<{ path: string; qualname: string; kind: string; handle: string }, []>(
+    "SELECT f.path, s.qualname, s.kind, s.handle FROM symbols s JOIN files f ON f.id = s.file_id ORDER BY f.path, s.start_byte",
+  ).all()) out[`${r.path}#${r.qualname}:${r.kind}`] = r.handle;
+  return out;
+}
+
+/** `kind>dst@path=confidence` for the edges leaving the symbol `path#qualname`. */
+function edgesFrom(graph: Graph, path: string, qualname: string, kind?: string): string[] {
+  return graph.db.query<{ k: string; q: string; p: string; c: number }, [string, string]>(
+    `SELECT e.kind AS k, d.qualname AS q, df.path AS p, e.confidence AS c FROM edges e
+     JOIN symbols s ON s.id = e.src JOIN files f ON f.id = s.file_id
+     JOIN symbols d ON d.id = e.dst JOIN files df ON df.id = d.file_id
+     WHERE f.path = ? AND s.qualname = ? ${kind ? `AND e.kind = '${kind}'` : ""} ORDER BY e.kind, df.path, d.start_byte`,
+  ).all(path, qualname).map((r) => `${r.k}>${r.p}#${r.q}=${r.c}`);
+}
+
+const feed = (graph: Graph, epoch: number) =>
+  graph.db.query<{ kind: string; path: string; detail: string }, [number]>("SELECT kind, path, detail FROM changes WHERE epoch = ? ORDER BY id").all(epoch);
+
+test("cold index of the fixture: files, symbols, handles, module symbols", async () => {
+  const { graph } = await history();
+  const r = await indexRepo(graph);
+  expect(r.changed).toBe(true);
+  expect(r.epoch).toBe(1);
+  expect(r.files).toBe(23);
+  expect(r.parsed).toBe(23);
+  expect(r.symbols).toBeGreaterThan(30);
+  expect(r.gitMined).toBe(true);
+  const h = handles(graph);
+  for (const handle of Object.values(h)) expect(handle).toMatch(/^@[0-9a-hjkmnp-tv-z]{5}$/);
+  expect(new Set(Object.values(h)).size).toBe(Object.keys(h).length);
+  // Every file has one module symbol, unsupported languages included.
+  expect(h["README.md#:module"]).toBeDefined();
+  expect(h["src/auth/login.ts#login:function"]).toBeDefined();
+  expect(h["src/auth/store.ts#SessionStore.get:method"]).toBeDefined();
+  expect(h["go/greeter/greeter.go#Greeter.Greet:method"]).toBeDefined();
+  const mods = graph.db.query<{ n: number }, []>("SELECT count(*) AS n FROM symbols WHERE kind = 'module'").get()!.n;
+  expect(mods).toBe(23);
+  const s = graphStats(graph);
+  expect(s.epoch).toBe(1);
+  expect(s.languages.map((l) => l.lang)).toContain("go");
+});
+
+test("re-index is a no-op; touching a file's mtime without changing it reparses nothing", async () => {
+  const { repo, graph } = await history();
+  await indexRepo(graph);
+  const again = await indexRepo(graph);
+  expect(again.changed).toBe(false);
+  expect(again.parsed).toBe(0);
+  expect(again.epoch).toBe(1);
+  const future = new Date(Date.now() + 60_000);
+  utimesSync(join(repo.root, "src/util/format.ts"), future, future);
+  const touched = await indexRepo(graph);
+  expect(touched.parsed).toBe(0);
+  expect(touched.changed).toBe(false);
+  expect(graph.epoch()).toBe(1);
+});
+
+test("editing one file reparses only that file; handles and incoming edges survive", async () => {
+  const { repo, graph } = await history();
+  await indexRepo(graph);
+  const before = handles(graph);
+  const callers = edgesFrom(graph, "src/auth/login.ts", "login", "calls");
+  expect(callers).toContain("calls>src/util/format.ts#formatName=1");
+
+  await repo.write("src/util/format.ts", `/** Normalise a display name. */
+export function formatName(name: string): string {
+  return name.trim().toLowerCase().normalize();
+}
+
+export function unusedHelper(value: number): number {
+  return value * 2;
+}
+`);
+  const r = await indexRepo(graph);
+  expect(r).toMatchObject({ changed: true, parsed: 1, updated: 1, added: 0, removed: 0, epoch: 2 });
+  expect(handles(graph)).toEqual(before);
+  expect(edgesFrom(graph, "src/auth/login.ts", "login", "calls")).toEqual(callers);
+  const epochs = graph.db.query<{ path: string; epoch: number }, []>("SELECT path, epoch FROM files WHERE epoch = 2").all();
+  expect(epochs.map((e) => e.path)).toEqual(["src/util/format.ts"]);
+  expect(feed(graph, 2)).toEqual([{ kind: "body", path: "src/util/format.ts", detail: "" }]);
+
+  // A signature change is a `signature` feed row with both signatures.
+  await repo.write("src/util/format.ts", (await Bun.file(join(repo.root, "src/util/format.ts")).text()).replace("(name: string)", "(name: string, upper = false)"));
+  const r3 = await indexRepo(graph);
+  expect(r3.epoch).toBe(3);
+  const f3 = feed(graph, 3);
+  expect(f3).toHaveLength(1);
+  expect(f3[0]!.kind).toBe("signature");
+  expect(f3[0]!.detail).toContain("formatName(name: string): string → formatName(name: string, upper = false)");
+  expect(handles(graph)).toEqual(before);
+});
+
+test("handles are identical after rebuilding the graph from scratch", async () => {
+  const { repo, graph } = await history();
+  await indexRepo(graph);
+  const before = handles(graph);
+  graph.close();
+  rmSync(join(repo.root, ".cairn"), { recursive: true, force: true });
+  const g2 = openGraph(repo.root);
+  cleanups.push(() => g2.close());
+  await indexRepo(g2);
+  expect(handles(g2)).toEqual(before);
+});
+
+test("handle rules: lengthened only on collision; path#qualname and bare names resolve", async () => {
+  const base = handleFor("a.ts", "f", "function", 0);
+  expect(base).toHaveLength(6);
+  const longer = freshHandle("a.ts", "f", "function", 0, (h) => h === base);
+  expect(longer).toHaveLength(7);
+  expect(longer.startsWith(base)).toBe(true);
+  expect(handleFor("a.ts", "f", "function", 1)).not.toBe(base);
+  expect(freshHandle("a.ts", "f", "function", 0, () => false)).toBe(base);
+
+  const { graph } = await history();
+  await indexRepo(graph);
+  const byName = lookupSymbol(graph, "validate");
+  expect("symbol" in byName && byName.symbol.path).toBe("src/auth/login.ts");
+  const byPath = lookupSymbol(graph, "src/auth/store.ts#SessionStore.get");
+  expect("symbol" in byPath && byPath.symbol.kind).toBe("method");
+  const byHandle = lookupSymbol(graph, "symbol" in byPath ? byPath.symbol.handle : "");
+  expect("symbol" in byHandle && byHandle.symbol.qualname).toBe("SessionStore.get");
+  expect(lookupSymbol(graph, "nonesuch")).toEqual({ none: true });
+  expect("candidates" in lookupSymbol(graph, "get") || "symbol" in lookupSymbol(graph, "get")).toBe(true);
+});
+
+test("resolution confidences on the fixture", async () => {
+  const { graph } = await history();
+  await indexRepo(graph);
+  // 1.0 through an import binding, across files
+  expect(edgesFrom(graph, "src/auth/login.ts", "login", "calls")).toEqual([
+    "calls>src/auth/login.ts#validate=0.9", // same file
+    "calls>src/auth/store.ts#SessionStore.set=0.5", // member call on an imported value: unique name
+    "calls>src/util/format.ts#formatName=1", // import binding
+  ]);
+  expect(edgesFrom(graph, "src/cli.ts", "main", "calls")).toEqual(["calls>src/auth/login.ts#login=1"]);
+  // Re-export chain: index.ts re-exports login from ./auth/login.ts
+  expect(edgesFrom(graph, "src/index.ts", "", "imports")).toContain("imports>src/auth/login.ts#login=1");
+  expect(edgesFrom(graph, "src/index.ts", "", "imports")).toContain("imports>src/auth/types.ts#Session=1");
+  // Cycle
+  expect(edgesFrom(graph, "src/core/a.ts", "ping", "calls")).toEqual(["calls>src/core/b.ts#pong=1"]);
+  expect(edgesFrom(graph, "src/core/b.ts", "pong", "calls")).toEqual(["calls>src/core/a.ts#ping=1"]);
+  // Python: package-relative import, then the imported class
+  expect(edgesFrom(graph, "py/app/service.py", "", "imports")).toEqual(["imports>py/app/models.py#Person=1"]);
+  expect(edgesFrom(graph, "py/app/service.py", "make_person", "calls")).toEqual(["calls>py/app/models.py#Person=1"]);
+  expect(edgesFrom(graph, "py/app/service.py", "greet_all", "calls")).toEqual([
+    "calls>py/app/models.py#Person.greet=0.5",
+    "calls>py/app/service.py#make_person=0.9",
+  ]);
+  // Python absolute import from a source root
+  expect(edgesFrom(graph, "py/app/service_test.py", "", "imports")).toEqual(["imports>py/app/service.py#greet_all=1"]);
+  // Go: go.mod module prefix to package directory
+  expect(edgesFrom(graph, "go/cmd/main.go", "", "imports")).toEqual(["imports>go/greeter/greeter.go#=1"]);
+  expect(edgesFrom(graph, "go/cmd/main.go", "main", "calls")).toEqual([
+    "calls>go/greeter/greeter.go#New=1",
+    "calls>go/greeter/greeter.go#Greeter.Greet=0.5",
+  ]);
+  // Unresolvable references (externals, locals) leave refs without edges
+  const unresolved = graph.db.query<{ n: number }, []>("SELECT count(*) AS n FROM refs WHERE name = 'Error'").get()!.n;
+  expect(unresolved).toBeGreaterThan(0);
+  expect(edgesFrom(graph, "src/auth/login.ts", "login").some((e) => e.includes("Error"))).toBe(false);
+});
+
+test("tsconfig paths, ambiguous names, and re-resolution when symbols appear and disappear", async () => {
+  const { repo, graph } = await history();
+  await indexRepo(graph);
+  // alias import via tsconfig paths
+  await repo.write("src/alias.ts", 'import { validate } from "@auth/login.ts";\nexport function useIt() { return validate({ id: 1, name: "a" }); }\n');
+  // two `render` methods make a member call ambiguous
+  await repo.write("src/r1.ts", "export class A { render() { return 1; } }\n");
+  await repo.write("src/r2.ts", "export class B { render() { return 2; } }\n");
+  await repo.write("src/user.ts", "export function draw(x: { render(): number }) { return x.render(); }\nexport function later() { return fresh(); }\n");
+  const r = await indexRepo(graph);
+  expect(r.added).toBe(4);
+  expect(edgesFrom(graph, "src/alias.ts", "useIt", "calls")).toEqual(["calls>src/auth/login.ts#validate=1"]);
+  expect(edgesFrom(graph, "src/user.ts", "draw", "calls")).toEqual(["calls>src/r1.ts#A.render=0.2", "calls>src/r2.ts#B.render=0.2"]);
+  expect(edgesFrom(graph, "src/user.ts", "later", "calls")).toEqual([]);
+
+  // a new symbol appears elsewhere: the dangling ref resolves at 0.5
+  await repo.write("src/fresh.ts", "export function fresh() { return 1; }\n");
+  const r2 = await indexRepo(graph);
+  expect(r2.parsed).toBe(1);
+  expect(edgesFrom(graph, "src/user.ts", "later", "calls")).toEqual(["calls>src/fresh.ts#fresh=0.5"]);
+  // removing one candidate leaves the other unique (0.5)
+  rmSync(join(repo.root, "src/r2.ts"));
+  const r3 = await indexRepo(graph);
+  expect(r3.removed).toBe(1);
+  expect(edgesFrom(graph, "src/user.ts", "draw", "calls")).toEqual(["calls>src/r1.ts#A.render=0.5"]);
+  rmSync(join(repo.root, "src/fresh.ts"));
+  await indexRepo(graph);
+  expect(edgesFrom(graph, "src/user.ts", "later", "calls")).toEqual([]);
+});
+
+test("a rename is a new handle; a verbatim move is recorded as `moved`", async () => {
+  const { repo, graph } = await history();
+  await indexRepo(graph);
+  const old = handles(graph)["src/util/format.ts#unusedHelper:function"]!;
+  const src = await Bun.file(join(repo.root, "src/util/format.ts")).text();
+  await repo.write("src/util/format.ts", src.replace("unusedHelper", "spareHelper"));
+  await indexRepo(graph);
+  const renamed = handles(graph)["src/util/format.ts#spareHelper:function"]!;
+  expect(renamed).not.toBe(old);
+  expect(handles(graph)["src/util/format.ts#unusedHelper:function"]).toBeUndefined();
+  expect(feed(graph, 2).map((x) => x.kind).sort()).toEqual(["added", "removed"]);
+
+  // The same text under the same name in another file: one `moved` row, no added/removed.
+  const fn = "export function spareHelper(value: number): number {\n  return value * 2;\n}\n";
+  await repo.write("src/util/format.ts", (await Bun.file(join(repo.root, "src/util/format.ts")).text()).replace(`\n${fn}`, ""));
+  await repo.write("src/util/spare.ts", fn);
+  await indexRepo(graph);
+  const rows = feed(graph, 3);
+  expect(rows).toEqual([{ kind: "moved", path: "src/util/spare.ts", detail: `${renamed} src/util/format.ts#spareHelper` }]);
+  expect(handles(graph)["src/util/spare.ts#spareHelper:function"]).not.toBe(renamed);
+});
+
+test("find: exact and prefix name matches first, substrings, short queries, path queries, kinds", async () => {
+  const { graph } = await history();
+  await indexRepo(graph);
+  const login = findSymbols(graph, "login");
+  expect(login[0]!.name).toBe("login");
+  expect(login.map((h) => h.name)).toEqual(expect.arrayContaining(["login", "logout", "testLogin", "LoginOpts"]));
+  expect(login.some((h) => h.kind === "module")).toBe(false);
+  expect(findSymbols(graph, "ssionSto")[0]!.qualname).toBe("SessionStore");
+  expect(findSymbols(graph, "validate")[0]!.qualname).toBe("validate");
+  expect(findSymbols(graph, "gr").map((h) => h.name)).toContain("greet_all");
+  expect(findSymbols(graph, "auth/store")[0]!.kind).toBe("module");
+  expect(findSymbols(graph, "Greet", { kind: "method" }).map((h) => h.qualname)).toEqual(expect.arrayContaining(["Greeter.Greet", "Person.greet"]));
+  expect(findSymbols(graph, "login", { limit: 2 })).toHaveLength(2);
+  expect(findSymbols(graph, "zzzzqq")).toEqual([]);
+  expect(findSymbols(graph, "  ")).toEqual([]);
+  expect(findSymbols(graph, 'lo"gin')).toEqual([]); // quotes are data, not FTS syntax
+  // deterministic text in spec §4 format
+  const text = renderFind(findSymbols(graph, "SessionStore"));
+  expect(text).toBe(renderFind(findSymbols(graph, "SessionStore")));
+  expect(text.split("\n")[0]).toMatch(/^@[0-9a-hjkmnp-tv-z]{5} class {2}class SessionStore +src\/auth\/store\.ts:7$/);
+  expect(renderFind([])).toBe("no matches");
+});
+
+test("tests edges link test modules to what they reach within 3 hops", async () => {
+  const { graph } = await history();
+  await indexRepo(graph);
+  const t = edgesFrom(graph, "tests/login.ts", "", "tests");
+  expect(t).toContain("tests>src/auth/login.ts#login=1");
+  expect(t).toContain("tests>src/auth/login.ts#validate=1");
+  expect(t).toContain("tests>src/util/format.ts#formatName=1"); // 2 hops through login
+  expect(t).toContain("tests>src/auth/store.ts#SessionStore.set=0.5"); // weakest link
+  expect(t.some((e) => e.includes("unusedHelper"))).toBe(false);
+  expect(t.some((e) => e.includes("tests/"))).toBe(false);
+  expect(edgesFrom(graph, "py/app/service_test.py", "", "tests")).toContain("tests>py/app/service.py#make_person=0.9");
+  expect(edgesFrom(graph, "go/greeter/greeter_test.go", "", "tests")).toContain("tests>go/greeter/greeter.go#New=0.9");
+});
+
+test("test edges are refreshed when code they reach changes", async () => {
+  const { repo, graph } = await history();
+  await indexRepo(graph);
+  await repo.write("src/util/format.ts", (await Bun.file(join(repo.root, "src/util/format.ts")).text()).replace("return name.trim()", "return unusedHelper(1) && name.trim()"));
+  await indexRepo(graph);
+  expect(edgesFrom(graph, "tests/login.ts", "", "tests")).toContain("tests>src/util/format.ts#unusedHelper=0.9");
+});
+
+test("churn and co-change match the built history", async () => {
+  const { repo, graph } = await history();
+  await indexRepo(graph);
+  const churn = (p: string) => graph.db.query<{ commits: number; commits_90d: number; last: number; authors: number }, [string]>(
+    "SELECT c.commits, c.commits_90d, c.last_commit_ts AS last, c.authors FROM churn c JOIN files f ON f.id = c.file_id WHERE f.path = ?",
+  ).get(p)!;
+  expect(churn("src/auth/login.ts")).toMatchObject({ commits: 4, authors: 1, last: Date.parse("2026-01-04T10:00:00Z") / 1000 });
+  expect(churn("src/auth/store.ts").commits).toBe(4);
+  expect(churn("src/util/format.ts")).toMatchObject({ commits: 2, last: Date.parse("2026-01-06T10:00:00Z") / 1000 });
+  expect(churn("src/core/a.ts").commits).toBe(1);
+  const pairs = graph.db.query<{ a: string; b: string; count: number; support: number }, []>(
+    `SELECT fa.path AS a, fb.path AS b, c.count, c.support FROM cochange c JOIN files fa ON fa.id = c.file_a JOIN files fb ON fb.id = c.file_b ORDER BY a, b`,
+  ).all();
+  expect(pairs).toEqual([{ a: "src/auth/login.ts", b: "src/auth/store.ts", count: 4, support: 1 }]);
+
+  // 90-day window is relative to `now`
+  const h = await mineHistory(repo.root, { now: Date.parse("2026-01-07T00:00:00Z") / 1000 });
+  expect(h.churn.get("src/auth/login.ts")!.commits90d).toBe(4);
+  const later = await mineHistory(repo.root, { now: Date.parse("2026-06-01T00:00:00Z") / 1000 });
+  expect(later.churn.get("src/auth/login.ts")!.commits90d).toBe(0);
+  expect(h.commits).toBe(5);
+
+  // Not re-mined until HEAD moves.
+  expect((await indexRepo(graph)).gitMined).toBe(false);
+  await repo.write("src/core/a.ts", `// x\n${await Bun.file(join(repo.root, "src/core/a.ts")).text()}`);
+  await repo.commit("touch a", "2026-01-07T10:00:00Z");
+  const r = await indexRepo(graph);
+  expect(r.gitMined).toBe(true);
+  expect(churn("src/core/a.ts").commits).toBe(2);
+});
+
+test("cairn.json include/exclude/tests apply on top of the file set", async () => {
+  const { repo, graph } = await history();
+  await repo.write("cairn.json", JSON.stringify({ exclude: ["src/legacy/**", "go/**"], tests: ["tests/**"] }));
+  await indexRepo(graph);
+  const paths = graph.db.query<{ path: string }, []>("SELECT path FROM files").all().map((r) => r.path);
+  expect(paths).not.toContain("src/legacy/helper.js");
+  expect(paths.some((p) => p.startsWith("go/"))).toBe(false);
+  expect(paths).toContain("py/app/service_test.py");
+  const isTest = graph.db.query<{ path: string }, []>("SELECT path FROM files WHERE is_test = 1").all().map((r) => r.path);
+  expect(isTest).toEqual(["tests/login.ts"]);
+  // Changing the config re-derives everything, removing the excluded files' rows.
+  await repo.write("cairn.json", JSON.stringify({ rules: [] }));
+  const r = await indexRepo(graph);
+  expect(r.added).toBeGreaterThan(0);
+  expect(graph.db.query<{ n: number }, []>("SELECT count(*) AS n FROM files WHERE is_test = 1").get()!.n).toBe(3);
+});
+
+test("outside a git repo: walk skips node_modules and honours .gitignore; binary and large files skipped", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "cairn-walk-"));
+  const graph = openGraph(dir);
+  cleanups.push(() => {
+    graph.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  mkdirSync(join(dir, "node_modules/x"), { recursive: true });
+  mkdirSync(join(dir, "gen"), { recursive: true });
+  writeFileSync(join(dir, "node_modules/x/i.ts"), "export const x = 1;\n");
+  writeFileSync(join(dir, "gen/g.ts"), "export const g = 1;\n");
+  writeFileSync(join(dir, "a.ts"), "export const a = 1;\n");
+  writeFileSync(join(dir, "notes.txt"), "hello\n");
+  writeFileSync(join(dir, "blob.bin"), new Uint8Array([1, 2, 0, 3]));
+  writeFileSync(join(dir, "big.ts"), "x".repeat(1_100_000));
+  writeFileSync(join(dir, ".gitignore"), "gen/\n*.log\n");
+  writeFileSync(join(dir, "x.log"), "log\n");
+  const r = await indexRepo(graph);
+  const paths = graph.db.query<{ path: string }, []>("SELECT path FROM files ORDER BY path").all().map((x) => x.path);
+  expect(paths).toEqual([".gitignore", "a.ts", "notes.txt"]);
+  expect(r.gitMined).toBe(false);
+  expect(findSymbols(graph, "notes.txt")[0]!.kind).toBe("module");
+});
+
+test("partial index of given files only touches those files", async () => {
+  const { repo, graph } = await history();
+  await indexRepo(graph);
+  await repo.write("src/util/format.ts", (await Bun.file(join(repo.root, "src/util/format.ts")).text()) + "export const extra = 1;\n");
+  await repo.write("src/core/a.ts", `// x\n${await Bun.file(join(repo.root, "src/core/a.ts")).text()}`);
+  const r = await indexRepo(graph, { files: ["src/util/format.ts"] });
+  expect(r.parsed).toBe(1);
+  expect(r.removed).toBe(0);
+  expect(findSymbols(graph, "extra")[0]!.path).toBe("src/util/format.ts");
+  rmSync(join(repo.root, "src/util/format.ts"));
+  expect((await indexRepo(graph, { files: ["src/util/format.ts"] })).removed).toBe(1);
+});
+
+test("CLI: index, find and stats in text and --json", async () => {
+  const { repo } = await history();
+  const run = async (...args: string[]) => {
+    const out: string[] = [];
+    const code = await main([...args, "--root", repo.root], (t) => out.push(t));
+    return { code, out: out.join("\n") };
+  };
+  const idx = await run("index");
+  expect(idx.code).toBe(0);
+  expect(idx.out).toMatch(/^indexed 23 of 23 files \(\+23 ~0 -0\) · 23 files · \d+ symbols · \d+ edges · epoch 1 · \d+ ms · history mined$/);
+  expect((await run("index")).out).toMatch(/^up to date · 23 files/);
+  const found = await run("find", "login", "--limit", "3");
+  expect(found.out.split("\n")).toHaveLength(3);
+  expect(found.out.split("\n")[0]).toMatch(/^@\S{5} fn +login\(user: User, opts: LoginOpts = \{\}\): Session +src\/auth\/login\.ts:17$/);
+  const json = JSON.parse((await run("find", "login", "--json")).out);
+  expect(json[0]).toMatchObject({ name: "login", kind: "function", path: "src/auth/login.ts", line: 17 });
+  const stats = JSON.parse((await run("stats", "--json")).out);
+  expect(stats).toMatchObject({ epoch: 1, files: 23 });
+  expect((await run("status")).out).toContain("epoch 1 · 23 files");
+  const nr = await run("find", "login", "--no-refresh");
+  expect(nr.code).toBe(0);
+  const errors: unknown[] = [];
+  const orig = console.error;
+  console.error = (...a: unknown[]) => void errors.push(a.join(" "));
+  try {
+    expect((await run("find")).code).toBe(2);
+    expect((await run("find", "x", "--limit", "0")).code).toBe(2);
+  } finally {
+    console.error = orig;
+  }
+  expect(errors).toHaveLength(2);
+});
+
+test("makeTempRepo without history still indexes", async () => {
+  const repo = await makeTempRepo();
+  cleanups.push(() => repo.cleanup());
+  await repo.write("a.ts", "export function a() { return b(); }\nexport function b() { return 1; }\n");
+  const graph = openGraph(repo.root);
+  cleanups.push(() => graph.close());
+  const r = await indexRepo(graph);
+  expect(r.gitMined).toBe(false);
+  expect(edgesFrom(graph, "a.ts", "a", "calls")).toEqual(["calls>a.ts#b=0.9"]);
+});
+
+test("large batches go through the worker pool and resolve across files", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "cairn-pool-"));
+  const graph = openGraph(dir);
+  cleanups.push(() => {
+    graph.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  for (let i = 0; i < 80; i++) {
+    const prev = i > 0 ? `import { f${i - 1} } from "./f${i - 1}.ts";\n` : "";
+    writeFileSync(join(dir, `f${i}.ts`), `${prev}export function f${i}(): number { return ${i > 0 ? `f${i - 1}()` : "0"}; }\n`);
+  }
+  const r = await indexRepo(graph);
+  expect(r.parsed).toBe(80);
+  expect(r.symbols).toBe(80);
+  expect(edgesFrom(graph, "f40.ts", "f40", "calls")).toEqual(["calls>f39.ts#f39=1"]);
+});
