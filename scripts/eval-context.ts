@@ -8,15 +8,18 @@
  *   bun run eval:context --case <id>      one case, with the packed text
  *   bun run eval:context --json           machine-readable
  *   bun run eval:context --min-recall 0.8 exit 1 below that overall recall
+ *   bun run eval:context --no-semantic    skip the recorded semantic layer, to measure what it adds
  *
  * Recall counts an expected symbol as found when it is packed at or above its level, or when an ancestor
  * carries it (a method inside its class's L3 source, or inside its class's L2 outline for L0-L2).
  */
+import { copyFileSync } from "node:fs";
 import { join } from "node:path";
-import { openGraph, type Graph } from "../src/db/graph.ts";
+import { openGraph, SGX_DIR, type Graph } from "../src/db/graph.ts";
 import { packContext, type ContextResult } from "../src/context/pack.ts";
 import { indexRepo } from "../src/index/indexer.ts";
 import { fixtureWithHistory } from "../test/helpers/repo.ts";
+import { enrich } from "../src/semantic/enrich.ts";
 
 interface Expect {
   /** Qualname (`Resolver.resolveImport`, `login`). */
@@ -88,7 +91,7 @@ function shownLevel(graph: Graph, byHandle: Map<string, number>, row: SymRow): n
 }
 
 function runCase(graph: Graph, c: Case): CaseResult {
-  const r: ContextResult = packContext(graph, c.task, { budget: c.budget });
+  const r: ContextResult = packContext(graph, c.task, { budget: c.budget, semantic: !noSemantic });
   const byHandle = new Map(r.symbols.map((s) => [s.handle, s.level as number]));
   const missed: string[] = [];
   let found = 0;
@@ -111,6 +114,8 @@ function runCase(graph: Graph, c: Case): CaseResult {
 }
 
 const args = process.argv.slice(2);
+/** Measure the packer without the semantic layer, to show what concept seeds are worth. */
+const noSemantic = args.includes("--no-semantic");
 const flag = (name: string) => {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : undefined;
@@ -139,9 +144,12 @@ for (const repo of ["self", "mini"] as const) {
   } else {
     const temp = await fixtureWithHistory();
     cleanups.push(temp.cleanup);
-    graph = openGraph(temp.root);
+    graph = openGraph(temp.root); // creates .sgx/
+    // Recorded judgements, so the eval measures the semantic layer without a key or a network.
+    if (!noSemantic) copyFileSync(join(ROOT, "test", "fixtures", "semantic", "mini.json"), join(temp.root, SGX_DIR, "semantic.json"));
   }
   await indexRepo(graph);
+  if (repo === "mini" && !noSemantic) await enrich(graph, { now: 1_700_000_000_000 });
   for (const c of mine) results.push(runCase(graph, c));
   graph.close();
 }

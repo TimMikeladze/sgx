@@ -13,6 +13,31 @@ import { fmt } from "@/lib/format";
 
 type Neighbor = SymbolDetail["callers"][number];
 
+const RISK = ["trivial", "moderate", "dangerous"];
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+
+/** What the judge said about this symbol. Confidence is shown as given, never rounded to a verdict. */
+function Concepts({ concepts }: { concepts: SymbolDetail["concepts"] }) {
+  const best = concepts[0]!;
+  return (
+    <Panel
+      title="Concepts"
+      sub="assigned by the semantic pass"
+      meta={<span className="font-mono">api {pct(best.api)} · risk {RISK[Math.round(best.risk)] ?? "unknown"}</span>}
+    >
+      <ul className="flex flex-col gap-1.5 p-3">
+        {concepts.map((c) => (
+          <li key={c.concept} className="flex items-center gap-3">
+            <Link to="/concepts" className="w-32 flex-none truncate font-mono text-[12px] text-acc hover:underline">{c.concept}</Link>
+            <span className="min-w-0 flex-1"><Meter value={c.confidence * 100} warn={c.confidence < 0.6} /></span>
+            <span className="w-10 flex-none text-right font-mono text-[11.5px] tabular-nums text-mut">{pct(c.confidence)}</span>
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
 const SHOWN = 8;
 
 function Neighbors({ title, sub, rows, total }: { title: string; sub: string; rows: Neighbor[]; total: number }) {
@@ -119,6 +144,8 @@ function SymbolBody({ s }: { s: SymbolDetail }) {
         <Stat label="Co-change" value={fmt(cochange.length)} unit="files" />
         <Stat label="Lines" value={fmt(lines)} />
       </div>
+
+      {s.concepts.length > 0 && <Concepts concepts={s.concepts} />}
 
       <div className="grid grid-cols-[minmax(0,1fr)_360px] items-start gap-4 max-[1240px]:grid-cols-1">
         <div className="flex min-w-0 flex-col gap-4">

@@ -214,12 +214,220 @@ ALTER TABLE files ADD COLUMN parse_status TEXT NOT NULL DEFAULT 'unknown';
 INSERT INTO meta (key, value) VALUES ('lookup_incarnation', lower(hex(randomblob(16))));
 `;
 
+/**
+ * Deep local git history: one `--numstat` log pass fills `commits`, `commit_files`,
+ * `authors` and `file_owners`; refs fill `branches`, `tags` and `remotes`. Churn and
+ * co-change (migration 1) keep their meaning and are derived from the same pass.
+ */
+const M6_GIT = `
+CREATE TABLE commits (
+  sha            TEXT PRIMARY KEY,
+  parents        TEXT NOT NULL DEFAULT '',
+  author_name    TEXT NOT NULL DEFAULT '',
+  author_email   TEXT NOT NULL DEFAULT '',
+  author_ts      INTEGER NOT NULL DEFAULT 0,
+  committer_email TEXT NOT NULL DEFAULT '',
+  commit_ts      INTEGER NOT NULL DEFAULT 0,
+  subject        TEXT NOT NULL DEFAULT '',
+  body           TEXT NOT NULL DEFAULT '',
+  insertions     INTEGER NOT NULL DEFAULT 0,
+  deletions      INTEGER NOT NULL DEFAULT 0,
+  files          INTEGER NOT NULL DEFAULT 0,
+  merge          INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+CREATE INDEX commits_ts ON commits(author_ts DESC);
+CREATE INDEX commits_author ON commits(author_email);
+
+CREATE TABLE commit_files (
+  sha        TEXT NOT NULL REFERENCES commits(sha) ON DELETE CASCADE,
+  path       TEXT NOT NULL,
+  status     TEXT NOT NULL DEFAULT 'M',
+  insertions INTEGER NOT NULL DEFAULT 0,
+  deletions  INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (sha, path)
+) WITHOUT ROWID;
+CREATE INDEX commit_files_path ON commit_files(path);
+
+CREATE TABLE authors (
+  email      TEXT PRIMARY KEY,
+  name       TEXT NOT NULL DEFAULT '',
+  commits    INTEGER NOT NULL DEFAULT 0,
+  first_ts   INTEGER NOT NULL DEFAULT 0,
+  last_ts    INTEGER NOT NULL DEFAULT 0,
+  insertions INTEGER NOT NULL DEFAULT 0,
+  deletions  INTEGER NOT NULL DEFAULT 0,
+  files      INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+
+CREATE TABLE file_owners (
+  path       TEXT NOT NULL,
+  email      TEXT NOT NULL,
+  commits    INTEGER NOT NULL DEFAULT 0,
+  insertions INTEGER NOT NULL DEFAULT 0,
+  deletions  INTEGER NOT NULL DEFAULT 0,
+  last_ts    INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (path, email)
+) WITHOUT ROWID;
+CREATE INDEX file_owners_email ON file_owners(email);
+
+CREATE TABLE branches (
+  name     TEXT PRIMARY KEY,
+  sha      TEXT NOT NULL DEFAULT '',
+  upstream TEXT,
+  ahead    INTEGER NOT NULL DEFAULT 0,
+  behind   INTEGER NOT NULL DEFAULT 0,
+  is_head  INTEGER NOT NULL DEFAULT 0,
+  ts       INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+
+CREATE TABLE tags (
+  name TEXT PRIMARY KEY,
+  sha  TEXT NOT NULL DEFAULT '',
+  ts   INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+
+CREATE TABLE remotes (
+  name  TEXT PRIMARY KEY,
+  url   TEXT NOT NULL DEFAULT '',
+  host  TEXT NOT NULL DEFAULT '',
+  owner TEXT NOT NULL DEFAULT '',
+  repo  TEXT NOT NULL DEFAULT ''
+) WITHOUT ROWID;
+`;
+
+/**
+ * The GitHub layer, filled by a provider (mock today, the API later). Every row is a
+ * cache of someone else's truth, so `synced_ts` and `provider` travel with it.
+ */
+const M7_GITHUB = `
+CREATE TABLE gh_repo (
+  slug           TEXT PRIMARY KEY,
+  owner          TEXT NOT NULL DEFAULT '',
+  name           TEXT NOT NULL DEFAULT '',
+  url            TEXT NOT NULL DEFAULT '',
+  description    TEXT NOT NULL DEFAULT '',
+  default_branch TEXT NOT NULL DEFAULT 'main',
+  stars          INTEGER NOT NULL DEFAULT 0,
+  open_issues    INTEGER NOT NULL DEFAULT 0,
+  provider       TEXT NOT NULL DEFAULT 'mock',
+  synced_ts      INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+
+CREATE TABLE gh_pulls (
+  number         INTEGER PRIMARY KEY,
+  title          TEXT NOT NULL DEFAULT '',
+  body           TEXT NOT NULL DEFAULT '',
+  state          TEXT NOT NULL DEFAULT 'open',
+  draft          INTEGER NOT NULL DEFAULT 0,
+  author         TEXT NOT NULL DEFAULT '',
+  base           TEXT NOT NULL DEFAULT '',
+  head           TEXT NOT NULL DEFAULT '',
+  created_ts     INTEGER NOT NULL DEFAULT 0,
+  updated_ts     INTEGER NOT NULL DEFAULT 0,
+  merged_ts      INTEGER NOT NULL DEFAULT 0,
+  additions      INTEGER NOT NULL DEFAULT 0,
+  deletions      INTEGER NOT NULL DEFAULT 0,
+  changed_files  INTEGER NOT NULL DEFAULT 0,
+  review_decision TEXT NOT NULL DEFAULT '',
+  labels         TEXT NOT NULL DEFAULT '',
+  url            TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX gh_pulls_state ON gh_pulls(state, updated_ts DESC);
+
+CREATE TABLE gh_pull_files (
+  number     INTEGER NOT NULL REFERENCES gh_pulls(number) ON DELETE CASCADE,
+  path       TEXT NOT NULL,
+  status     TEXT NOT NULL DEFAULT 'modified',
+  additions  INTEGER NOT NULL DEFAULT 0,
+  deletions  INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (number, path)
+) WITHOUT ROWID;
+CREATE INDEX gh_pull_files_path ON gh_pull_files(path);
+
+CREATE TABLE gh_reviews (
+  id           TEXT PRIMARY KEY,
+  number       INTEGER NOT NULL REFERENCES gh_pulls(number) ON DELETE CASCADE,
+  author       TEXT NOT NULL DEFAULT '',
+  state        TEXT NOT NULL DEFAULT 'COMMENTED',
+  submitted_ts INTEGER NOT NULL DEFAULT 0,
+  body         TEXT NOT NULL DEFAULT ''
+) WITHOUT ROWID;
+CREATE INDEX gh_reviews_number ON gh_reviews(number);
+
+CREATE TABLE gh_checks (
+  id         TEXT PRIMARY KEY,
+  number     INTEGER NOT NULL REFERENCES gh_pulls(number) ON DELETE CASCADE,
+  name       TEXT NOT NULL DEFAULT '',
+  status     TEXT NOT NULL DEFAULT 'completed',
+  conclusion TEXT NOT NULL DEFAULT 'success',
+  url        TEXT NOT NULL DEFAULT ''
+) WITHOUT ROWID;
+CREATE INDEX gh_checks_number ON gh_checks(number);
+
+CREATE TABLE gh_issues (
+  number     INTEGER PRIMARY KEY,
+  title      TEXT NOT NULL DEFAULT '',
+  body       TEXT NOT NULL DEFAULT '',
+  state      TEXT NOT NULL DEFAULT 'open',
+  author     TEXT NOT NULL DEFAULT '',
+  labels     TEXT NOT NULL DEFAULT '',
+  created_ts INTEGER NOT NULL DEFAULT 0,
+  updated_ts INTEGER NOT NULL DEFAULT 0,
+  url        TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX gh_issues_state ON gh_issues(state, updated_ts DESC);
+`;
+
+/**
+ * The semantic layer: a concept vocabulary derived from the repository, the concepts a judge model
+ * assigned to each symbol with its calibrated confidence, and the per-symbol judgements that are not
+ * concepts. `enrich_state` holds the body hash each symbol was last judged at, so re-enrichment only
+ * sends what changed.
+ */
+const M8_SEMANTIC = `
+CREATE TABLE concepts (
+  name     TEXT PRIMARY KEY,
+  kind     TEXT NOT NULL DEFAULT 'role',
+  detail   TEXT NOT NULL DEFAULT '',
+  symbols  INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+
+CREATE TABLE symbol_concepts (
+  symbol_id  INTEGER NOT NULL REFERENCES symbols(id) ON DELETE CASCADE,
+  concept    TEXT NOT NULL,
+  confidence REAL NOT NULL DEFAULT 0,
+  rank       INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (symbol_id, concept)
+) WITHOUT ROWID;
+CREATE INDEX symbol_concepts_concept ON symbol_concepts(concept, confidence DESC);
+
+CREATE TABLE symbol_semantics (
+  symbol_id       INTEGER PRIMARY KEY REFERENCES symbols(id) ON DELETE CASCADE,
+  api             REAL NOT NULL DEFAULT 0,
+  risk            REAL NOT NULL DEFAULT 0,
+  risk_confidence REAL NOT NULL DEFAULT 0,
+  model           TEXT NOT NULL DEFAULT '',
+  judged_ts       INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE enrich_state (
+  symbol_id INTEGER PRIMARY KEY REFERENCES symbols(id) ON DELETE CASCADE,
+  handle    TEXT NOT NULL,
+  body_hash TEXT NOT NULL,
+  epoch     INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX enrich_state_handle ON enrich_state(handle);
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { id: 1, name: "init", sql: M1_INIT },
   { id: 2, name: "imports-exports", sql: M2_IMPORTS },
   { id: 3, name: "history", sql: M3_HISTORY },
   { id: 4, name: "flavors", sql: M4_FLAVORS },
   { id: 5, name: "lookup", sql: M5_LOOKUP },
+  { id: 6, name: "git", sql: M6_GIT },
+  { id: 7, name: "github", sql: M7_GITHUB },
+  { id: 8, name: "semantic", sql: M8_SEMANTIC },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.id;

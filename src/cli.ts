@@ -11,6 +11,11 @@ import { parseCommand } from "./parse/cli.ts";
 import { mapCommand, outlineCommand, showCommand } from "./render/cli.ts";
 import { findRoot } from "./root.ts";
 import { flavorsCommand } from "./flavors/cli.ts";
+import { gitCommand } from "./git/cli.ts";
+import { githubCommand } from "./github/cli.ts";
+import { enrichCommand, whereCommand } from "./semantic/cli.ts";
+import { projectCommand, repoCommand, workspaceCommand } from "./workspace/cli.ts";
+import { openScope, resolveScope, ScopeError, type OpenScope, type ScopeSelector } from "./workspace/scope.ts";
 import { demoCommand, uiCommand } from "./ui/cli.ts";
 import { changesCommand, noteCommand, watchCommand } from "./watch/cli.ts";
 
@@ -24,6 +29,8 @@ export interface CliContext {
   root: string;
   json: boolean;
   noRefresh: boolean;
+  /** What `--repo/--project/--workspace/--all` asked for; empty means the cwd's repository. */
+  scope: ScopeSelector;
   out: (text: string) => void;
 }
 
@@ -32,6 +39,13 @@ export interface Command {
   /** The task that implements the command. */
   owner: string;
   run(ctx: CliContext): Promise<number> | number;
+  /**
+   * Run over more than one repository. Commands without one reject a wide scope rather than
+   * silently answering for a single repo.
+   */
+  federated?(ctx: CliContext, scope: OpenScope): Promise<number> | number;
+  /** The command resolves `ctx.scope` itself (the UI server holds the graphs for its lifetime). */
+  ownScope?: boolean;
 }
 
 /** Command table in the order of docs/spec.md §11. Later tasks replace stubs. */
@@ -52,6 +66,13 @@ export const COMMANDS: Record<string, Command> = {
   changes: changesCommand,
   note: noteCommand,
   stats: statsCommand,
+  enrich: enrichCommand,
+  where: whereCommand,
+  git: gitCommand,
+  github: githubCommand,
+  workspace: workspaceCommand,
+  project: projectCommand,
+  repo: repoCommand,
   mcp: mcpCommand,
   hook: hookCommand,
   ui: uiCommand,
@@ -67,18 +88,91 @@ export function helpText(): string {
   return [
     `sgx ${VERSION} · a live code knowledge graph for agents and people`,
     "",
-    "usage: sgx <command> [--root <dir>] [--json] [--no-refresh]",
+    "usage: sgx <command> [--root <dir>] [--repo <name>] [--project <name>] [--workspace <name>] [--all] [--json]",
     "",
     "commands:",
     ...lines,
     "",
     "options:",
     "  --root <dir>   repository root (default: nearest ancestor with .git, else cwd)",
+    "  --repo <name>  one registered repository (slug, project/slug or path)",
+    "  --project <p>  every repository in a project",
+    "  --workspace <w> every repository in a workspace",
+    "  --all          every repository in the active workspace (--all-repos where a command owns --all)",
     "  --json         machine-readable output",
     "  --no-refresh   skip the freshness pass before the command",
     "  --help, -h     show help",
     "  --version, -v  print the version",
   ].join("\n");
+}
+
+const SCOPE_FLAGS = new Map<string, "repo" | "project" | "workspace">([
+  ["--repo", "repo"],
+  ["--project", "project"],
+  ["--workspace", "workspace"],
+]);
+
+/**
+ * Commands that define a flag the scope resolver would otherwise claim. `sgx check --all` has meant
+ * "every finding" since v0.1 and `sgx github prs --all` means "every state"; the registry commands
+ * take `--workspace` and `--project` as their own arguments. `--all-repos` always means the scope,
+ * whatever the command.
+ */
+const OWN_FLAGS: Record<string, readonly string[]> = {
+  workspace: ["--workspace", "--project", "--all"],
+  project: ["--workspace", "--project", "--all"],
+  repo: ["--workspace", "--project", "--all"],
+  check: ["--all"],
+  github: ["--all"],
+};
+
+/** The command name, skipping global flags and their values, so flag parsing can depend on it. */
+function commandName(argv: string[]): string {
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a === "--") break;
+    if (!a.startsWith("-")) return a;
+    if (a === "--root" || SCOPE_FLAGS.has(a)) i++;
+  }
+  return "";
+}
+
+/**
+ * A scope flag was given. One repository narrows to that repository and takes the ordinary path;
+ * several need the command's `federated` implementation.
+ */
+async function runScoped(cmd: Command, ctx: CliContext): Promise<number> {
+  if (cmd.ownScope) return cmd.run(ctx);
+  let scope;
+  try {
+    scope = resolveScope(ctx.root, ctx.scope);
+  } catch (err) {
+    if (err instanceof ScopeError) {
+      console.error(`sgx: ${err.message}`);
+      return 2;
+    }
+    throw err;
+  }
+  if (scope.targets.length === 1) {
+    const target = scope.targets[0]!;
+    scope.close();
+    if (!target.present) {
+      console.error(`sgx: '${target.slug}' is registered at ${target.root}, which is not there`);
+      return 1;
+    }
+    return cmd.run({ ...ctx, root: target.root });
+  }
+  if (!cmd.federated) {
+    scope.close();
+    console.error(`sgx ${ctx.command}: works on one repository at a time; drop --all/--project/--workspace or pass --repo <name>`);
+    return 2;
+  }
+  const open = openScope(scope);
+  try {
+    return await cmd.federated(ctx, open);
+  } finally {
+    open.close();
+  }
 }
 
 /** Run the CLI; returns the process exit code. */
@@ -88,7 +182,9 @@ export async function main(argv: string[], out: (text: string) => void = (t) => 
   let rootArg: string | undefined;
   let help = false;
   let version = false;
+  const scope: ScopeSelector = {};
   const rest: string[] = [];
+  const owned = new Set(OWN_FLAGS[commandName(argv)] ?? []);
 
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
@@ -105,7 +201,19 @@ export async function main(argv: string[], out: (text: string) => void = (t) => 
       }
       rootArg = v;
     } else if (a.startsWith("--root=")) rootArg = a.slice("--root=".length);
-    else rest.push(a);
+    else if (a === "--all-repos") scope.all = true;
+    else if (a === "--all" && !owned.has("--all")) scope.all = true;
+    else if (SCOPE_FLAGS.has(a) && !owned.has(a)) {
+      const v = argv[++i];
+      if (v === undefined) {
+        console.error(`sgx: ${a} needs a name`);
+        return 2;
+      }
+      scope[SCOPE_FLAGS.get(a)!] = v;
+    } else if (SCOPE_FLAGS.has(a.split("=")[0] ?? "") && !owned.has(a.split("=")[0] ?? "")) {
+      const [name, ...value] = a.split("=");
+      scope[SCOPE_FLAGS.get(name!)!] = value.join("=");
+    } else rest.push(a);
   }
 
   if (version) {
@@ -123,7 +231,9 @@ export async function main(argv: string[], out: (text: string) => void = (t) => 
     return 2;
   }
   const root = rootArg !== undefined ? resolve(rootArg) : findRoot();
-  return cmd.run({ command, args, root, json, noRefresh, out });
+  const ctx: CliContext = { command, args, root, json, noRefresh, scope, out };
+  if (!scope.all && scope.repo === undefined && scope.project === undefined && scope.workspace === undefined) return cmd.run(ctx);
+  return runScoped(cmd, ctx);
 }
 
 if (import.meta.main) {

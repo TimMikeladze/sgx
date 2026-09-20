@@ -11,6 +11,7 @@ import { lookupSymbol } from "../index/handles.ts";
 import { findSymbols, type FindHit } from "../index/search.ts";
 import { graphStats, type GraphStats } from "../index/stats.ts";
 import { listFlavors } from "../flavors/store.ts";
+import { conceptsOfSymbol, type ConceptHit } from "../semantic/store.ts";
 import type { FlavorReport } from "../flavors/types.ts";
 import { childrenOf, loadFileSyms, loadSymsById, renderFileOutline, renderSymbol, Sources, type Level, type Sym } from "../render/symbols.ts";
 import { estimateTokens } from "../render/tokens.ts";
@@ -437,6 +438,8 @@ export interface SymbolDetail {
   callers: Neighbor[];
   callees: Neighbor[];
   impact: ImpactResult | null;
+  /** What the semantic layer judged about this symbol; empty until `sgx enrich` has run. */
+  concepts: ConceptHit[];
 }
 
 const NEIGHBOR_LIMIT = 50;
@@ -483,6 +486,7 @@ export function symbolDetail(graph: Graph, ref: string): SymbolDetail {
     callers: neighbors(graph, row.id, "callers"),
     callees: neighbors(graph, row.id, "callees"),
     impact: "symbols" in targets ? impact(graph, targets.symbols) : null,
+    concepts: conceptsOfSymbol(graph, sym.handle),
   };
 }
 

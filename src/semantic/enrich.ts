@@ -1,0 +1,141 @@
+/**
+ * The enrichment pass: judge every eligible symbol whose body has changed since it was last judged,
+ * and store the result. Shaped like `sgx github sync` — explicit, resumable, incremental, and the
+ * only code in the semantic layer that reaches the network.
+ */
+import type { Graph } from "../db/graph.ts";
+import { Sources } from "../render/symbols.ts";
+import { fixtureJudge } from "./fixture.ts";
+import { JevJudge, findApiKey } from "./jev.ts";
+import { ELIGIBLE_WHERE, pruneIneligible, recountConcepts, storeJudgement, storeVocabulary } from "./store.ts";
+import { buildVocabulary } from "./taxonomy.ts";
+import type { Judge, Subject, Vocabulary } from "./types.ts";
+
+export const isOffline = (): boolean => process.env.SGX_OFFLINE === "1";
+
+interface Candidate extends Subject {
+  id: number;
+  bodyHash: string;
+  startByte: number;
+  endByte: number;
+}
+
+/**
+ * Symbols needing a judgement: eligible ones never judged, or judged at a different body hash.
+ * `force` re-judges everything. Ordered by handle so a capped run is deterministic.
+ */
+export function pendingSubjects(graph: Graph, opts: { force?: boolean; limit?: number } = {}): Candidate[] {
+  const rows = graph
+    .stmt<
+      { id: number; handle: string; qualname: string; name: string; kind: string; path: string; signature: string; doc: string; body_hash: string; start_byte: number; end_byte: number },
+      []
+    >(
+      `SELECT s.id, s.handle, s.qualname, s.name, s.kind, f.path, s.signature, s.doc, s.body_hash, s.start_byte, s.end_byte
+       FROM symbols s JOIN files f ON f.id = s.file_id
+       LEFT JOIN enrich_state e ON e.symbol_id = s.id
+       WHERE ${ELIGIBLE_WHERE} ${opts.force ? "" : "AND (e.body_hash IS NULL OR e.body_hash != s.body_hash)"}
+       ORDER BY s.handle`,
+    )
+    .all();
+  const capped = opts.limit !== undefined ? rows.slice(0, Math.max(0, opts.limit)) : rows;
+  const sources = new Sources(graph.root);
+  return capped.map((r) => {
+    const file = sources.get(r.path);
+    const source = file ? file.buf.subarray(r.start_byte, r.end_byte).toString("utf8") : "";
+    return {
+      id: r.id,
+      handle: r.handle,
+      qualname: r.qualname || r.name,
+      kind: r.kind,
+      path: r.path,
+      signature: r.signature,
+      doc: r.doc,
+      source,
+      bodyHash: r.body_hash,
+      startByte: r.start_byte,
+      endByte: r.end_byte,
+    };
+  });
+}
+
+export interface EnrichResult {
+  vocabulary: number;
+  /** Symbols considered, sent, and successfully stored. */
+  eligible: number;
+  sent: number;
+  judged: number;
+  failed: { handle: string; reason: string }[];
+  concepts: number;
+  /** Judgements dropped because their symbol is no longer eligible. */
+  pruned: number;
+  model: string;
+  requests: number;
+  inputTokens: number;
+  outputTokens: number;
+  ms: number;
+}
+
+export interface EnrichOptions {
+  judge?: Judge;
+  force?: boolean;
+  /** Cap on symbols sent in this run, so a big repository can be enriched in slices. */
+  limit?: number;
+  concurrency?: number;
+  now?: number;
+}
+
+/** Recorded judgements on disk win over the network, exactly as the GitHub layer does it. */
+export function resolveJudge(graph: Graph, concurrency?: number): Judge {
+  return fixtureJudge(graph.root) ?? new JevJudge({ concurrency });
+}
+
+export async function enrich(graph: Graph, opts: EnrichOptions = {}): Promise<EnrichResult> {
+  const t0 = performance.now();
+  const judge = opts.judge ?? resolveJudge(graph, opts.concurrency);
+  if (judge.kind === "jev" && isOffline()) {
+    throw new Error("SGX_OFFLINE=1 is set, so sgx will not reach the judge. Unset it, or put recorded judgements in .sgx/semantic.json.");
+  }
+  const vocabulary: Vocabulary = buildVocabulary(graph);
+  let pruned = 0;
+  graph.tx(() => {
+    storeVocabulary(graph, vocabulary);
+    pruned = pruneIneligible(graph);
+  });
+
+  const eligible = graph.stmt<{ n: number }, []>(`SELECT count(*) AS n FROM symbols s JOIN files f ON f.id = s.file_id WHERE ${ELIGIBLE_WHERE}`).get()!.n;
+  const subjects = pendingSubjects(graph, { force: opts.force, limit: opts.limit });
+  const byHandle = new Map(subjects.map((s) => [s.handle, s]));
+
+  const result = subjects.length === 0
+    ? { judgements: [], usage: { requests: 0, inputTokens: 0, outputTokens: 0 }, failed: [] }
+    : await judge.judge(subjects, vocabulary);
+
+  const now = opts.now ?? Date.now();
+  graph.tx(() => {
+    for (const j of result.judgements) {
+      const subject = byHandle.get(j.handle);
+      if (subject) storeJudgement(graph, subject.id, j.handle, subject.bodyHash, j, now);
+    }
+    recountConcepts(graph);
+  });
+
+  return {
+    vocabulary: vocabulary.concepts.size,
+    eligible,
+    sent: subjects.length,
+    judged: result.judgements.length,
+    failed: result.failed,
+    concepts: graph.stmt<{ n: number }, []>("SELECT count(*) AS n FROM concepts WHERE symbols > 0").get()!.n,
+    pruned,
+    model: judge.model,
+    requests: result.usage.requests,
+    inputTokens: result.usage.inputTokens,
+    outputTokens: result.usage.outputTokens,
+    ms: performance.now() - t0,
+  };
+}
+
+/** Whether this repository has any semantic layer at all. */
+export const isEnriched = (graph: Graph): boolean => graph.stmt<{ n: number }, []>("SELECT count(*) AS n FROM symbol_concepts").get()!.n > 0;
+
+export const hasApiKey = (): boolean => findApiKey() !== null;

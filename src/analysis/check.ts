@@ -1,13 +1,14 @@
 import { relative } from "node:path";
 import type { Graph } from "../db/graph.ts";
 import { gitShowMany } from "../git/git.ts";
+import { pullsTouching } from "../github/store.ts";
 import { loadConfig } from "../index/config.ts";
 import { parseFile } from "../parse/parse.ts";
 import type { ParseResult } from "../parse/types.ts";
 import { changedSymbols, symbolsOfFiles, workingChanges, type ChangedFile, type SymLite } from "./diff.ts";
 
 export type Severity = "error" | "warn" | "info";
-export type Rule = "removed-export" | "signature-changed" | "cycle" | "rule" | "untested" | "dead-export";
+export type Rule = "removed-export" | "signature-changed" | "cycle" | "rule" | "open-pr" | "untested" | "dead-export";
 
 export interface Finding {
   severity: Severity;
@@ -33,7 +34,7 @@ export interface CheckResult {
 }
 
 const SEVERITY_ORDER: Record<Severity, number> = { error: 0, warn: 1, info: 2 };
-const RULE_ORDER: Rule[] = ["removed-export", "signature-changed", "cycle", "rule", "untested", "dead-export"];
+const RULE_ORDER: Rule[] = ["removed-export", "signature-changed", "cycle", "rule", "open-pr", "untested", "dead-export"];
 const LISTED = 5;
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -63,6 +64,7 @@ export async function check(graph: Graph, opts: CheckOptions = {}): Promise<Chec
   await checkSurface(graph, focus, changedPaths, add);
   checkCycles(graph, focusPaths, mode === "all", add);
   checkRules(graph, focusPaths, mode === "all", add);
+  checkOpenPulls(graph, focusPaths, add);
   checkUntested(graph, focus, add);
   if (mode === "all") checkDead(graph, add);
 
@@ -80,6 +82,26 @@ export async function check(graph: Graph, opts: CheckOptions = {}): Promise<Chec
 }
 
 type Add = (f: Omit<Finding, "handle"> & { handle?: string }) => void;
+
+/**
+ * A file you have changed is also changed by an open pull request — the conflict you would otherwise
+ * find out about at merge time. Reads only what is already cached: `check` runs on the post-edit
+ * hook's budget and must never reach the network.
+ */
+function checkOpenPulls(graph: Graph, focusPaths: Set<string>, add: Add): void {
+  for (const path of [...focusPaths].sort()) {
+    const open = pullsTouching(graph, path).filter((p) => p.state === "open");
+    if (open.length === 0) continue;
+    const listed = open.slice(0, LISTED).map((p) => `#${p.number} (${p.author})`).join(", ");
+    add({
+      severity: "warn",
+      rule: "open-pr",
+      path,
+      line: null,
+      message: `also changed by open pull request${open.length === 1 ? "" : "s"} ${listed}${open.length > LISTED ? ` (+${open.length - LISTED} more)` : ""}`,
+    });
+  }
+}
 
 interface OldSym {
   qualname: string;

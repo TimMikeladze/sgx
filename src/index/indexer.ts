@@ -3,6 +3,7 @@ import { basename, join } from "node:path";
 import type { Graph } from "../db/graph.ts";
 import { gitHead } from "../git/git.ts";
 import { mineHistory, storeHistory, type GitHistory } from "../git/mine.ts";
+import { readRefs, storeRefs, type Refs } from "../git/refs.ts";
 import { listFlavors, refreshFlavors } from "../flavors/store.ts";
 import { linkFrameworkRoutes } from "../flavors/routes.ts";
 import { detectLanguage } from "../parse/lang.ts";
@@ -159,14 +160,20 @@ export async function indexRepo(graph: Graph, opts: IndexOptions = {}): Promise<
   const partial = opts.files !== undefined;
   const isGit = existsSync(join(root, ".git"));
 
-  const gitTask: Promise<{ head: string; history: GitHistory } | null> =
+  // History is re-mined only when HEAD moves. Refs are re-read then too, and on a first index —
+  // adding a remote does not move HEAD, and `sgx github sync` refreshes them itself.
+  const gitTask: Promise<{ head: string; history: GitHistory | null; refs: Refs } | null> =
     !isGit || partial || opts.skipGit
       ? Promise.resolve(null)
       : (async () => {
           try {
             const head = await gitHead(root);
-            if (!head || head === graph.getMeta("git_head")) return null;
-            return { head, history: await mineHistory(root) };
+            if (!head) return null;
+            const moved = head !== graph.getMeta("git_head");
+            const noRefs = graph.stmt<{ n: number }, []>("SELECT count(*) AS n FROM branches").get()!.n === 0;
+            if (!moved && !noRefs) return null;
+            const [history, refs] = await Promise.all([moved ? mineHistory(root) : Promise.resolve(null), readRefs(root)]);
+            return { head, history, refs };
           } catch {
             return null;
           }
@@ -294,10 +301,11 @@ export async function indexRepo(graph: Graph, opts: IndexOptions = {}): Promise<
   const mined = await gitTask;
   if (mined) {
     graph.tx(() => {
-      storeHistory(graph, mined.history);
+      if (mined.history) storeHistory(graph, mined.history);
+      storeRefs(graph, mined.refs);
       graph.setMeta("git_head", mined.head);
     });
-    gitMined = true;
+    gitMined = mined.history !== null;
   }
 
   const writeMs = performance.now() - tWrite;

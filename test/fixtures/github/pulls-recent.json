@@ -1,0 +1,1946 @@
+{
+  "data": {
+    "rateLimit": {
+      "remaining": 4985,
+      "resetAt": "2026-09-20T16:16:17Z"
+    },
+    "repository": {
+      "name": "next.js",
+      "description": "The React Framework",
+      "url": "https://github.com/vercel/next.js",
+      "stargazerCount": 142394,
+      "defaultBranchRef": {
+        "name": "canary"
+      },
+      "issues": {
+        "totalCount": 1011
+      },
+      "pullRequests": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": null
+        },
+        "nodes": [
+          {
+            "number": 97393,
+            "title": "Add experimental parameter matching APIs",
+            "body": "## Summary\n\nAdd per-parameter matching directives behind `experimental.paramMatching`, with Cache Components enabled. `generateStaticParams` remains responsible for concrete build-time prerenders; matching configuration controls how requests with novel parameter values are handled.\n\nThis lets an application close a prefix to its build-time values, require blocking generation for the next parameter, and serve immediate fallback UI for another. Unconfigured parameters retain inference from the generated shells, and an unconfigured tail without examples remains dynamic.\n\n## Stack\n\nThe prerequisites are ordered bottom to top:\n\n1. #98944: use structural server React keys and remove postponed-state param interpolation; this supersedes the closed #98890 catch-all placeholder change.\n2. #98891: generalize the gSP work-unit store to `build-time-generator` and retain the originating function name for diagnostics, without changing existing gSP behavior.\n3. #98950: prune seeded RDC entries that depend on unknown roots and suspend fresh root-dependent cache fills independently, including nested caches. This replaces the closed #98892.\n4. This PR: add the opt-in matching API and its validation/runtime integration, including the root-fallback query-key correction formerly isolated in #98893.\n\nThe prerequisites can land without committing to this API. The closed-parameter prediction fix #98889 and the earlier dev-validation prerequisites #98511 and #98512 have already merged. Opt-in diagnostic logging remains separately committed and can be removed independently.\n\nThe prerequisites remain independently reviewable above #98944. This PR preserves its existing history through integration merges; generic generator diagnostics live in #98891, while this layer supplies the matching API's name and integration coverage. The superseded catch-all array conversion is not reintroduced.\n\n## Example\n\n```ts\n// next.config.ts\nexport default {\n  cacheComponents: true,\n  experimental: { paramMatching: true },\n}\n\n// app/[lang]/layout.tsx\nexport const experimental_paramMatching = {\n  lang: 'not-found',\n}\n\n// app/[lang]/catalog/[top]/items/[bottom]/page.tsx\nexport const experimental_paramMatching = {\n  top: 'blocking',\n  bottom: 'fallback',\n}\n\nexport function generateStaticParams() {\n  return [{ lang: 'en', top: 't1', bottom: 'b1' }]\n}\n```\n\nThe build prerenders `/en/catalog/t1/items/b1`. A novel `lang` returns 404; `/en/catalog/t2/items/b2` blocks on generation; `/en/catalog/t1/items/b2` can receive fallback UI immediately.\n\nThe generated form, `export async function experimental_generateParamMatching()`, returns the same partial object and takes no arguments. It can load matching policy from an external configuration system and runs independently of gSP's per-parent-value enumeration. Each unique module is evaluated once per route evaluation, not once globally per build: a shared layout can run again for another page. Repeated occurrences of the same module within one route's parallel tree share the result. It uses the same build-time work-unit context as gSP: public `use cache` helpers work, while request-only/private caching reports the normal unsupported-context error. The context explicitly identifies `experimental_generateParamMatching`, so an invalid `headers()` call names that export rather than gSP. The same applies to private caching, revalidation, and unavailable root parameters; matching generators are not told to obtain concrete params from parent gSP calls.\n\nOrdinary TypeScript object literals work without `as const`. For optional strict mode checking, use `satisfies ParamMatching` imported from `next`. `ParamMatching<'lang' | 'top'>` additionally constrains keys when writing an explicit annotation. Generated types still reject keys outside the module's visible parameters; runtime validation rejects invalid modes and malformed JavaScript or generated exports.\n\n## Layering and validation\n\nFragments are assignment-merged from layouts toward each page. Descendants replace only supplied keys. A module may configure only parameters at or above its own segment: `[lang]/layout.tsx` cannot configure a later `top` parameter.\n\nThe merged explicit policy must follow `not-found → blocking → fallback → dynamic`. Every parameter preceding an explicit `not-found` must also be explicitly `not-found`, directly or through inheritance. Next.js never silently closes an unconfigured prefix or rewrites inherited intent:\n\n```ts\n// Ancestor\n{ lang: 'blocking' }\n\n// Descendant: invalid after merging\n{ category: 'not-found' }\n\n// Descendant: explicitly overrides the affected prefix\n{ lang: 'not-found', category: 'not-found' }\n```\n\nOmitting `lang` entirely is also invalid in that example. A configuration on the `[lang]` layout can supply it to all descendants.\n\nParallel branches sharing a matcher must agree and produce a coherent combined policy in URL-parameter order, independent of route groups. Routes sharing a parameter definition must all explicitly configure/inherit its `not-found` policy if any of them does. Explicitly dynamic parameters cannot appear in gSP output or have prerendered parameters beneath them.\n\nOnly after explicit configuration is validated are holes filled by inference, constrained by the explicit boundaries.\n\n## Static shells, hints, and development\n\nAn inferred empty shell may result in blocking behavior instead of a servable fallback. Explicit `fallback` requires a nonempty shell and cannot silently become blocking. Blocking also validates a reachable useful shell; when no example reaches the boundary, the generic shell provides that validation. `instant = false` opts out of shell validation, not best-effort hint collection.\n\nAn explicit fallback moves the required validation to that more generic shell. For example, `top: 'fallback'` requires useful UI with both `top` and `bottom` unknown, even if gSP also supplies `t1/b1`. Once that shell passes, descendant prerenders do not repeat the empty-shell requirement; making more params known does not add a new unknown-data boundary.\n\nRedundant blocking renders are skipped only for API-configured routes when a descendant covers them. Unconfigured routes retain their existing build renders and hint collection. A blocking boundary without an example still gets a best-effort generic render; this does not make that result a servable fallback.\n\nDev preserves required-or-completed shell selection and adds explicit fallback boundaries to the unknown parameter set. For example, with a `t1/b1` prerender and `top: 'fallback'`, validation treats both parameters as unknown even for `/t1/b1`. Ordinary dev requests remain dynamic renders. Dev supplies exact closed-parameter names from the effective policy, while production persists them in renderer manifest metadata. The shared transport-tree builder marks only those dynamic nodes. For `{ lang: 'not-found', slug: 'fallback' }`, only `[lang]` is marked, even though the generic matcher has `fallback: false`; `[slug]` remains open. Successful document loads, live navigations, and prefetched trees therefore disable optimistic prediction consistently. No dev prerender-manifest entry or new adapter routing directive is needed.\n\n## Deployment and diagnostics\n\nClosed-prefix output uses the existing fallback-false adapter contract, with specialized matchers admitting the open suffix beneath each generated prefix. The function output keeps its original source-page entrypoint. Synthetic alias entrypoints and the alternate app-path-routes manifest have been removed; no new adapter/proxy contract is introduced. Local output/launcher checks do not replace a real grouped-function deployment check.\n\nExplicit root fallback matching makes a previously unreachable adapter case possible: a servable fallback whose root parameter is still unknown. For `app/[lang]/layout.tsx` with `lang: 'fallback'`, the fallback's query allowlist must contain `nxtPlang`, matching the routing destination, rather than the logical name `lang`. This correction now lives with the API instead of in #98893. The real `param-matching-root-params` fixture checks the exact route and non-empty key list for HTML, RSC, and segment outputs, and confirms the HTML output has a servable fallback. The synthetic manifest-editing fixture and direct internal-emitter invocation have been removed.\n\nInitially, `output: export` requires every parameter to be explicitly `not-found`. This avoids silently changing matching semantics and leaves room for future client-only fallback support.\n\nDiagnostics print effective matching decisions and deployment patterns only when both `experimental.paramMatching` and `NEXT_PRIVATE_DEBUG_PARAM_MATCHING=1` are enabled.\n\n## Verification and remaining work\n\n- Latest review follow-up is included in `19d60ae82c0` and `9dd593abb6d`. The explicit type-fixture project passes all three checks in both Turbopack dev and production, including rejection of invalid parameter keys. The three build-contract suites pass all 28 production tests; matching unit coverage passes all 98 tests. Repository TypeScript, changed-file ESLint/formatting, and the routing README language check pass. Verification used a full bootstrap with a fresh native Turbopack build. Comments now describe normalized-prefix identity, per-route generator evaluation, and the purpose of build-artifact assertions. Explicit fallback shell validation and removal of synthetic adapter aliases are documented above.\n\n- Root fallback query-key follow-up: the genuine API fixture now requires a servable `/[lang]` fallback, matches its exact routing rule, and requires `['nxtPlang']` on HTML, RSC, and segment outputs. Temporarily removing only the prefix conversion fails that assertion with `['lang']` while the seven behavior tests still pass. Restoring it passes all eight fixture tests; the existing blocking-query fixture also passes (11 production Webpack tests combined). Development Webpack also passes (six tests, two production-only skips). Full bootstrap, repository TypeScript checking, and changed-file lint pass. This checks the real build's adapter contract, not a live deployment; the separate intercepted-parameter (`nxtI`) investigation is deferred.\n\n- Root-cache coverage now uses ordinary builds and requests only. The prerequisite fixture no longer exposes shell-debugging APIs. A real `revalidateTag` request in this layer forces a root-fallback shell to regenerate, and checks that cached root-dependent UI remains deferred while independent cached content is refreshed. Both fixtures pass together in production Webpack (11 tests) and development Webpack (seven tests, four build/ISR-only skips). Removing just the fresh-fill handling, while retaining RDC pruning, makes normal root-fallback requests and the revalidation regression return opaque placeholder content; restoring it makes them pass.\n\n- Generator-name follow-up: all nine new production Webpack diagnostic fixtures pass. The existing matching-generator and gSP-error suites also pass (13 production tests), and the existing matching-generator suite passes in dev (seven tests, one prefetch-only skip). Full bootstrap, repository types, and changed-file lint pass. An initial fixture-only import error was corrected before the successful diagnostic run.\n\n- Restack verification on the combined #98944-based stack: full build and repository type check pass, along with 222 focused unit tests (four snapshots), 43 production Webpack tests, and 26 development Webpack tests (nine snapshots). Existing mode-specific skips are unchanged. That run used the native build available at the time. Subsequent simplification verification rebuilt native Turbopack locally and passed the production file-tracing suite (six tests, five snapshots).\n\n- Node-local hint coverage passes with both bundlers: eight generator-fixture tests in production, and seven in dev with the prefetch-only case skipped. The mixed closed-prefix/open-suffix fixture verifies only `[lang]` is marked, novel slugs still render, novel languages return 404, and the renderer manifest identifies the exact closed subset. With inlining disabled, a prefetched navigation uses no additional requests and still marks only `[lang]`, proving the existing response merge preserves the transport-tree hints. Closed-parameter bits are not duplicated in the build-measured `prefetch-hints.json` tree; `createUniformHintTree` remains unchanged from the stack's base. The legacy fixture covers the inlined path and passes all eight production tests with both bundlers. Both fixtures also pass together in dev (12 passed, four prefetch-dependent cases skipped per bundler). The three unchanged Cache Components prediction regressions passed with both production bundlers in the preceding node-local-hint verification.\n- Regression fixtures demonstrate before/after failures for missing closed prefixes, public cached generators, successful dev closure hints, and widened object-literal types. Runtime invalid-mode/key checks and private-cache rejection remain covered.\n- The six focused production Webpack suites pass (29 tests), covering generators, types, prefix validation, blocking/partial-prefetch behavior, cached root parameters, and parallel route groups. The main production Turbopack API suite passes (26 tests).\n- The main API and existing `cache-components-dev-fallback-validation` suites pass together in Turbopack development (26 tests, 9 snapshots).\n- Full bootstrap build and repository TypeScript checks pass. Both touched unit suites pass in the broad unit run; that run has three unrelated macOS `/var` versus `/private/var` path-comparison failures in `runTypeScriptCli.test.ts`.\n- The four decoded-value expectations in this PR's new fixture were incorrect. Freshly built canary `34433fd12ee` reproduces encoded server values without matching configuration, and its existing `prerender-encoding` test explicitly expects them. The follow-up corrects those expectations while retaining encoded spaces, literal percent signs, unconfigured controls, and repeated requests; no routing implementation is changed. All 25 runnable dev routing cases pass (six existing production-only skips). Production passes 27 cases and still fails four: the two percent-sign URLs return 500 before the value assertion, expected routing 404s log an internal error, and fully closed-route revalidation fails. Those HTTP/error assertions are unchanged. These remain open issues, not a claim that the API is ready to merge.\n- Actual grouped-function deployment verification is blocked locally because `VERCEL_ADAPTER_TEST_TOKEN` and `VERCEL_ADAPTER_TEST_TEAM` are not configured.\n\n<!-- NEXT_JS_LLM -->\n\n",
+            "state": "OPEN",
+            "isDraft": false,
+            "url": "https://github.com/vercel/next.js/pull/97393",
+            "createdAt": "2026-08-14T23:14:02Z",
+            "updatedAt": "2026-09-20T15:38:48Z",
+            "mergedAt": null,
+            "additions": 6573,
+            "deletions": 352,
+            "changedFiles": 270,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "author": {
+              "login": "gnoff"
+            },
+            "baseRefName": "codex/root-param-shell-cache",
+            "headRefName": "jstory/unstable-matcher",
+            "labels": {
+              "nodes": []
+            },
+            "files": {
+              "nodes": [
+                {
+                  "path": "packages/next/src/build/adapter/build-complete.ts",
+                  "additions": 20,
+                  "deletions": 2,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "packages/next/src/build/analysis/get-page-static-info.ts",
+                  "additions": 60,
+                  "deletions": 1,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "packages/next/src/build/index.ts",
+                  "additions": 94,
+                  "deletions": 15,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "packages/next/src/build/segment-config/app/app-segments.ts",
+                  "additions": 150,
+                  "deletions": 21,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "packages/next/src/build/static-paths/app.test.ts",
+                  "additions": 420,
+                  "deletions": 126,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "packages/next/src/build/static-paths/app.ts",
+                  "additions": 336,
+                  "deletions": 116,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "packages/next/src/build/static-paths/app/extract-pathname-route-param-segments-from-loader-tree.ts",
+                  "additions": 16,
+                  "deletions": 6,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "packages/next/src/build/static-paths/param-matching.ts",
+                  "additions": 257,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "packages/next/src/build/static-paths/types.ts",
+                  "additions": 24,
+                  "deletions": 0,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "packages/next/src/build/templates/app-page-runtime.ts",
+                  "additions": 38,
+                  "deletions": 16,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "packages/next/src/build/utils.ts",
+                  "additions": 108,
+                  "deletions": 4,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "packages/next/src/build/webpack/plugins/next-types-plugin/index.ts",
+                  "additions": 1,
+                  "deletions": 0,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "packages/next/src/server/base-server.ts",
+                  "additions": 74,
+                  "deletions": 21,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "packages/next/src/server/config-schema.ts",
+                  "additions": 1,
+                  "deletions": 0,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "packages/next/src/server/config-shared.ts",
+                  "additions": 7,
+                  "deletions": 0,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "packages/next/src/server/dev/next-dev-server.ts",
+                  "additions": 17,
+                  "deletions": 19,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "packages/next/src/server/dev/static-paths-worker.ts",
+                  "additions": 4,
+                  "deletions": 1,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "packages/next/src/server/lib/router-utils/typegen.ts",
+                  "additions": 49,
+                  "deletions": 4,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "packages/next/src/server/request-meta.ts",
+                  "additions": 6,
+                  "deletions": 0,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "packages/next/src/server/typescript/constant.ts",
+                  "additions": 2,
+                  "deletions": 0,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "packages/next/src/types.ts",
+                  "additions": 10,
+                  "deletions": 0,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/app/[lang]/catalog/[top]/items/[bottom]/page.tsx",
+                  "additions": 36,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/app/[lang]/layout.tsx",
+                  "additions": 9,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/app/[lang]/preview/[top]/items/[bottom]/page.tsx",
+                  "additions": 31,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/app/[lang]/preview/[top]/layout.tsx",
+                  "additions": 7,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/app/blocking-only/[top]/items/[bottom]/page.tsx",
+                  "additions": 17,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/app/dynamic-suffix/[top]/items/[bottom]/page.tsx",
+                  "additions": 31,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/app/fallback-only/[top]/items/[bottom]/page.tsx",
+                  "additions": 31,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/app/inferred-empty/[top]/items/[bottom]/page.tsx",
+                  "additions": 12,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/app/inferred-full/[top]/items/[bottom]/page.tsx",
+                  "additions": 26,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/app/inferred-hole-blocking/[top]/items/[bottom]/page.tsx",
+                  "additions": 16,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/app/inferred-hole-blocking/[top]/layout.tsx",
+                  "additions": 21,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/app/inferred-hole-fallback/[top]/items/[bottom]/page.tsx",
+                  "additions": 32,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/app/layout.tsx",
+                  "additions": 8,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/app/no-example-blocking-fallback/[top]/items/[bottom]/page.tsx",
+                  "additions": 29,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/app/no-example-blocking/[top]/items/[bottom]/page.tsx",
+                  "additions": 15,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/app/no-example-fallback/[top]/items/[bottom]/page.tsx",
+                  "additions": 27,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/app/not-found-only/[top]/items/[bottom]/page.tsx",
+                  "additions": 17,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/app/page.tsx",
+                  "additions": 3,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/app/specificity-loosen/[lang]/[category]/details/page.tsx",
+                  "additions": 13,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/app/specificity-loosen/[lang]/[category]/layout.tsx",
+                  "additions": 13,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/app/specificity-tighten/[lang]/[category]/page.tsx",
+                  "additions": 17,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/app/specificity-tighten/[lang]/layout.tsx",
+                  "additions": 9,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/cache-components-disabled/app/[lang]/page.js",
+                  "additions": 5,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/cache-components-disabled/app/layout.js",
+                  "additions": 7,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/cache-components-disabled/next.config.js",
+                  "additions": 3,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/complex-routes/app/[lang]/catch-all/[...parts]/page.tsx",
+                  "additions": 30,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/complex-routes/app/[lang]/layout.tsx",
+                  "additions": 17,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/complex-routes/app/[lang]/optional-catch-all/[[...parts]]/page.tsx",
+                  "additions": 16,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/complex-routes/app/[lang]/parallel/[item]/@left/page.tsx",
+                  "additions": 26,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/complex-routes/app/[lang]/parallel/[item]/@right/page.tsx",
+                  "additions": 26,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/complex-routes/app/[lang]/parallel/[item]/layout.tsx",
+                  "additions": 23,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/complex-routes/app/[lang]/parallel/[item]/page.tsx",
+                  "additions": 22,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/complex-routes/next.config.js",
+                  "additions": 11,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/dev-shell-validation/app/blocking-only/[top]/[bottom]/page.tsx",
+                  "additions": 17,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/dev-shell-validation/app/blocking-only/[top]/layout.tsx",
+                  "additions": 12,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/dev-shell-validation/app/blocking/[top]/[bottom]/page.tsx",
+                  "additions": 31,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/dev-shell-validation/app/blocking/[top]/layout.tsx",
+                  "additions": 12,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/dev-shell-validation/app/fallback/[top]/[bottom]/page.tsx",
+                  "additions": 31,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/dev-shell-validation/app/fallback/[top]/layout.tsx",
+                  "additions": 12,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/dev-shell-validation/app/inferred/[top]/[bottom]/page.tsx",
+                  "additions": 26,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/dev-shell-validation/app/inferred/[top]/layout.tsx",
+                  "additions": 12,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/dev-shell-validation/app/layout.tsx",
+                  "additions": 9,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/dev-shell-validation/next.config.js",
+                  "additions": 9,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/dynamic-prerender/app/[top]/[bottom]/page.js",
+                  "additions": 12,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/dynamic-prerender/app/layout.js",
+                  "additions": 7,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/dynamic-prerender/next.config.js",
+                  "additions": 4,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/empty-fallback/app/[top]/[bottom]/page.js",
+                  "additions": 13,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/empty-fallback/app/layout.js",
+                  "additions": 7,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/empty-fallback/next.config.js",
+                  "additions": 4,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/export-open-param/app/[lang]/page.js",
+                  "additions": 9,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/export-open-param/app/layout.js",
+                  "additions": 7,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/export-open-param/next.config.js",
+                  "additions": 5,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/flag-disabled/app/[lang]/page.js",
+                  "additions": 9,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/flag-disabled/app/layout.js",
+                  "additions": 7,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/flag-disabled/next.config.js",
+                  "additions": 3,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/foreground-policy/app/blocking/[slug]/page.tsx",
+                  "additions": 17,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/foreground-policy/app/fallback/[slug]/page.tsx",
+                  "additions": 17,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/foreground-policy/app/layout.tsx",
+                  "additions": 9,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/foreground-policy/app/policy-page.tsx",
+                  "additions": 27,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/foreground-policy/next.config.js",
+                  "additions": 11,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/invalid-order/app/[lang]/[top]/[bottom]/page.js",
+                  "additions": 11,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/invalid-order/app/[lang]/[top]/layout.js",
+                  "additions": 7,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/invalid-order/app/layout.js",
+                  "additions": 7,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/invalid-order/next.config.js",
+                  "additions": 4,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/missing-fallback-seed/app/[top]/[bottom]/page.js",
+                  "additions": 19,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/missing-fallback-seed/app/[top]/layout.js",
+                  "additions": 4,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/missing-fallback-seed/app/layout.js",
+                  "additions": 7,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/missing-fallback-seed/next.config.js",
+                  "additions": 4,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/type-invalid-param-below/app/[lang]/[category]/page.tsx",
+                  "additions": 11,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/type-invalid-param-below/app/[lang]/layout.tsx",
+                  "additions": 9,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/type-invalid-param-below/app/layout.tsx",
+                  "additions": 9,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/fixtures/type-invalid-param-below/next.config.js",
+                  "additions": 4,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/generate-prerender-matching.test.ts",
+                  "additions": 777,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/my-adapter.mjs",
+                  "additions": 9,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/generate-prerender-matching/next.config.js",
+                  "additions": 12,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/param-matching-exports/app/[lang]/[top]/page.js",
+                  "additions": 8,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/param-matching-exports/app/[lang]/layout.js",
+                  "additions": 3,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/param-matching-exports/app/layout.tsx",
+                  "additions": 12,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/e2e/app-dir/param-matching-exports/matchers/generated-below.js",
+                  "additions": 3,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                }
+              ]
+            },
+            "reviews": {
+              "nodes": [
+                {
+                  "id": "PRR_kwDOBC3Cis8AAAABNISNug",
+                  "author": {
+                    "login": "lubieowoce"
+                  },
+                  "state": "COMMENTED",
+                  "submittedAt": "2026-09-11T07:36:28Z",
+                  "body": ""
+                },
+                {
+                  "id": "PRR_kwDOBC3Cis8AAAABNIT19Q",
+                  "author": {
+                    "login": "lubieowoce"
+                  },
+                  "state": "COMMENTED",
+                  "submittedAt": "2026-09-11T07:39:51Z",
+                  "body": ""
+                },
+                {
+                  "id": "PRR_kwDOBC3Cis8AAAABNIXaFA",
+                  "author": {
+                    "login": "lubieowoce"
+                  },
+                  "state": "COMMENTED",
+                  "submittedAt": "2026-09-11T07:47:12Z",
+                  "body": ""
+                },
+                {
+                  "id": "PRR_kwDOBC3Cis8AAAABNIcqHg",
+                  "author": {
+                    "login": "lubieowoce"
+                  },
+                  "state": "COMMENTED",
+                  "submittedAt": "2026-09-11T07:57:48Z",
+                  "body": ""
+                },
+                {
+                  "id": "PRR_kwDOBC3Cis8AAAABNIdTmg",
+                  "author": {
+                    "login": "lubieowoce"
+                  },
+                  "state": "COMMENTED",
+                  "submittedAt": "2026-09-11T07:59:17Z",
+                  "body": ""
+                },
+                {
+                  "id": "PRR_kwDOBC3Cis8AAAABNIfm_Q",
+                  "author": {
+                    "login": "lubieowoce"
+                  },
+                  "state": "COMMENTED",
+                  "submittedAt": "2026-09-11T08:03:34Z",
+                  "body": ""
+                },
+                {
+                  "id": "PRR_kwDOBC3Cis8AAAABNIwr3Q",
+                  "author": {
+                    "login": "lubieowoce"
+                  },
+                  "state": "COMMENTED",
+                  "submittedAt": "2026-09-11T08:37:42Z",
+                  "body": ""
+                },
+                {
+                  "id": "PRR_kwDOBC3Cis8AAAABNQm2nw",
+                  "author": {
+                    "login": "gnoff"
+                  },
+                  "state": "COMMENTED",
+                  "submittedAt": "2026-09-12T02:06:33Z",
+                  "body": ""
+                },
+                {
+                  "id": "PRR_kwDOBC3Cis8AAAABNQm3Nw",
+                  "author": {
+                    "login": "gnoff"
+                  },
+                  "state": "COMMENTED",
+                  "submittedAt": "2026-09-12T02:06:36Z",
+                  "body": ""
+                },
+                {
+                  "id": "PRR_kwDOBC3Cis8AAAABNQm3tg",
+                  "author": {
+                    "login": "gnoff"
+                  },
+                  "state": "COMMENTED",
+                  "submittedAt": "2026-09-12T02:06:39Z",
+                  "body": ""
+                },
+                {
+                  "id": "PRR_kwDOBC3Cis8AAAABNQm41Q",
+                  "author": {
+                    "login": "gnoff"
+                  },
+                  "state": "COMMENTED",
+                  "submittedAt": "2026-09-12T02:06:41Z",
+                  "body": ""
+                },
+                {
+                  "id": "PRR_kwDOBC3Cis8AAAABNQm6Cw",
+                  "author": {
+                    "login": "gnoff"
+                  },
+                  "state": "COMMENTED",
+                  "submittedAt": "2026-09-12T02:06:44Z",
+                  "body": ""
+                },
+                {
+                  "id": "PRR_kwDOBC3Cis8AAAABNQm6rw",
+                  "author": {
+                    "login": "gnoff"
+                  },
+                  "state": "COMMENTED",
+                  "submittedAt": "2026-09-12T02:06:46Z",
+                  "body": ""
+                }
+              ]
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "contexts": {
+                        "nodes": [
+                          {
+                            "__typename": "CheckRun",
+                            "name": "deploy-target",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35520194303/job/106102831822"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "optimize-ci / PR Stack Optimizer",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35520194475/job/106102833805"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build",
+                            "status": "IN_PROGRESS",
+                            "conclusion": null,
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35520194303/job/106102892253"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "Determine changes",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35520194475/job/106102833786"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "generate-native-matrix",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35520194303/job/106102892246"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "Upload PR CI metadata",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35520194475/job/106102833686"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build-wasm (web)",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35520194303/job/106102892376"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build-next / build",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35520194475/job/106102833806"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build-wasm (nodejs)",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35520194303/job/106102892255"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "stable - x86_64-unknown-linux-gnu - node@20",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35520194303/job/106102908267"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "validate-docs-links",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35520194475/job/106102833852"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build-native / build",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35520194475/job/106102869364"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build-native-windows / build",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35520194475/job/106102869408"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "fetch test timings",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35520194475/job/106102869240"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "Upload Turbopack Bytesize metrics to Datadog",
+                            "status": "COMPLETED",
+                            "conclusion": "SKIPPED",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35520194303/job/106103060451"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "test devlow package / build",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35520194475/job/106102926610"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "Wait for preview tarball",
+                            "status": "IN_PROGRESS",
+                            "conclusion": null,
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35520194475/job/106102926562"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "lint / build",
+                            "status": "QUEUED",
+                            "conclusion": null,
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35520194475/job/106103047889"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "test cargo unit / build",
+                            "status": "IN_PROGRESS",
+                            "conclusion": null,
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35520194475/job/106103047849"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "test cargo unit (miri) / build",
+                            "status": "QUEUED",
+                            "conclusion": null,
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35520194475/job/106103047831"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "number": 95732,
+            "title": "Turbopack: loader change invalidation",
+            "body": "We apparently never invalidated when the loader source code changed. This now uses the same mechanism we already use for watching postcss/tailwind config files\r\n\r\nThis also required changing the tracing mode of configs (and now loaders) to only care about imports, not FS file references to prevent infinite loops.",
+            "state": "OPEN",
+            "isDraft": false,
+            "url": "https://github.com/vercel/next.js/pull/95732",
+            "createdAt": "2026-07-13T07:27:31Z",
+            "updatedAt": "2026-09-20T15:10:43Z",
+            "mergedAt": null,
+            "additions": 151,
+            "deletions": 65,
+            "changedFiles": 11,
+            "reviewDecision": "APPROVED",
+            "author": {
+              "login": "mischnic"
+            },
+            "baseRefName": "mischnic/analyze-mode-tracing-imports-only",
+            "headRefName": "mischnic/loader-change-cache",
+            "labels": {
+              "nodes": []
+            },
+            "files": {
+              "nodes": [
+                {
+                  "path": "crates/next-api/src/next_server_nft.rs",
+                  "additions": 7,
+                  "deletions": 8,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "crates/next-api/src/project.rs",
+                  "additions": 13,
+                  "deletions": 7,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "packages/next/src/build/swc/index.ts",
+                  "additions": 36,
+                  "deletions": 18,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "test/e2e/filesystem-cache/filesystem-cache.test.ts",
+                  "additions": 12,
+                  "deletions": 17,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "test/e2e/filesystem-cache/next.config.js",
+                  "additions": 1,
+                  "deletions": 1,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "test/e2e/webpack-loader-parse-error/webpack-loader-parse-error.test.ts",
+                  "additions": 4,
+                  "deletions": 4,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "turbopack/crates/turbopack-core/src/loader.rs",
+                  "additions": 2,
+                  "deletions": 1,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "turbopack/crates/turbopack-node/src/transforms/webpack.rs",
+                  "additions": 61,
+                  "deletions": 3,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "turbopack/crates/turbopack/src/evaluate_context.rs",
+                  "additions": 4,
+                  "deletions": 2,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "turbopack/crates/turbopack/src/lib.rs",
+                  "additions": 10,
+                  "deletions": 4,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "turbopack/crates/turbopack/src/module_options/mod.rs",
+                  "additions": 1,
+                  "deletions": 0,
+                  "changeType": "MODIFIED"
+                }
+              ]
+            },
+            "reviews": {
+              "nodes": [
+                {
+                  "id": "PRR_kwDOBC3Cis8AAAABFyM3nw",
+                  "author": {
+                    "login": "vercel"
+                  },
+                  "state": "COMMENTED",
+                  "submittedAt": "2026-07-13T08:51:22Z",
+                  "body": ""
+                },
+                {
+                  "id": "PRR_kwDOBC3Cis8AAAABF0IrhA",
+                  "author": {
+                    "login": "sokra"
+                  },
+                  "state": "APPROVED",
+                  "submittedAt": "2026-07-13T13:34:51Z",
+                  "body": ""
+                },
+                {
+                  "id": "PRR_kwDOBC3Cis8AAAABF6PwLw",
+                  "author": {
+                    "login": "mischnic"
+                  },
+                  "state": "COMMENTED",
+                  "submittedAt": "2026-07-14T06:56:44Z",
+                  "body": ""
+                },
+                {
+                  "id": "PRR_kwDOBC3Cis8AAAABF6P3fw",
+                  "author": {
+                    "login": "vercel"
+                  },
+                  "state": "COMMENTED",
+                  "submittedAt": "2026-07-14T06:56:59Z",
+                  "body": ""
+                },
+                {
+                  "id": "PRR_kwDOBC3Cis8AAAABGPSXHQ",
+                  "author": {
+                    "login": "mischnic"
+                  },
+                  "state": "COMMENTED",
+                  "submittedAt": "2026-07-16T12:29:29Z",
+                  "body": ""
+                },
+                {
+                  "id": "PRR_kwDOBC3Cis8AAAABGPT1mQ",
+                  "author": {
+                    "login": "vercel"
+                  },
+                  "state": "COMMENTED",
+                  "submittedAt": "2026-07-16T12:32:54Z",
+                  "body": ""
+                },
+                {
+                  "id": "PRR_kwDOBC3Cis8AAAABGPaTOQ",
+                  "author": {
+                    "login": "vercel"
+                  },
+                  "state": "COMMENTED",
+                  "submittedAt": "2026-07-16T12:45:45Z",
+                  "body": ""
+                },
+                {
+                  "id": "PRR_kwDOBC3Cis8AAAABGPhV7A",
+                  "author": {
+                    "login": "vercel"
+                  },
+                  "state": "COMMENTED",
+                  "submittedAt": "2026-07-16T13:00:00Z",
+                  "body": ""
+                },
+                {
+                  "id": "PRR_kwDOBC3Cis8AAAABGQhlCA",
+                  "author": {
+                    "login": "vercel"
+                  },
+                  "state": "COMMENTED",
+                  "submittedAt": "2026-07-16T14:51:29Z",
+                  "body": ""
+                },
+                {
+                  "id": "PRR_kwDOBC3Cis8AAAABGksVKQ",
+                  "author": {
+                    "login": "vercel"
+                  },
+                  "state": "COMMENTED",
+                  "submittedAt": "2026-07-20T14:55:26Z",
+                  "body": ""
+                },
+                {
+                  "id": "PRR_kwDOBC3Cis8AAAABGsdB5w",
+                  "author": {
+                    "login": "vercel"
+                  },
+                  "state": "COMMENTED",
+                  "submittedAt": "2026-07-21T11:54:44Z",
+                  "body": ""
+                },
+                {
+                  "id": "PRR_kwDOBC3Cis8AAAABKnzlsA",
+                  "author": {
+                    "login": "sokra"
+                  },
+                  "state": "COMMENTED",
+                  "submittedAt": "2026-08-24T12:31:26Z",
+                  "body": ""
+                },
+                {
+                  "id": "PRR_kwDOBC3Cis8AAAABKn0NHQ",
+                  "author": {
+                    "login": "sokra"
+                  },
+                  "state": "APPROVED",
+                  "submittedAt": "2026-08-24T12:32:42Z",
+                  "body": ""
+                }
+              ]
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "contexts": {
+                        "nodes": [
+                          {
+                            "__typename": "CheckRun",
+                            "name": "deploy-target",
+                            "status": "COMPLETED",
+                            "conclusion": "CANCELLED",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169761/job/106079222662"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "deploy-target",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169912/job/106079226443"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "optimize-ci / PR Stack Optimizer",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169904/job/106079244426"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "optimize-ci / PR Stack Optimizer",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511170018/job/106094033527"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build",
+                            "status": "COMPLETED",
+                            "conclusion": "CANCELLED",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169761/job/106079225029"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169912/job/106079278510"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "Determine changes",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169904/job/106079243490"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "Determine changes",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511170018/job/106094033543"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "generate-native-matrix",
+                            "status": "COMPLETED",
+                            "conclusion": "CANCELLED",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169761/job/106079225189"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "generate-native-matrix",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169912/job/106079278481"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "Upload PR CI metadata",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169904/job/106079243380"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "Upload PR CI metadata",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511170018/job/106094033514"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build-wasm",
+                            "status": "COMPLETED",
+                            "conclusion": "CANCELLED",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169761/job/106079224977"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build-wasm (web)",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169912/job/106079278562"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build-next / build",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169904/job/106079244376"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build-next / build",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511170018/job/106094033612"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build-wasm (nodejs)",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169912/job/106079278514"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "stable - ${{ matrix.target }} - node@20",
+                            "status": "COMPLETED",
+                            "conclusion": "CANCELLED",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169761/job/106079225250"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "stable - x86_64-unknown-linux-gnu - node@20",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169912/job/106079291973"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "validate-docs-links",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169904/job/106079243500"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "number": 92072,
+            "title": "docs: Add Chinese README",
+            "body": "Add Chinese README for Chinese users.\n\n**Contributor**: @CJstate",
+            "state": "CLOSED",
+            "isDraft": false,
+            "url": "https://github.com/vercel/next.js/pull/92072",
+            "createdAt": "2026-03-29T12:09:05Z",
+            "updatedAt": "2026-09-20T13:48:17Z",
+            "mergedAt": null,
+            "additions": 35,
+            "deletions": 0,
+            "changedFiles": 1,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "author": {
+              "login": "CJstate"
+            },
+            "baseRefName": "canary",
+            "headRefName": "docs-add-readme-zh",
+            "labels": {
+              "nodes": []
+            },
+            "files": {
+              "nodes": [
+                {
+                  "path": "README.zh-CN.md",
+                  "additions": 35,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                }
+              ]
+            },
+            "reviews": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "contexts": {
+                        "nodes": [
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build / build",
+                            "status": "COMPLETED",
+                            "conclusion": "FAILURE",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/23708701798/job/69064755978"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "deploy-target",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/23708701786/job/69064756002"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "optimize-ci / Graphite CI Optimizer",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/23708701808/job/69064756281"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "Stats (${{ matrix.bundler }})",
+                            "status": "COMPLETED",
+                            "conclusion": "SKIPPED",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/23708701798/job/69064765207"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "publish-turbopack-npm-packages",
+                            "status": "COMPLETED",
+                            "conclusion": "SKIPPED",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/23708701786/job/69064756072"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "Determine changes",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/23708701808/job/69064756260"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "Aggregate Stats",
+                            "status": "COMPLETED",
+                            "conclusion": "FAILURE",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/23708701798/job/69064765162"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build-next / build",
+                            "status": "COMPLETED",
+                            "conclusion": "FAILURE",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/23708701808/job/69064756284"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/23708701786/job/69064768203"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "generate-native-matrix",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/23708701786/job/69064768209"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "validate-docs-links",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/23708701808/job/69064756264"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build-native / build",
+                            "status": "COMPLETED",
+                            "conclusion": "FAILURE",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/23708701808/job/69064765817"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build-wasm (web)",
+                            "status": "COMPLETED",
+                            "conclusion": "CANCELLED",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/23708701786/job/69064768208"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build-wasm (nodejs)",
+                            "status": "COMPLETED",
+                            "conclusion": "FAILURE",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/23708701786/job/69064768216"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build-native-windows / build",
+                            "status": "COMPLETED",
+                            "conclusion": "FAILURE",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/23708701808/job/69064765814"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "Deploy examples",
+                            "status": "COMPLETED",
+                            "conclusion": "SKIPPED",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/23708701786/job/69064935012"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "stable - x86_64-unknown-linux-gnu - node@20",
+                            "status": "COMPLETED",
+                            "conclusion": "FAILURE",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/23708701786/job/69064773158"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "fetch test timings",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/23708701808/job/69064765807"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "test devlow package / build",
+                            "status": "COMPLETED",
+                            "conclusion": "FAILURE",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/23708701808/job/69064765813"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "Deploy preview tarball",
+                            "status": "COMPLETED",
+                            "conclusion": "SKIPPED",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/23708701786/job/69064934876"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "number": 98825,
+            "title": "Turbopack: analyze mode tracing imports only",
+            "body": "We had 3 modes, now we just have 2 boolean for all possible 2*2 = 4 modes",
+            "state": "OPEN",
+            "isDraft": false,
+            "url": "https://github.com/vercel/next.js/pull/98825",
+            "createdAt": "2026-09-17T16:43:37Z",
+            "updatedAt": "2026-09-20T13:01:33Z",
+            "mergedAt": null,
+            "additions": 108,
+            "deletions": 92,
+            "changedFiles": 17,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "author": {
+              "login": "mischnic"
+            },
+            "baseRefName": "canary",
+            "headRefName": "mischnic/analyze-mode-tracing-imports-only",
+            "labels": {
+              "nodes": []
+            },
+            "files": {
+              "nodes": [
+                {
+                  "path": "crates/next-core/src/next_client/context.rs",
+                  "additions": 1,
+                  "deletions": 1,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "crates/next-core/src/next_server/context.rs",
+                  "additions": 2,
+                  "deletions": 2,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "turbopack/crates/turbopack-ecmascript/benches/analyzer.rs",
+                  "additions": 2,
+                  "deletions": 2,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "turbopack/crates/turbopack-ecmascript/benches/references.rs",
+                  "additions": 3,
+                  "deletions": 3,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "turbopack/crates/turbopack-ecmascript/src/analyzer/graph/mod.rs",
+                  "additions": 2,
+                  "deletions": 2,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "turbopack/crates/turbopack-ecmascript/src/analyzer/graph/visitor.rs",
+                  "additions": 6,
+                  "deletions": 6,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "turbopack/crates/turbopack-ecmascript/src/analyzer/mod.rs",
+                  "additions": 1,
+                  "deletions": 1,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "turbopack/crates/turbopack-ecmascript/src/lib.rs",
+                  "additions": 34,
+                  "deletions": 19,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "turbopack/crates/turbopack-ecmascript/src/references/cross_module_constants.rs",
+                  "additions": 1,
+                  "deletions": 1,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "turbopack/crates/turbopack-ecmascript/src/references/mod.rs",
+                  "additions": 32,
+                  "deletions": 31,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "turbopack/crates/turbopack-ecmascript/src/references/tests.rs",
+                  "additions": 8,
+                  "deletions": 7,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "turbopack/crates/turbopack-nft/src/nft.rs",
+                  "additions": 1,
+                  "deletions": 1,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "turbopack/crates/turbopack-tests/tests/snapshot.rs",
+                  "additions": 2,
+                  "deletions": 2,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "turbopack/crates/turbopack-tracing/tests/node-file-trace.rs",
+                  "additions": 1,
+                  "deletions": 1,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "turbopack/crates/turbopack-tracing/tests/unit.rs",
+                  "additions": 1,
+                  "deletions": 1,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "turbopack/crates/turbopack/src/lib.rs",
+                  "additions": 1,
+                  "deletions": 1,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "turbopack/crates/turbopack/src/module_options/mod.rs",
+                  "additions": 10,
+                  "deletions": 11,
+                  "changeType": "MODIFIED"
+                }
+              ]
+            },
+            "reviews": {
+              "nodes": [
+                {
+                  "id": "PRR_kwDOBC3Cis8AAAABOKYUVA",
+                  "author": {
+                    "login": "mischnic"
+                  },
+                  "state": "COMMENTED",
+                  "submittedAt": "2026-09-18T07:35:52Z",
+                  "body": ""
+                },
+                {
+                  "id": "PRR_kwDOBC3Cis8AAAABOKbj-Q",
+                  "author": {
+                    "login": "vercel"
+                  },
+                  "state": "COMMENTED",
+                  "submittedAt": "2026-09-18T07:42:55Z",
+                  "body": ""
+                },
+                {
+                  "id": "PRR_kwDOBC3Cis8AAAABOKdmsg",
+                  "author": {
+                    "login": "mischnic"
+                  },
+                  "state": "COMMENTED",
+                  "submittedAt": "2026-09-18T07:47:08Z",
+                  "body": ""
+                },
+                {
+                  "id": "PRR_kwDOBC3Cis8AAAABOLFzaA",
+                  "author": {
+                    "login": "sokra"
+                  },
+                  "state": "COMMENTED",
+                  "submittedAt": "2026-09-18T09:07:44Z",
+                  "body": ""
+                },
+                {
+                  "id": "PRR_kwDOBC3Cis8AAAABOMVWYw",
+                  "author": {
+                    "login": "mischnic"
+                  },
+                  "state": "COMMENTED",
+                  "submittedAt": "2026-09-18T11:48:49Z",
+                  "body": ""
+                },
+                {
+                  "id": "PRR_kwDOBC3Cis8AAAABOMdU6A",
+                  "author": {
+                    "login": "mischnic"
+                  },
+                  "state": "COMMENTED",
+                  "submittedAt": "2026-09-18T12:03:55Z",
+                  "body": ""
+                }
+              ]
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "contexts": {
+                        "nodes": [
+                          {
+                            "__typename": "CheckRun",
+                            "name": "deploy-target",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169710/job/106079222424"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "optimize-ci / PR Stack Optimizer",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169787/job/106079223998"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169710/job/106079263117"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "Determine changes",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169787/job/106079223789"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "generate-native-matrix",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169710/job/106079263113"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "Upload PR CI metadata",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169787/job/106079223916"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build-wasm (web)",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169710/job/106079263129"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build-next / build",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169787/job/106079223925"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build-wasm (nodejs)",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169710/job/106079263161"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "stable - x86_64-unknown-linux-gnu - node@20",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169710/job/106079275027"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "validate-docs-links",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169787/job/106079223861"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "Prepare preview tarball",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169710/job/106080095446"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build-native / build",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169787/job/106079251505"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "Potentially publish release",
+                            "status": "COMPLETED",
+                            "conclusion": "SKIPPED",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169710/job/106080096208"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build-native-windows / build",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169787/job/106079251487"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "thank you, build",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169710/job/106080095412"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "fetch test timings",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169787/job/106079251448"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "Upload Turbopack Bytesize metrics to Datadog",
+                            "status": "COMPLETED",
+                            "conclusion": "SKIPPED",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169710/job/106080096094"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "test devlow package / build",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169787/job/106079251503"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "report publish failure to slack",
+                            "status": "COMPLETED",
+                            "conclusion": "SKIPPED",
+                            "detailsUrl": "https://github.com/vercel/next.js/actions/runs/35511169710/job/106080096313"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "number": 95563,
+            "title": "fix(eslint): support custom pageExtensions in no-html-link-for-pages",
+            "body": "Fixes #53473\r\n\r\nThe ESLint rule was hardcoded to only recognize .js/.jsx/.ts/.tsx files. Now it dynamically reads pageExtensions from next.config.js or ESLint settings — allowing it to work with custom extensions like .page.tsx.\r\n\r\nChanges:\r\n- Created page-extensions.ts utility to read config and build regex\r\n- Updated url.ts to accept dynamic extension patterns\r\n- Modified no-html-link-for-pages rule to use dynamic extensions\r\n- Added tests with custom pageExtensions config\r\n- Maintains backward compatibility with default extensions\r\n\r\nTesting:\r\n- Added test directory: with-custom-page-extensions/\r\n- Tests cover: static routes, dynamic routes, external links\r\n- Config parsing handles .js, .mjs, .ts, .mts variants\r\n- Falls back gracefully to defaults if config missing\r\n\r\nThis fix benefits anyone using custom page naming conventions — a common pattern in large monorepos and structured projects.\r\n\r\n<!-- Thanks for opening a PR! Your contribution is much appreciated.\r\nTo make sure your PR is handled as smoothly as possible we request that you follow the checklist sections below.\r\nChoose the right checklist for the change(s) that you're making:\r\n\r\n## For Contributors\r\n\r\n### Improving Documentation\r\n\r\n- Run `pnpm prettier-fix` to fix formatting issues before opening the PR.\r\n- Read the Docs Contribution Guide to ensure your contribution follows the docs guidelines: https://nextjs.org/docs/community/contribution-guide\r\n\r\n### Fixing a bug\r\n\r\n- Related issues linked using `fixes #number`\r\n- Tests added. See: https://github.com/vercel/next.js/blob/canary/contributing/core/testing.md#writing-tests-for-nextjs\r\n- Errors have a helpful link attached, see https://github.com/vercel/next.js/blob/canary/contributing.md\r\n\r\n### Adding a feature\r\n\r\n- Implements an existing feature request or RFC. Make sure the feature request has been accepted for implementation before opening a PR. (A discussion must be opened, see https://github.com/vercel/next.js/discussions/new?category=ideas)\r\n- Related issues/discussions are linked using `fixes #number`\r\n- e2e tests added (https://github.com/vercel/next.js/blob/canary/contributing/core/testing.md#writing-tests-for-nextjs)\r\n- Documentation added\r\n- Telemetry added. In case of a feature if it's used or not.\r\n- Errors have a helpful link attached, see https://github.com/vercel/next.js/blob/canary/contributing.md\r\n\r\n### Signed commits\r\n\r\n- This repository requires verified commit signatures on protected branches.\r\n- If this pull request is blocked for unsigned commits, re-sign the commits and force-push the branch.\r\n- A `Signed-off-by` line in the commit message is not enough.\r\n\r\n\r\n## For Maintainers\r\n\r\n- Minimal description (aim for explaining to someone not on the team to understand the PR)\r\n- When linking to a Slack thread, you might want to share details of the conclusion\r\n- Link both the Linear (Fixes NEXT-xxx) and the GitHub issues\r\n- Add review comments if necessary to explain to the reviewer the logic behind a change\r\n\r\n### What?\r\n\r\n### Why?\r\n\r\n### How?\r\n\r\nCloses NEXT-\r\nFixes #\r\n\r\n-->\r\n",
+            "state": "CLOSED",
+            "isDraft": false,
+            "url": "https://github.com/vercel/next.js/pull/95563",
+            "createdAt": "2026-07-07T09:33:24Z",
+            "updatedAt": "2026-09-20T12:12:23Z",
+            "mergedAt": null,
+            "additions": 277,
+            "deletions": 26,
+            "changedFiles": 8,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "author": {
+              "login": "eeshsaxena"
+            },
+            "baseRefName": "canary",
+            "headRefName": "fix-pageextensions-eslint-rule",
+            "labels": {
+              "nodes": [
+                {
+                  "name": "locked"
+                }
+              ]
+            },
+            "files": {
+              "nodes": [
+                {
+                  "path": "packages/eslint-plugin-next/src/rules/no-html-link-for-pages.ts",
+                  "additions": 22,
+                  "deletions": 3,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "packages/eslint-plugin-next/src/utils/page-extensions.ts",
+                  "additions": 109,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "packages/eslint-plugin-next/src/utils/url.ts",
+                  "additions": 52,
+                  "deletions": 23,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "test/unit/eslint-plugin-next/no-html-link-for-pages.test.ts",
+                  "additions": 82,
+                  "deletions": 0,
+                  "changeType": "MODIFIED"
+                },
+                {
+                  "path": "test/unit/eslint-plugin-next/with-custom-page-extensions/next.config.js",
+                  "additions": 3,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/unit/eslint-plugin-next/with-custom-page-extensions/pages/about.page.tsx",
+                  "additions": 3,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/unit/eslint-plugin-next/with-custom-page-extensions/pages/blog/[slug].page.tsx",
+                  "additions": 3,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                },
+                {
+                  "path": "test/unit/eslint-plugin-next/with-custom-page-extensions/pages/index.page.tsx",
+                  "additions": 3,
+                  "deletions": 0,
+                  "changeType": "ADDED"
+                }
+              ]
+            },
+            "reviews": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "contexts": {
+                        "nodes": [
+                          {
+                            "__typename": "CheckRun",
+                            "name": "Socket Security: Project Report",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://socket.dev/dashboard/org/vercel/sbom/08a7ae70-68fe-4b0a-adba-9ece94f1cea7"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "Vercel Agent Review",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://vercel.com/github"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "Vercel – Code Owners",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS",
+                            "detailsUrl": "https://vercel.com/github"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

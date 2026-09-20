@@ -3,7 +3,8 @@ import { COMMANDS, VERSION, helpText, main } from "./cli.ts";
 
 const SPEC_COMMANDS = [
   "init", "index", "watch", "find", "outline", "show", "map", "flavors", "context", "impact",
-  "tests", "check", "hotspots", "changes", "note", "stats", "mcp", "hook", "ui", "demo",
+  "tests", "check", "hotspots", "changes", "note", "stats", "enrich", "where", "git", "github", "workspace",
+  "project", "repo", "mcp", "hook", "ui", "demo",
 ];
 
 test("command table matches spec section 11", () => {
@@ -33,6 +34,25 @@ test("bad flags and unknown commands fail", async () => {
     errors.length = 0;
     expect(await main(["nope"])).toBe(2);
     expect(String(errors[0])).toContain("unknown command 'nope'");
+  } finally {
+    console.error = orig;
+  }
+});
+
+test("a command that defines --all keeps it; --all-repos always means the scope", async () => {
+  const errors: string[] = [];
+  const orig = console.error;
+  console.error = (...a: unknown[]) => void errors.push(a.join(" "));
+  try {
+    // `check --all` has meant "every finding" since v0.1 and must not be read as a repository scope.
+    const out: string[] = [];
+    expect(await main(["check", "--all", "--no-refresh"], (t) => out.push(t))).toBeLessThan(2);
+    expect(errors.join("\n")).not.toContain("workspace");
+
+    // The unambiguous spelling still reaches the scope resolver, which reports an empty workspace.
+    errors.length = 0;
+    expect(await main(["check", "--all-repos", "--no-refresh"], () => {})).toBe(2);
+    expect(errors.join("\n")).toMatch(/one repository at a time|no repositories/);
   } finally {
     console.error = orig;
   }

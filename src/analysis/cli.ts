@@ -7,6 +7,8 @@ import { DEFAULT_LIMIT, hotspots, renderHotspots } from "./hotspots.ts";
 import { DEFAULT_DEPTH, diffTargets, impact, renderImpact, resolveTargets } from "./impact.ts";
 import type { SymLite } from "./diff.ts";
 import { testsFor } from "./tests.ts";
+import { federatedHotspots, federatedImpact } from "../workspace/federate.ts";
+import { renderFederatedHotspots, renderFederatedImpact } from "../workspace/render.ts";
 
 /** Targets from `--diff` or the positional arguments; a message string when they don't resolve. */
 async function targetsOf(command: string, ctxGraph: Graph, positional: string[], diff: boolean): Promise<SymLite[] | string> {
@@ -40,6 +42,21 @@ export const impactCommand: Command = {
       ctx.out(ctx.json ? JSON.stringify(result) : renderImpact(result));
       return 0;
     });
+  },
+  federated(ctx, scope) {
+    const flags = parseFlags(ctx.args, ["--depth"]);
+    const depth = intFlag("impact", "--depth", flags.values.get("--depth"), DEFAULT_DEPTH);
+    if (typeof depth === "string") {
+      console.error(depth);
+      return 2;
+    }
+    if (flags.positional.length === 0) {
+      console.error("sgx impact: needs a target across repositories (--diff is one repository at a time)");
+      return 2;
+    }
+    const rows = federatedImpact(scope, flags.positional, depth);
+    ctx.out(ctx.json ? JSON.stringify({ workspace: scope.workspace, repos: rows }) : renderFederatedImpact(rows));
+    return rows.length === 0 ? 1 : 0;
   },
 };
 
@@ -99,5 +116,15 @@ export const hotspotsCommand: Command = {
       ctx.out(ctx.json ? JSON.stringify(rows) : renderHotspots(rows));
       return 0;
     });
+  },
+  federated(ctx, scope) {
+    const limit = intFlag("hotspots", "--limit", parseFlags(ctx.args, ["--limit"]).values.get("--limit"), DEFAULT_LIMIT);
+    if (typeof limit === "string") {
+      console.error(limit);
+      return 2;
+    }
+    const rows = federatedHotspots(scope, limit);
+    ctx.out(ctx.json ? JSON.stringify(rows) : renderFederatedHotspots(rows));
+    return 0;
   },
 };

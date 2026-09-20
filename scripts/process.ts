@@ -1,9 +1,14 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GIT_ENV } from "../test/helpers/repo.ts";
 
 export const project = join(import.meta.dir, "..");
 export const binary = join(project, "dist", "sgx");
-export const env = { ...process.env, ...GIT_ENV };
+/** A per-run registry home, so end-to-end runs never touch the developer's own workspaces. */
+export const sgxHome = mkdtempSync(join(tmpdir(), "sgx-e2e-home-"));
+/** `SGX_OFFLINE` keeps the run off the network: no end-to-end step may depend on GitHub being up. */
+export const env = { ...process.env, ...GIT_ENV, SGX_HOME: sgxHome, SGX_OFFLINE: "1" };
 export function assert(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message);
 }

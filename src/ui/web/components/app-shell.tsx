@@ -1,6 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import { AlignLeft, BarChart3, Code2, FileText, LayoutGrid, Network, Search, Table2, Workflow, type LucideIcon } from "lucide-react";
+import { AlignLeft, BarChart3, Boxes, Code2, FileText, GitBranch, GitPullRequest, LayoutGrid, Network, Search, Table2, Tags, Workflow, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Dot } from "@/components/bits";
 import { Badge } from "@/components/ui/badge";
@@ -8,12 +8,13 @@ import { Kbd } from "@/components/ui/kbd";
 import { api, type Overview } from "@/lib/api";
 import { compact, fmt } from "@/lib/format";
 import { useLive } from "@/lib/live";
+import { setCurrentRepo, useRepo } from "@/lib/repo";
 import { useTheme, type ThemeChoice } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { languageMeta } from "../../../parse/language-meta";
 
 interface NavItem {
-  to: "/" | "/search" | "/graph" | "/flow" | "/symbol" | "/file" | "/modules" | "/hotspots" | "/context";
+  to: "/" | "/search" | "/graph" | "/flow" | "/symbol" | "/file" | "/modules" | "/hotspots" | "/context" | "/concepts" | "/workspace" | "/git" | "/github";
   label: string;
   icon: LucideIcon;
   keys: string;
@@ -31,6 +32,10 @@ export const NAV: NavItem[] = [
   { to: "/modules", label: "Modules", icon: Table2, keys: "g m", chord: "m" },
   { to: "/hotspots", label: "Hotspots", icon: BarChart3, keys: "g h", chord: "h" },
   { to: "/context", label: "Context", icon: AlignLeft, keys: "g c", chord: "c" },
+  { to: "/concepts", label: "Concepts", icon: Tags, keys: "g n", chord: "n" },
+  { to: "/git", label: "Git", icon: GitBranch, keys: "g t", chord: "t" },
+  { to: "/github", label: "Pull requests", icon: GitPullRequest, keys: "g p", chord: "p" },
+  { to: "/workspace", label: "Workspace", icon: Boxes, keys: "g k", chord: "k" },
 ];
 
 const TITLES: [prefix: string, title: string][] = [
@@ -42,6 +47,10 @@ const TITLES: [prefix: string, title: string][] = [
   ["/modules", "Modules"],
   ["/hotspots", "Hotspots"],
   ["/context", "Context"],
+  ["/concepts", "Concepts"],
+  ["/git", "Git"],
+  ["/github", "Pull requests"],
+  ["/workspace", "Workspace"],
 ];
 
 function BrandMark() {
@@ -109,6 +118,45 @@ function GraphSummary() {
   );
 }
 
+/** Repository picker: one card when the server serves one repository, a select when it serves more. */
+function RepoSwitch({ overview }: { overview?: Overview }) {
+  const repos = useQuery({ queryKey: ["repos"], queryFn: api.repos });
+  const queryClient = useQueryClient();
+  const repo = useRepo();
+  const list = repos.data?.repos ?? [];
+  const active = list.find((r) => r.slug === repo) ?? list[0];
+  return (
+    <div className="mb-2.5 rounded-md border border-line bg-panel px-2 py-[7px] max-[760px]:hidden">
+      {list.length > 1 ? (
+        <select
+          aria-label="Repository"
+          value={active?.slug ?? ""}
+          onChange={(e) => {
+            setCurrentRepo(e.target.value);
+            queryClient.clear();
+          }}
+          className="mb-1 w-full truncate rounded-[4px] border border-line bg-bg px-1 py-[3px] font-mono text-[12px] font-medium text-tx"
+        >
+          {list.map((r) => (
+            <option key={r.slug} value={r.slug}>
+              {r.project}/{r.slug}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <b className="block truncate font-mono text-[12px] font-medium">{active?.slug ?? overview?.repo.name ?? "…"}</b>
+      )}
+      <span className="block truncate text-[11px] text-mut">
+        {overview ? `${overview.repo.branch ?? "detached"} · ${overview.repo.head ? overview.repo.head.slice(0, 7) : "no git"}` : "loading"}
+      </span>
+      <span className="block truncate text-[11px] text-dim">
+        {repos.data && list.length > 1 ? `${repos.data.workspace} · ${list.length} repos · ` : ""}
+        {overview ? `${overview.stats.files} files · ${topLanguages(overview)}` : ""}
+      </span>
+    </div>
+  );
+}
+
 function Sidebar() {
   const { data } = useQuery({ queryKey: ["overview"], queryFn: api.overview });
   const live = useLive();
@@ -121,15 +169,7 @@ function Sidebar() {
         sgx
         <small className="ml-auto font-mono text-[11px] font-normal tracking-normal text-dim">v{data?.version ?? "0.1.0"}</small>
       </div>
-      <div className="mb-2.5 rounded-md border border-line bg-panel px-2 py-[7px] max-[760px]:hidden">
-        <b className="block truncate font-mono text-[12px] font-medium">{data?.repo.name ?? "…"}</b>
-        <span className="block truncate text-[11px] text-mut">
-          {data ? `${data.repo.branch ?? "detached"} · ${data.repo.head ? data.repo.head.slice(0, 7) : "no git"}` : "loading"}
-        </span>
-        <span className="block truncate text-[11px] text-dim">
-          {data ? `${data.stats.files} files · ${topLanguages(data)}` : ""}
-        </span>
-      </div>
+      <RepoSwitch overview={data} />
       <nav aria-label="Main" className="flex flex-col gap-px max-[760px]:flex-row max-[760px]:gap-0.5 max-[760px]:overflow-x-auto max-[760px]:pb-1">
         {NAV.map((n) => (
           <Link

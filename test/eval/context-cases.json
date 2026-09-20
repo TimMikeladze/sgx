@@ -1,5 +1,5 @@
 {
-  "note": "Cases for `bun run eval:context`. `symbol` is a qualname (with `path` to disambiguate); `level` is the minimum fidelity 0..3 (L3 = source). `avoid` symbols must stay below that level.",
+  "note": "Cases for `bun run eval:context`. `symbol` is a qualname (with `path` to disambiguate); `level` is the minimum fidelity 0..3 (L3 = source). `avoid` symbols must stay below that level. Cases prefixed `concept-` use words that appear nowhere in the target symbols, so they only pass through the semantic layer (`--no-semantic` shows the difference).",
   "cases": [
     {
       "id": "self/resolve-import-bindings",
@@ -7,12 +7,33 @@
       "task": "how does resolve handle import bindings",
       "budget": 1500,
       "expect": [
-        { "symbol": "Resolver.resolveImport", "level": 3 },
-        { "symbol": "Resolver.bindingsOf", "level": 2 },
-        { "symbol": "Resolver.followBinding", "level": 2 },
-        { "symbol": "Resolver.resolveRef", "level": 2 }
+        {
+          "symbol": "Resolver.resolveImport",
+          "level": 3
+        },
+        {
+          "symbol": "Resolver.bindingsOf",
+          "level": 2
+        },
+        {
+          "symbol": "Resolver.followBinding",
+          "level": 2
+        },
+        {
+          "symbol": "Resolver.resolveRef",
+          "level": 2
+        }
       ],
-      "avoid": [{ "symbol": "handleNew", "level": 3 }, { "symbol": "handleCall", "level": 3 }]
+      "avoid": [
+        {
+          "symbol": "handleNew",
+          "level": 3
+        },
+        {
+          "symbol": "handleCall",
+          "level": 3
+        }
+      ]
     },
     {
       "id": "self/module-resolution-ts",
@@ -20,9 +41,18 @@
       "task": "how are ecma import specifiers resolved to files with tsconfig paths",
       "budget": 1500,
       "expect": [
-        { "symbol": "ModuleResolver.ecma", "level": 3 },
-        { "symbol": "ModuleResolver.resolve", "level": 2 },
-        { "symbol": "ModuleResolver.loadTsConfig", "level": 1 }
+        {
+          "symbol": "ModuleResolver.ecma",
+          "level": 3
+        },
+        {
+          "symbol": "ModuleResolver.resolve",
+          "level": 2
+        },
+        {
+          "symbol": "ModuleResolver.loadTsConfig",
+          "level": 1
+        }
       ]
     },
     {
@@ -31,9 +61,18 @@
       "task": "where does the context packer upgrade symbols to a higher fidelity level within the token budget",
       "budget": 3000,
       "expect": [
-        { "symbol": "packContext", "level": 3 },
-        { "symbol": "MaxHeap.push", "level": 1 },
-        { "symbol": "findSeeds", "level": 1 }
+        {
+          "symbol": "packContext",
+          "level": 3
+        },
+        {
+          "symbol": "MaxHeap.push",
+          "level": 1
+        },
+        {
+          "symbol": "findSeeds",
+          "level": 1
+        }
       ]
     },
     {
@@ -42,9 +81,18 @@
       "task": "how does findSeeds turn the task words into seed symbols with weights",
       "budget": 1500,
       "expect": [
-        { "symbol": "findSeeds", "level": 3 },
-        { "symbol": "personalization", "level": 1 },
-        { "symbol": "findSymbols", "level": 1 }
+        {
+          "symbol": "findSeeds",
+          "level": 3
+        },
+        {
+          "symbol": "personalization",
+          "level": 1
+        },
+        {
+          "symbol": "findSymbols",
+          "level": 1
+        }
       ]
     },
     {
@@ -53,9 +101,18 @@
       "task": "personalized pagerank over the csr adjacency, damping and iterations",
       "budget": 1500,
       "expect": [
-        { "symbol": "pageRank", "level": 3 },
-        { "symbol": "buildCsr", "level": 1 },
-        { "symbol": "getCsr", "level": 1 }
+        {
+          "symbol": "pageRank",
+          "level": 3
+        },
+        {
+          "symbol": "buildCsr",
+          "level": 1
+        },
+        {
+          "symbol": "getCsr",
+          "level": 1
+        }
       ]
     },
     {
@@ -64,9 +121,18 @@
       "task": "how does check detect removed exports that are still used by importers",
       "budget": 1500,
       "expect": [
-        { "symbol": "removedExports", "level": 3 },
-        { "symbol": "checkSurface", "level": 2 },
-        { "symbol": "deletedImporters", "level": 1 }
+        {
+          "symbol": "removedExports",
+          "level": 3
+        },
+        {
+          "symbol": "checkSurface",
+          "level": 2
+        },
+        {
+          "symbol": "deletedImporters",
+          "level": 1
+        }
       ]
     },
     {
@@ -75,8 +141,14 @@
       "task": "import cycle detection in the check guard, strongly connected components",
       "budget": 1500,
       "expect": [
-        { "symbol": "stronglyConnected", "level": 3 },
-        { "symbol": "checkCycles", "level": 3 }
+        {
+          "symbol": "stronglyConnected",
+          "level": 3
+        },
+        {
+          "symbol": "checkCycles",
+          "level": 3
+        }
       ]
     },
     {
@@ -85,9 +157,18 @@
       "task": "how does impact compute the blast radius of a changed symbol: callers by depth, and tests",
       "budget": 2000,
       "expect": [
-        { "symbol": "impact", "level": 3 },
-        { "symbol": "testFilesFor", "level": 1 },
-        { "symbol": "renderImpact", "level": 1 }
+        {
+          "symbol": "impact",
+          "level": 3
+        },
+        {
+          "symbol": "testFilesFor",
+          "level": 1
+        },
+        {
+          "symbol": "renderImpact",
+          "level": 1
+        }
       ]
     },
     {
@@ -96,8 +177,14 @@
       "task": "mining git history for churn and co-change pairs",
       "budget": 1500,
       "expect": [
-        { "symbol": "mineHistory", "level": 3 },
-        { "symbol": "storeHistory", "level": 2 }
+        {
+          "symbol": "mineHistory",
+          "level": 3
+        },
+        {
+          "symbol": "storeHistory",
+          "level": 2
+        }
       ]
     },
     {
@@ -106,8 +193,14 @@
       "task": "what does the post-edit hook print after Claude edits a file",
       "budget": 1500,
       "expect": [
-        { "symbol": "postEdit", "level": 3 },
-        { "symbol": "findingLine", "level": 1 }
+        {
+          "symbol": "postEdit",
+          "level": 3
+        },
+        {
+          "symbol": "findingLine",
+          "level": 1
+        }
       ]
     },
     {
@@ -116,9 +209,18 @@
       "task": "sgx init --claude merges settings without overwriting the existing hooks and mcp config",
       "budget": 1500,
       "expect": [
-        { "symbol": "mergeSettings", "level": 3 },
-        { "symbol": "mergeMcp", "level": 3 },
-        { "symbol": "initClaude", "level": 2 }
+        {
+          "symbol": "mergeSettings",
+          "level": 3
+        },
+        {
+          "symbol": "mergeMcp",
+          "level": 3
+        },
+        {
+          "symbol": "initClaude",
+          "level": 2
+        }
       ]
     },
     {
@@ -127,9 +229,18 @@
       "task": "how does the session ledger avoid re-sending unchanged bodies",
       "budget": 1500,
       "expect": [
-        { "symbol": "dedupeBody", "level": 3 },
-        { "symbol": "SessionLedger.record", "level": 2 },
-        { "symbol": "SessionLedger.lookup", "level": 1 }
+        {
+          "symbol": "dedupeBody",
+          "level": 3
+        },
+        {
+          "symbol": "SessionLedger.record",
+          "level": 2
+        },
+        {
+          "symbol": "SessionLedger.lookup",
+          "level": 1
+        }
       ]
     },
     {
@@ -138,9 +249,18 @@
       "task": "how are stable short symbol handles generated and looked up",
       "budget": 1500,
       "expect": [
-        { "symbol": "handleFor", "level": 3 },
-        { "symbol": "lookupSymbol", "level": 3 },
-        { "symbol": "freshHandle", "level": 2 }
+        {
+          "symbol": "handleFor",
+          "level": 3
+        },
+        {
+          "symbol": "lookupSymbol",
+          "level": 3
+        },
+        {
+          "symbol": "freshHandle",
+          "level": 2
+        }
       ]
     },
     {
@@ -149,8 +269,14 @@
       "task": "which files get indexed, gitignore handling when walking the repository",
       "budget": 1500,
       "expect": [
-        { "symbol": "listFiles", "level": 3 },
-        { "symbol": "gitignoreMatchers", "level": 3 }
+        {
+          "symbol": "listFiles",
+          "level": 3
+        },
+        {
+          "symbol": "gitignoreMatchers",
+          "level": 3
+        }
       ]
     },
     {
@@ -159,10 +285,22 @@
       "task": "how does the python extractor record import statements",
       "budget": 1500,
       "expect": [
-        { "symbol": "handleImport", "path": "src/parse/extract/python.ts", "level": 3 },
-        { "symbol": "Builder.addImport", "level": 1 }
+        {
+          "symbol": "handleImport",
+          "path": "src/parse/extract/python.ts",
+          "level": 3
+        },
+        {
+          "symbol": "Builder.addImport",
+          "level": 1
+        }
       ],
-      "avoid": [{ "symbol": "handleNew", "level": 3 }]
+      "avoid": [
+        {
+          "symbol": "handleNew",
+          "level": 3
+        }
+      ]
     },
     {
       "id": "self/repo-map",
@@ -170,8 +308,14 @@
       "task": "repo map for SessionStart: top directories with central exported symbols",
       "budget": 1500,
       "expect": [
-        { "symbol": "repoMap", "level": 3 },
-        { "symbol": "packageEntries", "level": 1 }
+        {
+          "symbol": "repoMap",
+          "level": 3
+        },
+        {
+          "symbol": "packageEntries",
+          "level": 1
+        }
       ]
     },
     {
@@ -180,8 +324,14 @@
       "task": "symbol search ranking: bm25 with exact and prefix name boosts",
       "budget": 1500,
       "expect": [
-        { "symbol": "findSymbols", "level": 3 },
-        { "symbol": "renderFind", "level": 1 }
+        {
+          "symbol": "findSymbols",
+          "level": 3
+        },
+        {
+          "symbol": "renderFind",
+          "level": 1
+        }
       ]
     },
     {
@@ -190,8 +340,14 @@
       "task": "explain src/analysis/hotspots.ts",
       "budget": 1200,
       "expect": [
-        { "symbol": "hotspots", "level": 3 },
-        { "symbol": "renderHotspots", "level": 2 }
+        {
+          "symbol": "hotspots",
+          "level": 3
+        },
+        {
+          "symbol": "renderHotspots",
+          "level": 2
+        }
       ]
     },
     {
@@ -200,8 +356,14 @@
       "task": "how does login validation work",
       "budget": 600,
       "expect": [
-        { "symbol": "login", "level": 3 },
-        { "symbol": "validate", "level": 3 }
+        {
+          "symbol": "login",
+          "level": 3
+        },
+        {
+          "symbol": "validate",
+          "level": 3
+        }
       ]
     },
     {
@@ -210,9 +372,18 @@
       "task": "where is the session stored after login",
       "budget": 800,
       "expect": [
-        { "symbol": "login", "level": 2 },
-        { "symbol": "SessionStore", "level": 2 },
-        { "symbol": "SessionStore.set", "level": 1 }
+        {
+          "symbol": "login",
+          "level": 2
+        },
+        {
+          "symbol": "SessionStore",
+          "level": 2
+        },
+        {
+          "symbol": "SessionStore.set",
+          "level": 1
+        }
       ]
     },
     {
@@ -221,8 +392,14 @@
       "task": "ping and pong recursion between core a and b",
       "budget": 500,
       "expect": [
-        { "symbol": "ping", "level": 3 },
-        { "symbol": "pong", "level": 3 }
+        {
+          "symbol": "ping",
+          "level": 3
+        },
+        {
+          "symbol": "pong",
+          "level": 3
+        }
       ]
     },
     {
@@ -231,9 +408,18 @@
       "task": "how does greet_all build greetings for a list of names in python",
       "budget": 800,
       "expect": [
-        { "symbol": "greet_all", "level": 3 },
-        { "symbol": "make_person", "level": 2 },
-        { "symbol": "Person.greet", "level": 2 }
+        {
+          "symbol": "greet_all",
+          "level": 3
+        },
+        {
+          "symbol": "make_person",
+          "level": 2
+        },
+        {
+          "symbol": "Person.greet",
+          "level": 2
+        }
       ]
     },
     {
@@ -242,8 +428,14 @@
       "task": "the Go Greeter type and its Greet method",
       "budget": 700,
       "expect": [
-        { "symbol": "Greeter", "level": 2 },
-        { "symbol": "Greeter.Greet", "level": 3 }
+        {
+          "symbol": "Greeter",
+          "level": 2
+        },
+        {
+          "symbol": "Greeter.Greet",
+          "level": 3
+        }
       ]
     },
     {
@@ -252,8 +444,14 @@
       "task": "normalise a display name before it goes in the token",
       "budget": 600,
       "expect": [
-        { "symbol": "formatName", "level": 3 },
-        { "symbol": "login", "level": 1 }
+        {
+          "symbol": "formatName",
+          "level": 3
+        },
+        {
+          "symbol": "login",
+          "level": 1
+        }
       ]
     },
     {
@@ -261,7 +459,82 @@
       "repo": "mini",
       "task": "join path parts under the app root in the legacy helper",
       "budget": 500,
-      "expect": [{ "symbol": "resolveInRoot", "level": 3 }]
+      "expect": [
+        {
+          "symbol": "resolveInRoot",
+          "level": 3
+        }
+      ]
+    },
+    {
+      "id": "mini/concept-credentials",
+      "repo": "mini",
+      "task": "where do we check a user's credentials",
+      "budget": 1200,
+      "expect": [
+        {
+          "symbol": "login",
+          "path": "src/auth/login.ts",
+          "level": 1
+        },
+        {
+          "symbol": "validate",
+          "path": "src/auth/login.ts",
+          "level": 0
+        }
+      ]
+    },
+    {
+      "id": "mini/concept-remember-signed-in",
+      "repo": "mini",
+      "task": "how do we remember who is signed in between requests",
+      "budget": 1200,
+      "expect": [
+        {
+          "symbol": "SessionStore",
+          "path": "src/auth/store.ts",
+          "level": 1
+        }
+      ]
+    },
+    {
+      "id": "self/concept-caching",
+      "repo": "self",
+      "task": "caching computed results so they are not recomputed",
+      "budget": 2000,
+      "expect": [
+        {
+          "symbol": "perEpoch",
+          "path": "src/ui/api.ts",
+          "level": 1
+        }
+      ]
+    },
+    {
+      "id": "self/concept-credentials",
+      "repo": "self",
+      "task": "authentication credentials and tokens",
+      "budget": 2000,
+      "expect": [
+        {
+          "symbol": "requireToken",
+          "path": "src/github/token.ts",
+          "level": 1
+        }
+      ]
+    },
+    {
+      "id": "self/concept-resilience",
+      "repo": "self",
+      "task": "retries and backoff when a request fails",
+      "budget": 2000,
+      "expect": [
+        {
+          "symbol": "JevJudge.request",
+          "path": "src/semantic/jev.ts",
+          "level": 1
+        }
+      ]
     }
   ]
 }

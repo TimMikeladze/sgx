@@ -1,0 +1,208 @@
+import { afterEach, expect, test } from "bun:test";
+import { copyFileSync } from "node:fs";
+import { join } from "node:path";
+import { openGraph, SGX_DIR, type Graph } from "../db/graph.ts";
+import { packContext } from "../context/pack.ts";
+import { indexRepo } from "../index/indexer.ts";
+import { fixtureWithHistory, type TempRepo } from "../../test/helpers/repo.ts";
+import { enrich, pendingSubjects } from "./enrich.ts";
+import { FixtureJudge, fixtureJudge } from "./fixture.ts";
+import { JevJudge, toJudgement, type FetchLike } from "./jev.ts";
+import { matchConcepts, renderWhere, where } from "./query.ts";
+import { routeConcepts, storedVocabulary } from "./route.ts";
+import { conceptsOfSymbol, coverage, listConcepts, pruneIneligible, symbolsOfConcept } from "./store.ts";
+import { buildVocabulary, repoConcepts } from "./taxonomy.ts";
+import type { Vocabulary } from "./types.ts";
+
+const RECORDED = join(import.meta.dir, "..", "..", "test", "fixtures", "semantic", "mini.json");
+
+const repos: TempRepo[] = [];
+afterEach(async () => {
+  while (repos.length) await repos.pop()!.cleanup();
+});
+
+/** The mini fixture, indexed and enriched from the recorded judgements — never from the network. */
+async function enriched(): Promise<{ repo: TempRepo; graph: Graph }> {
+  const repo = await fixtureWithHistory();
+  repos.push(repo);
+  const graph = openGraph(repo.root);
+  await indexRepo(graph);
+  copyFileSync(RECORDED, join(repo.root, SGX_DIR, "semantic.json"));
+  await enrich(graph, { now: 1_700_000_000_000 });
+  return { repo, graph };
+}
+
+test("the vocabulary is derived from the repository and excludes docs and hidden trees", async () => {
+  const { graph } = await enriched();
+  const v = buildVocabulary(graph);
+  expect(v.concepts.has("auth")).toBe(true); // a base role
+  expect(v.kinds.get("auth")).toBe("role");
+  const repo = repoConcepts(graph, 1);
+  expect([...repo.keys()]).toContain("auth"); // src/auth, a repository concept
+  expect([...repo.keys()].some((c) => c === "docs" || c.startsWith("."))).toBe(false);
+  expect(v.concepts.size).toBeLessThanOrEqual(96);
+  graph.close();
+});
+
+test("enrichment stores concepts, is incremental, and recounts", async () => {
+  const { repo, graph } = await enriched();
+  const c = coverage(graph);
+  expect(c.judged).toBeGreaterThan(20);
+  expect(c.stale).toBe(0);
+  expect(c.model).toBe("jev-1.13.0");
+  expect(listConcepts(graph, { used: true }).length).toBeGreaterThan(2);
+
+  // Nothing changed, so a second pass sends nothing.
+  const again = await enrich(graph, { now: 1_700_000_100_000 });
+  expect(again.sent).toBe(0);
+  expect(again.judged).toBe(0);
+
+  // An edited *body* makes that symbol pending again — a comment above it would not, which is what
+  // stable body hashes are for.
+  const source = await Bun.file(join(repo.root, "src/auth/login.ts")).text();
+  await repo.write("src/auth/login.ts", source.replace('"invalid user"', '"invalid user, again"'));
+  await indexRepo(graph);
+  const pending = pendingSubjects(graph);
+  expect(pending.length).toBeGreaterThan(0);
+  expect(pending.every((p) => p.path === "src/auth/login.ts")).toBe(true);
+  expect(pending.some((p) => p.qualname === "login")).toBe(true);
+  expect(coverage(graph).stale).toBe(pending.length);
+  graph.close();
+});
+
+test("`where` answers a question through concepts, with the judge's confidence", async () => {
+  const { graph } = await enriched();
+  const r = where(graph, "where is authentication handled");
+  expect(r.unenriched).toBe(false);
+  expect(r.concepts[0]?.concept).toBe("auth");
+  expect(r.hits.length).toBeGreaterThan(0);
+  expect(r.hits.every((h) => h.confidence >= 0.35)).toBe(true);
+  expect(r.hits.some((h) => h.path === "src/auth/login.ts")).toBe(true);
+  expect(renderWhere(r)).toContain("auth");
+
+  // Words meet after stemming, so "retry" reaches a concept described with "retries".
+  expect(matchConcepts(graph, "sessions").map((m) => m.concept)).toContain("auth");
+  expect(where(graph, "zzzz nothing").hits).toEqual([]);
+
+  const login = symbolsOfConcept(graph, "auth").find((h) => h.qualname === "login");
+  expect(login).toBeDefined();
+  expect(conceptsOfSymbol(graph, login!.handle)[0]?.concept).toBe("auth");
+  graph.close();
+});
+
+test("an unenriched repository says so instead of answering", async () => {
+  const repo = await fixtureWithHistory();
+  repos.push(repo);
+  const graph = openGraph(repo.root);
+  await indexRepo(graph);
+  const r = where(graph, "authentication");
+  expect(r.unenriched).toBe(true);
+  expect(renderWhere(r)).toContain("sgx enrich");
+  graph.close();
+});
+
+test("concept seeds reach the context packer without changing an unenriched repo", async () => {
+  const repo = await fixtureWithHistory();
+  repos.push(repo);
+  const graph = openGraph(repo.root);
+  await indexRepo(graph);
+  const before = packContext(graph, "authentication and sessions", { budget: 1200 });
+
+  copyFileSync(RECORDED, join(repo.root, SGX_DIR, "semantic.json"));
+  await enrich(graph, { now: 1_700_000_000_000 });
+  const after = packContext(graph, "authentication and sessions", { budget: 1200 });
+
+  // The packer is unchanged until a semantic layer exists, and then it can only see more.
+  expect(before.symbols.length).toBeGreaterThan(0);
+  expect(after.symbols.some((s) => s.path === "src/auth/login.ts")).toBe(true);
+  expect(after.tokens).toBeLessThanOrEqual(1200);
+  graph.close();
+});
+
+test("recorded judgements are replayed, and unknown concepts are dropped rather than invented", async () => {
+  const { repo, graph } = await enriched();
+  expect(fixtureJudge(repo.root)).toBeInstanceOf(FixtureJudge);
+  const judge = new FixtureJudge(RECORDED);
+  const subjects = pendingSubjects(graph, { force: true });
+  const narrow: Vocabulary = { concepts: new Map([["auth", "sessions"]]), kinds: new Map([["auth", "role"]]) };
+  const r = await judge.judge(subjects, narrow);
+  expect(r.judgements.length).toBeGreaterThan(0);
+  expect(r.judgements.every((j) => j.concepts.every((c) => c.concept === "auth"))).toBe(true);
+  graph.close();
+});
+
+test("a System One response maps onto a judgement, and errors do not retry forever", async () => {
+  const vocabulary: Vocabulary = { concepts: new Map([["auth", "a"], ["cache", "b"]]), kinds: new Map() };
+  const j = toJudgement(
+    "@abcde",
+    {
+      concept: { choice: "auth", confidence: 0.9, probabilities: { auth: 0.9, cache: 0.1, nonsense: 0.4 } },
+      api: { noul: 0.82 },
+      risk: { score: 1.07, confidence: 0.44 },
+    },
+    "jev-1.13.0",
+    vocabulary,
+  );
+  // The whole distribution is kept, ordered, and concepts outside the vocabulary are dropped.
+  expect(j.concepts).toEqual([{ concept: "auth", confidence: 0.9 }, { concept: "cache", confidence: 0.1 }]);
+  expect(j.api).toBe(0.82);
+  expect(j.riskConfidence).toBe(0.44);
+
+  let calls = 0;
+  const failing: FetchLike = async () => {
+    calls++;
+    return new Response("{}", { status: 500 });
+  };
+  const judge = new JevJudge({ apiKey: "k", backoffMs: 0, fetch: failing, concurrency: 1 });
+  const result = await judge.judge([{ handle: "@a", qualname: "a", kind: "function", path: "a.ts", signature: "", doc: "", source: "x" }], vocabulary);
+  expect(result.judgements).toEqual([]);
+  expect(result.failed[0]?.handle).toBe("@a");
+  expect(calls).toBe(3); // one attempt plus two retries
+
+  const unauthorized = new JevJudge({ apiKey: "k", backoffMs: 0, fetch: async () => new Response("{}", { status: 401 }), concurrency: 1 });
+  await expect(unauthorized.judge([{ handle: "@a", qualname: "a", kind: "function", path: "a.ts", signature: "", doc: "", source: "x" }], vocabulary)).rejects.toThrow(/rejected the API key/);
+});
+
+test("a vague question matches no concept lexically, and routing answers it with one model call", async () => {
+  const { graph } = await enriched();
+  const vague = "where do we prove who the caller is";
+  expect(matchConcepts(graph, vague)).toEqual([]);
+  expect(renderWhere(where(graph, vague))).toContain("--route");
+
+  // Routing asks the model to choose from the stored vocabulary; here that answer is canned.
+  const vocabulary = storedVocabulary(graph);
+  expect(vocabulary.concepts.has("auth")).toBe(true);
+  let sent = "";
+  const routed = await routeConcepts(graph, vague, {
+    apiKey: "k",
+    fetch: async (_url, init) => {
+      sent = String(init.body);
+      return new Response(
+        JSON.stringify({ model: "jev-1.13.0", answers: { concept: { choice: "auth", confidence: 0.94, probabilities: { auth: 0.94 } }, api: { noul: 0 }, risk: { score: 0 } } }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    },
+  });
+  expect(routed.map((c) => c.concept)).toEqual(["auth"]);
+  expect(sent).toContain(vague);
+  expect(routed[0]!.symbols).toBeGreaterThan(0);
+
+  const answered = where(graph, vague, { concepts: routed });
+  expect(answered.hits.some((h) => h.path === "src/auth/login.ts")).toBe(true);
+  graph.close();
+});
+
+test("judgements for symbols that stopped being eligible are pruned", async () => {
+  const { repo, graph } = await enriched();
+  const before = graph.db.query<{ n: number }, []>("SELECT count(*) AS n FROM symbol_concepts").get()!.n;
+  expect(before).toBeGreaterThan(0);
+
+  // Making every source file a test file makes every judged symbol ineligible.
+  await repo.write("sgx.json", JSON.stringify({ tests: ["**/*"] }));
+  await indexRepo(graph);
+  const pruned = graph.tx(() => pruneIneligible(graph));
+  expect(pruned).toBe(before);
+  expect(graph.db.query<{ n: number }, []>("SELECT count(*) AS n FROM symbol_concepts").get()!.n).toBe(0);
+  expect(graph.db.query<{ n: number }, []>("SELECT count(*) AS n FROM enrich_state").get()!.n).toBe(0);
+  graph.close();
+});

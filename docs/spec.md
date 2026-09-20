@@ -76,6 +76,17 @@ Tables (columns may grow; these are the contract):
   `(dst, kind)`.
 - `cochange(file_a, file_b, count, support)` and `churn(file_id, commits,
   commits_90d, last_commit_ts, authors)` from git history.
+- `commits(sha, parents, author_name, author_email, author_ts, committer_email,
+  commit_ts, subject, body, insertions, deletions, files, merge)`,
+  `commit_files(sha, path, status, insertions, deletions)`,
+  `authors(email, name, commits, first_ts, last_ts, insertions, deletions, files)`,
+  `file_owners(path, email, commits, insertions, deletions, last_ts)`,
+  `branches(...)`, `tags(...)`, `remotes(name, url, host, owner, repo)`: the local
+  git model, all from one log pass plus three ref reads (migration 6).
+- `gh_repo`, `gh_pulls`, `gh_pull_files`, `gh_reviews`, `gh_checks`, `gh_issues`:
+  the GitHub layer as a provider left it, with `provider` and `synced_ts` on the
+  repository row because every one of those rows is a cache of someone else's
+  truth (migration 7).
 - `changes(epoch, ts, handle, path, kind, detail)`: the change feed (`added`,
   `removed`, `body`, `signature`, `moved`).
 - `history(epoch, ts, files, symbols, edges, cold)`: graph size after each
@@ -183,11 +194,15 @@ Tables (columns may grow; these are the contract):
   `**/*_test.go`, `test/**`, `tests/**`, `__tests__/**`. A `tests` edge links
   a test file's module symbol to every non-test symbol it reaches through
   `calls`/`references` within 3 hops.
-- **Git mining** (`src/git/`): one `git log --name-only` pass (last 2,000
-  commits, merges skipped, commits touching more than 50 files skipped for
-  co-change) gives churn and co-change. Co-change pairs need ≥ 3 shared
-  commits; `support = shared / min(commits_a, commits_b)`. Re-mined when HEAD
-  moves, never on every edit.
+- **Git mining** (`src/git/`): one `git log --raw --numstat` pass (last 2,000
+  commits) gives the commit log with per-file status and line counts, per-author
+  totals, per-file ownership, and churn and co-change. Merge commits are recorded
+  but excluded from churn and co-change; commits touching more than 50 files are
+  excluded from co-change. Co-change pairs need ≥ 3 shared commits;
+  `support = shared / min(commits_a, commits_b)`. Branches, tags and remotes are
+  read in the same pass; the working tree is never stored, because
+  `git status --porcelain=v2` is cheap and a cached answer would be wrong the
+  moment someone touches a file. Re-mined when HEAD moves, never on every edit.
 
 ### 4. Rendering (`src/render/`)
 
@@ -226,9 +241,12 @@ src/auth/login.ts · 212 lines · outline ~240 tok (full ~1.9k)
 `context(task, { budget = 4000, seeds?, workingSet? })`:
 
 1. **Seeds:** handles, `path#name` and file paths named in the task; with
-   `workingSet`, symbols in files changed in the git working tree; and the
-   symbols the task's words match. Seed weights: explicit 1.0, working set 0.6,
-   words 0.4 × score / best score.
+   `workingSet`, symbols in files changed in the git working tree; the symbols
+   the task's words match; and, when the repository has been enriched, symbols
+   the semantic layer put in a concept the task points at. Seed weights: explicit
+   1.0, working set 0.6, words 0.4 × score / best score, concept 0.25 ×
+   confidence. Concept seeds rank below word matches deliberately: an earlier
+   version that outranked them cut eval recall from 63% to 29%.
    *Word scoring:* words are split into terms (camelCase, snake_case, dots,
    slashes), lowercased, lightly stemmed (`bindings`→`bind`) and stripped of
    English and generic stopwords (`how`, `does`, `get`, `set`, `file`, …). For
@@ -286,6 +304,8 @@ src/auth/login.ts · 212 lines · outline ~240 tok (full ~1.9k)
   - `warn rule` — a violated `sgx.json` rule
     (`{"rules": [{"name": "core-no-ui", "from": "src/core/**", "to": "src/ui/**"}]}`
     forbids imports from `from` to `to`);
+  - `warn open-pr` — a changed file that an open pull request also changes, from
+    the cached GitHub layer (never a network call);
   - `info untested` — a changed exported symbol no test reaches;
   - `info dead-export` (`--all` only) — exported, no inbound edges, not an
     entry point or test.
@@ -324,6 +344,9 @@ with short descriptions, because tool schemas are paid on every turn;
 | `impact` | `target` or `diff=true`, `depth=3` | callers, tests, co-change |
 | `changes` | — | feed since this session's cursor |
 | `check` | `scope`: `diff` / `all` / a path | findings |
+| `where` | `query`, `limit=20`, `route=false` | symbols by concept, with confidence |
+| `git` | `what`: `status` / `log` / `owners`, `path`, `limit` | local history |
+| `pr` | `number?`, `state=open` | pull requests, or one with its blast radius |
 | `note` | `handle`, `text` | the note as stored |
 
 Every response ends with `· epoch N`. Ledger rules: a body already sent to
@@ -385,15 +408,142 @@ embedded assets in the compiled binary). Port: `--port`, else `$PORT`, else
     (`scaleSqrt`), colour top-level directory, with the table below.
   - `/context`: the playground — task text and budget in, the exact packed
     text out, token estimate, and the dropped list.
+  - `/concepts`: the concept vocabulary, how many symbols carry each, a question
+    box answered from the index, and every assignment with its confidence.
+  - `/workspace`: every repository in the scope with its counts, branch and
+    published packages, and the cross-repo import links between them.
+  - `/git`: working tree, commit stream with a selected commit's files, and the
+    author table.
+  - `/github`: pull requests and issues; `/github/:number` opens one pull
+    request's changed files, the symbols in them, everything that reaches those
+    symbols, the tests to run, the downstream repositories and the reviewers the
+    history suggests.
+
+  The server serves a *scope* of repositories, not one: every `/api/*` call takes
+  `?repo=<slug>` and `/api/repos` lists what is being served. `sgx ui --all` opens
+  the whole workspace behind one switcher.
 
 ### 11. CLI (`src/cli.ts`)
 
 `sgx <command> [--root <dir>] [--json]`: `init`, `index`, `watch`, `find`,
 `outline`, `show`, `map`, `flavors`, `context`, `impact`, `tests`, `check`, `hotspots`,
-`changes`, `note`, `stats`, `mcp`, `hook`, `ui`, `demo`. `--root` defaults to
+`changes`, `note`, `stats`, `enrich`, `where`, `git`, `github`, `workspace`,
+`project`, `repo`, `mcp`, `hook`, `ui`, `demo`. `--root` defaults to
 the nearest ancestor with `.git`, else the cwd. `sgx demo` indexes the
 sgx repository itself (its own source and git history) and serves the UI on
 `$PORT`.
+
+Scope flags select what a command runs over: `--repo <slug|project/slug|path>`,
+`--project <slug>`, `--workspace <slug>`, `--all` (spelled `--all-repos` where a
+command already defines `--all`, as `check` and `github` do). With none, the scope is the
+repository containing the cwd and every command behaves exactly as it did before
+workspaces existed. One repository always takes the single-repo code path; a wider
+scope needs a command that implements federation (`index`, `find`, `stats`,
+`hotspots`, `changes`, `impact`, `context`, `ui`), and the others say so rather
+than quietly answering for one repository.
+
+### 12. Workspaces, projects and repositories (`src/workspace/`)
+
+A workspace holds projects; a project holds repositories. Every repository keeps
+its own `.sgx/graph.db` — nothing about indexing, watching, resolution or the
+ledger changes, and a repository works alone with no registry at all.
+
+The registry is one SQLite database outside the repositories,
+`$SGX_HOME/registry.db` (default `~/.sgx`), holding
+`workspaces`, `projects`, `repos`, `repo_packages`, `links` and `meta`. It holds
+no symbols: delete it and every repository still works. sgx never creates it as a
+side effect of an ordinary single-repo run.
+
+- `sgx workspace list|add|use|remove|show`, `sgx project list|add|remove`,
+  `sgx repo list|add|scan|remove|link`. `repo scan <dir> --depth 3` registers
+  every git checkout it finds, without descending into one.
+- **Federation** merges per-repo answers; it never joins across SQLite files.
+  `find` merges by score, `stats` totals per repo, `hotspots` and `changes` merge
+  by score and epoch, `impact` adds the downstream repositories, and `context`
+  splits the budget by how well each repository matches the task (each repo packs
+  a small probe first, and the budget is shared in proportion to the probes' seed
+  scores, so an unrelated repository costs nothing).
+- **Cross-repo links.** A repository publishes the package names in its manifests
+  (the `packages` table) and consumes the import sources that resolved to nothing
+  inside it. A consumed source that equals, or is a subpath of, another
+  repository's published name is a link, recorded with the importing files.
+  Matching is exact — `@acme/ui` matches `@acme/ui/button` and never
+  `@acme/ui-kit` — so there is no confidence to model. `sgx repo link` re-derives
+  them.
+
+### 13. GitHub, behind a provider (`src/github/`)
+
+One interface, `GitHubProvider.fetch(ctx) → { repo, pulls, issues }`, with two
+implementations: the live GraphQL API, and recorded responses replayed from disk.
+
+- `ApiProvider` talks to `https://api.github.com/graphql` (or
+  `https://<host>/api/graphql` for GitHub Enterprise, taken from the remote).
+  One query returns a page of pull requests *with* their files, reviews, checks
+  and labels; the REST equivalent is four calls per pull request. Each sync makes
+  four passes, run together: every open pull request (complete — a stale open PR
+  is exactly the one you forget about), a recent window of any state capped by
+  `--limit`, and the same two for issues. Results are **upserted**, so repeated
+  syncs accumulate rather than truncate. `files(first: 100)` is an API page;
+  `changedFiles` carries the true count, so a larger pull request is reported as
+  truncated instead of quietly analysed short.
+- `FixtureProvider` replays `$SGX_GITHUB_FIXTURE`, else `<root>/.sgx/github.json`,
+  and wins when that file exists. It is how the API mapping is tested without a
+  network or a token, and how a demo is pinned.
+
+**Tokens**: `$SGX_GITHUB_TOKEN`, `$GITHUB_TOKEN`, `$GH_TOKEN`, then
+`gh auth token --hostname <host>`; first hit wins. The token is never written to
+the database, never logged and never printed. The `User-Agent` is the literal
+string `sgx`: no path, repository, user name or email goes into a header.
+
+**The network boundary.** Only `syncGithub` reaches the network, and only from
+`sgx github sync` (always) or a `github` read whose cache is empty or older than
+15 minutes. Never during indexing, watching, the post-edit hook, `check`,
+`context` or any other command. `--offline` and `SGX_OFFLINE=1` suppress it —
+they block the API provider, not recorded responses, which are not a network
+call. A failed sync keeps the cache and says what failed; it never empties the
+tables on a transport error. Rate limits are read from every response, stored and
+printed; `401`, `403` and `404` fail with one actionable line and no retry, while
+`429` and `5xx` retry twice with backoff.
+
+`sgx github sync|repo|prs|issues|pr <n>|review <n>`. The integration is deep where
+it counts: `pr <n>` resolves the pull request's changed paths to symbols and
+prints the same blast radius `sgx impact` gives — callers with confidence, tests
+to run, co-change partners — plus the reviewers the file history suggests and the
+downstream repositories from the registry. `review <n>` adds `check` findings
+scoped to the changed files and exits 1 on an error finding. `check` itself gains
+`warn open-pr`, so a file you are editing that an open pull request also changes
+is reported before the merge, not after; it reads only the cache.
+
+### 14. Semantic layer (`src/semantic/`)
+
+The graph is syntactic, so "where is auth handled?" misses `SessionStore` and
+`validateCredentials`. `sgx enrich` judges every eligible symbol into a concept
+with a calibrated confidence, and the result is served from SQLite.
+
+**Vocabulary.** 16 universal roles plus concepts derived from the repository —
+its source directories, package names and detected flavors — deduplicated and
+capped at 96. Hidden and non-product trees (`docs`, `test`, `.taste`) contribute
+nothing. No text is generated, so there is nothing to hallucinate and the
+vocabulary is reproducible from the graph (`sgx enrich --vocabulary`).
+
+**Judging.** One request per symbol to TypeSafe's System One endpoint carries
+three questions — concept (`choice`), public API (`noul`) and change risk
+(`score`). The `choice` answer's probability distribution gives the whole ranking,
+so the top five concepts are stored as ranked rows. Measured: ~250 ms per request,
+1,694 symbols in 21 s at concurrency 16, ~2.3 M input tokens.
+
+**The boundary.** `sgx enrich` is the only command that reaches the model, and
+`SGX_OFFLINE=1` blocks it; recorded judgements in `.sgx/semantic.json` are not a
+network call and are how the tests run. Enrichment is incremental by body hash, so
+only symbols whose bodies changed are re-sent, and judgements for symbols that
+stopped being eligible are pruned. The one exception is `sgx where --route`
+(and the MCP `where` tool's `route`), which spends a single call to map a question
+with no concept words onto a concept; it is never on by default.
+
+**Queries.** `sgx where`, `sgx find --concept`, MCP `where`, the `/concepts`
+screen, and concept seeds in the context packer. All of them read SQLite only.
+Assignments below 0.35 confidence are stored but not shown, a question matching no
+concept says so rather than guessing, and an unenriched repository says that too.
 
 ## Performance targets
 
@@ -422,7 +572,9 @@ without the ledger. These are estimates and are printed as such.
 
 ## Not in v0.1
 
-Type-accurate resolution (LSP/SCIP), languages beyond TS/JS/Python/Go (Rust
-grammar ships but has no extractor yet), external package nodes, embeddings
-or any network call, multi-repo graphs, remote/team servers, auth on the UI
-(it binds 127.0.0.1 only).
+Type-accurate resolution (LSP/SCIP), external package nodes, embeddings,
+remote/team servers, auth on the UI (it binds 127.0.0.1 only). Two subsystems
+reach the network and nothing else does: the GitHub sync, and `sgx enrich` (plus
+`where --route`). Both are explicit and both are stopped by `SGX_OFFLINE=1`. Cross-repo resolution is
+package-name based, not type-accurate — sgx says which repository imports the
+package, not which symbol in it resolves where.

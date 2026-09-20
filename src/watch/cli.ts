@@ -6,6 +6,8 @@ import { lookupSymbol } from "../index/handles.ts";
 import { changeBatch, renderChange } from "./feed.ts";
 import { addNote, listNotes, removeNote, renderNote } from "./notes.ts";
 import { startWatcher } from "./watcher.ts";
+import { federatedChanges } from "../workspace/federate.ts";
+import { renderFederatedChanges } from "../workspace/render.ts";
 
 export const watchCommand: Command = {
   summary: "keep the graph current while files change",
@@ -49,6 +51,16 @@ export const changesCommand: Command = {
       ctx.out(ctx.json ? JSON.stringify({ since, epoch: batch.epoch, changes: batch.rows, omitted: batch.omitted }) : batch.text);
       return 0;
     });
+  },
+  federated(ctx, scope) {
+    const limit = Number(parseFlags(ctx.args, ["--since", "--limit"]).values.get("--limit") ?? 200);
+    if (!Number.isInteger(limit) || limit < 1) {
+      console.error("sgx changes: --limit needs a positive integer");
+      return 2;
+    }
+    const rows = federatedChanges(scope, limit);
+    ctx.out(ctx.json ? JSON.stringify({ workspace: scope.workspace, changes: rows }) : renderFederatedChanges(rows));
+    return 0;
   },
 };
 

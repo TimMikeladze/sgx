@@ -1,0 +1,81 @@
+{
+  "data": {
+    "rateLimit": {
+      "remaining": 4983,
+      "resetAt": "2026-09-20T16:16:17Z"
+    },
+    "repository": {
+      "issues": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": null
+        },
+        "nodes": [
+          {
+            "number": 98820,
+            "title": "React Compiler + Turbopack: lazy useState initializer throws TDZ when helper function declarations appear later in the same hook",
+            "body": "### Link to the code that reproduces this issue\n\nhttps://github.com/michaltarasiuk/usestate-tdz-repro\n\n### To Reproduce\n\n## To Reproduce\n\n1. Clone https://github.com/michaltarasiuk/usestate-tdz-repro\n2. Run `bun install`\n3. Confirm `next.config.ts` has `reactCompiler: true` and `experimental.turbopackRustReactCompiler: true`\n4. Run `bun dev` (Turbopack is the default in Next.js 16)\n5. Open http://localhost:3000\n\n**Expected:** the page renders and shows `Stored value: default`.\n\n**Actual:** Next.js shows a runtime error overlay:\n\n```\nRuntime ReferenceError\nCannot access 'parseItem' before initialization\n```\n\nThe broken hook is `hooks/use-local-storage-broken.ts`. It calls `useState(getItem)` before `function parseItem` is declared in the same hook. That is valid JavaScript (nested `function` declarations hoist), but React Compiler lowers `parseItem` to a `const` while leaving `useState(getItem)` above it.\n\n**Note:** the error does not reproduce without React Compiler. With `reactCompiler` disabled, the page works and shows `Stored value: default`. After changing `next.config.ts`, restart with `rm -rf .next && bun dev`.\n\n\n### Current vs. Expected behavior\n\n**Expected:** the hook runs on the client and the page renders with `Stored value: default`. In plain JavaScript, nested `function` declarations hoist within the hook body, so this is valid:\n\n```ts\nconst [item, setItem] = useState(getItem);\n\nfunction parseItem(stored: string | null) { … }\nfunction getItem() {\n  return parseItem(localStorage.getItem(key));\n}\n```\n\nWhen `useState` runs the lazy initializer, `getItem` can call `parseItem` because both are hoisted.\n\n**Actual:** with `reactCompiler: true` and `experimental.turbopackRustReactCompiler: true`, the client bundle throws:\n\n```\nRuntime ReferenceError\nCannot access 'parseItem' before initialization\n    at getItem (hooks/use-local-storage-broken.ts:…)\n```\n\nReact Compiler lowers `parseItem` to a `const` but leaves `useState(getItem)` above it. The lazy initializer runs before `parseItem` is assigned, so `getItem` hits a temporal dead zone.\n\nCompiled output (simplified from `.next/dev/static/chunks/…`):\n\n```js\nconst [item, setItem] = useState(getItem);\n// …\nconst parseItem = t4;\nfunction getItem() {\n  return parseItem(localStorage.getItem(key));\n}\n```\n\nWithout React Compiler, the same source works. Turbopack alone is not enough to trigger this; the compiler transform is the difference.\n\n\n### Provide environment information\n\n```bash\nOperating System:\n  Platform: darwin\n  Arch: arm64\n  Version: Darwin Kernel Version 23.6.0\nBinaries:\n  Node: 24.3.0\n  npm: 11.6.2\n  Yarn: N/A\n  pnpm: N/A\nRelevant Packages:\n  next: 16.3.5\n  eslint-config-next: N/A\n  react: 19.2.8\n  react-dom: 19.2.8\n  typescript: 5.9.3\nNext.js Config:\n  output: N/A\n```\n\n### Which area(s) are affected? (Select all that apply)\n\nTurbopack, SWC\n\n### Which stage(s) are affected? (Select all that apply)\n\nnext dev (local)\n\n### Additional context\n\n_No response_",
+            "state": "OPEN",
+            "url": "https://github.com/vercel/next.js/issues/98820",
+            "createdAt": "2026-09-17T14:31:30Z",
+            "updatedAt": "2026-09-20T13:00:43Z",
+            "author": {
+              "login": "michaltarasiuk"
+            },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "SWC"
+                },
+                {
+                  "name": "Turbopack"
+                }
+              ]
+            }
+          },
+          {
+            "number": 98960,
+            "title": "[Bug]: 15.5.x still rewrites loopback strings inside query values (reproduction linked, fixed by #90158 on canary / 16.2+)",
+            "body": "### Link to the code that reproduces this issue\n\nhttps://github.com/AnYiEE/touhou-mystia-izakaya-assistant\n\nReproduction notes, observed values and evidence (same commit that carries our downstream workaround): https://github.com/AnYiEE/touhou-mystia-izakaya-assistant/blob/08d511a2f06ce466ba0a769dd745acb98d6672c6/.github/plans/%E8%B4%A6%E5%8F%B7%E7%B3%BB%E7%BB%9F/21-loopback%E5%9B%9E%E8%B0%83host%E5%BD%92%E4%B8%80%E5%8C%96%E4%BF%AE%E5%A4%8D.plan.md\n\nThis is the downstream app that hit the problem, not a purpose-built minimal repro: the whole reproduction is server-side (one route handler plus the curl calls inlined below), and there is no build configuration, CSS, database or third-party service involved. Happy to create a dedicated minimal repository if that is preferred.\n\n### To Reproduce\n\n```js\n// app/api/probe/route.js\nimport { NextResponse } from 'next/server';\n\nexport const dynamic = 'force-dynamic';\n\nexport async function GET(request) {\n  return NextResponse.json({\n    redirect_uri: request.nextUrl.searchParams.get('redirect_uri'),\n    url: request.url,\n  });\n}\n```\n\n1. `pnpm build` (or `next build`)\n2. `HOSTNAME=0.0.0.0 node .next/standalone/server.js` — equivalently `next start -H 0.0.0.0 -p 3123`\n3. `curl -s -H 'Host: example.com' -H 'X-Forwarded-Proto: https' 'http://127.0.0.1:3123/api/probe?redirect_uri=http%3a%2f%2f127.0.0.1%3a9931%2fsso%2fcallback'`\n\nNote: start the same build with hostname `localhost` instead of `0.0.0.0` and the query value is no longer rewritten. `String.prototype.replace` is called without the `g` flag, so only the first match is replaced and, depending on the server's own base host, the single replacement is consumed either by the base host or by the value inside the query string. That is what makes this hard to diagnose in self-hosted setups.\n\n### Current vs. Expected behavior\n\nCurrent with `next@15.5.25` (custom `Host`/`X-Forwarded-Proto` headers, server started with `HOSTNAME=0.0.0.0`):\n\n```json\n{\n  \"redirect_uri\": \"http://localhost:9931/sso/callback\",\n  \"url\": \"https://0.0.0.0:3123/api/probe?redirect_uri=http%3A%2F%2Flocalhost%3A9931%2Fsso%2Fcallback\"\n}\n```\n\nExpected (15.5.x currently, and what 16.2+/canary already does):\n\n```json\n{\n  \"redirect_uri\": \"http://127.0.0.1:9931/sso/callback\",\n  \"url\": \"https://0.0.0.0:3123/api/probe?redirect_uri=http%3a%2f%2f127.0.0.1%3a9931%2fsso%2fcallback\"\n}\n```\n\nThe equivalent `[::1]` value already survives on 15.5.x, because `%5B%3A%3A1%5D` does not match the regex, which is why only the IPv4 loopback literal breaks.\n\nOn the 15.5 line the offending code is still the whole-string replacement in `dist/server/web/next-url.js`:\n\n```js\nconst REGEX_LOCALHOST_HOSTNAME = /(?!^https?:\\/\\/)(127(?:\\.(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)){3}|\\[::1\\]|localhost)/;\nfunction parseURL(url, base) {\n  return new URL(\n    String(url).replace(REGEX_LOCALHOST_HOSTNAME, 'localhost'),\n    base && String(base).replace(REGEX_LOCALHOST_HOSTNAME, 'localhost')\n  );\n}\n```\n\n### Provide environment information\n\n```\nOperating System:\n  Platform: win32\n  Arch: x64\n  Version: Windows 11 Pro\n  Available memory (MB): 32254\n  Available CPU cores: 16\nBinaries:\n  Node: 24.21.0\n  npm: 12.0.2\n  Yarn: N/A\n  pnpm: 10.34.5\nRelevant Packages:\n  next: 15.5.25\n  eslint-config-next: 15.5.25\n  react: 19.3.0\n  react-dom: 19.3.0\n  typescript: 6.0.3\nNext.js Config:\n  output: standalone\n```\n\n(The installation above carries our local `pnpm patch` for `next`, which is the downstream workaround described in \"Additional context\".)\n\n### Which area(s) are affected? (Select all that apply)\n\nRoute Handlers\n\n### Which stage(s) are affected? (Select all that apply)\n\nnext start (local)\n\n### Additional context\n\nFollow-up to #98959, which was closed by the bot because that report had no reproduction link, and to #79182.\n\nUpstream status as far as I can tell: the path/query mutation was fixed by #90158 (\"fix: normalize loopback only in hostname\", merged 2026-02-18) by parsing first and only rewriting `parsed.hostname`, and per the closing comment on #79182 that fix is available in Next.js 16.2.0+. I verified the published `next@16.3.5` package contains the fixed implementation.\n\nHowever `next@15.5.25` (published 2026-08-31, the latest release of the 15.5 line) still ships the whole-string replacement, and the 15.5 line is still receiving releases (v15.5.24 on 2026-08-25, v15.5.25 on 2026-08-31).\n\nQuestion: can #90158 be backported to the 15.5 line, or is the intended guidance for 15.5 users to upgrade to 16.2+? Knowing which one applies would let downstream projects decide between upgrading and carrying a local patch. Our use case is an RFC 8252 loopback redirect URI: the identity provider validating `redirect_uri` never sees the value the client sent, so a client that registered `http://127.0.0.1:{port}/callback` is rejected, and the cancel-redirect back to the client goes to `localhost:{port}` instead.\n",
+            "state": "CLOSED",
+            "url": "https://github.com/vercel/next.js/issues/98960",
+            "createdAt": "2026-09-20T10:49:09Z",
+            "updatedAt": "2026-09-20T10:49:27Z",
+            "author": {
+              "login": "AnYiEE"
+            },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "invalid link"
+                },
+                {
+                  "name": "Route Handlers"
+                }
+              ]
+            }
+          },
+          {
+            "number": 98959,
+            "title": "[Bug]: 15.5.x still rewrites loopback strings inside query values (fixed by #90158 on canary / 16.2+)",
+            "body": "### Affected version\n\n- `next@15.5.25` (latest release of the 15.5 line, published 2026-08-31) — still affected\n- `next@16.2.0`+ and canary — fixed by #90158 (per the closing comment on #79182)\n\n### Describe the bug\n\n`NextURL` canonicalizes loopback hosts to `localhost`, which is intended. On the 15.5 line the implementation rewrites the **whole URL string** before parsing, so percent-encoded query values are rewritten as well:\n\n```js\n// next@15.5.25 — dist/server/web/next-url.js\nconst REGEX_LOCALHOST_HOSTNAME = /(?!^https?:\\/\\/)(127(?:\\.(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)){3}|\\[::1\\]|localhost)/;\nfunction parseURL(url, base) {\n  return new URL(\n    String(url).replace(REGEX_LOCALHOST_HOSTNAME, 'localhost'),\n    base && String(base).replace(REGEX_LOCALHOST_HOSTNAME, 'localhost')\n  );\n}\n```\n\n`request.nextUrl.searchParams.get('redirect_uri')` therefore returns `http://localhost:9931/sso/callback` for a request that carried `redirect_uri=http%3a%2f%2f127.0.0.1%3a9931%2fsso%2fcallback`.\n\nBecause `String.prototype.replace` is called without the `g` flag, only the **first** match is rewritten, so the outcome also depends on the server's own base host:\n\n| Server started with | Value seen by `searchParams.get('redirect_uri')` |\n| --- | --- |\n| `HOSTNAME=0.0.0.0` (standalone `server.js` default, `next start -H 0.0.0.0`) | `http://localhost:9931/sso/callback` |\n| hostname `localhost` (e.g. `next dev` defaults) | `http://127.0.0.1:9931/sso/callback` (query survives because the base host consumes the single replacement) |\n\nThis makes the same request behave differently depending on how the server was started, which is what makes it hard to diagnose in self-hosted deployments.\n\n### Reproduction\n\n```js\n// app/api/probe/route.js\nimport { NextResponse } from 'next/server';\n\nexport const dynamic = 'force-dynamic';\n\nexport async function GET(request) {\n  return NextResponse.json({\n    redirect_uri: request.nextUrl.searchParams.get('redirect_uri'),\n    url: request.url,\n  });\n}\n```\n\n```bash\nnext build\nHOSTNAME=0.0.0.0 node .next/standalone/server.js   # or: next start -H 0.0.0.0 -p 3123\ncurl -s -H 'Host: example.com' -H 'X-Forwarded-Proto: https' \\\n  'http://127.0.0.1:3123/api/probe?redirect_uri=http%3a%2f%2f127.0.0.1%3a9931%2fsso%2fcallback'\n```\n\nObserved on `15.5.25`:\n\n```json\n{\"redirect_uri\":\"http://localhost:9931/sso/callback\",\"url\":\"https://0.0.0.0:3123/api/probe?redirect_uri=http%3A%2F%2Flocalhost%3A9931%2Fsso%2Fcallback\"}\n```\n\nExpected: `redirect_uri` stays `http://127.0.0.1:9931/sso/callback` (and the equivalent `[::1]` case already survives, because `%5B%3A%3A1%5D` does not match the regex).\n\n### Why it matters\n\nThis breaks RFC 8252 loopback redirect URIs. The identity provider validating `redirect_uri` never sees the value the client sent: a client that registered `http://127.0.0.1:{port}/callback` is rejected (and the cancel-redirect back to the client is then `localhost:{port}` instead). Any application that passes a loopback address as data in a query parameter also receives a mutated value.\n\n### Request\n\n#90158 fixed this by parsing first and only rewriting `parsed.hostname`, and per #79182 that fix shipped in 16.2.0+. However the 15.5 line is still receiving releases (v15.5.24 on 2026-08-25, v15.5.25 on 2026-08-31) and still contains the string-replacement implementation in `dist/server/web/next-url.js`.\n\nCould #90158 be backported to the 15.5 line, or is the intended guidance for 15.5 users to upgrade to 16.2+? Knowing which one applies would let downstream projects decide between upgrading and carrying a local `pnpm patch` (we are currently doing the latter, patching `dist/server/web/next-url.js`, `dist/esm/server/web/next-url.js` and `dist/compiled/next-server/app-route.runtime.prod.js`).\n",
+            "state": "CLOSED",
+            "url": "https://github.com/vercel/next.js/issues/98959",
+            "createdAt": "2026-09-20T10:45:42Z",
+            "updatedAt": "2026-09-20T10:45:57Z",
+            "author": {
+              "login": "AnYiEE"
+            },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "invalid link"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

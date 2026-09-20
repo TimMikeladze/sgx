@@ -1,28 +1,30 @@
 import type { Graph } from "../db/graph.ts";
 import { gitSync } from "../git/git.ts";
 import { lookupSymbol } from "../index/handles.ts";
+import { matchConcepts } from "../semantic/query.ts";
+import { symbolsOfConcept } from "../semantic/store.ts";
+import { stem } from "../terms.ts";
 import type { Csr } from "./csr.ts";
+
+export { stem } from "../terms.ts";
 
 export const SEED_EXPLICIT = 1.0;
 export const SEED_WORKING_SET = 0.6;
 export const SEED_FTS = 0.4;
+/**
+ * Concept seeds are the weakest evidence there is: the task shares a word with a concept's
+ * description, and the judge put this symbol in that concept. That is a hint, not a request, so it
+ * ranks below a word match on the symbol itself — measured, after a version that outranked word
+ * matches cut overall eval recall from 63% to 29%.
+ */
+export const SEED_CONCEPT = 0.25;
+/** Concept seeds per matched concept: enough to widen the net, not enough to take it over. */
+const CONCEPT_SEEDS = 4;
 
 const STOPWORDS = new Set(
   "the and for with that this from into how what where when why which while does did can could should would there their these those are was were not but has have had its our out one two you your they them then than also more most some such each per via about over under after before across only just like need needs want wants get set new all any code file files function functions method methods class classes change changes update updates implement implementation support work works test tests write read run runs bug issue please make use using used".split(" "),
 );
 
-/** Cheap suffix stemmer, applied to query and symbol terms alike so `bindings`, `binding` and `bind` meet. */
-export function stem(w: string): string {
-  let r = w;
-  if (r.length > 4 && r.endsWith("ies")) r = `${r.slice(0, -3)}y`;
-  else if (r.length > 5 && r.endsWith("sses")) r = r.slice(0, -2);
-  else if (r.length > 4 && r.endsWith("es")) r = r.slice(0, -2);
-  else if (r.length > 3 && r.endsWith("s") && !r.endsWith("ss")) r = r.slice(0, -1);
-  if (r.length > 5 && r.endsWith("ing")) r = r.slice(0, -3);
-  else if (r.length > 4 && r.endsWith("ed")) r = r.slice(0, -2);
-  if (r.length > 3 && r.endsWith("e")) r = r.slice(0, -1);
-  return r;
-}
 
 /** Identifier terms: split on camelCase, snake_case, dots, slashes and dashes; lowercased and stemmed. */
 export function terms(text: string): string[] {
@@ -197,7 +199,7 @@ export function workingSetPaths(root: string): string[] {
  * (explicit, 1.0), symbols in files changed in the working tree (0.6), and symbols its words match
  * (0.4 x score / best score, see `scoreTerms`).
  */
-export function findSeeds(graph: Graph, task: string, opts: { workingSet?: boolean } = {}): SeedSet {
+export function findSeeds(graph: Graph, task: string, opts: { workingSet?: boolean; semantic?: boolean } = {}): SeedSet {
   const weights = new Map<number, number>();
   const explicit = new Set<number>();
   const put = (id: number, w: number, isExplicit = false) => {
@@ -229,9 +231,27 @@ export function findSeeds(graph: Graph, task: string, opts: { workingSet?: boole
     for (const path of workingSetPaths(graph.root)) for (const id of fileSymbolIds(graph, path, 50)) put(id, SEED_WORKING_SET);
   }
 
+  if (opts.semantic !== false) for (const { id, confidence } of conceptSeeds(graph, task)) put(id, SEED_CONCEPT * confidence);
+
   const scored = scoreTerms(graph, task);
   for (const h of scored) put(h.id, SEED_FTS * (h.score / scored[0]!.score));
   return { weights, explicit };
+}
+
+/**
+ * Symbols the semantic layer says are about this task. Silent on an unenriched repository, so the
+ * packer behaves exactly as it did before `sgx enrich` was ever run.
+ */
+function conceptSeeds(graph: Graph, task: string): { id: number; confidence: number }[] {
+  const out: { id: number; confidence: number }[] = [];
+  // Only a concept the task really points at: its own name, not one word brushing its description.
+  for (const match of matchConcepts(graph, task, 1).filter((m) => m.via === "name" || m.score >= 2)) {
+    for (const hit of symbolsOfConcept(graph, match.concept, { limit: CONCEPT_SEEDS })) {
+      const row = graph.stmt<{ id: number }, [string]>("SELECT id FROM symbols WHERE handle = ?").get(hit.handle);
+      if (row) out.push({ id: row.id, confidence: hit.confidence });
+    }
+  }
+  return out;
 }
 
 /** Seed weights as a personalization map over CSR node indexes. */

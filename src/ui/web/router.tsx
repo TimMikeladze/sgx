@@ -5,6 +5,11 @@ import { OverviewPage } from "@/pages/overview";
 import { FlowPage } from "@/pages/flow";
 import { GraphPage } from "@/pages/graph";
 import { SearchPage } from "@/pages/search";
+import { WorkspacePage } from "@/pages/workspace";
+import { ConceptsPage } from "@/pages/concepts";
+import { GitPage } from "@/pages/git";
+import { GithubPage } from "@/pages/github";
+import { PullPage } from "@/pages/pull";
 
 const rootRoute = createRootRoute({ component: AppShell });
 
@@ -68,8 +73,19 @@ const fileRoute = createRoute({
 const modulesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/modules", component: ModulesPage });
 const hotspotsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/hotspots", component: HotspotsPage });
 const contextRoute = createRoute({ getParentRoute: () => rootRoute, path: "/context", component: ContextPage });
+const workspaceRoute = createRoute({ getParentRoute: () => rootRoute, path: "/workspace", component: WorkspacePage });
+const gitRoute = createRoute({ getParentRoute: () => rootRoute, path: "/git", component: GitPage });
+const conceptsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/concepts", component: ConceptsPage });
+const githubRoute = createRoute({ getParentRoute: () => rootRoute, path: "/github", component: GithubPage });
+const pullRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/github/$number",
+  component: function Pull() {
+    return <PullPage number={Number(pullRoute.useParams().number)} />;
+  },
+});
 
-const routeTree = rootRoute.addChildren([indexRoute, searchRoute, graphRoute, flowRoute, symbolIndexRoute, symbolRoute, fileIndexRoute, fileRoute, modulesRoute, hotspotsRoute, contextRoute]);
+const routeTree = rootRoute.addChildren([indexRoute, searchRoute, graphRoute, flowRoute, symbolIndexRoute, symbolRoute, fileIndexRoute, fileRoute, modulesRoute, hotspotsRoute, contextRoute, workspaceRoute, gitRoute, conceptsRoute, githubRoute, pullRoute]);
 
 export const router = createRouter({ routeTree, defaultPreload: "intent" });
 

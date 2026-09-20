@@ -1,8 +1,11 @@
 import { openGraph, type Graph } from "../db/graph.ts";
+import { federatedFind, federatedIndex, federatedStats } from "../workspace/federate.ts";
+import { renderFederatedFind, renderFederatedIndex, renderFederatedStats } from "../workspace/render.ts";
 import { renderFind } from "../render/find.ts";
 import type { CliContext, Command } from "../cli.ts";
 import { indexRepo, type IndexResult } from "./indexer.ts";
-import { findSymbols } from "./search.ts";
+import { findSymbols, type FindHit } from "./search.ts";
+import { symbolsOfConcept } from "../semantic/store.ts";
 import { graphStats, renderStats } from "./stats.ts";
 
 export interface Flags {
@@ -61,12 +64,36 @@ export const indexCommand: Command = {
       graph.close();
     }
   },
+  async federated(ctx, scope) {
+    const rows = await federatedIndex(scope, { force: parseFlags(ctx.args).bools.has("--force") });
+    ctx.out(ctx.json ? JSON.stringify({ workspace: scope.workspace, repos: rows }) : renderFederatedIndex(rows));
+    return 0;
+  },
 };
 
 export const findCommand: Command = {
   summary: "search symbols by name",
   owner: "T3",
   run(ctx) {
+    const flags = parseFlags(ctx.args, ["--limit", "--kind", "--concept"]);
+    const query = flags.positional.join(" ");
+    const concept = flags.values.get("--concept");
+    if (!query && !concept) {
+      console.error("sgx find: needs a query, e.g. `sgx find login` (or --concept <name>)");
+      return 2;
+    }
+    const limit = flags.values.has("--limit") ? Number(flags.values.get("--limit")) : 20;
+    if (!Number.isFinite(limit) || limit < 1) {
+      console.error("sgx find: --limit needs a positive number");
+      return 2;
+    }
+    return withFreshGraph(ctx, (graph) => {
+      const hits = concept ? conceptHits(graph, concept, query, limit) : findSymbols(graph, query, { limit, kind: flags.values.get("--kind") });
+      ctx.out(ctx.json ? JSON.stringify(hits) : renderFind(hits));
+      return 0;
+    });
+  },
+  federated(ctx, scope) {
     const flags = parseFlags(ctx.args, ["--limit", "--kind"]);
     const query = flags.positional.join(" ");
     if (!query) {
@@ -78,13 +105,20 @@ export const findCommand: Command = {
       console.error("sgx find: --limit needs a positive number");
       return 2;
     }
-    return withFreshGraph(ctx, (graph) => {
-      const hits = findSymbols(graph, query, { limit, kind: flags.values.get("--kind") });
-      ctx.out(ctx.json ? JSON.stringify(hits) : renderFind(hits));
-      return 0;
-    });
+    const r = federatedFind(scope, query, { limit, kind: flags.values.get("--kind") });
+    ctx.out(ctx.json ? JSON.stringify(r) : renderFederatedFind(r));
+    return 0;
   },
 };
+
+/** `--concept` filters to symbols the semantic layer assigned that concept, best confidence first. */
+function conceptHits(graph: Graph, concept: string, query: string, limit: number): FindHit[] {
+  const wanted = query.toLowerCase();
+  return symbolsOfConcept(graph, concept, { limit: limit * 3 })
+    .filter((h) => !wanted || h.qualname.toLowerCase().includes(wanted) || h.name.toLowerCase().includes(wanted) || h.path.toLowerCase().includes(wanted))
+    .slice(0, limit)
+    .map((h) => ({ handle: h.handle, kind: h.kind, name: h.name, qualname: h.qualname, signature: h.signature, path: h.path, line: h.line, exported: h.api >= 0.5, score: -h.confidence }));
+}
 
 export const statsCommand: Command = {
   summary: "counts, languages, epoch and timings",
@@ -95,5 +129,10 @@ export const statsCommand: Command = {
       ctx.out(ctx.json ? JSON.stringify(s) : renderStats(s));
       return 0;
     });
+  },
+  federated(ctx, scope) {
+    const s = federatedStats(scope);
+    ctx.out(ctx.json ? JSON.stringify(s) : renderFederatedStats(s));
+    return 0;
   },
 };

@@ -1,0 +1,715 @@
+{
+  "note": "Recorded TypeSafe System One judgements for test/fixtures/mini. Regenerate with `bun run scripts/record-semantic.ts`.",
+  "model": "jev-1.13.0",
+  "vocabulary": [
+    "auth",
+    "persistence",
+    "http-route",
+    "validation",
+    "serialization",
+    "config",
+    "logging",
+    "resilience",
+    "cache",
+    "parsing",
+    "rendering",
+    "state",
+    "crypto",
+    "migration",
+    "testing",
+    "build",
+    "py",
+    "go",
+    "sgx-sh"
+  ],
+  "judgements": [
+    {
+      "handle": "@36256",
+      "concepts": [
+        {
+          "concept": "state",
+          "confidence": 0.99
+        },
+        {
+          "concept": "py",
+          "confidence": 0.01
+        }
+      ],
+      "api": 0.5,
+      "risk": 0.35,
+      "riskConfidence": 0.47,
+      "model": "jev-1.13.0"
+    },
+    {
+      "handle": "@3nkhn",
+      "concepts": [
+        {
+          "concept": "auth",
+          "confidence": 1
+        }
+      ],
+      "api": 0.59,
+      "risk": 0.9,
+      "riskConfidence": 0.54,
+      "model": "jev-1.13.0"
+    },
+    {
+      "handle": "@5j8g6",
+      "concepts": [
+        {
+          "concept": "auth",
+          "confidence": 0.8200000000000001
+        },
+        {
+          "concept": "state",
+          "confidence": 0.18
+        }
+      ],
+      "api": 0.51,
+      "risk": 1.02,
+      "riskConfidence": 0.48,
+      "model": "jev-1.13.0"
+    },
+    {
+      "handle": "@5kx7a",
+      "concepts": [
+        {
+          "concept": "auth",
+          "confidence": 0.98
+        },
+        {
+          "concept": "state",
+          "confidence": 0.02
+        }
+      ],
+      "api": 0.71,
+      "risk": 0.7,
+      "riskConfidence": 0.33,
+      "model": "jev-1.13.0"
+    },
+    {
+      "handle": "@89nj2",
+      "concepts": [
+        {
+          "concept": "auth",
+          "confidence": 1
+        }
+      ],
+      "api": 0.6,
+      "risk": 0.4,
+      "riskConfidence": 0.39,
+      "model": "jev-1.13.0"
+    },
+    {
+      "handle": "@8czjn",
+      "concepts": [
+        {
+          "concept": "auth",
+          "confidence": 0.72
+        },
+        {
+          "concept": "state",
+          "confidence": 0.26
+        },
+        {
+          "concept": "cache",
+          "confidence": 0.01
+        },
+        {
+          "concept": "persistence",
+          "confidence": 0.01
+        }
+      ],
+      "api": 0.51,
+      "risk": 0.42,
+      "riskConfidence": 0.37,
+      "model": "jev-1.13.0"
+    },
+    {
+      "handle": "@9yjew",
+      "concepts": [
+        {
+          "concept": "state",
+          "confidence": 0.36
+        },
+        {
+          "concept": "validation",
+          "confidence": 0.25
+        },
+        {
+          "concept": "py",
+          "confidence": 0.12
+        },
+        {
+          "concept": "testing",
+          "confidence": 0.11
+        },
+        {
+          "concept": "go",
+          "confidence": 0.04
+        }
+      ],
+      "api": 0.47,
+      "risk": 0.68,
+      "riskConfidence": 0.25,
+      "model": "jev-1.13.0"
+    },
+    {
+      "handle": "@atvdc",
+      "concepts": [
+        {
+          "concept": "auth",
+          "confidence": 0.84
+        },
+        {
+          "concept": "state",
+          "confidence": 0.11
+        },
+        {
+          "concept": "persistence",
+          "confidence": 0.04
+        },
+        {
+          "concept": "cache",
+          "confidence": 0.01
+        }
+      ],
+      "api": 0.52,
+      "risk": 0.8,
+      "riskConfidence": 0.48,
+      "model": "jev-1.13.0"
+    },
+    {
+      "handle": "@b0q5q",
+      "concepts": [
+        {
+          "concept": "rendering",
+          "confidence": 0.43
+        },
+        {
+          "concept": "serialization",
+          "confidence": 0.39
+        },
+        {
+          "concept": "validation",
+          "confidence": 0.11
+        },
+        {
+          "concept": "parsing",
+          "confidence": 0.07
+        }
+      ],
+      "api": 0.58,
+      "risk": 0.28,
+      "riskConfidence": 0.58,
+      "model": "jev-1.13.0"
+    },
+    {
+      "handle": "@b32tr",
+      "concepts": [
+        {
+          "concept": "go",
+          "confidence": 0.71
+        },
+        {
+          "concept": "state",
+          "confidence": 0.17
+        },
+        {
+          "concept": "config",
+          "confidence": 0.1
+        },
+        {
+          "concept": "build",
+          "confidence": 0.02
+        }
+      ],
+      "api": 0.87,
+      "risk": 0.42,
+      "riskConfidence": 0.37,
+      "model": "jev-1.13.0"
+    },
+    {
+      "handle": "@bpayd",
+      "concepts": [
+        {
+          "concept": "state",
+          "confidence": 0.68
+        },
+        {
+          "concept": "go",
+          "confidence": 0.2
+        },
+        {
+          "concept": "rendering",
+          "confidence": 0.08
+        },
+        {
+          "concept": "config",
+          "confidence": 0.02
+        },
+        {
+          "concept": "build",
+          "confidence": 0.01
+        }
+      ],
+      "api": 0.71,
+      "risk": 0.33,
+      "riskConfidence": 0.5,
+      "model": "jev-1.13.0"
+    },
+    {
+      "handle": "@eqdyv",
+      "concepts": [
+        {
+          "concept": "auth",
+          "confidence": 1
+        }
+      ],
+      "api": 0.49,
+      "risk": 0.49,
+      "riskConfidence": 0.26,
+      "model": "jev-1.13.0"
+    },
+    {
+      "handle": "@f0daw",
+      "concepts": [
+        {
+          "concept": "validation",
+          "confidence": 0.96
+        },
+        {
+          "concept": "auth",
+          "confidence": 0.04
+        }
+      ],
+      "api": 0.46,
+      "risk": 1.11,
+      "riskConfidence": 0.47,
+      "model": "jev-1.13.0"
+    },
+    {
+      "handle": "@f4k2d",
+      "concepts": [
+        {
+          "concept": "rendering",
+          "confidence": 0.92
+        },
+        {
+          "concept": "config",
+          "confidence": 0.06
+        },
+        {
+          "concept": "state",
+          "confidence": 0.01
+        },
+        {
+          "concept": "validation",
+          "confidence": 0.01
+        }
+      ],
+      "api": 0.59,
+      "risk": 0.65,
+      "riskConfidence": 0.38,
+      "model": "jev-1.13.0"
+    },
+    {
+      "handle": "@f5zfk",
+      "concepts": [
+        {
+          "concept": "state",
+          "confidence": 0.5
+        },
+        {
+          "concept": "auth",
+          "confidence": 0.45
+        },
+        {
+          "concept": "persistence",
+          "confidence": 0.04
+        },
+        {
+          "concept": "cache",
+          "confidence": 0.01
+        }
+      ],
+      "api": 0.43,
+      "risk": 0.67,
+      "riskConfidence": 0.19,
+      "model": "jev-1.13.0"
+    },
+    {
+      "handle": "@h358j",
+      "concepts": [
+        {
+          "concept": "state",
+          "confidence": 0.47000000000000003
+        },
+        {
+          "concept": "py",
+          "confidence": 0.32
+        },
+        {
+          "concept": "build",
+          "confidence": 0.21000000000000002
+        }
+      ],
+      "api": 0.48,
+      "risk": 0.11,
+      "riskConfidence": 0.84,
+      "model": "jev-1.13.0"
+    },
+    {
+      "handle": "@hwz8t",
+      "concepts": [
+        {
+          "concept": "auth",
+          "confidence": 0.97
+        },
+        {
+          "concept": "persistence",
+          "confidence": 0.02
+        },
+        {
+          "concept": "state",
+          "confidence": 0.01
+        }
+      ],
+      "api": 0.41,
+      "risk": 1.18,
+      "riskConfidence": 0.32,
+      "model": "jev-1.13.0"
+    },
+    {
+      "handle": "@hxw2p",
+      "concepts": [
+        {
+          "concept": "state",
+          "confidence": 0.96
+        },
+        {
+          "concept": "py",
+          "confidence": 0.02
+        },
+        {
+          "concept": "persistence",
+          "confidence": 0.01
+        },
+        {
+          "concept": "rendering",
+          "confidence": 0.01
+        }
+      ],
+      "api": 0.49,
+      "risk": 0.55,
+      "riskConfidence": 0.28,
+      "model": "jev-1.13.0"
+    },
+    {
+      "handle": "@jyk4t",
+      "concepts": [
+        {
+          "concept": "go",
+          "confidence": 0.52
+        },
+        {
+          "concept": "rendering",
+          "confidence": 0.42
+        },
+        {
+          "concept": "state",
+          "confidence": 0.04
+        },
+        {
+          "concept": "validation",
+          "confidence": 0.02
+        }
+      ],
+      "api": 0.82,
+      "risk": 0.31,
+      "riskConfidence": 0.53,
+      "model": "jev-1.13.0"
+    },
+    {
+      "handle": "@mss1x",
+      "concepts": [
+        {
+          "concept": "py",
+          "confidence": 0.71
+        },
+        {
+          "concept": "rendering",
+          "confidence": 0.25
+        },
+        {
+          "concept": "state",
+          "confidence": 0.03
+        },
+        {
+          "concept": "http-route",
+          "confidence": 0.01
+        }
+      ],
+      "api": 0.4,
+      "risk": 0.22,
+      "riskConfidence": 0.67,
+      "model": "jev-1.13.0"
+    },
+    {
+      "handle": "@pn9r1",
+      "concepts": [
+        {
+          "concept": "validation",
+          "confidence": 0.34
+        },
+        {
+          "concept": "state",
+          "confidence": 0.24
+        },
+        {
+          "concept": "testing",
+          "confidence": 0.14
+        },
+        {
+          "concept": "py",
+          "confidence": 0.08
+        },
+        {
+          "concept": "logging",
+          "confidence": 0.07
+        }
+      ],
+      "api": 0.54,
+      "risk": 0.64,
+      "riskConfidence": 0.19,
+      "model": "jev-1.13.0"
+    },
+    {
+      "handle": "@pvx7y",
+      "concepts": [
+        {
+          "concept": "go",
+          "confidence": 0.82
+        },
+        {
+          "concept": "rendering",
+          "confidence": 0.14
+        },
+        {
+          "concept": "logging",
+          "confidence": 0.04
+        }
+      ],
+      "api": 0.03,
+      "risk": 0.09,
+      "riskConfidence": 0.87,
+      "model": "jev-1.13.0"
+    },
+    {
+      "handle": "@q7vsy",
+      "concepts": [
+        {
+          "concept": "serialization",
+          "confidence": 0.56
+        },
+        {
+          "concept": "rendering",
+          "confidence": 0.14
+        },
+        {
+          "concept": "state",
+          "confidence": 0.13
+        },
+        {
+          "concept": "parsing",
+          "confidence": 0.04
+        },
+        {
+          "concept": "py",
+          "confidence": 0.04
+        }
+      ],
+      "api": 0.21,
+      "risk": 0.05,
+      "riskConfidence": 0.93,
+      "model": "jev-1.13.0"
+    },
+    {
+      "handle": "@rtj1r",
+      "concepts": [
+        {
+          "concept": "auth",
+          "confidence": 0.73
+        },
+        {
+          "concept": "state",
+          "confidence": 0.18
+        },
+        {
+          "concept": "persistence",
+          "confidence": 0.08
+        },
+        {
+          "concept": "cache",
+          "confidence": 0.01
+        }
+      ],
+      "api": 0.54,
+      "risk": 0.23,
+      "riskConfidence": 0.65,
+      "model": "jev-1.13.0"
+    },
+    {
+      "handle": "@rxqer",
+      "concepts": [
+        {
+          "concept": "auth",
+          "confidence": 0.91
+        },
+        {
+          "concept": "state",
+          "confidence": 0.09
+        }
+      ],
+      "api": 0.59,
+      "risk": 0.98,
+      "riskConfidence": 0.43,
+      "model": "jev-1.13.0"
+    },
+    {
+      "handle": "@sb2xg",
+      "concepts": [
+        {
+          "concept": "rendering",
+          "confidence": 0.48
+        },
+        {
+          "concept": "state",
+          "confidence": 0.36
+        },
+        {
+          "concept": "py",
+          "confidence": 0.16
+        }
+      ],
+      "api": 0.45,
+      "risk": 0.28,
+      "riskConfidence": 0.59,
+      "model": "jev-1.13.0"
+    },
+    {
+      "handle": "@sn2v2",
+      "concepts": [
+        {
+          "concept": "auth",
+          "confidence": 1
+        }
+      ],
+      "api": 0.59,
+      "risk": 1.16,
+      "riskConfidence": 0.39,
+      "model": "jev-1.13.0"
+    },
+    {
+      "handle": "@tss37",
+      "concepts": [
+        {
+          "concept": "go",
+          "confidence": 0.96
+        },
+        {
+          "concept": "rendering",
+          "confidence": 0.02
+        },
+        {
+          "concept": "state",
+          "confidence": 0.01
+        },
+        {
+          "concept": "testing",
+          "confidence": 0.01
+        }
+      ],
+      "api": 0.49,
+      "risk": 0.95,
+      "riskConfidence": 0.4,
+      "model": "jev-1.13.0"
+    },
+    {
+      "handle": "@twtp1",
+      "concepts": [
+        {
+          "concept": "auth",
+          "confidence": 1
+        }
+      ],
+      "api": 0.86,
+      "risk": 1.78,
+      "riskConfidence": 0.67,
+      "model": "jev-1.13.0"
+    },
+    {
+      "handle": "@w1xq7",
+      "concepts": [
+        {
+          "concept": "config",
+          "confidence": 0.68
+        },
+        {
+          "concept": "persistence",
+          "confidence": 0.23
+        },
+        {
+          "concept": "build",
+          "confidence": 0.05
+        },
+        {
+          "concept": "parsing",
+          "confidence": 0.02
+        },
+        {
+          "concept": "http-route",
+          "confidence": 0.01
+        }
+      ],
+      "api": 0.29,
+      "risk": 0.69,
+      "riskConfidence": 0.4,
+      "model": "jev-1.13.0"
+    },
+    {
+      "handle": "@x1xqa",
+      "concepts": [
+        {
+          "concept": "config",
+          "confidence": 0.93
+        },
+        {
+          "concept": "state",
+          "confidence": 0.04
+        },
+        {
+          "concept": "py",
+          "confidence": 0.03
+        }
+      ],
+      "api": 0.19,
+      "risk": 0.12,
+      "riskConfidence": 0.82,
+      "model": "jev-1.13.0"
+    },
+    {
+      "handle": "@zehas",
+      "concepts": [
+        {
+          "concept": "rendering",
+          "confidence": 1
+        }
+      ],
+      "api": 0.63,
+      "risk": 0.55,
+      "riskConfidence": 0.3,
+      "model": "jev-1.13.0"
+    }
+  ]
+}

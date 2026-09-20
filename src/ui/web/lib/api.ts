@@ -9,9 +9,42 @@ import type { ChangeRow } from "../../../watch/feed.ts";
 import type { NoteRecord } from "../../../watch/notes.ts";
 import type { FeedResult, FileDetail, GraphEdgeKind, GraphNode, GraphView, ModuleMatrix, Overview, SymbolDetail } from "../../api.ts";
 import type { FlowEdge, FlowLens, FlowNode, FlowView } from "../../flow.ts";
+import type { AuthorRow, CommitDetail, CommitRow, GitOverview, OwnerRow } from "../../../git/query.ts";
+import type { PullReview } from "../../../github/review.ts";
+import type { PullSummary, StoredRepo } from "../../../github/store.ts";
+import type { GhIssue } from "../../../github/types.ts";
+import type { WhereResult } from "../../../semantic/query.ts";
+import type { ConceptHit, ConceptRow, EnrichCoverage } from "../../../semantic/store.ts";
+import type { WorkspaceOverview } from "../../../workspace/federate.ts";
+import { currentRepo } from "./repo";
 
-export type { CheckResult, ContextResult, FeedResult, FileDetail, FindHit, FlowEdge, FlowLens, FlowNode, FlowView, GraphEdgeKind, GraphNode, GraphStats, GraphView, Hotspot, ImpactResult, ModuleMatrix, NoteRecord, Overview, SymbolDetail };
+export type { ConceptHit, ConceptRow, EnrichCoverage, WhereResult };
+export type { AuthorRow, CheckResult, CommitDetail, CommitRow, ContextResult, FeedResult, FileDetail, FindHit, FlowEdge, FlowLens, FlowNode, FlowView, GhIssue, GitOverview, GraphEdgeKind, GraphNode, GraphStats, GraphView, Hotspot, ImpactResult, ModuleMatrix, NoteRecord, Overview, OwnerRow, PullReview, PullSummary, StoredRepo, SymbolDetail, WorkspaceOverview };
 export type { FeedEvent } from "../../api.ts";
+
+/** One repository the server is serving. */
+export interface RepoInfo {
+  slug: string;
+  name: string;
+  project: string;
+  root: string;
+  registered: boolean;
+  epoch: number;
+}
+
+export interface ReposResult {
+  workspace: string;
+  active: string | null;
+  repos: RepoInfo[];
+}
+
+export interface GithubResult {
+  repo: StoredRepo | null;
+  pulls: PullSummary[];
+  issues: GhIssue[];
+  /** Why the server did or did not refresh from the provider before answering. */
+  refresh: { skipped: "" | "offline" | "fresh" | "no-remote"; error: string | null };
+}
 
 export class ApiRequestError extends Error {
   constructor(
@@ -25,6 +58,8 @@ export class ApiRequestError extends Error {
 async function request<T>(path: string, params?: Record<string, string | number | undefined>, init?: RequestInit): Promise<T> {
   const qs = new URLSearchParams();
   for (const [k, v] of Object.entries(params ?? {})) if (v !== undefined && v !== "") qs.set(k, String(v));
+  const repo = currentRepo();
+  if (repo) qs.set("repo", repo);
   const res = await fetch(`/api/${path}${qs.size ? `?${qs}` : ""}`, init);
   const body = (await res.json().catch(() => ({}))) as { error?: string };
   if (!res.ok) throw new ApiRequestError(res.status, body.error ?? res.statusText);
@@ -32,6 +67,20 @@ async function request<T>(path: string, params?: Record<string, string | number 
 }
 
 export const api = {
+  repos: () => request<ReposResult>("repos"),
+  workspace: () => request<WorkspaceOverview>("workspace"),
+  git: () => request<GitOverview>("git"),
+  gitCommits: (limit = 60, path?: string) => request<{ commits: CommitRow[] }>("git/commits", { limit, path }),
+  gitAuthors: (limit = 30) => request<{ authors: AuthorRow[] }>("git/authors", { limit }),
+  gitCommit: (sha: string) => request<CommitDetail>(`git/commit/${encodeURIComponent(sha)}`),
+  gitOwners: (path: string) => request<{ path: string; owners: OwnerRow[] }>("git/owners", { path }),
+  github: (limit = 60) => request<GithubResult>("github", { limit }),
+  githubSync: () => request<{ slug: string; provider: string; pulls: number; open: number; issues: number }>("github/sync", undefined, { method: "POST" }),
+  pull: (number: number) => request<PullReview>(`github/pr/${number}`),
+  pullsTouching: (path: string) => request<{ path: string; pulls: PullSummary[] }>("github/touching", { path }),
+  concepts: () => request<{ concepts: ConceptRow[]; coverage: EnrichCoverage }>("concepts"),
+  concept: (name: string, limit = 100) => request<{ concept: string; symbols: ConceptHit[] }>("concept", { name, limit }),
+  where: (q: string, limit = 30) => request<WhereResult & { text: string }>("where", { q, limit }),
   stats: () => request<GraphStats>("stats"),
   overview: () => request<Overview>("overview"),
   feed: (limit = 400) => request<FeedResult>("feed", { limit }),

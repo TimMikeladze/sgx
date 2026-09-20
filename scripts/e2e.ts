@@ -1,8 +1,9 @@
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { copyFixture, fixtureWithHistory } from "../test/helpers/repo.ts";
-import { assert, binary, command, ensureBinary, env, service } from "./process.ts";
+import { assert, binary, command, ensureBinary, env, project, service, sgxHome } from "./process.ts";
 
 await ensureBinary();
 const repo = await fixtureWithHistory();
@@ -30,6 +31,47 @@ try {
   pass("impact");
   assert((await run(["tests", login.handle])).includes("tests/"), "tests missing coverage");
   pass("tests");
+  const status = JSON.parse(await run(["git", "status", "--json"]));
+  // `init --claude` wrote .mcp.json and .claude/settings.json, so the tree is not clean here.
+  assert(status.commits === 5 && status.branch === "main" && status.worktree.untracked.includes(".mcp.json"), "git status wrong");
+  const log = JSON.parse(await run(["git", "log", "--json", "--limit", "3"]));
+  assert(log.commits.length === 3 && log.commits[0].insertions > 0, "git log missing line counts");
+  const owners = JSON.parse(await run(["git", "owners", "src/auth/login.ts", "--json"]));
+  assert(owners.owners[0]?.commits === 4, "git owners wrong");
+  pass("git status, log and owners");
+  // Recorded responses on disk, so the end-to-end run never reaches the network.
+  await Bun.write(
+    join(repo.root, ".sgx", "github.json"),
+    JSON.stringify({
+      repo: { slug: "acme/widgets", owner: "acme", name: "widgets", url: "https://github.com/acme/widgets", defaultBranch: "main" },
+      pulls: [{
+        number: 42, title: "Retry login twice on 503", state: "open", author: "dana", base: "main", head: "login-retry",
+        updatedTs: 1_767_100_000, additions: 12, deletions: 3, url: "",
+        files: [{ path: "src/auth/login.ts", status: "modified", additions: 9, deletions: 2 }],
+      }],
+      issues: [],
+    }),
+  );
+  // Recorded judgements, so enrichment runs end to end without a key or a network.
+  await Bun.write(join(repo.root, ".sgx", "semantic.json"), await Bun.file(join(project, "test", "fixtures", "semantic", "mini.json")).text());
+  const enriched = JSON.parse(await run(["enrich", "--json"]));
+  assert(enriched.judged > 10 && enriched.concepts > 1, `enrich produced nothing: ${JSON.stringify(enriched)}`);
+  const vocab = JSON.parse(await run(["enrich", "--vocabulary", "--json"]));
+  assert(vocab.concepts.some((c: { name: string }) => c.name === "auth"), "vocabulary is missing its base roles");
+  const found = JSON.parse(await run(["where", "authentication and sessions", "--json"]));
+  assert(found.concepts[0]?.concept === "auth" && found.hits.length > 0, "where found nothing");
+  assert(found.hits.every((h: { confidence: number }) => h.confidence >= 0.35), "where returned low-confidence hits");
+  const enrichStatus = JSON.parse(await run(["enrich", "--status", "--json"]));
+  assert(enrichStatus.judged > 10 && enrichStatus.stale === 0, "enrich --status wrong");
+  pass("enrich, vocabulary and concept lookup");
+
+  const synced = JSON.parse(await run(["github", "sync", "--json"]));
+  assert(synced.pulls > 0 && synced.provider === "fixture", "github sync produced nothing");
+  const prs = JSON.parse(await run(["github", "prs", "--json", "--state", "all", "--offline"]));
+  const pr = JSON.parse(await run(["github", "pr", String(prs.pulls[0].number), "--json", "--offline"]));
+  assert(pr.indexed.length > 0 && pr.symbols.length > 0 && pr.unindexed.length === 0, "pull request did not resolve into the graph");
+  assert(pr.impact && pr.suggestedReviewers.length > 0, "pull request has no blast radius");
+  pass("github sync, prs and pr blast radius");
   const path = "src/auth/login.ts";
   const original = await Bun.file(join(repo.root, path)).text();
   await repo.write(path, original.replace("opts: LoginOpts = {}", "opts: LoginOpts = {}, required: boolean"));
@@ -54,7 +96,7 @@ try {
     assert(client.getServerVersion()?.name === "sgx", "MCP initialize failed");
     pass("MCP initialize over stdio");
     const { tools } = await client.listTools();
-    for (const name of ["find", "flavors", "outline", "show", "context", "impact", "changes", "check", "note", "lookup_candidates", "lookup_materialize"]) assert(tools.some(t => t.name === name), `missing MCP ${name}`);
+    for (const name of ["find", "flavors", "outline", "show", "context", "impact", "changes", "check", "git", "pr", "note", "lookup_candidates", "lookup_materialize"]) assert(tools.some(t => t.name === name), `missing MCP ${name}`);
     pass("MCP tools/list including structured lookup");
     const result = await client.callTool({ name: "find", arguments: { query: "login" } });
     assert(!result.isError && JSON.stringify(result.content).includes(login.handle), "MCP find failed");
@@ -69,6 +111,43 @@ try {
     pass("UI /api/stats on an ephemeral port");
   } finally { await ui.close(); }
 } finally { await repo.cleanup(); }
+
+// Two repositories in one workspace: registry, federated queries and the UI over both.
+const one = await fixtureWithHistory();
+const two = await fixtureWithHistory();
+try {
+  const reg = (args: string[]) => command([binary, ...args], one.root);
+  await reg(["workspace", "add", "acme"]);
+  await reg(["repo", "add", one.root, "--project", "platform", "--name", "one"]);
+  await reg(["repo", "add", two.root, "--project", "platform", "--name", "two"]);
+  const repos = JSON.parse(await reg(["repo", "list", "--json"]));
+  assert(repos.repos.length === 2, "repo add did not register both repositories");
+  await reg(["index", "--all"]);
+  await reg(["repo", "link"]);
+  const found = JSON.parse(await reg(["find", "login", "--all", "--json"]));
+  assert(new Set(found.hits.map((h: { repo: string }) => h.repo)).size === 2, "federated find did not answer from both repositories");
+  const stats = JSON.parse(await reg(["stats", "--all", "--json"]));
+  assert(stats.totals.repos === 2 && stats.totals.files > 0, "federated stats wrong");
+  const only = JSON.parse(await reg(["stats", "--repo", "two", "--json"]));
+  assert(only.root === two.root, "--repo did not narrow to one repository");
+  const overview = JSON.parse(await reg(["workspace", "show", "--json"]));
+  assert(overview.repos.length === 2 && overview.workspace === "acme", "workspace show wrong");
+  pass("workspace, projects, repositories and federated queries");
+
+  const ui = service(["ui", "--port", "0", "--json", "--all"], one.root);
+  try {
+    const ready = JSON.parse((await ui.until(s => /"event":"ready"[^\n]*\n/.test(s))).trim().split("\n")[0]!);
+    assert(ready.repos.length === 2, "UI did not serve both repositories");
+    const list = await (await fetch(`${ready.url}/api/repos`, { signal: AbortSignal.timeout(5000) })).json() as { repos: { slug: string }[] };
+    assert(list.repos.length === 2, "/api/repos wrong");
+    const scoped = await (await fetch(`${ready.url}/api/stats?repo=two`, { signal: AbortSignal.timeout(5000) })).json() as { root: string };
+    assert(scoped.root === two.root, "/api/stats?repo= did not switch repositories");
+    pass("UI serves a whole workspace");
+  } finally { await ui.close(); }
+} finally {
+  await one.cleanup();
+  await two.cleanup();
+}
 
 // Preserve the ecosystem regression coverage, also isolated from checked-in fixtures.
 const flavorsRepo = await copyFixture("flavors");
@@ -105,3 +184,5 @@ try {
 
   pass("flavor detection, enrichment, persistence, and queries");
 } finally { await flavorsRepo.cleanup(); }
+
+await rm(sgxHome, { recursive: true, force: true });

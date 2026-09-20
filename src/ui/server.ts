@@ -3,12 +3,21 @@ import { check } from "../analysis/check.ts";
 import { hotspots } from "../analysis/hotspots.ts";
 import { impact, resolveTargets } from "../analysis/impact.ts";
 import { DEFAULT_BUDGET } from "../context/pack.ts";
-import { openGraph, type Graph } from "../db/graph.ts";
+import type { Graph } from "../db/graph.ts";
+import { commitDetail, gitOverview, listAuthors, listCommits, fileOwners } from "../git/query.ts";
+import { reviewPull } from "../github/review.ts";
+import { listIssues, listPulls, pullsTouching, readRepo } from "../github/store.ts";
+import { renderWhere, where } from "../semantic/query.ts";
+import { coverage, listConcepts, symbolsOfConcept } from "../semantic/store.ts";
+import { ensureSynced, syncGithub } from "../github/sync.ts";
 import { indexRepo } from "../index/indexer.ts";
 import { graphStats } from "../index/stats.ts";
 import { changesSince } from "../watch/feed.ts";
 import { addNote, listNotes, removeNote } from "../watch/notes.ts";
 import { startWatcher, type Watcher } from "../watch/watcher.ts";
+import { workspaceOverview } from "../workspace/federate.ts";
+import { consumersOf } from "../workspace/registry.ts";
+import { openScope, resolveScope, type OpenRepo, type OpenScope, type ScopeSelector } from "../workspace/scope.ts";
 import { ApiError, context, feed, fileDetail, graphView, modules, overview, search, symbolDetail } from "./api.ts";
 import { flowView } from "./flow.ts";
 import index from "./web/index.html";
@@ -16,6 +25,12 @@ import index from "./web/index.html";
 export const DEFAULT_PORT = 4817;
 const HOST = "127.0.0.1";
 const HEARTBEAT_MS = 15000;
+/**
+ * Bun closes an idle connection after 10 seconds by default, which is shorter than the SSE
+ * heartbeat and far shorter than a GitHub sync of a busy repository. Both looked like the server
+ * hanging up; neither was.
+ */
+const IDLE_TIMEOUT_S = 120;
 
 export interface UiOptions {
   root: string;
@@ -23,12 +38,21 @@ export interface UiOptions {
   port?: number;
   /** Index before serving (default) and keep the graph current with a watcher. */
   watch?: boolean;
+  /** Which repositories to serve; empty means the one at `root`. */
+  scope?: ScopeSelector;
+}
+
+/** One repository the server serves, with its watcher. */
+export interface ServedRepo extends OpenRepo {
+  watcher?: Watcher;
 }
 
 export interface UiServer {
   url: string;
   port: number;
+  /** The first repository's graph: what a single-repo UI is about. */
   graph: Graph;
+  repos: ServedRepo[];
   stop(): Promise<void>;
 }
 
@@ -46,16 +70,41 @@ function loopbackHost(req: Request): boolean {
   return host === "127.0.0.1" || host === "localhost" || host === "[::1]";
 }
 
-/** The JSON API over one graph handle; a thin adapter over the library functions the CLI uses. */
-export function apiHandler(graph: Graph, watcher?: Watcher): (req: Request) => Promise<Response> {
+/** Repositories the client may address, and which one answers when `?repo=` is absent. */
+export interface ServerScope {
+  workspace: string;
+  repos: ServedRepo[];
+  scope: OpenScope;
+}
+
+/** Cross-repo consumers of one repository, empty when it is not registered. */
+const consumers = (scope: ServerScope, repo: ServedRepo) =>
+  repo.id === null ? [] : consumersOf(scope.scope.registry, repo.id).map((l) => ({ repo: l.fromRepo, package: l.package, files: l.files }));
+
+/**
+ * The JSON API over a scope of repositories; a thin adapter over the library functions the CLI uses.
+ * `?repo=<slug>` picks one, defaulting to the first.
+ */
+export function apiHandler(server: ServerScope): (req: Request) => Promise<Response> {
   return async (req) => {
     if (!loopbackHost(req)) return json({ error: "forbidden host" }, 403);
     const url = new URL(req.url);
     const q = url.searchParams;
     const route = url.pathname.replace(/^\/api\//, "");
+    const wanted = q.get("repo");
+    const repo = wanted ? server.repos.find((r) => r.slug === wanted) : server.repos[0];
     try {
       if (/(^|\/)\.\.(\/|$)/.test(decodeURIComponent(url.pathname))) throw new ApiError(400, "path is outside the repository");
-      if (route === "events") return sse(graph, watcher, req);
+      if (route === "repos") {
+        return json({
+          workspace: server.workspace,
+          active: repo?.slug ?? null,
+          repos: server.repos.map((r) => ({ slug: r.slug, name: r.name, project: r.project, root: r.root, registered: r.registered, epoch: r.graph.epoch() })),
+        });
+      }
+      if (!repo) throw new ApiError(404, `no repository '${wanted}' is being served`);
+      const graph = repo.graph;
+      if (route === "events") return sse(server, repo, req);
       if (req.method === "POST" && route === "notes") {
         const body = (await req.json().catch(() => null)) as { handle?: string; text?: string; author?: string } | null;
         if (!body || typeof body.handle !== "string" || typeof body.text !== "string") throw new ApiError(400, "needs { handle, text }");
@@ -70,9 +119,64 @@ export function apiHandler(graph: Graph, watcher?: Watcher): (req: Request) => P
         if (!Number.isInteger(id) || !removeNote(graph, id)) throw new ApiError(404, "no such note");
         return json({ removed: id });
       }
+      if (req.method === "POST" && route === "github/sync") {
+        try {
+          return json(await syncGithub(graph));
+        } catch (err) {
+          throw new ApiError(502, err instanceof Error ? err.message : "the GitHub sync failed");
+        }
+      }
       if (req.method !== "GET") throw new ApiError(405, "method not allowed");
       if (route === "stats") return json(graphStats(graph));
       if (route === "overview") return json(await overview(graph));
+      if (route === "workspace") return json(workspaceOverview(server.scope));
+      if (route === "git") return json(await gitOverview(graph, { recent: num(q.get("recent"), 25, 1, 200) }));
+      if (route === "git/commits") return json({ commits: listCommits(graph, { limit: num(q.get("limit"), 50, 1, 500), path: q.get("path") ?? undefined, author: q.get("author") ?? undefined }) });
+      if (route === "git/authors") return json({ authors: listAuthors(graph, num(q.get("limit"), 50, 1, 500)) });
+      if (route.startsWith("git/commit/")) {
+        const c = commitDetail(graph, decodeURIComponent(route.slice("git/commit/".length)));
+        if (!c) throw new ApiError(404, "no such commit");
+        return json(c);
+      }
+      if (route === "git/owners") {
+        const path = q.get("path") ?? "";
+        if (!path) throw new ApiError(400, "needs ?path=");
+        return json({ path, owners: fileOwners(graph, path) });
+      }
+      if (route === "github") {
+        // Refreshes a cache older than 15 minutes. A failure is reported beside the cached rows
+        // rather than replacing them, so the screen still shows this morning's pull requests.
+        const refresh = await ensureSynced(graph);
+        return json({
+          repo: readRepo(graph),
+          pulls: listPulls(graph, { state: (q.get("state") as "open" | "merged" | "closed" | "all" | null) ?? "all", limit: num(q.get("limit"), 50, 1, 200) }),
+          issues: listIssues(graph, { state: "all", limit: num(q.get("limit"), 50, 1, 200) }),
+          refresh: { skipped: refresh.skipped, error: refresh.error?.message ?? null },
+        });
+      }
+      if (route.startsWith("github/pr/")) {
+        await ensureSynced(graph);
+        const number = Number(route.slice("github/pr/".length));
+        if (!Number.isInteger(number)) throw new ApiError(400, "pull request number must be an integer");
+        const r = reviewPull(graph, number, { depth: num(q.get("depth"), 3, 1, 6), consumers: consumers(server, repo) });
+        if (!r) throw new ApiError(404, `no pull request #${number}`);
+        return json(r);
+      }
+      if (route === "github/touching") {
+        const path = q.get("path") ?? "";
+        if (!path) throw new ApiError(400, "needs ?path=");
+        return json({ path, pulls: readRepo(graph) === null ? [] : pullsTouching(graph, path) });
+      }
+      if (route === "concepts") return json({ concepts: listConcepts(graph, { used: q.get("used") !== "0" }), coverage: coverage(graph) });
+      if (route === "concept") {
+        const name = q.get("name") ?? "";
+        if (!name) throw new ApiError(400, "needs ?name=");
+        return json({ concept: name, symbols: symbolsOfConcept(graph, name, { limit: num(q.get("limit"), 50, 1, 500) }) });
+      }
+      if (route === "where") {
+        const r = where(graph, q.get("q") ?? "", { limit: num(q.get("limit"), 30, 1, 200) });
+        return json({ ...r, text: renderWhere(r) });
+      }
       if (route === "feed") return json(feed(graph, num(q.get("limit"), 400, 1, 2000)));
       if (route === "changes") return json({ epoch: graph.epoch(), changes: changesSince(graph, num(q.get("since"), 0, 0, Number.MAX_SAFE_INTEGER), num(q.get("limit"), 500, 1, 5000)) });
       if (route === "search" || route === "find") return json(search(graph, q.get("q") ?? "", num(q.get("limit"), 50, 1, 200), q.get("kind") ?? undefined));
@@ -121,8 +225,8 @@ export function apiHandler(graph: Graph, watcher?: Watcher): (req: Request) => P
   };
 }
 
-/** Server-sent events: `{epoch, changed}` on connect and after every committed epoch. */
-function sse(graph: Graph, watcher: Watcher | undefined, req: Request): Response {
+/** Server-sent events: `{repo, epoch, changed}` on connect and after every committed epoch. */
+function sse(server: ServerScope, repo: ServedRepo, req: Request): Response {
   const encoder = new TextEncoder();
   let cleanup = () => {};
   const body = new ReadableStream<Uint8Array>({
@@ -134,12 +238,13 @@ function sse(graph: Graph, watcher: Watcher | undefined, req: Request): Response
           cleanup();
         }
       };
-      send(`retry: 2000\ndata: ${JSON.stringify({ epoch: graph.epoch(), changed: 0 })}\n\n`);
-      const unsubscribe = watcher?.feed.subscribe((e) => send(`data: ${JSON.stringify({ epoch: e.epoch, changed: e.changed })}\n\n`));
+      send(`retry: 2000\ndata: ${JSON.stringify({ repo: repo.slug, epoch: repo.graph.epoch(), changed: 0 })}\n\n`);
+      // Every repository's epochs stream on one connection; the client keeps the one it is showing.
+      const unsubscribes = server.repos.map((r) => r.watcher?.feed.subscribe((e) => send(`data: ${JSON.stringify({ repo: r.slug, epoch: e.epoch, changed: e.changed })}\n\n`)));
       const beat = setInterval(() => send(": keep-alive\n\n"), HEARTBEAT_MS);
       cleanup = () => {
         clearInterval(beat);
-        unsubscribe?.();
+        for (const off of unsubscribes) off?.();
         try {
           controller.close();
         } catch {}
@@ -156,18 +261,30 @@ function sse(graph: Graph, watcher: Watcher | undefined, req: Request): Response
 /** Whether this process is the compiled binary (assets embedded) rather than `bun run` from source. */
 const compiled = import.meta.path.startsWith("/$bunfs") || import.meta.path.startsWith("B:/~BUN");
 
+const SPA_ROUTES = ["/", "/search", "/graph", "/flow", "/symbol", "/symbol/*", "/file", "/file/*", "/modules", "/hotspots", "/context", "/workspace", "/git", "/github", "/github/*", "/concepts"];
+
 /**
  * Start the UI: `Bun.serve` on 127.0.0.1 with the HTML import, the JSON API and SSE. Paths that try to
  * leave the repository (`..` segments) are rejected before routing.
  */
 export async function startUiServer(opts: UiOptions): Promise<UiServer> {
-  const graph = openGraph(opts.root);
-  let watcher: Watcher | undefined;
-  if (opts.watch !== false) {
-    await indexRepo(graph);
-    watcher = startWatcher(graph);
+  const scope = openScope(resolveScope(opts.root, opts.scope ?? {}));
+  const repos: ServedRepo[] = scope.repos.map((r) => ({ ...r }));
+  if (repos.length === 0) {
+    scope.close();
+    throw new Error("sgx ui: no repository to serve");
   }
-  const api = apiHandler(graph, watcher);
+  if (opts.watch !== false) {
+    for (const repo of repos) {
+      await indexRepo(repo.graph);
+      repo.watcher = startWatcher(repo.graph);
+    }
+  }
+  const stopAll = async () => {
+    for (const repo of repos) await repo.watcher?.stop();
+    scope.close();
+  };
+  const api = apiHandler({ workspace: scope.workspace, repos, scope });
   const spa = index;
   const start = opts.port ?? (Number(process.env.PORT) || DEFAULT_PORT);
   let server: Server<unknown> | undefined;
@@ -176,21 +293,9 @@ export async function startUiServer(opts: UiOptions): Promise<UiServer> {
       server = Bun.serve({
         hostname: HOST,
         port,
+        idleTimeout: IDLE_TIMEOUT_S,
         development: compiled ? false : { hmr: true, console: true },
-        routes: {
-          "/": spa,
-          "/search": spa,
-          "/graph": spa,
-          "/flow": spa,
-          "/symbol": spa,
-          "/symbol/*": spa,
-          "/file": spa,
-          "/file/*": spa,
-          "/modules": spa,
-          "/hotspots": spa,
-          "/context": spa,
-          "/api/*": api,
-        },
+        routes: { ...Object.fromEntries(SPA_ROUTES.map((r) => [r, spa])), "/api/*": api },
         fetch(req) {
           const raw = req.url.slice(req.url.indexOf("//") + 2);
           const path = raw.slice(raw.indexOf("/"));
@@ -205,8 +310,7 @@ export async function startUiServer(opts: UiOptions): Promise<UiServer> {
     } catch (err) {
       const busy = (err as { code?: string }).code === "EADDRINUSE";
       if (!busy || start === 0 || tries >= 20) {
-        await watcher?.stop();
-        graph.close();
+        await stopAll();
         throw err;
       }
     }
@@ -215,11 +319,11 @@ export async function startUiServer(opts: UiOptions): Promise<UiServer> {
   return {
     url: `http://${HOST}:${s.port}`,
     port: s.port ?? 0,
-    graph,
+    graph: repos[0]!.graph,
+    repos,
     async stop() {
       await s.stop(true);
-      await watcher?.stop();
-      graph.close();
+      await stopAll();
     },
   };
 }

@@ -1,6 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fixtureWithHistory, makeTempRepo } from "../../test/helpers/repo.ts";
+import { addRepo, openRegistry, setActiveWorkspace } from "../workspace/registry.ts";
 import { sgxRepo } from "./cli.ts";
 import { startUiServer, type UiServer } from "./server.ts";
 
@@ -260,4 +263,90 @@ test("/api/flow serves both lenses and rejects an unknown one", async () => {
   const bad = await get(ui, "/api/flow?lens=nope");
   expect(bad.status).toBe(400);
   expect(bad.body.error).toMatch(/unknown lens/);
+});
+
+test("/api/repos, /api/git and /api/github answer for the served repository", async () => {
+  const { ui, root } = await serve();
+  // Recorded responses on disk stand in for the provider; no test ever reaches the network.
+  await Bun.write(
+    join(root, ".sgx", "github.json"),
+    JSON.stringify({
+      repo: { slug: "acme/widgets", owner: "acme", name: "widgets", url: "https://github.com/acme/widgets", defaultBranch: "main" },
+      pulls: [{
+        number: 42, title: "Retry login twice on 503", state: "open", author: "dana", base: "main", head: "login-retry",
+        updatedTs: 1_767_100_000, additions: 12, deletions: 3, url: "",
+        files: [{ path: "src/auth/login.ts", status: "modified", additions: 9, deletions: 2 }],
+      }],
+      issues: [],
+    }),
+  );
+
+  const repos = await get(ui, "/api/repos");
+  expect(repos.status).toBe(200);
+  expect(repos.body.repos).toHaveLength(1);
+  expect(repos.body.active).toBe(repos.body.repos[0].slug);
+  expect((await get(ui, "/api/stats?repo=nope")).status).toBe(404);
+
+  const git = await get(ui, "/api/git");
+  expect(git.status).toBe(200);
+  expect(git.body.commits).toBe(5);
+  expect(git.body.branch).toBe("main");
+  expect(git.body.worktree.clean).toBe(true);
+  const commits = await get(ui, "/api/git/commits?limit=3");
+  expect(commits.body.commits).toHaveLength(3);
+  expect((await get(ui, `/api/git/commit/${commits.body.commits[0].sha}`)).body.changed.length).toBeGreaterThan(0);
+  expect((await get(ui, "/api/git/commit/deadbee")).status).toBe(404);
+  expect((await get(ui, "/api/git/authors")).body.authors[0].commits).toBe(5);
+
+  // A stale cache refreshes from the provider on read; here that is the recorded fixture.
+  const github = await get(ui, "/api/github");
+  expect(github.status).toBe(200);
+  expect(github.body.repo.provider).toBe("fixture");
+  expect(github.body.refresh).toEqual({ skipped: "", error: null });
+  expect(github.body.pulls.length).toBeGreaterThan(0);
+  const number = github.body.pulls[0].number;
+  const pr = await get(ui, `/api/github/pr/${number}`);
+  expect(pr.status).toBe(200);
+  expect(pr.body.pull.number).toBe(number);
+  expect(pr.body.symbols.length).toBeGreaterThan(0);
+  expect(pr.body.indexed).toEqual(["src/auth/login.ts"]);
+  expect((await get(ui, "/api/github/pr/999999")).status).toBe(404);
+  // Syncing is a POST: a GET never triggers one.
+  expect((await get(ui, "/api/github/sync")).status).toBe(404);
+});
+
+test("the server serves a whole workspace and switches repositories with ?repo=", async () => {
+  const home = await mkdtemp(join(tmpdir(), "sgx-ui-home-"));
+  const previous = process.env.SGX_HOME;
+  process.env.SGX_HOME = home;
+  const one = await fixtureWithHistory();
+  const two = await fixtureWithHistory();
+  const reg = openRegistry(home);
+  setActiveWorkspace(reg, "acme");
+  addRepo(reg, { root: one.root, project: "platform", slug: "one" });
+  addRepo(reg, { root: two.root, project: "platform", slug: "two" });
+  reg.close();
+  const ui = await startUiServer({ root: one.root, port: 0, scope: { all: true } });
+  cleanups.push(async () => {
+    await ui.stop();
+    await one.cleanup();
+    await two.cleanup();
+    await rm(home, { recursive: true, force: true });
+    if (previous === undefined) delete process.env.SGX_HOME;
+    else process.env.SGX_HOME = previous;
+  });
+
+  const repos = await get(ui, "/api/repos");
+  expect(repos.body.workspace).toBe("acme");
+  expect(repos.body.repos.map((r: { slug: string }) => r.slug)).toEqual(["one", "two"]);
+
+  const workspace = await get(ui, "/api/workspace");
+  expect(workspace.status).toBe(200);
+  expect(workspace.body.repos).toHaveLength(2);
+  expect(workspace.body.totals.repos).toBe(2);
+
+  const first = await get(ui, "/api/stats?repo=one");
+  const second = await get(ui, "/api/stats?repo=two");
+  expect(first.body.root).toBe(one.root);
+  expect(second.body.root).toBe(two.root);
 });

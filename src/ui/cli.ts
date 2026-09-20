@@ -18,10 +18,11 @@ function parsePort(ctx: CliContext, name: string): number | undefined | "error" 
 
 /** Serve until SIGINT/SIGTERM. */
 async function serve(ctx: CliContext, root: string, port: number | undefined): Promise<number> {
-  const ui = await startUiServer({ root, port });
+  const ui = await startUiServer({ root, port, scope: ctx.scope });
   const stats = ui.graph.epoch();
-  if (ctx.json) ctx.out(JSON.stringify({ event: "ready", url: ui.url, port: ui.port, root, epoch: stats }));
-  else ctx.out(`sgx ui · ${root} · epoch ${stats}\nlistening on ${ui.url}`);
+  const what = ui.repos.length > 1 ? `${ui.repos.length} repositories` : root;
+  if (ctx.json) ctx.out(JSON.stringify({ event: "ready", url: ui.url, port: ui.port, root, epoch: stats, repos: ui.repos.map((r) => r.slug) }));
+  else ctx.out(`sgx ui · ${what} · epoch ${stats}\nlistening on ${ui.url}`);
   await new Promise<void>((resolve) => {
     process.once("SIGINT", resolve);
     process.once("SIGTERM", resolve);
@@ -33,6 +34,7 @@ async function serve(ctx: CliContext, root: string, port: number | undefined): P
 export const uiCommand: Command = {
   summary: "local web UI (--port <n>, else $PORT, else 4817)",
   owner: "T10",
+  ownScope: true,
   async run(ctx) {
     const port = parsePort(ctx, "ui");
     if (port === "error") return 2;

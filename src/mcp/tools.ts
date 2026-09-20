@@ -3,7 +3,14 @@ import { LOOKUP_TOOLS } from "./lookup-tools.ts";
 import { check, renderCheck } from "../analysis/check.ts";
 import { DEFAULT_DEPTH, diffTargets, impact, renderImpact, resolveTargets } from "../analysis/impact.ts";
 import { DEFAULT_BUDGET, packContext } from "../context/pack.ts";
+import { fileOwners, gitOverview, listCommits, renderLog, renderOwners, renderStatus } from "../git/query.ts";
+import { renderPullList, renderReview, reviewPull } from "../github/review.ts";
+import { listPulls } from "../github/store.ts";
+import { ensureSynced } from "../github/sync.ts";
 import { findSymbols } from "../index/search.ts";
+import { renderWhere, where } from "../semantic/query.ts";
+import { routeConcepts } from "../semantic/route.ts";
+import { findApiKey } from "../semantic/jev.ts";
 import { renderFlavors } from "../flavors/render.ts";
 import { listFlavors } from "../flavors/store.ts";
 import { renderFind } from "../render/find.ts";
@@ -119,6 +126,42 @@ export const TOOLS: ToolDef[] = [
       const { graph } = await session.ready();
       const result = await check(graph, scope === "all" ? { mode: "all" } : scope === "diff" ? { mode: "diff" } : { mode: "diff", file: scope });
       return { text: renderCheck(result) };
+    },
+  }),
+  tool({
+    name: "where",
+    description: "Symbols by concept, with calibrated confidence. Finds code whose names never say the word. route=true spends one model call on a question with no concept words.",
+    shape: { query: z.string(), limit: z.number().int().min(1).max(100).default(20), route: z.boolean().default(false) },
+    async run(session, { query, limit, route }) {
+      const { graph } = await session.ready();
+      const concepts = route && findApiKey() ? await routeConcepts(graph, query).catch(() => undefined) : undefined;
+      const r = where(graph, query, { limit, concepts });
+      return r.hits.length === 0 ? fail(renderWhere(r)) : { text: renderWhere(r) };
+    },
+  }),
+  tool({
+    name: "git",
+    description: "Local git history. what: status, log, or owners (needs path). Renames are not followed.",
+    shape: { what: z.enum(["status", "log", "owners"]).default("status"), path: z.string().optional(), limit: z.number().int().min(1).max(200).default(20) },
+    async run(session, { what, path, limit }) {
+      const { graph } = await session.ready();
+      if (what === "status") return { text: renderStatus(await gitOverview(graph)) };
+      if (what === "log") return { text: renderLog(listCommits(graph, { limit, path })) };
+      if (!path) return fail("git owners needs a path");
+      return { text: renderOwners(path, fileOwners(graph, path)) };
+    },
+  }),
+  tool({
+    name: "pr",
+    description: "Pull requests. Without a number, the open list; with one, its changed symbols, callers, tests and downstream repos.",
+    shape: { number: z.number().int().min(1).optional(), state: z.enum(["open", "merged", "closed", "all"]).default("open") },
+    async run(session, { number, state }) {
+      const { graph } = await session.ready();
+      // Refreshes a cache older than 15 minutes; a provider failure falls back to what is cached.
+      await ensureSynced(graph);
+      if (number === undefined) return { text: renderPullList(listPulls(graph, { state })) };
+      const review = reviewPull(graph, number);
+      return review ? { text: renderReview(review) } : fail(`no pull request #${number}`);
     },
   }),
   tool({

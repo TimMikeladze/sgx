@@ -1,0 +1,74 @@
+{
+  "data": {
+    "rateLimit": {
+      "remaining": 4984,
+      "resetAt": "2026-09-20T16:16:17Z"
+    },
+    "repository": {
+      "issues": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": null
+        },
+        "nodes": [
+          {
+            "number": 98820,
+            "title": "React Compiler + Turbopack: lazy useState initializer throws TDZ when helper function declarations appear later in the same hook",
+            "body": "### Link to the code that reproduces this issue\n\nhttps://github.com/michaltarasiuk/usestate-tdz-repro\n\n### To Reproduce\n\n## To Reproduce\n\n1. Clone https://github.com/michaltarasiuk/usestate-tdz-repro\n2. Run `bun install`\n3. Confirm `next.config.ts` has `reactCompiler: true` and `experimental.turbopackRustReactCompiler: true`\n4. Run `bun dev` (Turbopack is the default in Next.js 16)\n5. Open http://localhost:3000\n\n**Expected:** the page renders and shows `Stored value: default`.\n\n**Actual:** Next.js shows a runtime error overlay:\n\n```\nRuntime ReferenceError\nCannot access 'parseItem' before initialization\n```\n\nThe broken hook is `hooks/use-local-storage-broken.ts`. It calls `useState(getItem)` before `function parseItem` is declared in the same hook. That is valid JavaScript (nested `function` declarations hoist), but React Compiler lowers `parseItem` to a `const` while leaving `useState(getItem)` above it.\n\n**Note:** the error does not reproduce without React Compiler. With `reactCompiler` disabled, the page works and shows `Stored value: default`. After changing `next.config.ts`, restart with `rm -rf .next && bun dev`.\n\n\n### Current vs. Expected behavior\n\n**Expected:** the hook runs on the client and the page renders with `Stored value: default`. In plain JavaScript, nested `function` declarations hoist within the hook body, so this is valid:\n\n```ts\nconst [item, setItem] = useState(getItem);\n\nfunction parseItem(stored: string | null) { … }\nfunction getItem() {\n  return parseItem(localStorage.getItem(key));\n}\n```\n\nWhen `useState` runs the lazy initializer, `getItem` can call `parseItem` because both are hoisted.\n\n**Actual:** with `reactCompiler: true` and `experimental.turbopackRustReactCompiler: true`, the client bundle throws:\n\n```\nRuntime ReferenceError\nCannot access 'parseItem' before initialization\n    at getItem (hooks/use-local-storage-broken.ts:…)\n```\n\nReact Compiler lowers `parseItem` to a `const` but leaves `useState(getItem)` above it. The lazy initializer runs before `parseItem` is assigned, so `getItem` hits a temporal dead zone.\n\nCompiled output (simplified from `.next/dev/static/chunks/…`):\n\n```js\nconst [item, setItem] = useState(getItem);\n// …\nconst parseItem = t4;\nfunction getItem() {\n  return parseItem(localStorage.getItem(key));\n}\n```\n\nWithout React Compiler, the same source works. Turbopack alone is not enough to trigger this; the compiler transform is the difference.\n\n\n### Provide environment information\n\n```bash\nOperating System:\n  Platform: darwin\n  Arch: arm64\n  Version: Darwin Kernel Version 23.6.0\nBinaries:\n  Node: 24.3.0\n  npm: 11.6.2\n  Yarn: N/A\n  pnpm: N/A\nRelevant Packages:\n  next: 16.3.5\n  eslint-config-next: N/A\n  react: 19.2.8\n  react-dom: 19.2.8\n  typescript: 5.9.3\nNext.js Config:\n  output: N/A\n```\n\n### Which area(s) are affected? (Select all that apply)\n\nTurbopack, SWC\n\n### Which stage(s) are affected? (Select all that apply)\n\nnext dev (local)\n\n### Additional context\n\n_No response_",
+            "state": "OPEN",
+            "url": "https://github.com/vercel/next.js/issues/98820",
+            "createdAt": "2026-09-17T14:31:30Z",
+            "updatedAt": "2026-09-20T13:00:43Z",
+            "author": {
+              "login": "michaltarasiuk"
+            },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "SWC"
+                },
+                {
+                  "name": "Turbopack"
+                }
+              ]
+            }
+          },
+          {
+            "number": 98958,
+            "title": "CRITICAL: next build permanently deletes unrelated user data when distDir points outside the project",
+            "body": "### Link to the code that reproduces this issue\n\nhttps://github.com/kohi9noor/next-distdir-repro\n\n### To Reproduce\n\nConfigure a next app at monorepo/apps/web with:\n\n```ts\nconst nextConfig = {\n  distDir: \"../../\",\n}\n```\n\nThen run inside apps/web:\n\n```bash\nbun run build\n```\n\nThe resolved `distDir` is the monorepo root.\n\nMinimal reproduction:\n\nmonorepo/\n├── apps/web/          # Next app\n├── apps/admin/\n├── apps/docs/\n├── packages/ui/\n├── packages/config/\n├── packages/utils/\n├── projects/other-project-2/\n├── projects/other-project/\n└── projects/hello.txt\n\nhello.txt and the other directories are completely unrelated to the next app. \n\nI have reproduced this\n\nVideo: https://pub-274f025ee51348e391d5ec58e91662db.r2.dev/fuck-you-next-js.mp4\n\n\n### Current vs. Expected behavior\n\nnext build recursively deletes the configured distDir, including the Next.js application and completely unrelated files/projects inside it.\n\nThe deleted data is permanently gone. In my first real world occurrence, I did not initially know Next.js had caused the deletion. I subsequently discovered that personal project data had been permanently deleted, including a project that was not backed up.\n\nA build must never recursively delete unrelated user data. If distDir is invalid or unsupported outside the project root, Next.js should reject the configuration with an error, not permanently delete the user's fucking files!!!!!!!\n\n### Provide environment information\n\n```bash\nOS: Linux container\nHost OS: macOS\nHost architecture: Apple Silicon arm64\nNext.js: 16.3.5\nBun: 1.4.2\nNode.js: 22.22.3\nDocker: 29.5.2\nBuild system: Turbopack\n```\n\n### Which area(s) are affected? (Select all that apply)\n\nNot sure\n\n### Which stage(s) are affected? (Select all that apply)\n\nnext build (local), Other (Deployed), next dev (local), Vercel (Deployed), next start (local)\n\n### Additional context\n\nThis was first discovered during a real development workflow and resulted in permanent loss of personal data. I initially did not know what had caused it.\n\nI then created a completely isolated disposable environment and reproduced the exact behavior 3 separate times, with recordings and the complete package/configuration information.\n\nnext build can permanently destroy unrelated user data.",
+            "state": "OPEN",
+            "url": "https://github.com/vercel/next.js/issues/98958",
+            "createdAt": "2026-09-20T10:35:19Z",
+            "updatedAt": "2026-09-20T10:36:30Z",
+            "author": {
+              "login": "kohi9noor"
+            },
+            "labels": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 93556,
+            "title": "Turbopack fails to resolve next/package.json with pnpm v11 enableGlobalVirtualStore",
+            "body": "### Link to the code that reproduces this issue\n\nhttps://github.com/yamaaaaaa31/turbopack-pnpm-v11-repro\n\n### To Reproduce\n\n1. Clone the reproduction repository.\n2. Use pnpm v11.\n3. Make sure pnpm global virtual store is enabled:\n\n```yaml\n# pnpm-workspace.yaml\nenableGlobalVirtualStore: true\n```\n\n4. Install dependencies:\n\n```bash\npnpm install\n```\n\n5. Start the development server with Turbopack:\n\n```bash\npnpm dev\n```\n\n6. Open the app route in the browser.\n\n### Current vs. Expected behavior\n\nWhen `enableGlobalVirtualStore: true` is enabled in pnpm v11, `node_modules/next` is a symlink whose real path points outside the project root, for example:\n\n```text\nnode_modules/next -> ~/Library/pnpm/store/v11/links/.../node_modules/next\n```\n\nWith Turbopack, `next dev` fails when serving the app because it cannot resolve `next/package.json`:\n\n```text\nCouldn't find the Next.js package (next/package.json)\nfrom project directory: <project>/src/app\n```\n\nExpected behavior: Turbopack should handle pnpm v11 global virtual store symlinks for normal runtime dependencies, including Next.js itself, or provide a clear error/workaround.\n\nThis does not happen when using webpack dev mode.\n\nAdditional verification:\n\n- This also reproduces with `next@canary`.\n- This is not specific to `output: \"standalone\"`. The linked reproduction does not set `output: \"standalone\"` and still reproduces.\n- Setting `experimental.externalDir: true` does not address this. The failure appears to happen at Turbopack's filesystem root / symlink resolution layer, before regular external source imports.\n\n### Provide environment information\n\n```bash\nOperating System:\n  Platform: darwin\n  Arch: arm64\n  Version: Darwin Kernel Version 25.4.0\n  Available memory (MB): 49152\n  Available CPU cores: 14\nBinaries:\n  Node: 22.22.2\n  npm: 10.9.7\n  Yarn: N/A\n  pnpm: 11.0.6\nRelevant Packages:\n  next: 16.2.4\n  eslint-config-next: N/A\n  react: 19.2.5\n  react-dom: 19.2.5\n  typescript: N/A\nNext.js Config:\n  output: N/A\n```\n\n### Which area(s) are affected? (Select all that apply)\n\nTurbopack\n\n### Which stage(s) are affected? (Select all that apply)\n\nnext dev (local)\n\n### Additional context\n\nThis seems related to pnpm v11's `enableGlobalVirtualStore: true`.\n\nIn this setup, `realpath(node_modules/next/package.json)` points outside the project root. Setting `turbopack.root` to the app root is not enough. A workaround is to set `turbopack.root` to the common ancestor of the app root and the real path of `node_modules/next/package.json`, but that can become a very broad directory such as the user's home directory.\n\nWorkarounds observed:\n\n- `pnpm dev --webpack` works.\n- Disabling `enableGlobalVirtualStore` avoids the issue.\n- Setting `turbopack.root` to the common ancestor of the app root and `realpath(node_modules/next/package.json)` works, but in real projects this can require broadening the root to a directory like the user's home directory, which is not a practical default.\n\nRelated issues / PRs:\n\n- https://github.com/vercel/next.js/issues/91896\n- https://github.com/vercel/next.js/issues/84342\n- https://github.com/vercel/next.js/pull/92886\n",
+            "state": "OPEN",
+            "url": "https://github.com/vercel/next.js/issues/93556",
+            "createdAt": "2026-05-07T01:03:19Z",
+            "updatedAt": "2026-09-19T21:28:22Z",
+            "author": {
+              "login": "yamaaaaaa31"
+            },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "Turbopack"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

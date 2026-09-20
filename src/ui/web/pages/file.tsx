@@ -26,6 +26,35 @@ function LinkRows({ rows, arrow }: { rows: FileDetail["imports"]; arrow: string 
   );
 }
 
+/** Pull requests already changing this file: what you would otherwise collide with at merge time. */
+function InFlight({ path }: { path: string }) {
+  const q = useQuery({ queryKey: ["github", "touching", path], queryFn: () => api.pullsTouching(path) });
+  const pulls = q.data?.pulls ?? [];
+  const open = pulls.filter((p) => p.state === "open");
+  return (
+    <Panel title="In flight" sub="pull requests changing this file" meta={<span className="font-mono">{open.length} open</span>}>
+      {q.isPending ? (
+        <Empty>Loading…</Empty>
+      ) : pulls.length === 0 ? (
+        <Empty>No pull request touches this file.</Empty>
+      ) : (
+        <ul>
+          {pulls.map((p) => (
+            <li key={p.number} className="flex items-center gap-2 border-b border-line2 px-3.5 py-1.5 last:border-b-0">
+              <Link to="/github/$number" params={{ number: String(p.number) }} className="font-mono text-[12px] text-acc hover:underline">
+                #{p.number}
+              </Link>
+              <span className={cn("text-[11px]", p.state === "open" ? "text-ok" : "text-mut")}>{p.state}</span>
+              <span className="min-w-0 flex-1 truncate text-[12px]" title={p.title}>{p.title}</span>
+              <span className="font-mono text-[11.5px] text-mut">{p.author}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
+  );
+}
+
 function FileBody({ f }: { f: FileDetail }) {
   const [level, setLevel] = useState<0 | 1 | 2 | 3>(2);
   useLevelKeys(useCallback((l) => setLevel(l), []));
@@ -105,6 +134,7 @@ function FileBody({ f }: { f: FileDetail }) {
               </div>
             )}
           </Panel>
+          <InFlight path={f.path} />
           <Panel title="Tests" meta={<span className="font-mono">{f.tests.length} files</span>}>
             {f.tests.length === 0 ? (
               <Empty>No test reaches this file.</Empty>

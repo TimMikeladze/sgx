@@ -3,8 +3,19 @@
 A live code knowledge graph for coding agents and the people working beside them.
 Index a repository once, then ask for symbols, compact outlines, budgeted context,
 callers, tests and edit-time checks. A CLI, MCP server, Claude Code hooks and a
-local web UI share one SQLite graph. No external service or runtime network calls
-are needed; the UI uses loopback HTTP and SSE.
+local web UI share one SQLite graph. Indexing, analysis and the UI are entirely
+local — the UI uses loopback HTTP and SSE — and the only code that reaches the
+network is the GitHub sync, which you can turn off.
+
+Repositories group into projects and projects into workspaces, so the same
+questions can be asked of one repository or of everything you work on at once.
+Each repository still keeps its own graph; a registry above them adds the
+cross-repo import links and lets every command run wide. Local git history is
+modelled in full — commits, per-file line counts, authors, ownership, branches —
+and GitHub pull requests are fetched from the real API behind a provider
+interface, so a pull request can be read as a blast radius rather than a list of
+diffs. A semantic pass judges every symbol into a concept with a calibrated
+confidence, so "where is auth handled?" finds the code whose names never say it.
 
 ## Install and start
 
@@ -30,7 +41,9 @@ It rejects configuration paths that resolve outside the repository.
 ## CLI reference
 
 All commands accept `--root <dir>` and `--json`. The default root is the nearest
-ancestor containing `.git`, otherwise the working directory. Read commands refresh
+ancestor containing `.git`, otherwise the working directory. Scope flags
+(`--repo`, `--project`, `--workspace`, `--all`) widen a command past one
+repository; see [Workspaces](#workspaces-projects-and-repositories). Read commands refresh
 the index first; `--no-refresh` skips that pass. `--help` lists commands and
 `--version` reports the version. Watch/UI use JSON readiness/events; MCP always
 speaks the MCP protocol and hooks retain their Claude Code output contract.
@@ -271,7 +284,281 @@ $ sgx note rm 1
 removed note #1
 ```
 
-`status` is a hidden alias for `stats`. The developer-only `parse <files...>` command exposes parser records; it is outside the public command contract.
+### git
+
+`sgx git [status|log|show|authors|branches|remotes|owners]` reads the history
+mined into the graph, plus the live working tree for `status`. History is mined
+from one `git log --raw --numstat` pass over the last 2,000 commits when HEAD
+moves; renames are not followed, so history belongs to the path it was made under.
+
+```text
+$ sgx git status
+main · 388aa7f · 5 commits · 1 authors
+working tree clean
+```
+
+```text
+$ sgx git log --limit 4
+388aa7f 2026-01-06 Test Author      +1/-0 1f  format note
+d0ac0ba 2026-01-04 Test Author      +2/-0 2f  auth tweak 3
+e496837 2026-01-03 Test Author      +2/-0 2f  auth tweak 2
+e99edba 2026-01-02 Test Author      +2/-0 2f  auth tweak 1
+```
+
+```text
+$ sgx git authors
+    5 Test Author <author@example.com> · 23 files · +257/-0 · 2026-01-01…2026-01-06
+```
+
+```text
+$ sgx git owners src/auth/login.ts
+src/auth/login.ts · 1 author
+  100% Test Author <author@example.com> · 4 commits · +30/-0 · last 2026-01-04
+```
+
+`log` takes `--limit`, `--path` and `--author`; `show <sha>` accepts an
+abbreviated sha and lists the commit's files with their line counts.
+
+### github
+
+`sgx github [sync|repo|prs|issues|pr <n>|review <n>]` over the real GitHub GraphQL
+API.
+
+**Token**, first hit wins: `$SGX_GITHUB_TOKEN`, `$GITHUB_TOKEN`, `$GH_TOKEN`,
+then `gh auth token`. So if you already use `gh`, there is nothing to configure.
+The token is never stored, logged or printed, and the only header sgx sends about
+itself is `User-Agent: sgx`.
+
+**When it goes to the network:** `sync` always; any other `github` read (and the
+UI's GitHub screen) when the cache is empty or older than 15 minutes. Never
+during indexing, watching, the post-edit hook, `check` or `context`. `--offline`
+or `SGX_OFFLINE=1` keeps it off the network entirely and answers from the cache.
+A failed sync keeps the cache and tells you what failed.
+
+```text
+$ sgx github sync
+cli/cli · api · 94 pull requests (63 open) · 57 issues (40 open) · 4824 API calls left until 2026-09-20 16:16
+file lists truncated at 100 by the API for #13017
+```
+
+Each sync makes four passes at once: every open pull request — "what is in
+flight" has to be complete — a recent window of any state (`--limit`, default
+100), and the same two for issues. Rows are upserted, so syncing repeatedly
+accumulates history rather than truncating it. `files(first: 100)` is a hard API
+page, so a bigger pull request is reported as truncated rather than quietly
+analysed short.
+
+```text
+$ sgx github prs --state all
+#14475 open         Add a skill for chaptered CLI recordings                     BagToad        76f +16765/-0 2026-09-19
+#14462 merged       Revert "Use internal Apple codesign action"                  williammartin  2f +3/-3 2026-09-15
+· cli/cli · api · synced 2026-09-20 15:45
+```
+
+`pr <n>` is the point of the integration: the pull request's changed paths are
+resolved into the graph and answered with the same blast radius `sgx impact`
+gives, plus the reviewers the file history suggests and any downstream
+repositories from the registry.
+
+```text
+$ sgx github pr 42
+#42 Retry login twice on 503
+open · dana · login-retry → main · REVIEW_REQUIRED · 2026-01-01
+checks     test failure
+files      2 files · +12/-3 · 8 symbols · 3 callers in 4 files · 1 tests
+
+symbols
+  @twtp1 function  login src/auth/login.ts:17
+  @atvdc class     SessionStore src/auth/store.ts:7
+
+impact     3 callers in 4 files · 1 test · 0 co-change partners
+   @eqdyv main src/cli.ts:3 (calls, depth 1)
+   @jwcqd testLogin tests/login.ts:3 (calls, depth 1)
+tests      tests/login.ts
+
+reviewers  Test Author (2 files, 100%)
+```
+
+`review <n>` prints the same report followed by `check` findings scoped to the
+changed files, and exits 1 on an error finding. And `check` itself now warns when
+a file you are editing is also changed by an open pull request — the conflict you
+would otherwise meet at merge time:
+
+```text
+$ sgx check
+warn  open-pr  src/auth/login.ts  also changed by open pull request #42 (dana)
+```
+
+That finding reads only the cache, so it costs nothing on the post-edit hook.
+
+**Testing and pinning.** `$SGX_GITHUB_FIXTURE`, else `<root>/.sgx/github.json`,
+replays recorded responses and wins over the API. The test suite and `bun run e2e`
+use it and never touch the network; `bun run scripts/record-github.ts <owner/name>`
+re-records the API payloads in `test/fixtures/github/` that the mapping is tested
+against.
+
+### enrich and where
+
+The graph is syntactic, so `sgx find auth` misses `SessionStore` and
+`validateCredentials`. `sgx enrich` judges every eligible symbol into a concept —
+one request per symbol to TypeSafe's System One model, three questions each
+(concept, public API, change risk), each answer carrying the model's own
+confidence.
+
+```text
+$ sgx enrich --vocabulary
+40 concepts
+  auth               role  authentication, authorization, sessions, tokens, credentials
+  resilience         role  retries, timeouts, backoff, circuit breaking and error recovery
+  …
+  ui                 repo  code under the ui directory (42 files)
+  nextjs             repo  Next.js framework code
+```
+
+Half the vocabulary is universal roles; half is derived from the repository's own
+directories, package names and detected flavors, so nothing is generated and the
+list is reproducible from the graph. Docs, tests and hidden trees contribute
+nothing.
+
+```text
+$ sgx enrich
+jev-latest · judged 1,694 of 1,694 sent (1,714 eligible) · 40 concepts, 37 in use · 20944 ms · 2,311,847 input tokens
+```
+
+That is the whole of sgx: 1,694 symbols in 21 seconds, about ten cents. It is
+incremental by body hash, so a second run sends only the symbols whose bodies
+changed, and `--limit` enriches a large repository in slices.
+
+```text
+$ sgx where "caching"
+cache (10) · 4 symbols
+@h8kcy 100% cache          perEpoch      src/ui/api.ts:155
+@frevc  99% cache          getCsr        src/context/csr.ts:39
+@hkymv  88% cache          ensureSynced  src/github/sync.ts:88
+@m0s0e  87% cache          REFRESH_MS    src/github/sync.ts:14
+```
+
+None of those four say "cache" in their name. `sgx find --concept cache` filters
+lexical search the same way, and `sgx enrich --concepts` and `--status` show the
+vocabulary in use and how much of the repository has been judged.
+
+Concept matching is lexical, and a word is weighted by how many concept
+descriptions share it — "sessions" routes to `auth`, "service" routes nowhere. A
+question that matches nothing says so rather than guessing:
+
+```text
+$ sgx where "where do we prove who the caller is before talking to a hosted service"
+no concept matches '…' — try `--route` to ask the model
+
+$ sgx where "where do we prove who the caller is before talking to a hosted service" --route
+auth (7) · 3 symbols
+@fzx1a 100% auth           fromGhCli     src/github/token.ts:18
+@7nxv1 100% auth           requireToken  src/github/token.ts:35
+@8hrb7  98% auth           TokenSource   src/github/token.ts:9
+```
+
+**Key**: `$SGX_TYPESAFE_API_KEY` or `$TYPESAFE_API_KEY`. **Network**: `sgx enrich`
+and `sgx where --route` are the only commands that reach the model; `SGX_OFFLINE=1`
+stops both. Recorded judgements in `.sgx/semantic.json` replace the model entirely
+and are how the test suite and `bun run e2e` run — regenerate them with
+`bun run scripts/record-semantic.ts`.
+
+**What it is worth, measured.** `bun run eval:context --no-semantic` packs context
+without concept seeds. On this repository the semantic layer moves overall recall
+from 68% to 70% and flips one case outright: "caching computed results so they are
+not recomputed" finds `perEpoch`, which the lexical packer never reached. That is
+a modest gain on the packer; the larger one is `sgx where`, which answers a
+question the graph previously could not.
+
+## Workspaces, projects and repositories
+
+A workspace holds projects; a project holds repositories. Every repository keeps
+its own `.sgx/graph.db`, so nothing about indexing, watching or the ledger
+changes and a repository still works entirely on its own. The registry that
+records the structure is one SQLite file outside them all — `$SGX_HOME/registry.db`,
+default `~/.sgx` — holding no symbols. Delete it and every repository still works.
+sgx never creates it as a side effect of an ordinary single-repo run.
+
+```text
+$ sgx workspace add acme
+workspace acme · active
+
+$ sgx repo add ~/work/ui --project platform --name ui
+added acme/platform/ui · /Users/you/work/ui
+
+$ sgx repo add ~/work/app --project platform --name app
+added acme/platform/app · /Users/you/work/app
+```
+
+`sgx repo scan <dir> [--depth 3]` registers every git checkout it finds and does
+not descend into one. `sgx repo link` re-derives the cross-repo links: a
+repository publishes the package names in its manifests and consumes the import
+sources that resolved to nothing inside it, and a consumed source that equals, or
+is a subpath of, another repository's published name is a link. Matching is
+exact — `@acme/ui` matches `@acme/ui/button` and never `@acme/ui-kit`.
+
+```text
+$ sgx index --all
+app  indexed 2 of 2 files (+2 ~0 -0) · 2 files · 1 symbols · 0 edges · epoch 1 · 58 ms · history mined
+ui   indexed 2 of 2 files (+2 ~0 -0) · 2 files · 1 symbols · 0 edges · epoch 1 · 57 ms · history mined
+
+$ sgx repo link
+2 repositories · 2 published packages · 1 cross-repo links
+
+$ sgx workspace show
+workspace acme · 1 project · 2 repositories · 4 files · 2 symbols · 0 edges
+
+platform/
+  app                       2 files       1 symbols  main           epoch 1
+                       publishes @acme/app
+  ui                        2 files       1 symbols  main           epoch 1
+                       publishes @acme/ui
+
+cross-repo imports
+  app → ui  @acme/ui  1 file
+```
+
+Scope flags decide what a command runs over:
+
+| Flag | Scope |
+| --- | --- |
+| *(none)* | the repository containing the working directory, registered or not |
+| `--repo <slug\|project/slug\|path>` | that one repository |
+| `--project <slug>` | every repository in the project |
+| `--workspace <slug>` | every repository in the workspace |
+| `--all` | every repository in the active workspace |
+
+One repository always takes the ordinary single-repo code path, so behaviour with
+no scope flag is unchanged. A wider scope is federated by `index`, `find`,
+`stats`, `hotspots`, `changes`, `impact`, `context` and `ui`; every other command
+says it works on one repository at a time rather than quietly answering for one.
+
+```text
+$ sgx find renderButton --all
+ui  @aq0dz fn renderButton(label: string): string   src/button.ts:1
+
+$ sgx impact renderButton --all
+ui · 0 callers in 0 files · 0 tests · 0 co-change partners
+  downstream app imports @acme/ui in 1 file
+
+$ sgx stats --all
+workspace acme · 2 repositories · 4 files · 16 lines · 2 symbols · 0 edges
+  app  epoch    1 ·      2 files ·       1 symbols ·       0 edges
+  ui   epoch    1 ·      2 files ·       1 symbols ·       0 edges
+languages json 2 · typescript 2
+```
+
+Federated answers merge per-repository results; no query joins across SQLite
+files. `find` merges by score, `hotspots` and `changes` by score and epoch, and
+`context` splits the budget by how well each repository matches the task — every
+repository packs a small probe first and the budget is shared in proportion to the
+probes' seed scores, so an unrelated repository costs a header and nothing more.
+`impact` adds the downstream repositories, which is the reason multi-repo exists:
+package-level, not type-accurate, and reported as such.
+
+`sgx workspace list|add|use|remove|show`, `sgx project list|add|remove` and
+`sgx repo list|add|scan|remove|link` manage the registry. `$SGX_WORKSPACE`
+overrides the active workspace for one run.
 
 ## Language support
 
@@ -315,7 +602,8 @@ stdout contains only protocol messages. Any MCP client can use:
 ```
 
 The original eight text tools are preserved. Framework flavors add one text tool,
-and Jev adds two structured lookup tools, for **11 current tools**:
+Jev adds two structured lookup tools, git/GitHub add two, and the semantic layer
+adds `where`, for **14 current tools**:
 
 | Tool | Inputs | Result |
 | --- | --- | --- |
@@ -328,6 +616,9 @@ and Jev adds two structured lookup tools, for **11 current tools**:
 | `check` | `scope="diff"`, `"all"`, or a path | Guard findings |
 | `note` | `handle`, `text` | Stored anchored note |
 | `flavors` | `evidence=false` | Ecosystems by package |
+| `where` | `query`, `limit=20`, `route=false` | Symbols by concept with calibrated confidence; `route` spends one model call |
+| `git` | `what="status"`, `"log"` or `"owners"`, `path`, `limit=20` | Working tree, commit log, or a file's authors |
+| `pr` | `number?`, `state="open"` | Pull request list, or one with its changed symbols, callers, tests and downstream repositories |
 | `lookup_candidates` | `query`, `kind`, `limit`, `budget`, `expand` | Structured versioned candidates and provenance |
 | `lookup_materialize` | `expected`, `handle`, `budget` | Source for the selected snapshot, or stale result |
 
@@ -336,7 +627,7 @@ array punctuation is included in the total; estimates are not tokenizer counts.
 
 ```text
 $ sgx mcp --schema-cost
-sgx mcp schema · 11 tools · 4,309 bytes · ~1,078 tok (est.)
+sgx mcp schema · 14 tools · 5,659 bytes · ~1,415 tok (est.)
 lookup_candidates     532 B  ~133 tok
 lookup_materialize    697 B  ~175 tok
 find                  360 B  ~90 tok
@@ -347,6 +638,8 @@ context               422 B  ~106 tok
 impact                404 B  ~101 tok
 changes               224 B  ~56 tok
 check                 310 B  ~78 tok
+git                   425 B  ~107 tok
+pr                    434 B  ~109 tok
 note                  353 B  ~89 tok
 ```
 
@@ -417,7 +710,8 @@ $ sgx hook post-edit
 ## Web UI: ui and demo
 
 `sgx ui [--root <dir>] [--port <n>]` indexes, watches and serves the current
-repository. Port precedence is `--port`, then `$PORT`, then 4817, with fallback
+repository; with a scope flag (`--all`, `--project`, `--workspace`) it indexes,
+watches and serves every repository in that scope behind one switcher. Port precedence is `--port`, then `$PORT`, then 4817, with fallback
 to the next free port. `--port 0` lets the OS choose. It binds only 127.0.0.1.
 The compiled binary embeds the UI; `bun run dev` runs from source with HMR.
 A bounded fixture test captured:
@@ -443,12 +737,16 @@ The command's real help entry is:
 | `/` | Counts, languages, package flavors/framework symbols, confidence, epoch/history, findings, ledger savings and live feed |
 | `/search?q=context` | Instant symbol search with links to symbols and files |
 | `/symbol/:handle` | Signature/docs, L0–L3 text and estimates, editable anchored notes, source, callers/callees with confidence, tests and co-change |
-| `/file/*` | File outline and source ladder, symbol links, imports/importers, tests and notes |
+| `/file/*` | File outline and source ladder, symbol links, imports/importers, the pull requests in flight on the file, tests and notes |
 | `/graph` | Bounded Cosmos.gl symbol graph; seed, depth, limit and relationship filters in the URL; selection shows visible neighbours and file links |
 | `/flow` | xyflow lenses over the same graph: an architecture map of module containers with imports and cycles, and a feature-flow pipeline staged from entry points; lens, expansion, seed and depth in the URL |
 | `/modules` | Directory dependency matrix; rows depend on columns, cycles highlighted, click a count to see contributing edges |
 | `/hotspots` | TanStack scatter chart and table; churn versus square-root complexity, square-root fan-in radius, directory colors and filters |
 | `/context` | Task and budget (200–64,000 estimated tokens), exact agent-facing output, budget usage and dropped candidates |
+| `/concepts` | The concept vocabulary, how many symbols carry each, a question box answered from the index, and every assignment with its confidence |
+| `/workspace` | Every served repository with counts, branch and published packages, and the cross-repo import links between them |
+| `/git` | Working tree, the commit stream with a selected commit's files, and the author table |
+| `/github` | Pull requests and issues from the API; `/github/:number` opens one pull request's files, symbols, blast radius, tests, downstream repositories and suggested reviewers |
 
 All pages refetch on SSE epoch events. The sidebar offers Auto/Light/Dark;
 mobile navigation becomes a horizontal strip. `/` opens search; `⌘K` focuses
@@ -456,10 +754,18 @@ the jump box, and `g` followed by a navigation hint changes screens.
 Hotspot bubbles can spread horizontally up to 0.32 commits to separate overlaps;
 tooltips and the table retain exact values.
 
-The typed UI client calls local `/api/*` endpoints for `stats`, `overview`,
-`feed`, `changes`, `search`/`find`, `symbol/:handle`, `file?path=`, `graph`,
-`flow`, `modules`, `hotspots`, `context`, `impact`, `check`, and `notes`. SSE uses
-`/api/events`. Request paths cannot escape the repository; notes render as text.
+The typed UI client calls local `/api/*` endpoints for `repos`, `workspace`,
+`stats`, `overview`, `feed`, `changes`, `search`/`find`, `symbol/:handle`,
+`file?path=`, `graph`, `flow`, `modules`, `hotspots`, `context`, `impact`,
+`check`, `notes`, `git`, `git/commits`, `git/commit/:sha`, `git/authors`,
+`git/owners`, `concepts`, `concept`, `where`, `github`, `github/pr/:number` and `github/touching`; syncing is a
+`POST` to `github/sync`, so no read ever triggers one by accident. SSE uses `/api/events`. Request paths cannot escape the
+repository; notes render as text.
+
+Every endpoint takes `?repo=<slug>`, defaulting to the first repository served;
+`/api/repos` lists them. The sidebar shows a repository picker when more than one
+is served, and every repository's epochs stream on the one SSE connection, so the
+screens refetch only for the repository they are showing.
 
 `/flow` loads `@xyflow/react` and `elkjs` only when the screen is opened, so no
 other screen pays for them; they add 5.1 MB to `dist/sgx` (77.3 MB to 82.4 MB,
@@ -474,10 +780,15 @@ that no other file reaches.
 `bun run e2e` builds `dist/sgx` if missing, then drives that binary in temporary
 copies of the fixtures with isolated git history. Each step prints `PASS`:
 init with Claude integration, index, find, outline, show, context, impact,
-tests, a signature-change guard, post-edit hook JSON, an edit under watch and
+tests, git status/log/owners, enrichment and concept lookup from recorded
+judgements, GitHub sync/prs from recorded responses and a pull request's blast
+radius,
+a signature-change guard, post-edit hook JSON, an edit under watch and
 its persisted feed, MCP initialize/list/call (including the structured lookup
-tool registrations), UI `/api/stats` on an OS-assigned port, and flavor
-regressions. Children have bounded waits and are stopped before temp repos
+tool registrations), UI `/api/stats` on an OS-assigned port, a two-repository
+workspace with federated `find`/`stats` and the UI serving both, and flavor
+regressions. The run uses its own `$SGX_HOME` and sets `SGX_OFFLINE=1`, so it
+touches neither your registry nor the network. Children have bounded waits and are stopped before temp repos
 are removed. Rebuild first when changing application code; an existing binary
 is used as-is. On macOS, run watcher checks in an environment that permits
 filesystem events; a sandbox that suppresses those events causes timeouts.
@@ -503,26 +814,26 @@ bun run e2e
 bun run bench --check
 ```
 
-Real run, 2026-09-19; machine, runtime and all measurements below are copied
+Real run, 2026-09-20; machine, runtime and all measurements below are copied
 from `bun run bench --check`:
 
 ```text
 machine: Tims-MacBook-Pro-2.local · Apple M5 Pro · darwin/arm64 · Bun 1.4.2
 corpus: 2,000 source files · 100,000 lines · TS 1,600 / Python 200 / Go 200 · 160 TS test files · cross-file calls and classes
 timings: core library over one graph handle; cold includes parsing, inserts, resolution and git; hook includes binary startup; no warmup samples discarded
-cold index: 535.86 ms · target 4000 ms · check < 8000 ms PASS
+cold index: 831.08 ms · target 4000 ms · check < 8000 ms PASS
 graph: 2001 files · 5200 symbols · 5500 edges
-no-op refresh: 42.13 ms p50 (n=21) · target 150 ms · check < 300 ms PASS
-one-file edit → committed epoch: 28.18 ms p50 (n=21) · target 25 ms · check < 50 ms PASS
-find: 0.18 ms p50 (n=21) · target 5 ms · check < 10 ms PASS
-outline: 0.05 ms p50 (n=21) · target 5 ms · check < 10 ms PASS
-show: 0.03 ms p50 (n=21) · target 5 ms · check < 10 ms PASS
-impact depth 3: 0.11 ms p50 (n=21) · target 20 ms · check < 40 ms PASS
-context 4k: 1.67 ms p50 (n=21) · target 60 ms · check < 120 ms PASS
+no-op refresh: 60.24 ms p50 (n=21) · target 150 ms · check < 300 ms PASS
+one-file edit → committed epoch: 39.59 ms p50 (n=21) · target 25 ms · check < 50 ms PASS
+find: 0.25 ms p50 (n=21) · target 5 ms · check < 10 ms PASS
+outline: 0.07 ms p50 (n=21) · target 5 ms · check < 10 ms PASS
+show: 0.05 ms p50 (n=21) · target 5 ms · check < 10 ms PASS
+impact depth 3: 0.13 ms p50 (n=21) · target 20 ms · check < 40 ms PASS
+context 4k: 2.24 ms p50 (n=21) · target 60 ms · check < 120 ms PASS
 full files vs outlines (entire corpus): 3637333 → 398650 bytes · saved 3238683 bytes (89.0%) · estimated tokens 910381 → 97890 (~4 chars/token)
 naive target + callers vs context (20 targets, depth 3, 4k budget): 145331 → 150653 bytes · saved -5322 bytes (-3.7%) · estimated tokens 36337 → 37393 (~4 chars/token)
 30-call show replay (10 targets, one body edit), without vs with ledger: 18933 → 7945 bytes · saved 10988 bytes (58.0%) · estimated tokens 4749 → 1988 (~4 chars/token)
-post-edit hook process start → exit: 164.22 ms p50 (n=9) · target 150 ms · check < 300 ms PASS
+post-edit hook process start → exit: 235.69 ms p50 (n=9) · target 150 ms · check < 300 ms PASS
 ```
 
 Token counts are estimates (~4 characters/token). On this synthetic corpus,
@@ -530,12 +841,20 @@ outlines save 89.0% of bytes and the replayed ledger saves 58.0%. The 4k context
 pack is 3.7% larger than the naive caller-file read: it includes additional
 related context, so savings are not guaranteed. Incremental and post-edit-hook
 latencies pass the 2× acceptance gate but exceed nominal targets on this run.
+Cold indexing now also writes the commit log and per-file line counts: on this
+corpus (one commit of 2,000 files) that is 707 ms → 831 ms, measured against the
+previous revision on the same machine in the same session. Every other timing is
+unchanged within run-to-run variance.
 
 ## Boundaries and spec reconciliation
 
 Not in v0.1: type-accurate LSP/SCIP resolution, external-package nodes,
-embeddings, network-backed analysis, multi-repo graphs, hosted/team servers,
-or UI authentication. The UI is local only. Unknown languages remain file nodes;
+embeddings, hosted/team servers, or UI authentication. Two things leave the
+machine and nothing else does: the GitHub sync and `sgx enrich` (with
+`where --route`). Both are explicit, both are stopped by `SGX_OFFLINE=1`, and both
+replay from recorded files in tests. Concept assignments are one model's judgement
+with its own confidence, reported as such — not ground truth. Cross-repo links are package-name matches, not resolution: sgx says
+which repository imports the package, never which symbol in it resolves where. The UI is local only. Unknown languages remain file nodes;
 structural extractors do not imply deep semantic analysis. Edges are syntactic
 with explicit confidence, and false positives/negatives remain possible.
 
@@ -549,7 +868,8 @@ The current contract is [docs/spec.md](docs/spec.md). Its final exclusion paragr
 still says languages beyond TS/JS/Python/Go are absent and Rust has no extractor;
 that conflicts with its updated §2 and the shipped parsers. The language list
 above documents the implementation. The older task wording asks for eight MCP
-tools; current §8 adds `flavors`, and the shipped Jev interface adds two more.
+tools; current §8 adds `flavors`, the shipped Jev interface adds two more, and
+git/GitHub add `git` and `pr`.
 Go same-package cross-file calls resolve at 0.9, extending §3's literal
 same-file/same-class rule to Go's package scope. These differences are reported
 explicitly; the completion pass preserves the newer capabilities.

@@ -15,6 +15,8 @@ export interface ContextOptions {
   seeds?: string[];
   /** Also seed with symbols in files changed in the git working tree. */
   workingSet?: boolean;
+  /** Seed from the semantic layer's concepts (default true; false measures what it adds). */
+  semantic?: boolean;
   /**
    * The session's ledger: bodies it already holds at the same hash print as one-line references,
    * changed ones are marked, and the bodies sent now are recorded (docs/spec.md §8).
@@ -148,7 +150,7 @@ export function packContext(graph: Graph, task: string, opts: ContextOptions = {
   const limit = budget * 4;
   const epoch = graph.epoch();
   const csr = getCsr(graph);
-  const seeds = findSeeds(graph, task, { workingSet: opts.workingSet });
+  const seeds = findSeeds(graph, task, { workingSet: opts.workingSet, semantic: opts.semantic });
   for (const ref of opts.seeds ?? []) {
     const r = lookupSymbol(graph, ref);
     if ("symbol" in r) {
