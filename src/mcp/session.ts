@@ -60,7 +60,7 @@ export class McpSession {
         await s.watcher.stop();
       }
       try {
-        await indexRepo(s.graph);
+        await indexRepo(s.graph, { verifyHashes: true });
         const snapshot: Snapshot = { root: this.root, epoch: s.graph.epoch(),
           generation: `${this.sessionId}:${s.graph.getMeta("lookup_incarnation")}`,
           sgx_version: pkg.version };

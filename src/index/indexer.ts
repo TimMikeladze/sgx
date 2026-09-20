@@ -19,6 +19,8 @@ export interface IndexOptions {
   files?: string[];
   /** Reparse every file even when its hash is unchanged. */
   force?: boolean;
+  /** Check every file's content hash even when mtime and size are unchanged. */
+  verifyHashes?: boolean;
   /** Reuse a worker pool (the caller closes it). */
   pool?: ParsePool;
   /** Do not mine git history even if HEAD moved. */
@@ -193,7 +195,7 @@ export async function indexRepo(graph: Graph, opts: IndexOptions = {}): Promise<
     }
     if (!st.isFile() || st.size > MAX_PARSE_BYTES) continue;
     const ex = existing.get(path);
-    if (!opts.force && ex && ex.size === st.size && ex.mtime_ms === st.mtimeMs) {
+    if (!opts.force && !opts.verifyHashes && ex && ex.size === st.size && ex.mtime_ms === st.mtimeMs) {
       seen.add(path);
       unchanged++;
       continue;

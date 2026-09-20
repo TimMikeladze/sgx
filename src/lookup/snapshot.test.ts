@@ -64,3 +64,27 @@ test("parse coverage records partial code and source reads reject escapes", () =
     await expect(session.withLookupSnapshot((_g, _s, files) => files.get("../outside.ts"))).rejects.toThrow();
   } finally { await other.cleanup(); }
 }));
+
+test("lookup hashes primary and alternative files even when size and mtime are unchanged", () => fixture(async (repo, session) => {
+  const { utimesSync } = await import("node:fs");
+  const { lookupCandidates } = await import("./candidates.ts");
+  const { lookupMaterialize } = await import("./materialize.ts");
+  const stamp = 1700000000;
+  await repo.write("other.ts", "export function other() { return 2; }\n");
+  for (const path of ["retry.ts", "other.ts"]) utimesSync(join(repo.root, path), stamp, stamp);
+  const request = { query: "retry", kind: "symbol" as const, limit: 16, budget: 6000, expand: false };
+  const before = await lookupCandidates(session, request);
+  await repo.write("other.ts", "export function retry() { return 2; }\n");
+  utimesSync(join(repo.root, "other.ts"), stamp, stamp);
+  const alternative = await lookupCandidates(session, request);
+  expect(alternative.status).toBe("ambiguous");
+  expect(alternative.snapshot.epoch).toBeGreaterThan(before.snapshot.epoch);
+  expect(alternative.snapshot.generation).toBe(before.snapshot.generation);
+  expect((await lookupMaterialize(session, { expected: before.snapshot, handle: before.candidates[0]!.handle, budget: 4000 })).status).toBe("stale");
+  await repo.write("retry.ts", "export function retry() { return 9; }\n");
+  utimesSync(join(repo.root, "retry.ts"), stamp, stamp);
+  const changed = await lookupCandidates(session, { ...request, query: "retry.ts#retry" });
+  expect(changed.candidates[0]!.code).toContain("return 9");
+  const stable = await lookupCandidates(session, request);
+  expect(stable.snapshot).toEqual(changed.snapshot);
+}));
