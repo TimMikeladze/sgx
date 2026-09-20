@@ -28,6 +28,7 @@ export const KIND_WEIGHT: Record<string, number> = {
   references: 0.6,
   imports: 0.5,
   tests: 0.4,
+  documents: 0.35,
 };
 const PARENT_CHILD = 0.7;
 const COCHANGE = 0.3;

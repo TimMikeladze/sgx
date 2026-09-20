@@ -3,6 +3,7 @@ import type { Graph } from "../db/graph.ts";
 import { parseFlags, withFreshGraph } from "../index/cli.ts";
 import { intFlag } from "../render/cli.ts";
 import { check, renderCheck } from "./check.ts";
+import { documentCovers, documentsCovering, listDocuments, renderDocuments, renderDocumentsOf, renderStale, staleDocuments } from "./documents.ts";
 import { DEFAULT_LIMIT, hotspots, renderHotspots } from "./hotspots.ts";
 import { DEFAULT_DEPTH, diffTargets, impact, renderImpact, resolveTargets } from "./impact.ts";
 import type { SymLite } from "./diff.ts";
@@ -126,5 +127,34 @@ export const hotspotsCommand: Command = {
     const rows = federatedHotspots(scope, limit);
     ctx.out(ctx.json ? JSON.stringify(rows) : renderFederatedHotspots(rows));
     return 0;
+  },
+};
+
+export const docsCommand: Command = {
+  summary: "documents and the code they cover, and what has fallen behind",
+  owner: "T5",
+  run(ctx) {
+    const flags = parseFlags(ctx.args);
+    return withFreshGraph(ctx, (graph) => {
+      if (flags.bools.has("--stale")) {
+        const rows = staleDocuments(graph);
+        ctx.out(ctx.json ? JSON.stringify(rows) : renderStale(rows));
+        return rows.length === 0 ? 0 : 1;
+      }
+      const target = flags.positional[0];
+      if (target === undefined) {
+        const rows = listDocuments(graph);
+        ctx.out(ctx.json ? JSON.stringify(rows) : renderDocuments(rows));
+        return 0;
+      }
+      const covering = documentsCovering(graph, [target]);
+      const covers = documentCovers(graph, target);
+      if (covering.length === 0 && covers.length === 0 && !graph.stmt<{ id: number }, [string]>("SELECT id FROM files WHERE path = ?").get(target)) {
+        console.error(`sgx docs: no file '${target}' in the graph`);
+        return 1;
+      }
+      ctx.out(ctx.json ? JSON.stringify({ target, covering, covers }) : renderDocumentsOf(target, covering, covers));
+      return 0;
+    });
   },
 };

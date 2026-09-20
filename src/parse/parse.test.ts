@@ -245,7 +245,7 @@ describe("structural text languages", () => {
     expect(calls(racket, "greet")).toEqual(["helper"]);
   });
 
-  test("JSON and YAML index container paths and local references, not scalar noise", async () => {
+  test("JSON and YAML index container paths, scalar values near the top, and local references", async () => {
     const json = await src("package.json", `{"name":"demo","scripts":{"build":"bun build"},"config":{"$ref":"./base.json"}}`);
     expect(json.status).toBe("ok");
     expect(names(json)).toEqual(["module <module>", "key scripts", "key config"]);
@@ -253,7 +253,9 @@ describe("structural text languages", () => {
 
     const yaml = await src("workflow.yaml", `name: demo\njobs:\n  build:\n    steps:\n      - uses: actions/checkout@v4\nschema:\n  $ref: ./schema.yaml\n`);
     expect(yaml.status).toBe("ok");
-    expect(names(yaml)).toEqual(["module <module>", "key jobs", "key jobs.build", "key jobs.build.steps", "key schema"]);
+    // `name: demo` is the kind of value people search a manifest for; `- uses:` is a sequence item,
+    // and anything below two levels of nesting is left out on purpose.
+    expect(names(yaml)).toEqual(["module <module>", "key name", "key jobs", "key jobs.build", "key jobs.build.steps", "key schema"]);
     expect(yaml.imports.map((x) => x.source)).toEqual(["./schema.yaml"]);
   });
 
@@ -571,5 +573,134 @@ describe("worker pool", () => {
     expect(small[0]!.symbols.map((s) => s.name)).toContain("a");
     const many = await parseFiles(Array.from({ length: 70 }, (_, i) => ({ path: `f${i}.py`, source: `def f${i}(): pass\n` })), { pool });
     expect(many.map((r) => r.symbols[1]!.name)).toEqual(Array.from({ length: 70 }, (_, i) => `f${i}`));
+  });
+});
+
+describe("SQL", () => {
+  const SCHEMA = `-- Account storage.
+-- Owned by the auth team.
+
+CREATE TABLE IF NOT EXISTS accounts (
+  id         BIGSERIAL PRIMARY KEY,
+  email      TEXT NOT NULL UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT email_lower CHECK (email = lower(email))
+);
+
+CREATE TABLE sessions (
+  id      UUID PRIMARY KEY,
+  account BIGINT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+  -- a comment naming CREATE TABLE decoys should not declare anything
+  note    TEXT DEFAULT 'CREATE TABLE fake (x INT)'
+);
+
+CREATE INDEX sessions_account ON sessions (account);
+
+CREATE OR REPLACE VIEW active_sessions AS
+  SELECT s.id FROM sessions s JOIN accounts a ON a.id = s.account;
+
+CREATE FUNCTION touch_account(id BIGINT) RETURNS void AS $$
+  UPDATE accounts SET created_at = now() WHERE id = id;
+$$ LANGUAGE sql;
+`;
+
+  test("tables, columns, views, functions and the indexes over them", async () => {
+    const r = await src("db/schema.sql", SCHEMA);
+    expect(r.status).toBe("ok");
+    expect(r.lang).toBe("sql");
+    expect(names(r)).toEqual([
+      "module <module>",
+      "table accounts", "column accounts.id", "column accounts.email", "column accounts.created_at",
+      "table sessions", "column sessions.id", "column sessions.account", "column sessions.note",
+      "key sessions_account",
+      "view active_sessions",
+      "function touch_account",
+    ]);
+    // A constraint clause is not a column, and a table name inside a string literal declares nothing.
+    expect(names(r)).not.toContain("column accounts.email_lower");
+    expect(names(r)).not.toContain("table fake");
+    expect(r.symbols.find((s) => s.name === "email")!.signature).toBe("email TEXT NOT NULL UNIQUE");
+    expect(r.symbols[0]!.doc).toBe("Account storage. Owned by the auth team.");
+  });
+
+  test("foreign keys, alters and joins are ordinary references", async () => {
+    const r = await src("db/schema.sql", SCHEMA);
+    const refs = r.refs.filter((x) => x.kind === "reference").map((x) => x.name);
+    expect(refs).toContain("accounts");
+    expect(refs).toContain("sessions");
+    // `SELECT`, `SET` and friends are keywords a mention pattern can swallow.
+    expect(refs).not.toContain("SELECT");
+    expect(refs).not.toContain("set");
+    const altered = await src("db/alter.sql", "ALTER TABLE public.accounts ADD COLUMN locked BOOLEAN;");
+    expect(altered.refs.map((x) => x.name)).toEqual(["accounts"]);
+  });
+
+  test("an unterminated statement still yields what came before it", async () => {
+    const r = await src("db/partial.sql", "CREATE TABLE a (id INT);\nCREATE TABLE b (id INT");
+    expect(r.symbols.map((s) => s.name)).toContain("a");
+    expect(r.symbols.map((s) => s.name)).toContain("b");
+  });
+});
+
+describe("front matter", () => {
+  const DOC = `---
+title: Auth design
+status: draft
+owner: platform
+covers:
+  - src/auth/**
+  - src/util/format.ts
+---
+
+# Auth
+
+The [login flow](../src/auth/login.ts#login) is the entry point.
+
+\`\`\`ts src/auth/store.ts
+# not a heading
+class SessionStore {}
+\`\`\`
+`;
+
+  test("keys become symbols, the five that matter become metadata", async () => {
+    const r = await src("docs/auth.md", DOC);
+    expect(r.status).toBe("ok");
+    expect(names(r)).toEqual(["module <module>", "key title", "key status", "key owner", "key covers", "section Auth"]);
+    expect(r.doc).toEqual({
+      title: "Auth design",
+      description: "",
+      owner: "platform",
+      status: "draft",
+      covers: ["src/auth/**", "src/util/format.ts"],
+    });
+    // The front matter's title is the module doc, so search and context can rank the document.
+    expect(r.symbols[0]!.doc).toBe("Auth design");
+    // A `#` inside a fenced block is a comment, not a heading.
+    expect(names(r)).not.toContain("section not a heading");
+  });
+
+  test("links and fenced info strings become doc links at their own confidence", async () => {
+    const r = await src("docs/auth.md", DOC);
+    expect(r.docLinks).toEqual([
+      { path: "../src/auth/login.ts", symbol: "login", confidence: 0.9, line: 12 },
+      { path: "src/auth/store.ts", symbol: null, confidence: 0.7, line: 14 },
+    ]);
+    expect(r.imports.map((i) => i.source)).toEqual(["../src/auth/login.ts#login"]);
+  });
+
+  test("a document with no front matter keeps its opening paragraph as the doc", async () => {
+    const r = await src("README.md", "# mini\n\nFixture repository for tests.\n\nMore.\n");
+    expect(r.doc).toBeUndefined();
+    expect(r.symbols[0]!.doc).toBe("mini Fixture repository for tests.");
+    expect(names(r)).toEqual(["module <module>", "section mini"]);
+  });
+
+  test("inline and list forms of covers, and a dangling fence", async () => {
+    const inline = await src("a.md", "---\ncovers: [src/**, docs/x.md]\nowner: a, b\n---\n# T\n");
+    expect(inline.doc?.covers).toEqual(["src/**", "docs/x.md"]);
+    expect(inline.doc?.owner).toBe("a, b");
+    // `---` with no closing fence is a horizontal rule, not front matter.
+    const none = await src("b.md", "---\njust text\n");
+    expect(none.doc).toBeUndefined();
   });
 });

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { LOOKUP_TOOLS } from "./lookup-tools.ts";
 import { check, renderCheck } from "../analysis/check.ts";
+import { documentCovers, documentsCovering, listDocuments, renderDocuments, renderDocumentsOf, renderStale, staleDocuments } from "../analysis/documents.ts";
 import { DEFAULT_DEPTH, diffTargets, impact, renderImpact, resolveTargets } from "../analysis/impact.ts";
 import { DEFAULT_BUDGET, packContext } from "../context/pack.ts";
 import { fileOwners, gitOverview, listCommits, renderLog, renderOwners, renderStatus } from "../git/query.ts";
@@ -107,6 +108,17 @@ export const TOOLS: ToolDef[] = [
       }
       if (targets.length === 0) return { text: "no changed symbols" };
       return { text: renderImpact(impact(graph, targets, depth)) };
+    },
+  }),
+  tool({
+    name: "docs",
+    description: "Which documents cover which code. target: a file path (what documents it, what it covers). stale=true lists documents the code has moved on without.",
+    shape: { target: z.string().optional(), stale: z.boolean().default(false) },
+    async run(session, { target, stale }) {
+      const { graph } = await session.ready();
+      if (stale) return { text: renderStale(staleDocuments(graph)) };
+      if (target === undefined) return { text: renderDocuments(listDocuments(graph)) };
+      return { text: renderDocumentsOf(target, documentsCovering(graph, [target]), documentCovers(graph, target)) };
     },
   }),
   tool({

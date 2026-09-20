@@ -437,6 +437,44 @@ CREATE TABLE edge_judgements (
 CREATE INDEX edge_judgements_src ON edge_judgements(src_handle);
 `;
 
+/**
+ * Documents (docs/documents.md). `doc_meta` is what a document's front matter claims about itself,
+ * `doc_links` the repository paths it points at, and `edges` gains the `documents` kind — which
+ * SQLite cannot add to a CHECK constraint in place, so the table is rebuilt around its rows.
+ */
+const M10_DOCUMENTS = `
+CREATE TABLE doc_meta (
+  file_id     INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
+  title       TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  owner       TEXT NOT NULL DEFAULT '',
+  status      TEXT NOT NULL DEFAULT '',
+  covers      TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE doc_links (
+  file_id    INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+  path       TEXT NOT NULL,
+  symbol     TEXT,
+  confidence REAL NOT NULL DEFAULT 0.9,
+  line       INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX doc_links_file ON doc_links(file_id);
+
+CREATE TABLE edges_new (
+  src        INTEGER NOT NULL REFERENCES symbols(id) ON DELETE CASCADE,
+  dst        INTEGER NOT NULL REFERENCES symbols(id) ON DELETE CASCADE,
+  kind       TEXT NOT NULL CHECK (kind IN ('calls','references','imports','extends','implements','tests','documents')),
+  confidence REAL NOT NULL DEFAULT 1.0,
+  line       INTEGER NOT NULL DEFAULT 0
+);
+INSERT INTO edges_new (src, dst, kind, confidence, line) SELECT src, dst, kind, confidence, line FROM edges;
+DROP TABLE edges;
+ALTER TABLE edges_new RENAME TO edges;
+CREATE INDEX edges_src ON edges(src, kind);
+CREATE INDEX edges_dst ON edges(dst, kind);
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { id: 1, name: "init", sql: M1_INIT },
   { id: 2, name: "imports-exports", sql: M2_IMPORTS },
@@ -447,6 +485,7 @@ export const MIGRATIONS: readonly Migration[] = [
   { id: 7, name: "github", sql: M7_GITHUB },
   { id: 8, name: "semantic", sql: M8_SEMANTIC },
   { id: 9, name: "edge-judgements", sql: M9_EDGE_JUDGEMENTS },
+  { id: 10, name: "documents", sql: M10_DOCUMENTS },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.id;

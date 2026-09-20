@@ -2,6 +2,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import pkg from "../../package.json" with { type: "json" };
 import { check, stronglyConnected, type CheckResult, type Finding } from "../analysis/check.ts";
+import { documentCovers, documentsCovering } from "../analysis/documents.ts";
 import { hotspots, type Hotspot } from "../analysis/hotspots.ts";
 import { impact, resolveTargets, type ImpactResult } from "../analysis/impact.ts";
 import { packContext, type ContextResult } from "../context/pack.ts";
@@ -440,6 +441,8 @@ export interface SymbolDetail {
   impact: ImpactResult | null;
   /** What the semantic layer judged about this symbol; empty until `sgx enrich` has run. */
   concepts: ConceptHit[];
+  /** Documents covering this symbol's file, strongest claim first. */
+  documents: { path: string; title: string; confidence: number }[];
 }
 
 const NEIGHBOR_LIMIT = 50;
@@ -450,7 +453,7 @@ function neighbors(graph: Graph, id: number, dir: "callers" | "callees"): Neighb
     .stmt<Neighbor, [number, number]>(
       `SELECT s.handle, s.kind, s.qualname, f.path, s.start_line AS line, e.kind AS edge, max(e.confidence) AS confidence
        FROM edges e JOIN symbols s ON s.id = e.${far} JOIN files f ON f.id = s.file_id
-       WHERE e.${near} = ? AND e.kind != 'tests' AND s.id != ?1
+       WHERE e.${near} = ? AND e.kind NOT IN ('tests', 'documents') AND s.id != ?1
        GROUP BY s.id, e.kind ORDER BY confidence DESC, f.path, s.start_line LIMIT ?2`,
     )
     .all(id, NEIGHBOR_LIMIT);
@@ -487,6 +490,7 @@ export function symbolDetail(graph: Graph, ref: string): SymbolDetail {
     callees: neighbors(graph, row.id, "callees"),
     impact: "symbols" in targets ? impact(graph, targets.symbols) : null,
     concepts: conceptsOfSymbol(graph, sym.handle),
+    documents: docsOf(graph, sym.path),
   };
 }
 
@@ -518,7 +522,21 @@ export interface FileDetail {
   importedBy: { path: string; count: number }[];
   /** Test files with a `tests` edge into this file. */
   tests: string[];
+  /** Documents covering this file. */
+  documents: { path: string; title: string; confidence: number }[];
+  /** When this file is itself a document, the paths it covers. */
+  covers: { path: string; confidence: number }[];
   notes: NoteRecord[];
+}
+
+/** One row per document, keeping its strongest claim over the file. */
+function docsOf(graph: Graph, path: string): { path: string; title: string; confidence: number }[] {
+  const best = new Map<string, { path: string; title: string; confidence: number }>();
+  for (const d of documentsCovering(graph, [path])) {
+    const have = best.get(d.path);
+    if (!have || d.confidence > have.confidence) best.set(d.path, { path: d.path, title: d.title, confidence: d.confidence });
+  }
+  return [...best.values()].sort((a, b) => b.confidence - a.confidence || (a.path < b.path ? -1 : 1));
 }
 
 const FILE_LINK_LIMIT = 30;
@@ -599,6 +617,8 @@ export function fileDetail(graph: Graph, path: string): FileDetail {
     imports: links("out"),
     importedBy: links("in"),
     tests,
+    documents: docsOf(graph, rel),
+    covers: documentCovers(graph, rel).map((c) => ({ path: c.covered, confidence: c.confidence })),
     notes: listNotes(graph).filter((n) => n.path === rel),
   };
 }

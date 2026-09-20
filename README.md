@@ -17,6 +17,11 @@ interface, so a pull request can be read as a blast radius rather than a list of
 diffs. A semantic pass judges every symbol into a concept with a calibrated
 confidence, so "where is auth handled?" finds the code whose names never say it.
 
+It is not only code. A document declares what it governs in its front matter, and
+the graph carries `documents` edges from prose to the files it covers — so a change
+to `login` reports the design note that describes it, and `check` says when that
+note has fallen behind the code.
+
 ## Install and start
 
 Requires Bun 1.4+ and git. From this checkout:
@@ -239,6 +244,9 @@ Architecture rules and file/test globs live in repository-local `sgx.json`:
   "rules": [{"name": "core-no-ui", "from": "src/core/**", "to": "src/ui/**"}]
 }
 ```
+
+`docs [<path>] [--stale]` reports which documents cover which code; see
+[Documents](#documents). It exits 1 when `--stale` finds anything behind.
 
 `hotspots [--limit 20]` ranks normalized 90-day churn × complexity × log(1 +
 fan-in). This fixture's January commits are outside the run's 90-day window,
@@ -492,7 +500,7 @@ $ sgx enrich --estimate
 
 **What it is worth, measured.** `bun run eval:context --no-semantic` packs context
 without concept seeds. On this repository the semantic layer moves overall recall
-from 68% to 70% and flips one case outright: "caching computed results so they are
+from 75% to 78% and flips one case outright: "caching computed results so they are
 not recomputed" finds `perEpoch`, which the lexical packer never reached. That is
 a modest gain on the packer; the larger one is `sgx where`, which answers a
 question the graph previously could not.
@@ -591,14 +599,135 @@ overrides the active workspace for one run.
 
 sgx deeply indexes TypeScript/TSX, JavaScript/JSX, Python, Go, Rust, C#,
 Java, PHP, and Ruby. It also builds compact structural outlines for Lua,
-Racket, Markdown, JSON, YAML, HTML/HTMX, CSS, and GraphQL (`.graphql`/`.gql`). Local imports, module paths,
+Racket, SQL (`.sql`/`.ddl`/`.psql`), Markdown, JSON, YAML, HTML/HTMX, CSS, and
+GraphQL (`.graphql`/`.gql`). Local imports, module paths,
 document links, resources, and schema references become graph edges where
 their repository targets can be resolved. Other files remain searchable by
 path and participate in churn and co-change analysis.
 
+SQL has no tree-sitter grammar in `@vscode/tree-sitter-wasm`, so it takes the same
+text-extractor path as Lua, Racket and GraphQL, and is dialect-agnostic on purpose.
+`CREATE TABLE` becomes a `table` symbol with a `column` child per definition;
+views, functions, procedures, triggers, types and indexes each become a symbol; and
+`REFERENCES`, `ALTER TABLE`, `FROM` and `JOIN` become ordinary references, so a
+foreign key resolves through the same rules as a function call. Comments and string
+literals are blanked before scanning, so a `CREATE TABLE` inside a default value
+declares nothing.
+
+```text
+$ sgx outline db/schema.sql
+db/schema.sql · 17 lines · outline ~116 tok (full ~118)
+@a7f10 table accounts
+  @8ccay id BIGSERIAL PRIMARY KEY
+  @hd786 email TEXT NOT NULL UNIQUE
+  @m0ddr created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+@3984n table sessions
+  @excsk id UUID PRIMARY KEY
+  @2stvy account BIGINT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE
+@w1ry2 index sessions_account INDEX sessions_account ON sessions (account)
+@73vxx view active_sessions VIEW active_sessions AS SELECT s.id FROM sessions s JOIN accounts a ON a.id = s.account
+```
+
+The foreign key is an edge, so a table has a blast radius like anything else:
+
+```text
+$ sgx impact accounts --depth 1
+impact @a7f10 accounts · db/schema.sql:1
+2 callers in 1 file · 0 tests · 0 co-change partners
+direct:
+  @2stvy column sessions.account  db/schema.sql:11  ~0.90 references
+  @73vxx view active_sessions  db/schema.sql:16  ~0.90 references
+documented by:
+  docs/auth.md
+```
+
+YAML keys with scalar values are indexed to two levels of nesting, so `runs-on:
+ubuntu-latest` and `image: postgres:16` are searchable; deeper leaves are left out
+rather than flooding the graph. Markdown files carry a real module doc for the
+first time — front-matter `title`/`description`, else the opening paragraph — which
+is what lets search and `context` rank a document at all.
+
 Extension mappings and display metadata live in
 `src/parse/language-meta.ts`; parser implementations live behind the registry
 in `src/parse/registry.ts`.
+
+## Documents
+
+A repository is not only code, and the prose beside it is what goes stale silently.
+A document declares what it governs in its front matter; the graph carries
+`documents` edges from it to the files it covers; and `check` reports the ones a
+change has left behind. The design is in [docs/documents.md](docs/documents.md).
+
+Front matter is the `---` block at the top of a Markdown file. Every top-level key
+becomes a searchable `key` symbol, scalars included, and five keys mean something
+to sgx:
+
+| Key | Meaning |
+| --- | --- |
+| `title` | Display name; becomes the module doc, so `find` and `context` can rank the document |
+| `description` | Appended to that doc |
+| `owner` | Who answers for it; printed on every finding |
+| `status` | `deprecated`, `obsolete`, `archived` or `superseded` never raises a staleness finding |
+| `covers` | Globs or paths: **what this document governs** |
+
+Edges come from three sources, each with its own confidence, and nothing else:
+
+| Source | Confidence |
+| --- | --- |
+| A front-matter `covers:` glob that matches the file | 1.0 |
+| A Markdown link that resolves to a repository file, optionally `#symbol` | 0.9 |
+| A fenced block whose info string names a repository path | 0.7 |
+
+A path or a name merely mentioned in prose is deliberately **not** a source.
+Prose-to-code inference is noisy, and a finding is only worth having if it is
+trusted. `covers:` is the answer for anything a link cannot express.
+
+`sgx docs` lists every document, what it covers and whether the code has moved on:
+
+```text
+$ sgx docs
+docs/auth.md  covers   4  up to date  current · platform
+1 document · 0 behind
+```
+
+`sgx docs <path>` answers in both directions — what documents a file, and what a
+document covers:
+
+```text
+$ sgx docs src/auth/login.ts
+src/auth/login.ts is documented by:
+  docs/auth.md → login  How login works
+```
+
+`sgx docs --stale` is the repository-wide sweep, and exits 1 when anything is
+behind, so it works as a CI gate. "Behind" means commits that touched a covered
+file after the document itself last moved:
+
+```text
+$ sgx docs --stale
+docs/auth.md  2 commits behind src/auth/login.ts  owner platform
+1 stale document
+```
+
+The point of all of it is the finding. `check` raises `stale-doc` when you change a
+covered file and leave its document alone, which puts it in the post-edit hook,
+where an agent that has just edited `login` is told what it has invalidated:
+
+```text
+$ sgx check
+warn stale-doc docs/auth.md documents src/auth/login.ts, which you changed; the document is 2 commits behind it (owner: platform)
+0 errors · 1 warning · 0 info
+```
+
+`check --all` sweeps every `documents` edge instead of the change set. Both read
+only tables already in the graph — no network, no extra git process — so the guard
+costs the hook nothing. `sgx impact` gains a `documented by` section for the same
+reason, and `/api/symbol/:handle` and `/api/file` carry `documents`.
+
+Coverage is a claim the repository makes about itself, not a measurement. A
+`covers:` glob can be wrong, a link can point at the wrong file, and a document can
+be current while its git timestamp is old. The finding says what it saw — which
+document, which file, how many commits — and lets the reader judge.
 
 ## Ecosystem flavors
 
@@ -629,8 +758,8 @@ stdout contains only protocol messages. Any MCP client can use:
 ```
 
 The original eight text tools are preserved. Framework flavors add one text tool,
-Jev adds two structured lookup tools, git/GitHub add two, and the semantic layer
-adds `where`, for **14 current tools**:
+Jev adds two structured lookup tools, git/GitHub add two, the semantic layer adds
+`where` and documents add `docs`, for **15 current tools**:
 
 | Tool | Inputs | Result |
 | --- | --- | --- |
@@ -641,6 +770,7 @@ adds `where`, for **14 current tools**:
 | `impact` | `target` or `diff=true`, `depth=3` (1–6) | Callers, tests and co-change |
 | `changes` | none | Feed since this session's last call |
 | `check` | `scope="diff"`, `"all"`, or a path | Guard findings |
+| `docs` | `target?`, `stale=false` | Which documents cover which code, or what has fallen behind |
 | `note` | `handle`, `text` | Stored anchored note |
 | `flavors` | `evidence=false` | Ecosystems by package |
 | `where` | `query`, `limit=20`, `route=false` | Symbols by concept with calibrated confidence; `route` spends one model call |
@@ -654,7 +784,7 @@ array punctuation is included in the total; estimates are not tokenizer counts.
 
 ```text
 $ sgx mcp --schema-cost
-sgx mcp schema · 14 tools · 5,659 bytes · ~1,415 tok (est.)
+sgx mcp schema · 15 tools · 6,049 bytes · ~1,513 tok (est.)
 lookup_candidates     532 B  ~133 tok
 lookup_materialize    697 B  ~175 tok
 find                  360 B  ~90 tok
@@ -663,8 +793,10 @@ outline               291 B  ~73 tok
 show                  403 B  ~101 tok
 context               422 B  ~106 tok
 impact                404 B  ~101 tok
+docs                  389 B  ~98 tok
 changes               224 B  ~56 tok
 check                 310 B  ~78 tok
+where                 488 B  ~122 tok
 git                   425 B  ~107 tok
 pr                    434 B  ~109 tok
 note                  353 B  ~89 tok
@@ -891,16 +1023,30 @@ files) absorbs without leaving its target.
 
 ## Landing page
 
-`bun run site` writes `site/index.html` from this README. The page has no prose of
-its own: the hero is the first paragraphs above, the sections are the `##`
-headings, and every terminal block on it is a block from this file — which means
-every command it shows is one that was really run, and the page cannot drift from
-the documentation. Reference-heavy sections (the CLI, language support, the
-benchmark, this boundaries section) are folded by default.
+`bun run site` writes two self-contained files. `site/index.html` is the landing
+page: headlines and section prose are landing-page copy and live in
+`scripts/site-content.ts`. **Examples never do.** Every terminal block on it is
+resolved out of this README by a command that appears inside it:
 
-It is one self-contained file — inline CSS, no JavaScript, no network fonts, no
-build step to serve it. `bun test scripts/site.test.ts` fails if the committed
-page is out of date with the README.
+```ts
+terminal("sgx context login --budget 200")
+```
+
+An unresolved or ambiguous reference throws, so a command shown on the page is a
+command that was really run here, and deleting or editing an example above breaks
+the build instead of leaving the page stale. Headline figures work the same way —
+the four latency numbers are read out of the benchmark block by regex, not
+retyped.
+
+`site/reference.html` is this README in full: every `##` section, in order, with a
+sticky contents column. The two pages share one header, footer and stylesheet, and
+link to each other.
+
+Neither has JavaScript, network fonts or a build step to serve it.
+`bun test scripts/site.test.ts` fails if a reference no longer resolves, if a
+README section is missing from the reference page, or if either committed page is
+out of date with this README. [docs/landing-page.md](docs/landing-page.md) records
+the composition.
 
 ## Boundaries and spec reconciliation
 
@@ -928,7 +1074,14 @@ tools; current §8 adds `flavors`, the shipped Jev interface adds two more, and
 git/GitHub add `git` and `pr`.
 Go same-package cross-file calls resolve at 0.9, extending §3's literal
 same-file/same-class rule to Go's package scope. These differences are reported
-explicitly; the completion pass preserves the newer capabilities.
+explicitly; the completion pass preserves the newer capabilities. §11's command
+list now also carries `docs`.
+
+Document coverage is a claim, not a measurement: a `covers:` glob is whatever the
+document says, a `documents` edge is never inferred from prose, and "behind" is a
+commit count, not a judgement that the text is wrong. SQL is extracted by a
+dialect-agnostic text scanner, not a grammar, so an exotic dialect degrades to
+fewer symbols rather than wrong ones.
 
 Spec section ownership: T1 §1; T2 §2; T3 §3; T4 §§4–5; T5 §6;
 T6 §7; T7 §§8–9; T10 §10; T14 §11; T13 the benchmark. T8/T9 supply

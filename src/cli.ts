@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import pkg from "../package.json" with { type: "json" };
 import { resolve } from "node:path";
-import { checkCommand, hotspotsCommand, impactCommand, testsCommand } from "./analysis/cli.ts";
+import { checkCommand, docsCommand, hotspotsCommand, impactCommand, testsCommand } from "./analysis/cli.ts";
 import { hookCommand } from "./claude/hook.ts";
 import { initCommand } from "./claude/init.ts";
 import { contextCommand } from "./context/cli.ts";
@@ -62,6 +62,7 @@ export const COMMANDS: Record<string, Command> = {
   impact: impactCommand,
   tests: testsCommand,
   check: checkCommand,
+  docs: docsCommand,
   hotspots: hotspotsCommand,
   changes: changesCommand,
   note: noteCommand,

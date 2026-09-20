@@ -1,6 +1,7 @@
 import type { Graph } from "../db/graph.ts";
 import { lookupSymbol } from "../index/handles.ts";
 import { changedSymbols, symbolsByIds, symbolsOfFiles, workingChanges, type SymLite } from "./diff.ts";
+import { documentsCovering } from "./documents.ts";
 
 export const DEFAULT_DEPTH = 3;
 /** Minimum co-change support for a partner to be reported (docs/spec.md §6). */
@@ -36,6 +37,8 @@ export interface ImpactResult {
   callerFiles: number;
   tests: string[];
   cochange: CoChange[];
+  /** Documents that cover the targets' files: the prose a change also invalidates. */
+  documents: { path: string; confidence: number }[];
   summary: string;
 }
 
@@ -134,6 +137,9 @@ export function impact(graph: Graph, targets: SymLite[], depth = DEFAULT_DEPTH):
   const tests = testFilesFor(graph, [...targetIds, ...reached.keys()]);
   const targetPaths = [...new Set(targets.map((t) => t.path))].sort();
   const cochange = cochangeOf(graph, targetPaths);
+  const docs = new Map<string, number>();
+  for (const d of documentsCovering(graph, targetPaths)) docs.set(d.path, Math.max(docs.get(d.path) ?? 0, d.confidence));
+  const documents = [...docs].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([path, confidence]) => ({ path, confidence }));
   const callerCount = callers.filter((c) => c.kind !== "module").length;
   const callerFiles = new Set(callers.map((c) => c.path)).size;
   const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
@@ -146,6 +152,7 @@ export function impact(graph: Graph, targets: SymLite[], depth = DEFAULT_DEPTH):
     callerFiles,
     tests,
     cochange,
+    documents,
     summary,
   };
 }
@@ -184,5 +191,6 @@ export function renderImpact(r: ImpactResult): string {
   }
   if (r.tests.length > 0) lines.push("tests:", ...r.tests.map((t) => `  ${t}`));
   if (r.cochange.length > 0) lines.push("co-change:", ...r.cochange.map((c) => `  ${c.path}  support ${c.support.toFixed(2)} (${c.count} commits)`));
+  if (r.documents.length > 0) lines.push("documented by:", ...r.documents.map((d) => `  ${d.path}${confText(d.confidence) ? `  ${confText(d.confidence)}` : ""}`));
   return lines.join("\n");
 }

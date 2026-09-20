@@ -426,7 +426,7 @@ embedded assets in the compiled binary). Port: `--port`, else `$PORT`, else
 ### 11. CLI (`src/cli.ts`)
 
 `sgx <command> [--root <dir>] [--json]`: `init`, `index`, `watch`, `find`,
-`outline`, `show`, `map`, `flavors`, `context`, `impact`, `tests`, `check`, `hotspots`,
+`outline`, `show`, `map`, `flavors`, `context`, `impact`, `tests`, `check`, `docs`, `hotspots`,
 `changes`, `note`, `stats`, `enrich`, `where`, `git`, `github`, `workspace`,
 `project`, `repo`, `mcp`, `hook`, `ui`, `demo`. `--root` defaults to
 the nearest ancestor with `.git`, else the cwd. `sgx demo` indexes the

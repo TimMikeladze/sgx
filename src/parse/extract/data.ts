@@ -1,4 +1,4 @@
-import { Builder } from "./builder.ts";
+import { Builder, collapse } from "./builder.ts";
 import { isLocalResource, TextContext, type TextExtractResult } from "./text.ts";
 
 function decodeJsonString(raw: string): string | null {
@@ -46,14 +46,26 @@ export function extractJson(b: Builder, t: TextContext): TextExtractResult {
   return { partial };
 }
 
+/**
+ * Scalar keys are indexed to this nesting level and no deeper. A manifest is mostly values —
+ * `runs-on: ubuntu-latest`, `image: postgres:16` — and those are what people search for, but a
+ * deep tree would flood the graph with leaves nobody asks about.
+ */
+const SCALAR_LEVELS = 2;
+
 export function extractYaml(b: Builder, t: TextContext): TextExtractResult {
   const rows: { row: number; indent: number; name: string; value: string }[] = [];
   for (let row = 0; row < t.lines.length; row++) {
-    const m = /^(\s*)([^\s#][^:]*):(?:\s*(.*))?$/.exec(t.lines[row]!);
+    // A leading `-` opens a sequence item, not a key: `- uses: x` names no field called "- uses".
+    const m = /^(\s*)([^\s#-][^:]*):(?:\s*(.*))?$/.exec(t.lines[row]!);
     if (m) rows.push({ row, indent: m[1]!.length, name: m[2]!.trim(), value: m[3]?.trim() ?? "" });
   }
+  const indents: number[] = [];
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i]!;
+    while (indents.length > 0 && indents[indents.length - 1]! >= r.indent) indents.pop();
+    const level = indents.length;
+    indents.push(r.indent);
     if (r.name === "$ref") {
       const source = r.value.replace(/^['"]|['"]$/g, "");
       if (isLocalResource(source)) {
@@ -62,7 +74,12 @@ export function extractYaml(b: Builder, t: TextContext): TextExtractResult {
       }
       continue;
     }
-    if (r.value !== "") continue;
+    if (r.value !== "") {
+      if (level >= SCALAR_LEVELS) continue;
+      const span = t.lineSpan(r.row);
+      b.addSymbol({ node: span, anchor: span, name: r.name, kind: "key", signature: collapse(`${r.name}: ${r.value}`, 120), exported: true });
+      continue;
+    }
     let end = t.lines.length;
     for (let j = i + 1; j < rows.length; j++) if (rows[j]!.indent <= r.indent) { end = rows[j]!.row; break; }
     const region = t.blockSpan(r.row, end);

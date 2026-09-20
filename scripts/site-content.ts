@@ -1,0 +1,461 @@
+/**
+ * The landing page's composition: what it says, in what order, and which of the README's captured
+ * examples each block shows.
+ *
+ * Headlines and prose are landing-page copy and live here. Examples never do: `terminal()` and
+ * `snippet()` are references that `renderPage` resolves against `README.md` and throws on if the
+ * block has gone. So every command on the page is one that was really run, and editing a README
+ * example breaks the build instead of leaving the page stale. See `docs/landing-page.md`.
+ */
+
+/** A fenced block in the README, found by a `$` command line inside it. */
+export const terminal = (command: string): Ref => ({ command });
+/**
+ * A fenced block found by a line of text that appears in it and nowhere else. A block with no `$`
+ * line has nothing to put on the panel's bar, so `label` names what produced it.
+ */
+export const snippet = (contains: string, label?: string): Ref => ({ contains, label });
+
+export type Ref = { command: string; contains?: never; label?: never } | { contains: string; label?: string; command?: never };
+
+/** A figure read out of a resolved block, so the number on the page is the number in the README. */
+export interface Stat {
+  label: string;
+  /** First capture group is the value. */
+  from: RegExp;
+}
+
+export interface Note {
+  title: string;
+  body: string;
+}
+
+export interface Tile {
+  /** Two or three characters for the tile. */
+  short: string;
+  name: string;
+  badge: string;
+}
+
+export type Section =
+  | { kind: "steps"; id: string; eyebrow: string; title: string; lede: string; steps: (Note & { command: string })[] }
+  | { kind: "split"; id: string; eyebrow: string; title: string; lede: string; notes: Note[]; panels: Ref[]; caption?: string }
+  | { kind: "cards"; id: string; eyebrow: string; title: string; lede: string; cards: (Note & { eyebrow: string; block: Ref })[] }
+  | { kind: "annotated"; id: string; eyebrow: string; title: string; lede: string; block: Ref; notes: Note[] }
+  | { kind: "tiles"; id: string; eyebrow: string; title: string; lede: string; tiles: Tile[]; footnote: string }
+  | { kind: "measured"; id: string; eyebrow: string; title: string; lede: string; block: Ref; stats: Stat[]; footnote: string }
+  | { kind: "columns"; id: string; eyebrow: string; title: string; lede: string; columns: { heading: string; items: string[] }[]; link: { text: string; href: string } }
+  | { kind: "questions"; id: string; eyebrow: string; title: string; questions: Note[] }
+  | { kind: "start"; id: string; eyebrow: string; title: string; lede: string; panels: Ref[]; notes: Note[] };
+
+export interface Page {
+  tagline: string;
+  hero: {
+    headline: string;
+    note: string;
+    primary: { text: string; href: string };
+    secondary: { text: string; href: string };
+    block: Ref;
+    checks: { label: string; value: string }[];
+    caption: string;
+  };
+  sections: Section[];
+  /** The reference page's own heading: the README, rendered on a page of its own. */
+  reference: { eyebrow: string; title: string; lede: string };
+}
+
+export const PAGE: Page = {
+  tagline: "Local · SQLite · CLI, MCP, hooks and a web UI",
+
+  hero: {
+    headline: "Give an agent the map, not the repository.",
+    note: "Bun 1.4+ and git. Indexing, analysis and the UI are entirely local. The GitHub sync is the only code that reaches the network, and SGX_OFFLINE=1 turns it off.",
+    primary: { text: "Install and start", href: "#start" },
+    secondary: { text: "Read the source", href: "repo" },
+    block: terminal("sgx context login --budget 200"),
+    checks: [
+      { label: "Packed to an estimated budget, and it says so", value: "~197/200 tok" },
+      { label: "Every symbol keeps a stable handle", value: "@twtp1" },
+      { label: "What did not fit is listed, not hidden", value: "not shown (12)" },
+    ],
+    caption: "Real output, captured in a temporary copy of test/fixtures/mini with git history.",
+  },
+
+  sections: [
+    {
+      kind: "steps",
+      id: "how-it-works",
+      eyebrow: "How it works",
+      title: "Index once. Then ask in symbols, not files.",
+      lede: "One pass builds a SQLite graph of symbols, edges, git history and notes. Everything after it — the CLI, the MCP server, the Claude Code hooks and the web UI — reads that one graph.",
+      steps: [
+        {
+          title: "Index the repository.",
+          command: "sgx init --claude",
+          body: "`init` creates `.sgx/graph.db` and runs the first index. `--claude` merges the MCP server and the two hooks into the repository's own config, keeping whatever is already there. `watch` keeps it current; read commands refresh first.",
+        },
+        {
+          title: "Ask at the fidelity you need.",
+          command: "sgx outline src/auth/store.ts",
+          body: "`find`, `outline`, `show` and `map` answer at four levels, from a location to full source. `context` packs a task into a token budget. Each symbol carries a handle that survives edits to its body.",
+        },
+        {
+          title: "Guard the edit as it happens.",
+          command: "sgx check --all",
+          body: "`check` reports removed exports, stale callers of changed signatures, cycles, architecture-rule violations and untested changes. The post-edit hook runs it on the file just written and prints nothing when clean.",
+        },
+      ],
+    },
+
+    {
+      kind: "split",
+      id: "context",
+      eyebrow: "Context",
+      title: "A token budget, not a pile of files.",
+      lede: "The expensive part of an agent is not finding code, it is sending too much of it. `context` takes a task and a budget and returns the code worth paying for, in a form that is stable enough to cache.",
+      notes: [
+        {
+          title: "The fidelity ladder",
+          body: "L0 is a location and a name, L1 a signature, L2 documentation and a member outline, L3 the source. `show --level` picks one; `outline` elides bodies and prints its own estimate against the full file.",
+        },
+        {
+          title: "Seeded, then ranked",
+          body: "Explicit handles, paths, identifier terms and optionally the git working set seed a personalized PageRank. The strongest seeds receive source before the remaining space goes to their neighbours; generic terms carry less weight.",
+        },
+        {
+          title: "What it dropped",
+          body: "The footer lists the candidates that did not fit with their scores and the command to expand any of them. Output is deterministic for the same graph, sources and ledger.",
+        },
+        {
+          title: "Sent once",
+          body: "`show` and `context` remember the body hashes sent in a session. Unchanged source comes back as `≡ unchanged since sent`; changed bodies are resent and marked changed. On a replayed run the ledger saved 58% of bytes.",
+        },
+      ],
+      panels: [terminal("sgx map --budget 200")],
+      caption: "A repository map ranked into a 200-token estimate.",
+    },
+
+    {
+      kind: "cards",
+      id: "guards",
+      eyebrow: "Edit-time checks",
+      title: "It tells you before the tests do.",
+      lede: "Three findings an agent cannot see from the file it is editing. All three are real output, and all three are what the `PostToolUse` hook prints when it is not silent.",
+      cards: [
+        {
+          eyebrow: "Cycles",
+          title: "An import cycle you did not mean to add.",
+          block: terminal("sgx check --all"),
+          body: "`check` exits 1 for errors and 0 for warnings, so it drops into a pre-commit hook. Architecture rules and the test globs live in a repository-local `sgx.json`.",
+        },
+        {
+          eyebrow: "Signatures",
+          title: "A signature that moved under its callers.",
+          block: terminal("sgx changes --since 2"),
+          body: "`changes` prints committed symbol changes since an epoch, old signature to new. An agent resuming after a compaction reads what happened while it was away.",
+        },
+        {
+          eyebrow: "In flight",
+          title: "A file someone else has already changed.",
+          block: snippet("open-pr"),
+          body: "The warning reads the pull request cache, never the network, so it costs the post-edit hook nothing. `sgx github review <n>` prints the same findings scoped to one pull request.",
+        },
+      ],
+    },
+
+    {
+      kind: "split",
+      id: "documents",
+      eyebrow: "Documents",
+      title: "The prose goes stale silently. Now it does not.",
+      lede: "A repository is not only code. A document declares what it governs in its front matter, the graph carries an edge from it to every file it covers, and `check` reports the ones your change has left behind — in the same hook that reads the code.",
+      notes: [
+        {
+          title: "A document says what it governs",
+          body: "`covers:` in the front matter takes globs or paths. Every other top-level key becomes a searchable symbol, scalars included, and `owner` rides along on every finding.",
+        },
+        {
+          title: "Three sources, three confidences",
+          body: "A `covers:` glob is 1.0 because the document said so, a resolved link 0.9, a fenced block naming a path 0.7. A path mentioned in prose is never a source — inference that noisy would make the finding worthless.",
+        },
+        {
+          title: "Behind is a commit count",
+          body: "How many commits touched a covered file after the document last moved. `sgx docs --stale` sweeps the repository and exits 1, so it works as a CI gate; a `deprecated` status never fires.",
+        },
+        {
+          title: "A claim, not a measurement",
+          body: "A glob can be wrong, a link can point at the wrong file, and a document can be current with an old timestamp. The finding names the document, the file and the count, and lets you judge.",
+        },
+      ],
+      panels: [terminal("sgx docs --stale"), snippet("stale-doc docs/auth.md", "sgx check")],
+      caption: "The same warning reaches the agent through the post-edit hook.",
+    },
+
+    {
+      kind: "annotated",
+      id: "impact",
+      eyebrow: "Blast radius",
+      title: "Read a change as its consequences.",
+      lede: "`impact` combines three kinds of evidence for one target or a whole working diff, and labels which is which rather than merging them into a single confident answer.",
+      block: terminal("sgx impact login --depth 1"),
+      notes: [
+        {
+          title: "Callers and importers come from the graph.",
+          body: "Syntactic resolution with explicit confidence; inferred relationships print `~`. This is not a type-checked call graph and does not claim to be one.",
+        },
+        {
+          title: "Tests are the ones that reach the target.",
+          body: "`sgx tests --diff | xargs bun test` runs only the tests a working diff can affect. The edge is three-hop reachability, which is generous — `enrich --edges` exists to prune it.",
+        },
+        {
+          title: "Co-change is evidence git has and the parser does not.",
+          body: "Files that keep moving together, with support and commit count, mined from one `git log --raw --numstat` pass over the last 2,000 commits when HEAD moves.",
+        },
+        {
+          title: "A pull request is a blast radius.",
+          body: "`sgx github pr <n>` resolves the changed paths into the graph and answers with the same report, plus the reviewers the file history suggests and any downstream repositories.",
+        },
+      ],
+    },
+
+    {
+      kind: "split",
+      id: "semantics",
+      eyebrow: "Semantics",
+      title: "Find the code whose names never say it.",
+      lede: "The graph is syntactic, so `sgx find auth` misses `SessionStore` and `validateCredentials`. `sgx enrich` judges every eligible symbol into a concept — one request per symbol, three questions each, every answer carrying the model's own confidence.",
+      notes: [
+        {
+          title: "A vocabulary from the repository",
+          body: "Half the concepts are universal roles; half are derived from the repository's own directories, package names and detected flavors. Nothing is invented, and the list is reproducible from the graph.",
+        },
+        {
+          title: "Priced before it runs",
+          body: "`enrich --estimate` prices a pass first, and the UI's button carries the same number. sgx's own 1,694 symbols took 21 seconds and about ten cents. It is incremental by body hash, so a second pass sends only what changed.",
+        },
+        {
+          title: "A miss says it missed",
+          body: "Concept matching is lexical and weighted by how many descriptions share a word. A question that matches nothing says so rather than guessing, and `--route` spends one model call to try again.",
+        },
+        {
+          title: "A judgement, not ground truth",
+          body: "Assignments are one model's opinion with its own confidence, reported as such. Recorded judgements in `.sgx/semantic.json` replace the model entirely, and are how the test suite and the end-to-end run work.",
+        },
+      ],
+      panels: [terminal('sgx where "caching"'), terminal("sgx enrich --estimate")],
+      caption: "None of those four say cache in their name.",
+    },
+
+    {
+      kind: "tiles",
+      id: "languages",
+      eyebrow: "Languages",
+      title: "Deep where it can be, structural everywhere else.",
+      lede: "Nine languages get full symbol extraction with call, import and test edges. Nine more get a compact structural outline, and their local imports, document links, resources and schema references still become edges where the target resolves.",
+      tiles: [
+        { short: "TS", name: "TypeScript", badge: "Deep" },
+        { short: "JS", name: "JavaScript", badge: "Deep" },
+        { short: "PY", name: "Python", badge: "Deep" },
+        { short: "GO", name: "Go", badge: "Deep" },
+        { short: "RS", name: "Rust", badge: "Deep" },
+        { short: "C#", name: "C#", badge: "Deep" },
+        { short: "JV", name: "Java", badge: "Deep" },
+        { short: "PHP", name: "PHP", badge: "Deep" },
+        { short: "RB", name: "Ruby", badge: "Deep" },
+        { short: "SQL", name: "SQL", badge: "Outline" },
+        { short: "LUA", name: "Lua", badge: "Outline" },
+        { short: "RKT", name: "Racket", badge: "Outline" },
+        { short: "MD", name: "Markdown", badge: "Outline" },
+        { short: "JSN", name: "JSON", badge: "Outline" },
+        { short: "YML", name: "YAML", badge: "Outline" },
+        { short: "HTM", name: "HTML / HTMX", badge: "Outline" },
+        { short: "CSS", name: "CSS", badge: "Outline" },
+        { short: "GQL", name: "GraphQL", badge: "Outline" },
+      ],
+      footnote:
+        "SQL is dialect-agnostic: `CREATE TABLE` becomes a table with a column per definition, and `REFERENCES`, `ALTER TABLE`, `FROM` and `JOIN` become ordinary references, so a foreign key has a blast radius like anything else. YAML scalars are indexed two levels deep, which is where `runs-on:` and `image:` live. Other files stay searchable by path and still count towards churn and co-change. Package-scoped flavors are detected separately — React, Next.js, Vite, Svelte, SvelteKit, FastAPI, GraphQL and HTMX.",
+    },
+
+    {
+      kind: "split",
+      id: "surfaces",
+      eyebrow: "Surfaces",
+      title: "One graph, four ways in.",
+      lede: "The same answers reach a person and an agent. Nothing is a wrapper around the CLI: every surface opens the graph directly.",
+      notes: [
+        {
+          title: "CLI",
+          body: "Every command takes `--root` and `--json`, and the scope flags widen it past one repository. Read commands refresh the index first unless you pass `--no-refresh`.",
+        },
+        {
+          title: "MCP server",
+          body: "`sgx mcp` is a stdio server whose stdout carries only protocol messages. Fifteen tools, and `--schema-cost` measures what the tool list actually costs in the model's context before you pay for it.",
+        },
+        {
+          title: "Claude Code hooks",
+          body: "`SessionStart` emits the repo map at up to 1,500 estimated tokens plus open errors, and resets the ledger on a compaction. `PostToolUse` reindexes the written file and checks it against HEAD.",
+        },
+        {
+          title: "Web UI",
+          body: "`sgx ui` binds 127.0.0.1 only, indexes, watches and serves fourteen screens — search, symbols, files, a bounded graph, architecture and flow lenses, module matrix, hotspots, context, concepts, workspace, git and GitHub. Every page refetches on an SSE epoch event.",
+        },
+      ],
+      panels: [terminal("sgx mcp --schema-cost")],
+      caption: "Measured from the SDK's own tools/list response, not estimated from the source.",
+    },
+
+    {
+      kind: "split",
+      id: "workspace",
+      eyebrow: "Workspace",
+      title: "Ask one repository, or everything you work on.",
+      lede: "Repositories group into projects and projects into workspaces. Each repository still keeps its own graph and still works entirely on its own — the registry above them is one SQLite file holding no symbols. Delete it and nothing breaks.",
+      notes: [
+        {
+          title: "Scope is a flag",
+          body: "`--repo`, `--project`, `--workspace` and `--all` widen a command. With no flag the ordinary single-repository path runs, unchanged. `sgx repo scan` registers every checkout under a directory.",
+        },
+        {
+          title: "Federated, not joined",
+          body: "No query crosses SQLite files. `find` merges by score, `hotspots` and `changes` by score and epoch, and `context` splits the budget by how well each repository probes against the task, so an unrelated one costs a header and nothing more.",
+        },
+        {
+          title: "Links are package names",
+          body: "A repository publishes the names in its manifests and consumes the imports that resolved to nothing inside it. Matching is exact: `@acme/ui` matches `@acme/ui/button` and never `@acme/ui-kit`. sgx says which repository imports the package, never which symbol resolves where.",
+        },
+        {
+          title: "Downstream is the point",
+          body: "`impact --all` adds the repositories a change reaches past its own boundary, and `where --all --shared` lists the concepts two repositories share — which is the relationship an import graph cannot see.",
+        },
+      ],
+      panels: [terminal("sgx workspace show")],
+      caption: "Two repositories in one project, with the cross-repo import between them.",
+    },
+
+    {
+      kind: "measured",
+      id: "speed",
+      eyebrow: "Speed",
+      title: "Fast enough to sit in the edit loop.",
+      lede: "A deterministic corpus of 2,000 source files and 100,000 lines, TypeScript, Python and Go, with cross-file calls and 160 test files. `bun run bench --check` exits nonzero if any latency reaches twice its target.",
+      block: snippet("cold index:", "bun run bench --check"),
+      stats: [
+        { label: "Cold index, 2,000 files", from: /^cold index: ([\d.]+ ms)/m },
+        { label: "No-op refresh, p50", from: /^no-op refresh: ([\d.]+ ms)/m },
+        { label: "Context pack at 4k, p50", from: /^context 4k: ([\d.]+ ms)/m },
+        { label: "Post-edit hook, start to exit", from: /^post-edit hook process start → exit: ([\d.]+ ms)/m },
+      ],
+      footnote:
+        "Token counts are estimates at roughly four characters per token. On this corpus outlines save 89.0% of bytes and a replayed ledger saves 58.0%; the 4k context pack is 3.7% larger than naively reading the caller files, because it includes related context those files do not reach. CI records these numbers on a shared runner but does not gate on them — the targets are wall-clock on hardware we control.",
+    },
+
+    {
+      kind: "columns",
+      id: "trust",
+      eyebrow: "Boundaries",
+      title: "What holds, what is a judgement, what is not here.",
+      lede: "Two things leave the machine and nothing else does: the GitHub sync, and `sgx enrich` with `where --route`. Both are explicit, both stop at `SGX_OFFLINE=1`, and both replay from recorded files in the test suite. The columns below are the same list the boundaries section keeps.",
+      columns: [
+        {
+          heading: "Holds",
+          items: [
+            "Graph, analysis and UI are local",
+            "The UI binds 127.0.0.1 only",
+            "`SGX_OFFLINE=1` stops both network paths",
+            "No home-directory Claude config is written",
+            "GitHub tokens are never stored, logged or printed",
+            "The only header sgx sends is `User-Agent: sgx`",
+            "Request paths cannot escape the repository",
+            "Notes render as text",
+            "`context` output is deterministic",
+            "Tests and the e2e run use recorded fixtures",
+          ],
+        },
+        {
+          heading: "A judgement",
+          items: [
+            "Edges are syntactic, with explicit confidence",
+            "`tests` edges are three-hop reachability",
+            "Concept assignments are one model's opinion",
+            "Cross-repo links are package-name matches",
+            "Token counts are ~4-characters estimates",
+          ],
+        },
+        {
+          heading: "Not in v0.1",
+          items: [
+            "Type-accurate LSP/SCIP resolution",
+            "External-package nodes",
+            "Embeddings",
+            "Hosted or team servers",
+            "UI authentication",
+            "A session-ledger retention policy",
+          ],
+        },
+      ],
+      link: { text: "Read the boundaries, including where the spec still disagrees with the code", href: "reference#boundaries-and-spec-reconciliation" },
+    },
+
+    {
+      kind: "questions",
+      id: "questions",
+      eyebrow: "Questions",
+      title: "Before you index anything.",
+      questions: [
+        {
+          title: "Does anything leave my machine?",
+          body: "Only the GitHub sync and `sgx enrich` (including `where --route`). Never during indexing, watching, the post-edit hook, `check` or `context`. `SGX_OFFLINE=1` stops both and answers GitHub reads from the cache.",
+        },
+        {
+          title: "Do I need an API key?",
+          body: "Not to index, search, outline, pack context, check or run the UI. `enrich` and `where --route` need `$SGX_TYPESAFE_API_KEY`. GitHub reads take the first of `$SGX_GITHUB_TOKEN`, `$GITHUB_TOKEN`, `$GH_TOKEN` or `gh auth token`, so if you already use `gh` there is nothing to configure.",
+        },
+        {
+          title: "What does it write into my repository?",
+          body: "`.sgx/graph.db` and `.sgx/.gitignore`. It does not edit your root `.gitignore`. `--claude` merges `.mcp.json` and `.claude/settings.json`, adding only missing sgx entries and rejecting any configuration path that resolves outside the repository.",
+        },
+        {
+          title: "Is this a type-checked call graph?",
+          body: "No. Resolution is syntactic and every edge carries a confidence; inferred relationships print `~`. False positives and negatives remain possible. `sgx enrich --edges` asks the model about the edges the graph already admits it is guessing at, and stores the verdicts by handle so they survive re-indexing.",
+        },
+        {
+          title: "What happens when the budget runs out?",
+          body: "The strongest seeds get source, the rest get lines, and the footer names what was dropped with its score and the command to expand it. Nothing is silently truncated, and the same inputs pack the same way twice.",
+        },
+        {
+          title: "Does it work across repositories?",
+          body: "`index`, `find`, `stats`, `hotspots`, `changes`, `impact`, `context` and `ui` federate over a project, a workspace or `--all`. Every other command says it works on one repository at a time rather than quietly answering for one.",
+        },
+        {
+          title: "What happens when I rename something?",
+          body: "A rename or a move creates a new handle; history belongs to the path it was made under, because git history is mined without following renames. Notes anchored to a symbol go stale after a body edit and say so.",
+        },
+      ],
+    },
+
+    {
+      kind: "start",
+      id: "start",
+      eyebrow: "Start",
+      title: "Install it, index something, ask it a question.",
+      lede: "From a checkout. The package is private and installed from source, so there is no registry release to pull.",
+      panels: [snippet("bun link", "Install from a checkout"), snippet("bun run eval:context --min-recall", "Run the whole gate")],
+      notes: [
+        {
+          title: "Use the binary",
+          body: "`bun run build` produces a standalone `dist/sgx` with the WASM parsers, workers and the UI embedded. `bun link` registers `sgx` against this checkout instead; use the absolute path to `dist/sgx` to run the compiled binary.",
+        },
+        {
+          title: "Check it yourself",
+          body: "The commands on the right are the full gate, and CI runs every one of them on push except the benchmark. The end-to-end run drives the compiled binary in temporary fixture copies with its own registry home and the network off.",
+        },
+      ],
+    },
+  ],
+
+  reference: {
+    eyebrow: "Reference",
+    title: "The documentation, unabridged.",
+    lede: "The landing page argues a case. This is the README itself — every command, every flag and every captured run, in the order the repository keeps them.",
+  },
+};

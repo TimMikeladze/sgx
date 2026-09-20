@@ -5,6 +5,7 @@ import { gitHeadFast } from "../git/git.ts";
 import { mineHistory, storeHistory, type GitHistory } from "../git/mine.ts";
 import { readRefs, storeRefs, type Refs } from "../git/refs.ts";
 import { applyEdgeJudgements } from "../semantic/edges.ts";
+import { refreshDocumentEdges } from "../analysis/documents.ts";
 import { listFlavors, refreshFlavors } from "../flavors/store.ts";
 import { linkFrameworkRoutes } from "../flavors/routes.ts";
 import { detectLanguage } from "../parse/lang.ts";
@@ -404,6 +405,10 @@ function applyBatch(graph: Graph, b: Batch): void {
   const insRef = graph.stmt("INSERT INTO refs (file_id, from_symbol_id, name, member_of, kind, line, import_source) VALUES (?, ?, ?, ?, ?, ?, ?)");
   const insImport = graph.stmt("INSERT INTO imports (file_id, source, imported, local, kind, type_only, line) VALUES (?, ?, ?, ?, ?, ?, ?)");
   const insExport = graph.stmt("INSERT INTO exports (file_id, exported, local, line) VALUES (?, ?, ?, ?)");
+  const delDocMeta = graph.stmt("DELETE FROM doc_meta WHERE file_id = ?");
+  const delDocLinks = graph.stmt("DELETE FROM doc_links WHERE file_id = ?");
+  const insDocMeta = graph.stmt("INSERT INTO doc_meta (file_id, title, description, owner, status, covers) VALUES (?, ?, ?, ?, ?, ?)");
+  const insDocLink = graph.stmt("INSERT INTO doc_links (file_id, path, symbol, confidence, line) VALUES (?, ?, ?, ?, ?)");
   const oldSyms = graph.stmt<OldSym, [number]>(
     "SELECT id, handle, name, qualname, kind, sig_hash, body_hash, signature, doc, exported, epoch FROM symbols WHERE file_id = ? ORDER BY start_byte, id",
   );
@@ -427,6 +432,12 @@ function applyBatch(graph: Graph, b: Batch): void {
     graph.stmt("UPDATE files SET parse_status = ? WHERE id = ?").run(r.status, fileId);
     changedFileIds.add(fileId);
     resolveFiles.add(fileId);
+
+    // What a document claims about itself, and the paths it points at (docs/documents.md).
+    delDocMeta.run(fileId);
+    delDocLinks.run(fileId);
+    if (r.doc) insDocMeta.run(fileId, r.doc.title, r.doc.description, r.doc.owner, r.doc.status, r.doc.covers.join("\n"));
+    for (const l of r.docLinks ?? []) insDocLink.run(fileId, l.path, l.symbol, l.confidence, l.line);
 
     // Symbols: match by identity, update in place (ids and incoming edges survive), insert, delete.
     const olds = ex ? oldSyms.all(fileId) : [];
@@ -556,8 +567,9 @@ function applyBatch(graph: Graph, b: Batch): void {
   }
   for (const id of removedIds) resolveFiles.delete(id);
 
-  const delOut = graph.stmt("DELETE FROM edges WHERE src = ? AND kind != 'tests'");
-  const delOutFile = graph.stmt("DELETE FROM edges WHERE src IN (SELECT id FROM symbols WHERE file_id = ?) AND kind != 'tests'");
+  // `tests` and `documents` edges are owned by their own passes, not by ref resolution.
+  const delOut = graph.stmt("DELETE FROM edges WHERE src = ? AND kind NOT IN ('tests', 'documents')");
+  const delOutFile = graph.stmt("DELETE FROM edges WHERE src IN (SELECT id FROM symbols WHERE file_id = ?) AND kind NOT IN ('tests', 'documents')");
   const insEdge = graph.stmt("INSERT INTO edges (src, dst, kind, confidence, line) VALUES (?, ?, ?, ?, ?)");
   const setTarget = graph.stmt("UPDATE imports SET target_file_id = ? WHERE id = ?");
   const touched = new Set<number>();
@@ -583,8 +595,9 @@ function applyBatch(graph: Graph, b: Batch): void {
     touched.add(symId);
   }
 
-  // -- tests edges
+  // -- tests and documents edges
   refreshTestEdges(graph, everything ? null : { files: changedFileIds, touched });
+  refreshDocumentEdges(graph, everything ? null : { files: changedFileIds, fileSetChanged });
   linkFrameworkRoutes(graph, everything ? undefined : changedFileIds);
   // Resolution rebuilds edges from scratch, so the precision pass's verdicts are re-applied — but
   // only when an edge actually changed. The join costs ~6 ms, which is real money on a no-op refresh.

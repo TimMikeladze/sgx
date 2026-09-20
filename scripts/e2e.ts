@@ -85,11 +85,32 @@ try {
   assert(pr.indexed.length > 0 && pr.symbols.length > 0 && pr.unindexed.length === 0, "pull request did not resolve into the graph");
   assert(pr.impact && pr.suggestedReviewers.length > 0, "pull request has no blast radius");
   pass("github sync, prs and pr blast radius");
+  // Documents and SQL: a document that declares what it covers, and a schema whose foreign key
+  // resolves into the graph like any other reference (docs/documents.md). Committed here, so the
+  // edit below leaves the document behind — which is the whole point of the guard.
+  await repo.write("db/schema.sql", "-- Account storage.\nCREATE TABLE accounts (id BIGSERIAL PRIMARY KEY, email TEXT NOT NULL);\nCREATE TABLE sessions (id UUID PRIMARY KEY, account BIGINT REFERENCES accounts (id));\n");
+  await repo.write("docs/auth.md", "---\ntitle: Auth design\nowner: platform\ncovers:\n  - src/auth/**\n  - db/schema.sql\n---\n\n# Auth\n\nSee [the store](../src/auth/store.ts).\n");
+  await repo.commit("document auth", "2026-01-07T10:00:00Z");
+  await run(["index"]);
+  const sqlOutline = await run(["outline", "db/schema.sql"]);
+  assert(sqlOutline.includes("accounts") && sqlOutline.includes("sessions"), "SQL outline missing tables");
+  const sqlImpact = JSON.parse(await run(["impact", "accounts", "--json"]));
+  assert(sqlImpact.callers.some((c: { path: string }) => c.path === "db/schema.sql"), "SQL foreign key did not resolve");
+  const docList = JSON.parse(await run(["docs", "--json"]));
+  assert(docList.length === 1 && docList[0].path === "docs/auth.md" && docList[0].covers >= 4, `docs did not list the covered files: ${JSON.stringify(docList)}`);
+  const covering = JSON.parse(await run(["docs", "src/auth/login.ts", "--json"]));
+  assert(covering.covering[0]?.path === "docs/auth.md", "docs did not report what documents a file");
+  assert(JSON.parse(await run(["impact", login.handle, "--json"])).documents[0]?.path === "docs/auth.md", "impact missing documented by");
+  pass("documents, SQL schema and the blast radius that includes prose");
+
   const path = "src/auth/login.ts";
   const original = await Bun.file(join(repo.root, path)).text();
   await repo.write(path, original.replace("opts: LoginOpts = {}", "opts: LoginOpts = {}, required: boolean"));
-  assert((await run(["check", "--diff"])).includes("signature-changed"), "guard missed stale callers");
-  pass("check catches signature change");
+  const guard = await run(["check", "--diff"]);
+  assert(guard.includes("signature-changed"), "guard missed stale callers");
+  // The document covering src/auth/** was committed before this edit and is not in the change set.
+  assert(guard.includes("stale-doc") && guard.includes("docs/auth.md"), `guard missed the document left behind:\n${guard}`);
+  pass("check catches a signature change and a document left behind");
   const hook = JSON.parse(await run(["hook", "post-edit"], JSON.stringify({ tool_name: "Edit", tool_input: { file_path: join(repo.root, path) } })));
   assert(hook.hookSpecificOutput?.hookEventName === "PostToolUse" && hook.hookSpecificOutput.additionalContext.includes("signature-changed"), "invalid hook JSON");
   pass("post-edit hook JSON");

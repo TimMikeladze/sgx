@@ -1,6 +1,6 @@
 /** Plain, worker-safe records produced by the parsers (docs/spec.md §2). */
 
-export type LangId = "typescript" | "tsx" | "javascript" | "python" | "go" | "rust" | "csharp" | "java" | "php" | "ruby" | "lua" | "racket" | "json" | "yaml" | "markdown" | "html" | "css" | "graphql";
+export type LangId = "typescript" | "tsx" | "javascript" | "python" | "go" | "rust" | "csharp" | "java" | "php" | "ruby" | "lua" | "racket" | "sql" | "json" | "yaml" | "markdown" | "html" | "css" | "graphql";
 
 export type SymbolKind =
   | "module"
@@ -22,6 +22,9 @@ export type SymbolKind =
   | "field"
   | "operation"
   | "fragment"
+  | "table"
+  | "view"
+  | "column"
   | "route"
   | "page"
   | "layout"
@@ -104,6 +107,29 @@ export interface TestMarker {
   symbol: number;
 }
 
+/**
+ * What a document says about itself in its front matter (docs/documents.md). `covers` is the one
+ * that carries weight: the globs a document claims to govern, which become `documents` edges.
+ */
+export interface DocMeta {
+  title: string;
+  description: string;
+  owner: string;
+  status: string;
+  covers: string[];
+}
+
+/** A repository path a document points at, and how sure the pointer is. */
+export interface DocLink {
+  /** Path as written, relative to the document. */
+  path: string;
+  /** Fragment naming a symbol in that file, or null for the file itself. */
+  symbol: string | null;
+  /** 0.9 for a real link, 0.7 for a fenced block's info string. Front-matter `covers` is 1.0. */
+  confidence: number;
+  line: number;
+}
+
 export type SkipReason = "unsupported-language" | "binary" | "too-large" | "unreadable" | "timeout" | "error";
 
 export interface ParseRequest {
@@ -133,6 +159,10 @@ export interface ParseResult {
   tests: TestMarker[];
   /** Looks like a program entry point (`main()`, `__main__` guard, `import.meta.main`). */
   entry: boolean;
+  /** Front matter, when the file has any. */
+  doc?: DocMeta;
+  /** Paths this document points at; empty for everything that is not a document. */
+  docLinks?: DocLink[];
 }
 
 export const MAX_PARSE_BYTES = 1_000_000;

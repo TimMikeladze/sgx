@@ -1,22 +1,25 @@
 /**
- * Build `site/index.html` from the repository's own markdown.
+ * Build `site/index.html` — the landing page.
  *
  *   bun run site
  *
- * The page carries no prose of its own. Every word and every code block comes from `README.md`, so
- * the landing page cannot drift from the documentation, and every command shown on it is one that
- * was really run — the README's blocks are captured output, not illustrations.
+ * The composition lives in `scripts/site-content.ts`: headlines, section prose and the order they
+ * appear in. The examples do not. Every terminal block on the page is resolved out of `README.md`
+ * by a command that appears inside it, and an unresolved reference throws, so a command shown here
+ * is a command that was really run and a deleted README example breaks the build. Sections the
+ * composition does not use still reach the page, folded, under Reference — nothing is dropped.
  *
  * Output is one self-contained file: inline CSS, no JavaScript, no network fonts, no build step to
- * serve it. Open it, or put it behind any static host.
+ * serve it. See `docs/landing-page.md`.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { marked } from "marked";
 import pkg from "../package.json" with { type: "json" };
 import { project } from "./process.ts";
+import { PAGE, type Note, type Page, type Ref, type Section, type Stat } from "./site-content.ts";
 
-export interface Section {
+export interface DocSection {
   /** The `##` heading text. */
   title: string;
   /** A slug for the anchor and the nav. */
@@ -29,7 +32,14 @@ export interface Doc {
   title: string;
   /** Paragraphs before the first `##`: the hero copy. */
   intro: string;
-  sections: Section[];
+  sections: DocSection[];
+}
+
+/** One fenced block of the README, with the shell commands it shows. */
+export interface Block {
+  lang: string;
+  text: string;
+  commands: string[];
 }
 
 export const slug = (text: string): string =>
@@ -43,8 +53,8 @@ export function parseDoc(markdown: string): Doc {
   const lines = markdown.split("\n");
   let title = "";
   const intro: string[] = [];
-  const sections: Section[] = [];
-  let current: Section | null = null;
+  const sections: DocSection[] = [];
+  let current: DocSection | null = null;
   let fenced = false;
   for (const line of lines) {
     if (line.startsWith("```")) fenced = !fenced;
@@ -64,252 +74,556 @@ export function parseDoc(markdown: string): Doc {
   return { title, intro: intro.join("\n").trim(), sections: sections.map((s) => ({ ...s, body: s.body.trim() })) };
 }
 
+/** Every fenced block in the document, in order. */
+export function parseBlocks(markdown: string): Block[] {
+  const blocks: Block[] = [];
+  let open: Block | null = null;
+  for (const line of markdown.split("\n")) {
+    if (line.startsWith("```")) {
+      if (open) {
+        open.text = open.text.replace(/\n$/, "");
+        blocks.push(open);
+        open = null;
+      } else {
+        open = { lang: line.slice(3).trim() || "text", text: "", commands: [] };
+      }
+      continue;
+    }
+    if (!open) continue;
+    open.text += `${line}\n`;
+    if (line.startsWith("$ ")) open.commands.push(line.slice(2).trim());
+  }
+  return blocks;
+}
+
+/**
+ * Find the README block a page reference points at. Throwing here is the whole guarantee: the page
+ * cannot show an example the README does not, and cannot keep showing one the README dropped.
+ */
+export function resolve(ref: Ref, blocks: Block[]): Block {
+  const matches = ref.command
+    ? blocks.filter((b) => b.commands.includes(ref.command as string))
+    : blocks.filter((b) => b.text.includes(ref.contains as string));
+  const what = ref.command ? `command \`$ ${ref.command}\`` : `text \`${ref.contains}\``;
+  if (matches.length === 0) throw new Error(`site: no README block shows ${what}`);
+  if (matches.length > 1) throw new Error(`site: ${matches.length} README blocks show ${what}; make the reference unique`);
+  return matches[0] as Block;
+}
+
+/** Read one figure out of a block, so a number printed on the page is a number from a real run. */
+export function figure(block: Block, stat: Stat): string {
+  const match = block.text.match(stat.from);
+  if (!match?.[1]) throw new Error(`site: "${stat.label}" did not match in the referenced block`);
+  return match[1];
+}
+
 const escape = (text: string): string => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /**
- * Terminal blocks get a frame with the command on its bar, because a reader should be able to see
- * what produced the output without reading it. Everything else renders as an ordinary code block.
+ * The few tokens that carry meaning in sgx's own output: the prompt, pass/fail, the severity a
+ * `check` line opens with, and a symbol handle. Applied to already-escaped text in one pass, so
+ * nothing is highlighted inside markup this function itself inserted.
  */
-function renderCode(code: string, language: string): string {
-  const lines = code.split("\n");
-  const command = lines[0]?.startsWith("$ ") ? lines[0].slice(2) : null;
-  const body = command === null ? code : lines.slice(1).join("\n").replace(/^\n+/, "");
-  if (command === null) {
-    return `<pre class="block"><code>${escape(code)}</code></pre>`;
-  }
+function colorize(escaped: string): string {
+  return escaped.replace(
+    /(^\$ )|(\bPASS\b)|(\bFAIL\b)|(^(?:warn|error|info)\b)|(@[a-z0-9]{5}\b)/gm,
+    (match, prompt, pass, fail, severity, handle) => {
+      if (prompt) return `<span class="t-prompt">$ </span>`;
+      if (pass) return `<span class="t-pass">${match}</span>`;
+      if (fail) return `<span class="t-fail">${match}</span>`;
+      if (severity) return `<span class="t-${match === "error" ? "fail" : match === "warn" ? "warn" : "note"}">${match}</span>`;
+      if (handle) return `<span class="t-handle">${match}</span>`;
+      return match;
+    },
+  );
+}
+
+/** A code card: a bar naming what produced the output, and the output. */
+function panel(block: Block, extra = "", name?: string): string {
+  const command = block.commands[0];
+  const body = command ? block.text.split("\n").slice(1).join("\n").replace(/^\n+/, "") : block.text;
+  const label = command ? `<span class="p-dollar" aria-hidden="true">$</span><code>${escape(command)}</code>` : `<code>${escape(name ?? block.lang)}</code>`;
+  // An unnamed block's bar already says its language; do not print it twice.
+  const tag = command ? (block.commands.length > 1 ? `${block.commands.length} commands` : "captured output") : name ? block.lang : "";
   return [
-    `<figure class="frame">`,
-    `<figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>${escape(command)}</code></figcaption>`,
-    `<pre class="frame-body"><code>${escape(body)}</code></pre>`,
+    `<figure class="panel">`,
+    `<figcaption class="p-bar">${label}${tag ? `<span class="p-tag">${escape(tag)}</span>` : ""}</figcaption>`,
+    `<pre class="p-body"><code>${colorize(escape(body))}</code></pre>`,
+    extra,
     `</figure>`,
   ].join("");
 }
 
-/** The first sentence of the intro: the hero's lede. */
-function lede(intro: string): string {
-  const first = intro.split(/\n\s*\n/)[0] ?? "";
-  return first.replace(/\n/g, " ").trim();
+const notes = (items: Note[], cls = "notes"): string =>
+  `<div class="${cls}">${items.map((n) => `<div class="note"><h3>${inline(n.title)}</h3><p>${inline(n.body)}</p></div>`).join("")}</div>`;
+
+/** Section copy is markdown so it can carry `code` and emphasis; it is never block markdown. */
+const inline = (text: string): string => marked.parseInline(text) as string;
+
+const head = (eyebrow: string, title: string, lede?: string): string =>
+  `<p class="eyebrow">${escape(eyebrow)}</p><h2>${inline(title)}</h2>${lede ? `<p class="lede">${inline(lede)}</p>` : ""}`;
+
+function renderSection(section: Section, blocks: Block[], index: number, opts: Options): string {
+  const band = index % 2 === 1 ? " band" : "";
+  const open = `<section class="section${band}" id="${section.id}"><div class="shell">`;
+  const close = `</div></section>`;
+  const panels = (refs: Ref[], caption?: string) =>
+    `<div class="stack">${refs.map((r) => panel(resolve(r, blocks), "", r.label)).join("")}${caption ? `<p class="caption">${inline(caption)}</p>` : ""}</div>`;
+
+  switch (section.kind) {
+    case "steps":
+      return `${open}${head(section.eyebrow, section.title, section.lede)}
+<ol class="steps">${section.steps
+        .map((step, i) => {
+          resolve({ command: step.command }, blocks);
+          return `<li><span class="step-n">${String(i + 1).padStart(2, "0")}</span><h3>${inline(step.title)}</h3><p>${inline(step.body)}</p><p class="step-cmd"><span aria-hidden="true">$</span> <code>${escape(step.command)}</code></p></li>`;
+        })
+        .join("")}</ol>${close}`;
+
+    case "split":
+      return `${open}${head(section.eyebrow, section.title, section.lede)}
+<div class="split">${notes(section.notes)}${panels(section.panels, section.caption)}</div>${close}`;
+
+    case "cards":
+      return `${open}${head(section.eyebrow, section.title, section.lede)}
+<div class="cards">${section.cards
+        .map((c) => `<div class="card">${panel(resolve(c.block, blocks))}<p class="eyebrow small">${escape(c.eyebrow)}</p><h3>${inline(c.title)}</h3><p>${inline(c.body)}</p></div>`)
+        .join("")}</div>${close}`;
+
+    case "annotated":
+      return `${open}${head(section.eyebrow, section.title, section.lede)}
+<div class="split wide-left">${panel(resolve(section.block, blocks))}<ol class="annots">${section.notes
+        .map((n) => `<li><span class="annot-n">${section.notes.indexOf(n) + 1}</span><div><strong>${inline(n.title)}</strong> ${inline(n.body)}</div></li>`)
+        .join("")}</ol></div>${close}`;
+
+    case "tiles":
+      return `${open}${head(section.eyebrow, section.title, section.lede)}
+<div class="tiles">${section.tiles
+        .map(
+          (t, i) =>
+            `<div class="tile"><span class="tile-mark" data-hue="${i % 8}" aria-hidden="true">${escape(t.short)}</span><span class="tile-name">${escape(t.name)}</span><span class="badge ${t.badge.toLowerCase()}">${escape(t.badge)}</span></div>`,
+        )
+        .join("")}</div><p class="footnote">${inline(section.footnote)}</p>${close}`;
+
+    case "measured": {
+      const block = resolve(section.block, blocks);
+      return `${open}${head(section.eyebrow, section.title, section.lede)}
+<div class="stats">${section.stats.map((s) => `<div class="stat"><span class="stat-v">${escape(figure(block, s))}</span><span class="stat-l">${escape(s.label)}</span></div>`).join("")}</div>
+${panel(block, "", section.block.label)}<p class="footnote">${inline(section.footnote)}</p>${close}`;
+    }
+
+    case "columns":
+      return `${open}${head(section.eyebrow, section.title, section.lede)}
+<div class="columns">${section.columns
+        .map(
+          (c) =>
+            `<div class="column"><p class="col-head"><span>${escape(c.heading)}</span><span class="col-n">${c.items.length}</span></p><ul>${c.items.map((i) => `<li>${inline(i)}</li>`).join("")}</ul></div>`,
+        )
+        .join("")}</div><p class="more"><a href="${escape(link(section.link.href, opts))}">${inline(section.link.text)}</a></p>${close}`;
+
+    case "questions":
+      return `${open}${head(section.eyebrow, section.title)}
+<div class="qa">${section.questions
+        .map((q) => `<details class="q"><summary><span>${inline(q.title)}</span><span class="q-mark" aria-hidden="true"></span></summary><p>${inline(q.body)}</p></details>`)
+        .join("")}</div>${close}`;
+
+    case "start":
+      return `${open}${head(section.eyebrow, section.title, section.lede)}
+<div class="split">${notes(section.notes)}${panels(section.panels)}</div>${close}`;
+  }
 }
 
-/** The paragraphs after the lede, which say what is actually new. */
-const restOfIntro = (intro: string): string[] => intro.split(/\n\s*\n/).slice(1).map((p) => p.replace(/\n/g, " ").trim()).filter(Boolean);
-
-function markdownToHtml(md: string): string {
+/** Reference-area markdown: the README rendered as written. */
+function markdownToHtml(md: string, blocks: Block[]): string {
   const renderer = new marked.Renderer();
-  renderer.code = ({ text, lang }) => renderCode(text, lang ?? "");
+  renderer.code = ({ text }) => {
+    const found = blocks.find((b) => b.text === text);
+    return panel(found ?? { lang: "text", text, commands: text.startsWith("$ ") ? [text.split("\n")[0]!.slice(2)] : [] });
+  };
   renderer.table = (token) => {
-    const head = token.header.map((c) => `<th>${marked.parseInline(c.text) as string}</th>`).join("");
-    const rows = token.rows
-      .map((row) => `<tr>${row.map((c) => `<td>${marked.parseInline(c.text) as string}</td>`).join("")}</tr>`)
-      .join("");
-    return `<div class="table-wrap"><table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
+    const header = token.header.map((c) => `<th>${inline(c.text)}</th>`).join("");
+    const rows = token.rows.map((row) => `<tr>${row.map((c) => `<td>${inline(c.text)}</td>`).join("")}</tr>`).join("");
+    return `<div class="table-wrap"><table><thead><tr>${header}</tr></thead><tbody>${rows}</tbody></table></div>`;
   };
-  renderer.heading = ({ text, depth }) => {
-    const inner = marked.parseInline(text) as string;
-    return `<h${depth + 1} class="sub" id="${slug(text)}">${inner}</h${depth + 1}>`;
-  };
+  renderer.heading = ({ text, depth }) => `<h${depth + 1} class="sub" id="${slug(text)}">${inline(text)}</h${depth + 1}>`;
   return marked.parse(md, { renderer, async: false }) as string;
 }
 
-/** Sections whose content is reference material rather than an argument, collapsed by default. */
-const FOLDED = new Set(["cli-reference", "language-support", "end-to-end-checks-and-benchmark", "boundaries-and-spec-reconciliation"]);
-
 const CSS = `
 :root {
-  --paper: #f4f1ea;
-  --panel: #fffefb;
-  --ink: #16181a;
-  --muted: #5b6066;
-  --rule: #cec9bf;
-  --rule-soft: #e2ded5;
-  --signal: #1f6f5c;
-  --signal-deep: #14503f;
-  --accent: #b2492a;
-  --term: #14171a;
-  --term-ink: #e7e5df;
-  --term-dim: #8b9198;
-  --display: Georgia, "Times New Roman", serif;
-  --sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  --paper: #ffffff;
+  --band: #f6f7f8;
+  --ink: #0b0d0f;
+  --body: #52585e;
+  --soft: #767d85;
+  --line: #e4e7ea;
+  --line-soft: #eef0f2;
+  --blue: #2f6fed;
+  --blue-deep: #1d4fbd;
+  --blue-soft: #edf2fe;
+  --green: #17914f;
+  --green-soft: #e9f5ee;
+  --amber: #a56a00;
+  --red: #b4342a;
+  --red-soft: #fdf1f0;
+  --chip: #f1f2f4;
+  --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   color-scheme: light;
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
-body {
-  margin: 0;
-  color: var(--ink);
-  font: 1rem/1.65 var(--sans);
-  background:
-    linear-gradient(rgba(22,24,26,.032) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(22,24,26,.032) 1px, transparent 1px),
-    var(--paper);
-  background-size: 30px 30px;
-}
-body::before {
-  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: -1;
-  background: linear-gradient(90deg, rgba(244,241,234,.97), rgba(244,241,234,.66) 16%, rgba(244,241,234,.66) 84%, rgba(244,241,234,.97));
-}
-a { color: inherit; text-decoration-color: var(--rule); text-underline-offset: .18em; }
-a:hover { color: var(--signal-deep); }
-a:focus-visible, summary:focus-visible { outline: 3px solid var(--signal); outline-offset: 3px; border-radius: 3px; }
-code, pre, kbd { font-family: var(--mono); }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.62 var(--sans); -webkit-font-smoothing: antialiased; }
+a { color: var(--blue); text-underline-offset: .2em; text-decoration-thickness: 1px; }
+a:hover { color: var(--blue-deep); }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; border-radius: 3px; }
+code, pre, kbd { font-family: var(--mono); font-variant-ligatures: none; }
+/* A long inline command must break rather than widen the page; a pre ignores this and scrolls. */
+code { overflow-wrap: break-word; }
+h1, h2, h3 { letter-spacing: -.028em; text-wrap: balance; }
 .shell { width: min(1120px, calc(100% - 3rem)); margin-inline: auto; }
-.skip { position: fixed; left: 1rem; top: -5rem; z-index: 100; background: var(--ink); color: var(--panel); padding: .7rem 1rem; border-radius: .35rem; }
+.skip { position: fixed; left: 1rem; top: -5rem; z-index: 100; background: var(--ink); color: #fff; padding: .7rem 1rem; border-radius: .4rem; text-decoration: none; }
 .skip:focus { top: 1rem; }
 
-header.site {
-  position: sticky; top: 0; z-index: 20;
-  backdrop-filter: blur(8px);
-  background: color-mix(in srgb, var(--paper) 88%, transparent);
-  border-bottom: 1px solid var(--rule-soft);
-}
-.nav-row { display: flex; align-items: center; gap: 1.2rem; min-height: 4rem; flex-wrap: wrap; }
-.brand { display: inline-flex; align-items: baseline; gap: .55rem; font: 600 1.05rem/1 var(--sans); letter-spacing: -.01em; text-decoration: none; }
-.brand .mark { font: 500 1.35rem/1 var(--display); color: var(--signal); }
-.brand .ver { font: 500 .7rem/1 var(--mono); color: var(--muted); letter-spacing: .06em; }
-.nav-links { margin-left: auto; display: flex; align-items: center; gap: 1.1rem; flex-wrap: wrap; font-size: .9rem; }
-.nav-links a { color: var(--muted); text-decoration: none; }
+/* header */
+header.site { position: sticky; top: 0; z-index: 30; background: rgba(255,255,255,.88); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+.nav { display: flex; align-items: center; gap: 1.1rem; min-height: 4rem; }
+.brand { display: inline-flex; align-items: center; gap: .5rem; text-decoration: none; color: var(--ink); font: 600 1.06rem/1 var(--sans); }
+.brand .mark { display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: .4rem; background: var(--ink); color: #fff; font: 600 .9rem/1 var(--sans); }
+.pill { border-radius: 99px; background: var(--blue-soft); color: var(--blue); font: 600 .68rem/1 var(--mono); letter-spacing: .04em; padding: .3rem .45rem; }
+.nav-links { display: flex; align-items: center; gap: 1.15rem; margin-inline: auto; font-size: .91rem; }
+.nav-links a { color: var(--body); text-decoration: none; }
 .nav-links a:hover { color: var(--ink); }
+.nav-end { display: flex; align-items: center; gap: .9rem; font-size: .91rem; }
+.nav-end a:not(.button) { color: var(--body); text-decoration: none; }
+.nav-end a:not(.button):hover { color: var(--ink); }
 
-.eyebrow { margin: 0 0 .8rem; color: var(--signal-deep); font: 700 .7rem/1.2 var(--mono); letter-spacing: .12em; text-transform: uppercase; }
-.hero { padding-block: clamp(3.5rem, 8vw, 6.5rem); }
-.hero h1 { margin: 0 0 1.4rem; font: 500 clamp(2.9rem, 7.5vw, 6rem)/.93 var(--display); letter-spacing: -.055em; text-wrap: balance; max-width: 15ch; }
-.lede { margin: 0 0 1.6rem; max-width: 62ch; font-size: clamp(1.1rem, 2vw, 1.35rem); line-height: 1.5; color: var(--ink); text-wrap: pretty; }
-.hero-rest { display: grid; gap: 1rem; max-width: 70ch; margin: 0 0 2.2rem; color: var(--muted); }
-.hero-rest p { margin: 0; text-wrap: pretty; }
-.cta { display: flex; flex-wrap: wrap; gap: .7rem; align-items: center; }
-.button { display: inline-flex; align-items: center; gap: .5rem; padding: .62rem 1.1rem; border-radius: .4rem; border: 1px solid var(--rule); background: var(--panel); font: 500 .92rem/1 var(--sans); text-decoration: none; }
-.button.primary { background: var(--signal); border-color: var(--signal); color: #fff; }
-.button.primary:hover { background: var(--signal-deep); color: #fff; }
-.button:hover { border-color: var(--ink); }
+.button { display: inline-flex; align-items: center; justify-content: center; padding: .62rem 1.05rem; border-radius: .45rem; border: 1px solid var(--ink); background: var(--ink); color: #fff; font: 500 .92rem/1.15 var(--sans); text-decoration: none; white-space: nowrap; }
+.button:hover { background: #24282c; color: #fff; }
+.button.ghost { background: var(--paper); border-color: var(--line); color: var(--ink); }
+.button.ghost:hover { border-color: var(--soft); background: var(--paper); }
 
-.section { padding-block: clamp(3.2rem, 7vw, 5.5rem); border-top: 1px solid var(--rule-soft); scroll-margin-top: 5rem; }
-.section > h2 { margin: 0 0 1.6rem; font: 500 clamp(1.8rem, 3.6vw, 2.9rem)/1.06 var(--display); letter-spacing: -.035em; text-wrap: balance; }
-.section h3.sub { margin: 2.4rem 0 .9rem; font: 600 1.06rem/1.3 var(--sans); letter-spacing: -.005em; }
-.section h4.sub { margin: 1.8rem 0 .7rem; font: 600 .95rem/1.3 var(--sans); }
-.prose { max-width: 74ch; }
-.prose p { margin: 0 0 1.05rem; color: var(--muted); text-wrap: pretty; }
-.prose li { margin: 0 0 .45rem; color: var(--muted); }
+/* sections */
+.section { padding-block: clamp(3.6rem, 7vw, 6.2rem); scroll-margin-top: 4.5rem; }
+.section.band { background: var(--band); border-block: 1px solid var(--line); }
+.section + .section:not(.band) { border-top: 1px solid var(--line); }
+.eyebrow { margin: 0 0 1rem; color: var(--blue); font: 600 .72rem/1.2 var(--mono); letter-spacing: .11em; text-transform: uppercase; }
+.eyebrow.small { margin: 1.4rem 0 .5rem; }
+.section h2 { margin: 0; font: 700 clamp(1.85rem, 4vw, 2.65rem)/1.1 var(--sans); max-width: 22ch; }
+.lede { margin: 1.1rem 0 0; max-width: 68ch; color: var(--body); font-size: 1.04rem; text-wrap: pretty; }
+.caption { margin: .75rem 0 0; color: var(--soft); font: .78rem/1.5 var(--mono); text-wrap: pretty; }
+.footnote { margin: 1.6rem 0 0; max-width: 78ch; color: var(--soft); font-size: .88rem; text-wrap: pretty; }
+.more { margin: 2.4rem 0 0; }
+
+/* hero */
+.hero { padding-block: clamp(3rem, 6vw, 5.5rem) clamp(3.5rem, 7vw, 6rem); }
+.hero-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); gap: clamp(2rem, 5vw, 4rem); align-items: center; }
+.hero h1 { margin: 0; font: 700 clamp(2.4rem, 5.4vw, 3.6rem)/1.06 var(--sans); letter-spacing: -.035em; max-width: 14ch; }
+.hero .lede { margin-top: 1.5rem; font-size: 1.1rem; }
+.cta { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 2rem; }
+.hero-note { margin: 1.5rem 0 0; max-width: 56ch; color: var(--soft); font-size: .87rem; text-wrap: pretty; }
+
+/* code panel */
+.panel { margin: 0; border: 1px solid var(--line); border-radius: .6rem; background: var(--paper); overflow: hidden; }
+.p-bar { display: flex; align-items: center; gap: .45rem; padding: .58rem .85rem; background: #fbfbfc; border-bottom: 1px solid var(--line-soft); font: .8rem/1.4 var(--mono); color: var(--ink); }
+.p-bar code { overflow-wrap: anywhere; }
+.p-dollar { color: var(--soft); }
+.p-tag { margin-left: auto; flex: none; padding: .18rem .42rem; border-radius: .3rem; background: var(--chip); color: var(--soft); font-size: .72rem; letter-spacing: .02em; }
+.p-body { margin: 0; padding: .85rem .95rem 1rem; overflow-x: auto; font-size: .775rem; line-height: 1.62; color: #2c3238; }
+.t-prompt { color: var(--soft); }
+.t-pass { color: var(--green); font-weight: 600; }
+.t-fail { color: var(--red); font-weight: 600; }
+.t-warn { color: var(--amber); font-weight: 600; }
+.t-note { color: var(--blue); font-weight: 600; }
+.t-handle { color: var(--blue); }
+.checks { border-top: 1px solid var(--line-soft); background: #fcfdfd; }
+.checks div { display: flex; gap: .6rem; align-items: baseline; padding: .55rem .95rem; border-bottom: 1px solid var(--line-soft); font-size: .84rem; }
+.checks div:last-child { border-bottom: 0; }
+.checks .tick { color: var(--green); font-weight: 700; }
+.checks .val { margin-left: auto; flex: none; color: var(--soft); font: .76rem/1.4 var(--mono); }
+
+/* steps */
+.steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem; margin: 2.8rem 0 0; padding: 0; list-style: none; counter-reset: none; }
+.steps li { display: flex; flex-direction: column; min-width: 0; border-top: 2px solid var(--ink); padding-top: 1rem; }
+.step-n { display: block; margin-bottom: .7rem; color: var(--blue); font: 600 .72rem/1 var(--mono); letter-spacing: .1em; }
+.steps h3 { margin: 0 0 .5rem; font: 600 1.06rem/1.35 var(--sans); }
+.steps p { margin: 0; color: var(--body); font-size: .93rem; text-wrap: pretty; }
+.step-cmd { margin-top: auto !important; padding: .5rem .65rem; border: 1px solid var(--line); border-radius: .4rem; background: var(--paper); font: .78rem/1.4 var(--mono); color: var(--ink) !important; overflow-x: auto; }
+.step-cmd span { color: var(--soft); }
+
+/* split */
+.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: clamp(2rem, 4vw, 3.5rem); margin-top: 2.8rem; align-items: start; }
+.split.wide-left { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: start; }
+.notes { display: grid; gap: 1.6rem; }
+.note h3 { margin: 0 0 .35rem; font: 600 1.02rem/1.35 var(--sans); }
+.note p { margin: 0; color: var(--body); font-size: .94rem; text-wrap: pretty; }
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-content: start; position: sticky; top: 5.5rem; }
+
+/* cards */
+/* subgrid keeps the eyebrow, title and prose on one line across the three cards, whatever the
+   panel above them costs. */
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: auto auto auto auto; column-gap: 2rem; row-gap: 0; margin-top: 2.8rem; }
+.card { display: grid; grid-row: span 4; grid-template-columns: minmax(0, 1fr); grid-template-rows: subgrid; align-content: start; gap: 0; }
+.card h3 { margin: 0 0 .45rem; font: 600 1.04rem/1.35 var(--sans); }
+.card p:last-child { margin: 0; color: var(--body); font-size: .92rem; text-wrap: pretty; }
+.card .p-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .74rem; }
+
+/* annotated */
+.annots { margin: 0; padding: 0; list-style: none; display: grid; gap: 1.4rem; align-content: start; }
+.annots li { display: flex; gap: .85rem; color: var(--body); font-size: .94rem; text-wrap: pretty; }
+.annots strong { color: var(--ink); font-weight: 600; }
+.annot-n { flex: none; display: grid; place-items: center; width: 1.45rem; height: 1.45rem; border-radius: 99px; background: var(--blue); color: #fff; font: 600 .74rem/1 var(--mono); }
+
+/* tiles */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr)); gap: .75rem; margin-top: 2.8rem; }
+.tile { display: flex; align-items: center; gap: .6rem; padding: .7rem .8rem; border: 1px solid var(--line); border-radius: .55rem; background: var(--paper); }
+.tile-mark { flex: none; display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: .4rem; color: #fff; font: 600 .63rem/1 var(--mono); }
+.tile-mark[data-hue="0"] { background: #2f6fed; } .tile-mark[data-hue="1"] { background: #7b5cf0; }
+.tile-mark[data-hue="2"] { background: #17914f; } .tile-mark[data-hue="3"] { background: #c2601c; }
+.tile-mark[data-hue="4"] { background: #b4342a; } .tile-mark[data-hue="5"] { background: #0e7d84; }
+.tile-mark[data-hue="6"] { background: #8a4fa8; } .tile-mark[data-hue="7"] { background: #4a5560; }
+.tile-name { font-size: .92rem; font-weight: 500; }
+.badge { margin-left: auto; flex: none; padding: .2rem .42rem; border-radius: .3rem; font: 600 .65rem/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; }
+.badge.deep { background: var(--green-soft); color: var(--green); }
+.badge.outline { background: var(--chip); color: var(--soft); }
+
+/* stats */
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .75rem; margin: 2.8rem 0 1rem; }
+.stat { padding: .95rem 1rem; border: 1px solid var(--line); border-radius: .55rem; background: var(--paper); }
+.stat-v { display: block; font: 600 1.5rem/1.15 var(--sans); letter-spacing: -.03em; }
+.stat-l { display: block; margin-top: .3rem; color: var(--soft); font-size: .83rem; }
+
+/* columns */
+.columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(1.5rem, 3vw, 3rem); margin-top: 2.8rem; }
+.col-head { display: flex; align-items: baseline; margin: 0 0 .2rem; padding-bottom: .55rem; border-bottom: 1.5px solid var(--ink); font: 600 .72rem/1.2 var(--mono); letter-spacing: .11em; text-transform: uppercase; }
+.col-n { margin-left: auto; color: var(--soft); }
+.columns ul { margin: 0; padding: 0; list-style: none; }
+.columns li { padding: .7rem 0; border-bottom: 1px solid var(--line); color: var(--ink); font-size: .93rem; }
+.columns li:last-child { border-bottom: 0; }
+.columns code { font-size: .86em; }
+
+/* questions */
+.qa { margin-top: 2.6rem; border-top: 1px solid var(--line); }
+.q { border-bottom: 1px solid var(--line); }
+.q > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 1rem; padding: 1.05rem 0; font: 500 1.02rem/1.4 var(--sans); }
+.q > summary::-webkit-details-marker { display: none; }
+.q-mark { margin-left: auto; flex: none; position: relative; width: .8rem; height: .8rem; }
+.q-mark::before, .q-mark::after { content: ""; position: absolute; inset: 50% 0 auto; height: 1.5px; background: var(--soft); }
+.q-mark::after { transform: rotate(90deg); }
+.q[open] .q-mark::after { display: none; }
+.q > p { margin: -.2rem 0 1.2rem; max-width: 74ch; color: var(--body); font-size: .95rem; text-wrap: pretty; }
+
+/* reference page */
+.docs { display: grid; grid-template-columns: 14rem minmax(0, 1fr); gap: clamp(2rem, 4vw, 4rem); margin-top: 3rem; align-items: start; }
+.toc { position: sticky; top: 5.5rem; padding-right: 1rem; border-right: 1px solid var(--line); }
+.toc p { margin: 0 0 .6rem; color: var(--soft); font: 600 .72rem/1.2 var(--mono); letter-spacing: .11em; text-transform: uppercase; }
+.toc a { display: block; padding: .28rem 0; color: var(--body); font-size: .88rem; text-decoration: none; text-wrap: pretty; }
+.toc a:hover { color: var(--ink); }
+.doc-section { padding-block: 2.8rem; border-top: 1px solid var(--line); scroll-margin-top: 5.5rem; }
+.doc-section:first-child { padding-top: 0; border-top: 0; }
+.doc-section > h2 { margin: 0 0 1.3rem; font: 700 clamp(1.4rem, 2.6vw, 1.75rem)/1.2 var(--sans); }
+.prose { max-width: 80ch; }
+.prose p, .prose li { color: var(--body); text-wrap: pretty; }
+.prose p { margin: 0 0 1rem; }
 .prose strong { color: var(--ink); }
-.prose > :last-child { margin-bottom: 0; }
-.prose code { background: color-mix(in srgb, var(--ink) 6%, transparent); padding: .1em .34em; border-radius: .25rem; font-size: .88em; }
-
-figure.frame { margin: 1.4rem 0; max-width: 100%; border: 1px solid var(--rule); border-radius: .5rem; overflow: hidden; background: var(--term); box-shadow: 0 18px 48px -40px rgba(22,24,26,.85); }
-.frame-bar { display: flex; align-items: center; gap: .55rem; padding: .55rem .85rem; background: #1d2126; border-bottom: 1px solid #2b3037; color: var(--term-dim); font: .8rem/1.4 var(--mono); }
-.frame-bar .dollar { color: var(--signal); font-weight: 700; }
-.frame-bar code { color: var(--term-ink); background: none; padding: 0; overflow-wrap: anywhere; }
-.frame-body { margin: 0; padding: .9rem 1rem 1.05rem; overflow-x: auto; color: var(--term-ink); font-size: .82rem; line-height: 1.55; }
-pre.block { margin: 1.3rem 0; padding: .95rem 1.05rem; overflow-x: auto; background: var(--panel); border: 1px solid var(--rule); border-radius: .5rem; font-size: .84rem; line-height: 1.55; }
-pre code { background: none; padding: 0; }
-
-.table-wrap { margin: 1.3rem 0; overflow-x: auto; border: 1px solid var(--rule); border-radius: .5rem; background: var(--panel); }
-table { border-collapse: collapse; width: 100%; min-width: 34rem; font-size: .9rem; }
-th, td { padding: .62rem .85rem; border-bottom: 1px solid var(--rule-soft); text-align: left; vertical-align: top; }
-th { font: 700 .68rem/1.3 var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--ink); }
-td { color: var(--muted); }
+.prose h3.sub { margin: 2.2rem 0 .8rem; font: 600 1.02rem/1.35 var(--sans); }
+.prose h4.sub { margin: 1.6rem 0 .6rem; font: 600 .95rem/1.35 var(--sans); }
+.prose .panel { margin: 1.2rem 0; }
+.prose code { background: var(--chip); padding: .12em .35em; border-radius: .25rem; font-size: .86em; }
+.prose pre code, .prose .p-bar code { background: none; padding: 0; }
+.prose blockquote { margin: 1.2rem 0; padding-left: 1rem; border-left: 2px solid var(--line); }
+.table-wrap { margin: 1.3rem 0; overflow-x: auto; border: 1px solid var(--line); border-radius: .55rem; background: var(--paper); }
+table { border-collapse: collapse; width: 100%; min-width: 34rem; font-size: .88rem; }
+th, td { padding: .6rem .8rem; border-bottom: 1px solid var(--line-soft); text-align: left; vertical-align: top; }
+th { font: 600 .68rem/1.3 var(--mono); letter-spacing: .07em; text-transform: uppercase; }
+td { color: var(--body); }
 tr:last-child td { border-bottom: 0; }
-blockquote { margin: 1.2rem 0; padding: .1rem 0 .1rem 1.1rem; border-left: 2px solid var(--signal); color: var(--muted); }
 
-details.folded { border-top: 1px solid var(--rule-soft); }
-details.folded > summary { list-style: none; cursor: pointer; padding-block: clamp(1.6rem, 3vw, 2.4rem); display: flex; align-items: baseline; gap: .8rem; }
-details.folded > summary::-webkit-details-marker { display: none; }
-details.folded > summary h2 { margin: 0; font: 500 clamp(1.5rem, 3vw, 2.2rem)/1.1 var(--display); letter-spacing: -.03em; }
-details.folded > summary .hint { margin-left: auto; color: var(--muted); font: 600 .72rem/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
-details.folded[open] > summary .hint::after { content: " —"; }
-details.folded:not([open]) > summary .hint::after { content: " +"; }
-details.folded > .prose { padding-bottom: clamp(2.4rem, 5vw, 4rem); }
+footer.site { border-top: 1px solid var(--line); padding-block: 2.4rem 3.2rem; color: var(--soft); font-size: .87rem; }
+footer.site .row { display: flex; flex-wrap: wrap; align-items: baseline; gap: .8rem 1.5rem; }
+footer.site .built { margin-left: auto; font: .77rem/1.5 var(--mono); }
 
-footer.site { border-top: 1px solid var(--rule); padding-block: 2.6rem 3.4rem; color: var(--muted); font-size: .88rem; }
-footer.site .row { display: flex; flex-wrap: wrap; gap: 1rem 1.6rem; align-items: baseline; }
-footer.site .built { margin-left: auto; font: .78rem/1.5 var(--mono); }
-
-@media (max-width: 760px) {
+@media (max-width: 1000px) {
+  .hero-grid, .split, .split.wide-left { grid-template-columns: minmax(0, 1fr); }
+  .stack { position: static; }
+  .steps, .cards, .columns { grid-template-columns: minmax(0, 1fr); gap: 1.8rem; }
+  .cards { grid-template-rows: none; row-gap: 1.8rem; }
+  .card { grid-row: auto; grid-template-rows: none; }
+  .hero h1, .section h2 { max-width: none; }
+  .docs { grid-template-columns: minmax(0, 1fr); gap: 2rem; }
+  .toc { position: static; padding: 0 0 1.4rem; border-right: 0; border-bottom: 1px solid var(--line); columns: 2; }
+  .nav-links { display: none; }
+}
+@media (max-width: 620px) {
   .shell { width: calc(100% - 2rem); }
-  .nav-links { gap: .8rem; font-size: .84rem; }
-  .nav-links .hide-sm { display: none; }
+  .nav-end .hide-sm { display: none; }
+  .toc { columns: 1; }
+  .p-body { font-size: .72rem; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 `;
 
-export function renderPage(doc: Doc, opts: { version: string; repo: string }): string {
-  const navSections = doc.sections.filter((s) => !FOLDED.has(s.id)).slice(0, 5);
-  const body = doc.sections
-    .map((s) => {
-      const html = `<div class="prose">${markdownToHtml(s.body)}</div>`;
-      if (FOLDED.has(s.id)) {
-        return `<details class="folded" id="${s.id}"><summary><h2>${escape(s.title)}</h2><span class="hint">Reference</span></summary>${html}</details>`;
-      }
-      return `<section class="section" id="${s.id}"><h2>${escape(s.title)}</h2>${html}</section>`;
-    })
-    .join("\n");
+/** The reference page's filename; the landing page links to it and it links back. */
+export const REFERENCE = "reference.html";
 
-  return `<!doctype html>
+export interface Options {
+  version: string;
+  repo: string;
+  /** Overrides the landing page's composition. Tests use it; the build does not. */
+  page?: Page;
+}
+
+/**
+ * Page-relative links stay out of the content model: it writes `repo`, or `reference#anchor`, and
+ * the renderer decides where those actually live.
+ */
+const link = (href: string, opts: Options): string =>
+  href === "repo" ? opts.repo : href.startsWith("reference") ? REFERENCE + href.slice("reference".length) : href;
+
+const DOCUMENT = (title: string, description: string, body: string): string => `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escape(doc.title)} — a live code knowledge graph for agents</title>
-<meta name="description" content="${escape(lede(doc.intro).slice(0, 180))}">
-<meta property="og:title" content="${escape(doc.title)} — a live code knowledge graph for agents">
-<meta property="og:description" content="${escape(lede(doc.intro).slice(0, 180))}">
+<title>${escape(title)}</title>
+<meta name="description" content="${escape(description.slice(0, 180))}">
+<meta property="og:title" content="${escape(title)}">
+<meta property="og:description" content="${escape(description.slice(0, 180))}">
 <meta property="og:type" content="website">
-<meta name="theme-color" content="#f4f1ea">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cellipse cx='9' cy='14.5' rx='7' ry='2.5' fill='%231f6f5c' opacity='.9'/%3E%3Cellipse cx='9' cy='9.6' rx='5' ry='2.1' fill='%231f6f5c' opacity='.6'/%3E%3Cellipse cx='9' cy='5.6' rx='3' ry='1.8' fill='%231f6f5c' opacity='.35'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0d0f'/%3E%3Cg fill='none' stroke='%23fff' stroke-width='2'%3E%3Ccircle cx='10' cy='10' r='3'/%3E%3Ccircle cx='22' cy='16' r='3'/%3E%3Ccircle cx='10' cy='23' r='3'/%3E%3Cpath d='M13 11.6 19 14.4M13 21.4 19 18.6'/%3E%3C/g%3E%3C/svg%3E">
 <style>${CSS}</style>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-
-<header class="site">
-  <div class="shell nav-row">
-    <a class="brand" href="#main">
-      <span class="mark" aria-hidden="true">◗</span>
-      <span>${escape(doc.title)}</span>
-      <span class="ver">v${escape(opts.version)}</span>
-    </a>
-    <nav class="nav-links" aria-label="Sections">
-      ${navSections.map((s, i) => `<a class="${i > 2 ? "hide-sm" : ""}" href="#${s.id}">${escape(s.title)}</a>`).join("\n      ")}
-      <a href="${escape(opts.repo)}">GitHub</a>
-    </nav>
-  </div>
-</header>
-
-<main id="main">
-  <div class="shell hero">
-    <p class="eyebrow">Local · SQLite · CLI, MCP, hooks and a web UI</p>
-    <h1>${escape(doc.title)}</h1>
-    <p class="lede">${marked.parseInline(lede(doc.intro)) as string}</p>
-    <div class="hero-rest">${restOfIntro(doc.intro).map((p) => `<p>${marked.parseInline(p) as string}</p>`).join("")}</div>
-    <div class="cta">
-      <a class="button primary" href="#${doc.sections[0]?.id ?? "main"}">Install and start</a>
-      <a class="button" href="${escape(opts.repo)}">Read the source</a>
-    </div>
-  </div>
-
-  <div class="shell">
 ${body}
-  </div>
-</main>
-
-<footer class="site">
-  <div class="shell row">
-    <span>${escape(doc.title)} v${escape(opts.version)}</span>
-    <a href="${escape(opts.repo)}">GitHub</a>
-    <span class="built">Generated from README.md · every command shown was run</span>
-  </div>
-</footer>
 </body>
 </html>
 `;
+
+/** Both pages carry the same header and footer, so moving between them changes only the content. */
+function chrome(doc: Doc, opts: Options, links: { text: string; href: string }[], home: string) {
+  return {
+    header: `<header class="site">
+  <div class="shell nav">
+    <a class="brand" href="${escape(home)}"><span class="mark" aria-hidden="true">◗</span><span>${escape(doc.title)}</span><span class="pill">v${escape(opts.version)}</span></a>
+    <nav class="nav-links" aria-label="Sections">
+      ${links.map((l) => `<a href="${escape(link(l.href, opts))}">${escape(l.text)}</a>`).join("\n      ")}
+    </nav>
+    <div class="nav-end">
+      <a href="${escape(REFERENCE)}">Reference</a>
+      <a class="hide-sm" href="${escape(opts.repo)}">GitHub</a>
+      <a class="button" href="${escape(home)}#start">Install</a>
+    </div>
+  </div>
+</header>`,
+    footer: `<footer class="site">
+  <div class="shell row">
+    <span>${escape(doc.title)} v${escape(opts.version)}</span>
+    <a href="${escape(opts.repo)}">GitHub</a>
+    <a href="${escape(REFERENCE)}">Reference</a>
+    <span class="built">Generated from README.md · every command shown was run</span>
+  </div>
+</footer>`,
+  };
+}
+
+/** The first paragraph of the README: the hero's lede, and both pages' meta description. */
+const lede = (doc: Doc): string => (doc.intro.split(/\n\s*\n/)[0] ?? "").replace(/\n/g, " ").trim();
+
+export function renderPage(doc: Doc, opts: Options): string {
+  const content = opts.page ?? PAGE;
+  const blocks = parseBlocks([doc.intro, ...doc.sections.map((s) => s.body)].join("\n\n"));
+  const hero = content.hero;
+
+  const checks = `<div class="checks">${hero.checks
+    .map((c) => `<div><span class="tick" aria-hidden="true">✓</span><span>${inline(c.label)}</span><span class="val">${escape(c.value)}</span></div>`)
+    .join("")}</div>`;
+
+  const links = content.sections.filter((s) => s.kind !== "start").slice(0, 5).map((s) => ({ text: s.eyebrow, href: `#${s.id}` }));
+  const { header, footer } = chrome(doc, opts, links, "index.html");
+
+  return DOCUMENT(
+    `${doc.title} — ${hero.headline.replace(/\.$/, "")}`,
+    lede(doc),
+    `${header}
+
+<main id="main">
+  <div class="section hero">
+    <div class="shell hero-grid">
+      <div>
+        <p class="eyebrow">${escape(content.tagline)}</p>
+        <h1>${inline(hero.headline)}</h1>
+        <p class="lede">${inline(lede(doc))}</p>
+        <div class="cta">
+          <a class="button" href="${escape(link(hero.primary.href, opts))}">${escape(hero.primary.text)}</a>
+          <a class="button ghost" href="${escape(link(hero.secondary.href, opts))}">${escape(hero.secondary.text)}</a>
+        </div>
+        <p class="hero-note">${inline(hero.note)}</p>
+      </div>
+      <div class="stack">
+        ${panel(resolve(hero.block, blocks), checks)}
+        <p class="caption">${inline(hero.caption)}</p>
+      </div>
+    </div>
+  </div>
+
+${content.sections.map((s, i) => renderSection(s, blocks, i, opts)).join("\n")}
+</main>
+
+${footer}`,
+  );
+}
+
+/** The README on a page of its own: a sticky contents column and every section, open. */
+export function renderReference(doc: Doc, opts: Options): string {
+  const content = opts.page ?? PAGE;
+  const blocks = parseBlocks([doc.intro, ...doc.sections.map((s) => s.body)].join("\n\n"));
+  const { header, footer } = chrome(doc, opts, [{ text: "Overview", href: "index.html" }], "index.html");
+
+  const toc = doc.sections.map((s) => `<a href="#${s.id}">${escape(s.title)}</a>`).join("\n        ");
+  const body = doc.sections
+    .map((s) => `<section class="doc-section" id="${s.id}"><h2>${escape(s.title)}</h2><div class="prose">${markdownToHtml(s.body, blocks)}</div></section>`)
+    .join("\n");
+
+  return DOCUMENT(
+    `${doc.title} reference — ${content.reference.title.replace(/\.$/, "")}`,
+    lede(doc),
+    `${header}
+
+<main id="main">
+  <div class="section">
+    <div class="shell">
+      ${head(content.reference.eyebrow, content.reference.title, content.reference.lede)}
+      <div class="docs">
+        <nav class="toc" aria-label="Contents">
+        <p>Contents</p>
+        ${toc}
+        </nav>
+        <div>
+${body}
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+${footer}`,
+  );
 }
 
 if (import.meta.main) {
   const readme = readFileSync(join(project, "README.md"), "utf8");
   const doc = parseDoc(readme);
-  const html = renderPage(doc, { version: pkg.version, repo: "https://github.com/TimMikeladze/sgx" });
+  const opts: Options = { version: pkg.version, repo: "https://github.com/TimMikeladze/sgx" };
   const dir = join(project, "site");
   mkdirSync(dir, { recursive: true });
-  const out = join(dir, "index.html");
-  writeFileSync(out, html);
-  console.log(`site/index.html · ${doc.sections.length} sections from README.md · ${(html.length / 1024).toFixed(1)} KB`);
+  for (const [name, html] of [
+    ["index.html", renderPage(doc, opts)],
+    [REFERENCE, renderReference(doc, opts)],
+  ] as const) {
+    writeFileSync(join(dir, name), html);
+    console.log(`site/${name} · ${(html.length / 1024).toFixed(1)} KB`);
+  }
+  console.log(`${PAGE.sections.length} composed sections · ${doc.sections.length} README sections`);
 }

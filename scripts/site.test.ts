@@ -2,10 +2,13 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import pkg from "../package.json" with { type: "json" };
-import { parseDoc, renderPage, slug } from "./build-site.ts";
+import { figure, type Options, parseBlocks, parseDoc, REFERENCE, renderPage, renderReference, resolve, slug } from "./build-site.ts";
+import { PAGE, type Ref } from "./site-content.ts";
 import { project } from "./process.ts";
 
 const README = readFileSync(join(project, "README.md"), "utf8");
+const OPTS: Options = { version: pkg.version, repo: "https://github.com/TimMikeladze/sgx" };
+const committed = (name: string) => readFileSync(join(project, "site", name), "utf8");
 
 test("the README splits into a title, a hero and its sections", () => {
   const doc = parseDoc(README);
@@ -25,43 +28,107 @@ test("fenced blocks do not split sections", () => {
   expect(doc.sections[0]!.body).toContain("## not a heading");
 });
 
-test("the page carries the README's content and nothing invented", () => {
+test("blocks carry the commands shown inside them", () => {
+  const blocks = parseBlocks(["```text", "$ one --flag", "output", "", "$ two", "more", "```", "", "```sh", "plain", "```"].join("\n"));
+  expect(blocks).toHaveLength(2);
+  expect(blocks[0]!.commands).toEqual(["one --flag", "two"]);
+  expect(blocks[0]!.text).toContain("output");
+  expect(blocks[1]).toEqual({ lang: "sh", text: "plain", commands: [] });
+});
+
+test("a reference must name exactly one README block", () => {
+  const blocks = parseBlocks(["```text", "$ a", "x", "```", "", "```text", "$ b", "shared", "```", "", "```text", "$ c", "shared", "```"].join("\n"));
+  expect(resolve({ command: "a" }, blocks).text).toContain("x");
+  expect(() => resolve({ command: "gone" }, blocks)).toThrow(/no README block shows/);
+  expect(() => resolve({ contains: "shared", label: "l" }, blocks)).toThrow(/2 README blocks/);
+});
+
+test("every example the landing page shows is one the README really ran", () => {
+  const blocks = parseBlocks(README);
+  const refs: Ref[] = [PAGE.hero.block];
+  for (const section of PAGE.sections) {
+    if (section.kind === "steps") refs.push(...section.steps.map((s) => ({ command: s.command })));
+    if (section.kind === "split" || section.kind === "start") refs.push(...section.panels);
+    if (section.kind === "cards") refs.push(...section.cards.map((c) => c.block));
+    if (section.kind === "annotated") refs.push(section.block);
+    if (section.kind === "measured") {
+      refs.push(section.block);
+      // Figures printed as headline numbers are read out of that same block, never retyped.
+      const block = resolve(section.block, blocks);
+      for (const stat of section.stats) expect(figure(block, stat)).toMatch(/\d/);
+    }
+  }
+  expect(refs.length).toBeGreaterThan(10);
+  // `resolve` throws on a missing or ambiguous reference, which is the anti-drift guarantee.
+  for (const ref of refs) expect(resolve(ref, blocks).text.length).toBeGreaterThan(0);
+});
+
+test("the landing page argues the case and hands the documentation on", () => {
   const doc = parseDoc(README);
   const html = renderPage(doc, { version: "9.9.9", repo: "https://example.invalid/sgx" });
 
   expect(html.startsWith("<!doctype html>")).toBe(true);
   expect(html).toContain("<title>sgx —");
   expect(html).toContain("v9.9.9");
-  expect(html).toContain("https://example.invalid/sgx");
-  // Every section reaches the page, as a section or a folded reference block.
-  for (const s of doc.sections) expect(html).toContain(`id="${s.id}"`);
+  // The repository URL reaches the page through `href: "repo"`, never hard-coded in the content.
+  expect(html).toContain('href="https://example.invalid/sgx"');
+  for (const s of PAGE.sections) expect(html).toContain(`id="${s.id}"`);
+  // Anchors on this page are its own; a section id is used once.
+  expect(new Set(PAGE.sections.map((s) => s.id)).size).toBe(PAGE.sections.length);
+  // The README's own sections live on the reference page now, and this page links to it.
+  expect(html).toContain(`href="${REFERENCE}"`);
+  expect(html).toContain(`href="${REFERENCE}#boundaries-and-spec-reconciliation"`);
+  // Every cross-page link the content writes must land on a section the reference page renders.
+  const ids = new Set(doc.sections.map((s) => s.id));
+  for (const m of html.matchAll(new RegExp(`href="${REFERENCE}#([a-z0-9-]+)"`, "g"))) expect(ids).toContain(m[1]!);
 
-  // A `$` command line becomes a framed terminal with the command on its bar.
-  expect(html).toContain('<figure class="frame">');
+  // Terminal output renders in a panel with the command on its bar, and the numbers are the run's.
+  expect(html).toContain('<figure class="panel">');
+  expect(html).toContain("<code>sgx context login --budget 200</code>");
+  expect(html).toContain("522.45 ms");
+  expect(html).not.toMatch(/^#{1,4} /m);
+});
+
+test("the reference page carries every README section", () => {
+  const doc = parseDoc(README);
+  const html = renderReference(doc, OPTS);
+
+  expect(html).toContain("<title>sgx reference —");
+  for (const s of doc.sections) {
+    expect(html).toContain(`<section class="doc-section" id="${s.id}">`);
+    expect(html).toContain(`<a href="#${s.id}">`);
+  }
   expect(html).toContain("<code>sgx find login --limit 3</code>");
-  // Tables render as tables, not as pipes.
+  // Tables render as tables, not as pipes, and no markdown heading syntax survives.
   expect(html).toContain("<table>");
   expect(html).not.toMatch(/^\| /m);
-  // No markdown heading syntax survives into the output.
   expect(html).not.toMatch(/^#{1,4} /m);
+  // It links back to the page that sent the reader here.
+  expect(html).toContain('href="index.html"');
+});
 
-  // Self-contained: no script tag, no network asset.
-  expect(html).not.toContain("<script");
-  expect(html).not.toMatch(/<link[^>]+href="https?:/);
-  expect(html).not.toContain("src=\"http");
+test("both pages are self-contained files", () => {
+  const doc = parseDoc(README);
+  for (const html of [renderPage(doc, OPTS), renderReference(doc, OPTS)]) {
+    expect(html).not.toContain("<script");
+    expect(html).not.toMatch(/<link[^>]+href="https?:/);
+    expect(html).not.toContain('src="http');
+  }
 });
 
 test("markup in the README is escaped, never executed", () => {
   const doc = parseDoc(["# t", "", "lede", "", "## S", "", "```text", "$ echo x", "<script>alert(1)</script>", "```"].join("\n"));
-  const html = renderPage(doc, { version: "1", repo: "https://example.invalid" });
-  expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
-  expect(html).not.toContain("<script>alert(1)</script>");
+  const page = { ...PAGE, sections: [], hero: { ...PAGE.hero, block: { command: "echo x" } as Ref } };
+  for (const html of [renderPage(doc, { ...OPTS, page }), renderReference(doc, { ...OPTS, page })]) {
+    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(html).not.toContain("<script>alert(1)</script>");
+  }
 });
 
 test("the committed site is current with the README", () => {
-  // The page has no prose of its own, so a README edit without `bun run site` leaves it stale.
+  // Every example on both pages comes from the README, so a README edit without `bun run site`
+  // leaves them stale.
   const doc = parseDoc(README);
-  const expected = renderPage(doc, { version: pkg.version, repo: "https://github.com/TimMikeladze/sgx" });
-  const committed = readFileSync(join(project, "site", "index.html"), "utf8");
-  expect(committed).toBe(expected);
+  expect(committed("index.html")).toBe(renderPage(doc, OPTS));
+  expect(committed(REFERENCE)).toBe(renderReference(doc, OPTS));
 });

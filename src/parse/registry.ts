@@ -25,8 +25,9 @@ import { extractJson, extractYaml } from "./extract/data.ts";
 import { extractHtml } from "./extract/html.ts";
 import { extractGraphql } from "./extract/graphql.ts";
 import { extractLua } from "./extract/lua.ts";
-import { extractMarkdown } from "./extract/markdown.ts";
+import { extractMarkdown, markdownModuleDoc } from "./extract/markdown.ts";
 import { extractRacket } from "./extract/racket.ts";
+import { extractSql, sqlModuleDoc } from "./extract/sql.ts";
 import type { TextContext, TextExtractResult } from "./extract/text.ts";
 import { GO_QUERY } from "./queries/go.ts";
 import { JAVASCRIPT_QUERY } from "./queries/javascript.ts";
@@ -119,6 +120,10 @@ const DEFINITIONS: Record<LangId, LanguageDefinition> = {
     parser: "text", ...LANGUAGE_META.racket,
     moduleDoc: () => "", extractText: extractRacket,
   },
+  sql: {
+    parser: "text", ...LANGUAGE_META.sql,
+    moduleDoc: sqlModuleDoc, extractText: extractSql,
+  },
   json: {
     parser: "text", ...LANGUAGE_META.json,
     moduleDoc: () => "", extractText: extractJson,
@@ -129,7 +134,7 @@ const DEFINITIONS: Record<LangId, LanguageDefinition> = {
   },
   markdown: {
     parser: "text", ...LANGUAGE_META.markdown,
-    moduleDoc: () => "", extractText: extractMarkdown,
+    moduleDoc: markdownModuleDoc, extractText: extractMarkdown,
   },
   html: {
     parser: "text", ...LANGUAGE_META.html,

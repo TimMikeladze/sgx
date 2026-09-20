@@ -6,9 +6,10 @@ import { loadConfig } from "../index/config.ts";
 import { parseFile } from "../parse/parse.ts";
 import type { ParseResult } from "../parse/types.ts";
 import { changedSymbols, symbolsOfFiles, workingChanges, type ChangedFile, type SymLite } from "./diff.ts";
+import { commitsSince, documentsCovering, isDeprecated, lastCommitTs, staleDocuments } from "./documents.ts";
 
 export type Severity = "error" | "warn" | "info";
-export type Rule = "removed-export" | "signature-changed" | "cycle" | "rule" | "open-pr" | "untested" | "dead-export";
+export type Rule = "removed-export" | "signature-changed" | "cycle" | "rule" | "open-pr" | "stale-doc" | "untested" | "dead-export";
 
 export interface Finding {
   severity: Severity;
@@ -34,7 +35,7 @@ export interface CheckResult {
 }
 
 const SEVERITY_ORDER: Record<Severity, number> = { error: 0, warn: 1, info: 2 };
-const RULE_ORDER: Rule[] = ["removed-export", "signature-changed", "cycle", "rule", "open-pr", "untested", "dead-export"];
+const RULE_ORDER: Rule[] = ["removed-export", "signature-changed", "cycle", "rule", "open-pr", "stale-doc", "untested", "dead-export"];
 const LISTED = 5;
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -65,6 +66,7 @@ export async function check(graph: Graph, opts: CheckOptions = {}): Promise<Chec
   checkCycles(graph, focusPaths, mode === "all", add);
   checkRules(graph, focusPaths, mode === "all", add);
   checkOpenPulls(graph, focusPaths, add);
+  checkStaleDocs(graph, focusPaths, mode === "all", add);
   checkUntested(graph, focus, add);
   if (mode === "all") checkDead(graph, add);
 
@@ -99,6 +101,42 @@ function checkOpenPulls(graph: Graph, focusPaths: Set<string>, add: Add): void {
       path,
       line: null,
       message: `also changed by open pull request${open.length === 1 ? "" : "s"} ${listed}${open.length > LISTED ? ` (+${open.length - LISTED} more)` : ""}`,
+    });
+  }
+}
+
+/**
+ * A document covering a file you changed, which you did not change too (docs/documents.md). The
+ * commit count is evidence, not a verdict: it says how far the code has moved since the document
+ * last did. Reads only tables already in the graph, so it costs the post-edit hook nothing.
+ */
+function checkStaleDocs(graph: Graph, focusPaths: Set<string>, everything: boolean, add: Add): void {
+  if (everything) {
+    for (const s of staleDocuments(graph)) {
+      add({
+        severity: "warn",
+        rule: "stale-doc",
+        path: s.doc,
+        line: null,
+        message: `documents ${s.ahead}, which has moved on ${s.behind} commit${s.behind === 1 ? "" : "s"} since${s.owner ? ` (owner: ${s.owner})` : ""}`,
+      });
+    }
+    return;
+  }
+  const paths = [...focusPaths].sort();
+  const seen = new Set<string>();
+  for (const doc of documentsCovering(graph, paths)) {
+    // A document you are editing alongside the code is not stale.
+    if (focusPaths.has(doc.path) || isDeprecated(doc.status) || seen.has(`${doc.path}\0${doc.covered}`)) continue;
+    seen.add(`${doc.path}\0${doc.covered}`);
+    const behind = commitsSince(graph, doc.covered, lastCommitTs(graph, doc.path));
+    const lag = behind > 0 ? `; the document is ${behind} commit${behind === 1 ? "" : "s"} behind it` : "";
+    add({
+      severity: "warn",
+      rule: "stale-doc",
+      path: doc.path,
+      line: null,
+      message: `documents ${doc.covered}, which you changed${lag}${doc.owner ? ` (owner: ${doc.owner})` : ""}`,
     });
   }
 }
@@ -381,7 +419,7 @@ function checkDead(graph: Graph, add: Add): void {
     `SELECT s.handle, s.qualname, f.path, s.start_line FROM symbols s JOIN files f ON f.id = s.file_id
      JOIN symbols m ON m.id = s.parent_id AND m.kind = 'module'
      WHERE s.exported = 1 AND s.kind != 'module' AND f.is_test = 0 AND f.entry = 0
-       AND NOT EXISTS (SELECT 1 FROM edges e WHERE e.dst = s.id)
+       AND NOT EXISTS (SELECT 1 FROM edges e WHERE e.dst = s.id AND e.kind != 'documents')
      ORDER BY f.path, s.start_byte`,
   ).all();
   for (const r of rows) {

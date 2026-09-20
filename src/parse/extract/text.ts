@@ -1,4 +1,5 @@
 import type { SourceSpan } from "./builder.ts";
+import type { DocLink, DocMeta } from "../types.ts";
 
 export class TextContext {
   readonly lines: string[];
@@ -41,6 +42,10 @@ export class TextContext {
 
 export interface TextExtractResult {
   partial?: boolean;
+  /** Front matter a document declared about itself. */
+  doc?: DocMeta;
+  /** Repository paths a document points at. */
+  docLinks?: DocLink[];
 }
 
 /** Repository-local resource reference, including bare relative paths. */

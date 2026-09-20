@@ -84,6 +84,7 @@ async function extract(path: string, lang: LangId, source: string, size: number,
     return enrichParseResult({
       path, lang, status: result.partial ? "partial" : "ok", size, loc, hash,
       symbols: b.finish(), refs: b.refs, imports: b.imports, exports: b.exports, tests: b.tests, entry: b.entry,
+      doc: result.doc, docLinks: result.docLinks,
     }, source);
   }
   const { parser, query } = await loadLanguage(lang);
