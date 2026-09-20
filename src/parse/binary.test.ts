@@ -8,6 +8,26 @@ import { copyFixture, FIXTURE_MINI } from "../../test/helpers/repo.ts";
 
 const root = join(import.meta.dir, "..", "..");
 
+/**
+ * A freshly compiled binary is not always runnable the instant `Bun.build({ compile })`
+ * resolves: spawning it immediately can yield a process that starts and then never speaks.
+ * Probe with `--version` until it answers, so the tests below run a binary that is ready.
+ */
+async function awaitRunnable(outfile: string, deadlineMs = 30_000): Promise<void> {
+  const deadline = Date.now() + deadlineMs;
+  while (Date.now() < deadline) {
+    const probe = Bun.spawn([outfile, "--version"], { stdout: "pipe", stderr: "pipe" });
+    const settled = await Promise.race([
+      Promise.all([new Response(probe.stdout).text(), probe.exited]),
+      Bun.sleep(2000).then(() => null),
+    ]);
+    probe.kill();
+    if (settled && settled[1] === 0 && settled[0].trim()) return;
+    await Bun.sleep(250);
+  }
+  throw new Error(`compiled binary at ${outfile} never became runnable`);
+}
+
 // Compiles the CLI with the worker entrypoint (the same options as scripts/build.ts) and
 // runs a parse through the pool from another directory: proves grammars and workers are embedded.
 test("compiled binary parses through the worker pool", async () => {
@@ -72,6 +92,7 @@ test("compiled binary serves the embedded UI", async () => {
       plugins: [tailwind, cosmosGlCompat(root)],
     });
     expect(built.success).toBe(true);
+    await awaitRunnable(outfile);
     proc = Bun.spawn([outfile, "ui", "--port", "0", "--root", repo.root], { cwd: dir, stdout: "pipe", stderr: "pipe" });
     const reader = (proc.stdout as ReadableStream<Uint8Array>).getReader();
     let out = "";
