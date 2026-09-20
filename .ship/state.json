@@ -133,7 +133,8 @@
       "worktree": null
     },
     "T14": {
-      "attempts": 0,
+      "attempts": 1,
+      "built_with": 1,
       "carry": null,
       "cost": 0,
       "effective_effort": "medium",
@@ -143,9 +144,12 @@
       "model": null,
       "notes": [],
       "provider": "codex",
+      "rebuild": false,
       "recipe_tried": false,
       "requested_effort": "medium",
-      "status": "pending",
+      "status": "done",
+      "summary": "Completed T14: expanded README with real command samples, all 11 MCP tools, hooks, UI screens, language support and measured benchmarks. Fixed indexing, search, watcher retries, feed truncation, config symlink safety and responsive layouts. Optimized incremental indexing to 28.18 ms p50. Typecheck, 215 tests, build, e2e and bench --check passed together. Documented stale spec language exclusions, MCP tool-count differences and Go resolution behavior. No dependencies added or commits made.",
+      "tier": "standard",
       "worktree": null
     },
     "T15": {
