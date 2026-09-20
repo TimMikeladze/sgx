@@ -155,3 +155,54 @@ sessions; these tools never suppress a body because another agent saw it.
 Candidate evidence budgets include serialized candidate metadata; output
 budgets apply to rendered source text. Cold indexing and freshness scans
 still cost time: this interface does not promise constant-time search.
+
+## End-to-end checks and benchmark
+
+`bun run e2e` builds `dist/sgx` if missing, then drives that binary in temporary
+copies of the fixtures with isolated git history. Each step prints `PASS`:
+init with Claude integration, index, find, outline, show, context, impact,
+tests, a signature-change guard, post-edit hook JSON, an edit under watch and
+its persisted feed, MCP initialize/list/call (including the structured lookup
+tool registrations), UI `/api/stats` on an OS-assigned port, and flavor
+regressions. Children have bounded waits and are stopped before temp repos
+are removed. Rebuild first when changing application code; an existing binary
+is used as-is. On macOS, run watcher checks in an environment that permits
+filesystem events; a sandbox that suppresses those events causes timeouts.
+
+`bun run bench` generates a deterministic temporary git repo with 2,000 source
+files and 100,000 lines: 1,600 TypeScript, 200 Python, 200 Go, including 160
+TypeScript test files, classes and cross-file calls. It also indexes `go.mod`.
+`bun run bench --check` exits nonzero if any latency reaches twice the spec's
+target. Core queries run over one opened graph handle; the hook uses the
+compiled binary and includes process startup. Single-file timings include
+writing the edit and committing the new epoch, without the watch debounce.
+Repeated measurements report p50 without discarding warmup samples. Cold
+indexing includes graph creation, parsing, insertion, resolution and git mining,
+with a fresh database (not a flushed OS disk cache).
+
+Real run, 2026-09-19, `Tims-MacBook-Pro-2.local`, Apple M5 Pro,
+macOS arm64, Bun 1.4.2:
+
+```text
+cold index: 547.67 ms · target 4000 ms · check < 8000 ms PASS
+graph: 2001 files · 5200 symbols · 5500 edges
+no-op refresh: 65.67 ms p50 (n=21) · target 150 ms · check < 300 ms PASS
+one-file edit → committed epoch: 49.20 ms p50 (n=21) · target 25 ms · check < 50 ms PASS
+find: 0.17 ms p50 (n=21) · target 5 ms · check < 10 ms PASS
+outline: 0.05 ms p50 (n=21) · target 5 ms · check < 10 ms PASS
+show: 0.03 ms p50 (n=21) · target 5 ms · check < 10 ms PASS
+impact depth 3: 0.09 ms p50 (n=21) · target 20 ms · check < 40 ms PASS
+context 4k: 1.52 ms p50 (n=21) · target 60 ms · check < 120 ms PASS
+full files vs outlines (entire corpus): 3637333 → 398650 bytes · saved 3238683 bytes (89.0%) · estimated tokens 910381 → 97890 (~4 chars/token)
+naive target + callers vs context (20 targets, depth 3, 4k budget): 145331 → 150653 bytes · saved -5322 bytes (-3.7%) · estimated tokens 36337 → 37393 (~4 chars/token)
+30-call show replay (10 targets, one body edit), without vs with ledger: 18933 → 7945 bytes · saved 10988 bytes (58.0%) · estimated tokens 4749 → 1988 (~4 chars/token)
+post-edit hook process start → exit: 168.13 ms p50 (n=9) · target 150 ms · check < 300 ms PASS
+```
+
+Token counts are estimates at roughly four characters per token, not tokenizer
+measurements. The context comparison uses 20 scripted targets and whole files
+for their callers through depth three. On this corpus, the 4k pack includes
+more context than that naive read and is 3.7% larger; savings are not guaranteed.
+The ledger comparison replays 30 shows of 10 targets, including a body edit,
+and checks that new, unchanged and changed bodies are distinguished. Incremental
+and hook latency pass the 2× gate but exceed the spec's nominal targets in this run.
