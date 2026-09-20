@@ -358,13 +358,16 @@ embedded assets in the compiled binary). Port: `--port`, else `$PORT`, else
 - React 19, TanStack Router and Query, Tailwind v4, shadcn/ui, lucide icons,
   light and dark mode. Charts with TanStack Charts (`@tanstack/charts`).
 - JSON API under `/api/*` over the same core functions as the CLI
-  (`stats`, `overview`, `find`, `symbol/:handle`, `file?path=`, `context`, `impact`,
+  (`stats`, `overview`, `find`, `symbol/:handle`, `file?path=`, `graph`, `context`, `impact`,
   `hotspots`, `modules`, `check`, `changes`, `notes`), SSE at `/api/events`.
   Pages refetch on each new epoch.
 - Screens:
   - `/` overview: counts, package flavors, framework symbols, languages, epoch, last index timing, live change
     feed, current findings, ledger savings (bytes not re-sent, est. tokens).
   - `/search?q=` instant symbol search.
+  - `/graph`: bounded Cosmos.gl view of the symbol graph, with seed, depth,
+    symbol limit and relationship-kind filters encoded in the URL. Selecting a
+    point exposes its file, degree and visible incoming/outgoing relationships.
   - `/symbol/:handle`: signature, doc, notes (add/edit), source, callers and
     callees with confidence, impact (tests, co-change), and the L0–L3 ladder
     with each level's token estimate.

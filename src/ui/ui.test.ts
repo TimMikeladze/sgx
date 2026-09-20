@@ -104,6 +104,28 @@ test("the API answers for search, symbol, file, modules, hotspots, context, over
   expect((await get(ui, "/api/nope")).status).toBe(404);
 });
 
+test("the graph API returns a deterministic, bounded symbol neighborhood", async () => {
+  const { ui } = await serve();
+  const first = await get(ui, "/api/graph?depth=2&limit=20&kinds=calls,references,imports");
+  const again = await get(ui, "/api/graph?depth=2&limit=20&kinds=calls,references,imports");
+  expect(first.status).toBe(200);
+  expect(first.body).toEqual(again.body);
+  expect(first.body.nodes.length).toBeGreaterThan(0);
+  expect(first.body.nodes.length).toBeLessThanOrEqual(20);
+  expect(first.body.nodes.every((node: { handle: string }) => node.handle.startsWith("@"))).toBe(true);
+  expect(first.body.links.every((link: { source: string; target: string }) => link.source.startsWith("@") && link.target.startsWith("@"))).toBe(true);
+
+  const seed = first.body.nodes[0].handle;
+  const focused = await get(ui, `/api/graph?seed=${encodeURIComponent(seed)}&depth=1&limit=12&kinds=calls,references`);
+  expect(focused.status).toBe(200);
+  expect(focused.body.seed).toBe(seed);
+  expect(focused.body.nodes.some((node: { handle: string }) => node.handle === seed)).toBe(true);
+  expect(focused.body.depth).toBe(1);
+  expect(focused.body.limit).toBe(12);
+  expect((await get(ui, "/api/graph?seed=%40zzzzz")).status).toBe(404);
+  expect((await get(ui, "/api/graph?kinds=calls,wat")).status).toBe(400);
+});
+
 test("overview exposes package flavors and framework symbol counts", async () => {
   const repo = await makeTempRepo("sgx-ui-flavors-");
   await repo.write("package.json", JSON.stringify({ dependencies: { next: "15.2.1", react: "19.0.0" } }));
@@ -134,7 +156,7 @@ test("notes can be added and removed through the API", async () => {
 
 test("the app shell and its assets are served", async () => {
   const { ui } = await serve();
-  for (const path of ["/", "/search?q=context", "/symbol", "/file", "/modules", "/hotspots", "/context", "/symbol/abcde", "/file/src/index.ts"]) {
+  for (const path of ["/", "/search?q=context", "/graph", "/symbol", "/file", "/modules", "/hotspots", "/context", "/symbol/abcde", "/file/src/index.ts"]) {
     const res = await fetch(ui.url + path);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/html");
