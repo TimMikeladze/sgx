@@ -614,6 +614,24 @@ export function moduleOf(path: string): string {
   return dir === "." ? "." : dir.split("/").slice(0, MODULE_DEPTH).join("/");
 }
 
+export interface FileImportRow {
+  from: string;
+  to: string;
+  count: number;
+}
+
+/** Import counts between distinct files; shared by the module matrix and the architecture lens. */
+export function fileImportRows(graph: Graph): FileImportRow[] {
+  return graph
+    .stmt<FileImportRow, []>(
+      `SELECT sf.path AS "from", df.path AS "to", count(*) AS count FROM edges e
+       JOIN symbols s ON s.id = e.src JOIN files sf ON sf.id = s.file_id
+       JOIN symbols d ON d.id = e.dst JOIN files df ON df.id = d.file_id
+       WHERE e.kind = 'imports' AND sf.id != df.id GROUP BY sf.id, df.id ORDER BY sf.path, df.path`,
+    )
+    .all();
+}
+
 /** Dependency structure matrix of directories: rows depend on columns, cell = imports between their files. */
 export function modules(graph: Graph): ModuleMatrix {
   const counts = new Map<string, number>();
@@ -623,23 +641,16 @@ export function modules(graph: Graph): ModuleMatrix {
   }
   const names = [...counts.keys()].sort();
   const index = new Map(names.map((n, i) => [n, i]));
-  const edges = graph
-    .stmt<{ a: string; b: string; n: number }, []>(
-      `SELECT sf.path AS a, df.path AS b, count(*) AS n FROM edges e
-       JOIN symbols s ON s.id = e.src JOIN files sf ON sf.id = s.file_id
-       JOIN symbols d ON d.id = e.dst JOIN files df ON df.id = d.file_id
-       WHERE e.kind = 'imports' AND sf.id != df.id GROUP BY sf.id, df.id ORDER BY sf.path, df.path`,
-    )
-    .all();
+  const edges = fileImportRows(graph);
   const cellMap = new Map<string, number>();
   const cellEdges = new Map<string, { from: string; to: string; count: number }[]>();
   for (const e of edges) {
-    const from = moduleOf(e.a);
-    const to = moduleOf(e.b);
+    const from = moduleOf(e.from);
+    const to = moduleOf(e.to);
     const key = `${from}\0${to}`;
-    cellMap.set(key, (cellMap.get(key) ?? 0) + e.n);
+    cellMap.set(key, (cellMap.get(key) ?? 0) + e.count);
     const list = cellEdges.get(key) ?? [];
-    list.push({ from: e.a, to: e.b, count: e.n });
+    list.push({ from: e.from, to: e.to, count: e.count });
     cellEdges.set(key, list);
   }
   const pairs = [...cellMap].map(([key, count]) => {
