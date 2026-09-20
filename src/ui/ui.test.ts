@@ -240,3 +240,24 @@ test("the demo finds the sgx repository", () => {
   const root = join(import.meta.dir, "..", "..");
   expect(sgxRepo(root)).toBe(root);
 });
+
+test("/api/flow serves both lenses and rejects an unknown one", async () => {
+  const { ui } = await serve();
+
+  const architecture = await get(ui, "/api/flow?lens=architecture");
+  expect(architecture.status).toBe(200);
+  expect(architecture.body.lens).toBe("architecture");
+  expect(architecture.body.nodes.every((n: any) => n.id.startsWith("mod:"))).toBe(true);
+
+  const expanded = await get(ui, "/api/flow?lens=architecture&expand=src/auth");
+  expect(expanded.body.nodes.some((n: any) => n.parent === "mod:src/auth")).toBe(true);
+
+  const feature = await get(ui, "/api/flow?lens=feature&depth=2");
+  expect(feature.status).toBe(200);
+  expect(feature.body.nodes.some((n: any) => n.flags.includes("entry"))).toBe(true);
+  expect(feature.body.nodes.every((n: any) => n.stage <= 2)).toBe(true);
+
+  const bad = await get(ui, "/api/flow?lens=nope");
+  expect(bad.status).toBe(400);
+  expect(bad.body.error).toMatch(/unknown lens/);
+});

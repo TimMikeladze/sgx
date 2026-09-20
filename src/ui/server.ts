@@ -10,6 +10,7 @@ import { changesSince } from "../watch/feed.ts";
 import { addNote, listNotes, removeNote } from "../watch/notes.ts";
 import { startWatcher, type Watcher } from "../watch/watcher.ts";
 import { ApiError, context, feed, fileDetail, graphView, modules, overview, search, symbolDetail } from "./api.ts";
+import { flowView } from "./flow.ts";
 import index from "./web/index.html";
 
 export const DEFAULT_PORT = 4817;
@@ -83,6 +84,19 @@ export function apiHandler(graph: Graph, watcher?: Watcher): (req: Request) => P
             depth: num(q.get("depth"), 2, 1, 3),
             limit: num(q.get("limit"), 180, 1, 500),
             kinds: rawKinds === null ? undefined : rawKinds.split(",").filter(Boolean),
+          }),
+        );
+      }
+      if (route === "flow") {
+        const lens = q.get("lens") ?? "architecture";
+        const expand = q.get("expand");
+        return json(
+          flowView(graph, {
+            lens: lens as "architecture" | "feature",
+            expand: expand === null ? undefined : expand.split(",").filter(Boolean),
+            seed: q.get("seed") ?? undefined,
+            depth: num(q.get("depth"), 3, 1, 6),
+            limit: num(q.get("limit"), 180, 1, 500),
           }),
         );
       }
