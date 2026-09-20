@@ -181,6 +181,7 @@ export async function startUiServer(opts: UiOptions): Promise<UiServer> {
           "/": spa,
           "/search": spa,
           "/graph": spa,
+          "/flow": spa,
           "/symbol": spa,
           "/symbol/*": spa,
           "/file": spa,

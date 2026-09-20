@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import { AlignLeft, BarChart3, Code2, FileText, LayoutGrid, Network, Search, Table2, type LucideIcon } from "lucide-react";
+import { AlignLeft, BarChart3, Code2, FileText, LayoutGrid, Network, Search, Table2, Workflow, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Dot } from "@/components/bits";
 import { Badge } from "@/components/ui/badge";
@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { languageMeta } from "../../../parse/language-meta";
 
 interface NavItem {
-  to: "/" | "/search" | "/graph" | "/symbol" | "/file" | "/modules" | "/hotspots" | "/context";
+  to: "/" | "/search" | "/graph" | "/flow" | "/symbol" | "/file" | "/modules" | "/hotspots" | "/context";
   label: string;
   icon: LucideIcon;
   keys: string;
@@ -25,6 +25,7 @@ export const NAV: NavItem[] = [
   { to: "/", label: "Overview", icon: LayoutGrid, keys: "g o", chord: "o" },
   { to: "/search", label: "Search", icon: Search, keys: "/", chord: "s" },
   { to: "/graph", label: "Graph", icon: Network, keys: "g g", chord: "g" },
+  { to: "/flow", label: "Flow", icon: Workflow, keys: "g w", chord: "w" },
   { to: "/symbol", label: "Symbol", icon: Code2, keys: "g y", chord: "y" },
   { to: "/file", label: "Files", icon: FileText, keys: "g f", chord: "f" },
   { to: "/modules", label: "Modules", icon: Table2, keys: "g m", chord: "m" },
@@ -35,6 +36,7 @@ export const NAV: NavItem[] = [
 const TITLES: [prefix: string, title: string][] = [
   ["/search", "Search"],
   ["/graph", "Graph"],
+  ["/flow", "Flow"],
   ["/symbol", "Symbol"],
   ["/file", "Files"],
   ["/modules", "Modules"],

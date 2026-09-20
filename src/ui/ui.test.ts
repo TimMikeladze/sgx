@@ -161,7 +161,7 @@ test("notes can be added and removed through the API", async () => {
 
 test("the app shell and its assets are served", async () => {
   const { ui } = await serve();
-  for (const path of ["/", "/search?q=context", "/graph", "/symbol", "/file", "/modules", "/hotspots", "/context", "/symbol/abcde", "/file/src/index.ts"]) {
+  for (const path of ["/", "/search?q=context", "/graph", "/flow", "/flow?lens=feature", "/symbol", "/file", "/modules", "/hotspots", "/context", "/symbol/abcde", "/file/src/index.ts"]) {
     const res = await fetch(ui.url + path);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/html");

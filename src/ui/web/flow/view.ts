@@ -1,11 +1,15 @@
 /** Pure FlowView -> xyflow translation. No DOM and no layout, so it stays unit-testable. */
 import type { FlowEdge, FlowNode, FlowView } from "@/lib/api";
 
+/** xyflow constrains node data to an index-signature type, so the row travels as an intersection. */
+export type RfNodeData = FlowNode & Record<string, unknown>;
+export type RfEdgeData = FlowEdge & Record<string, unknown>;
+
 export interface RfNode {
   id: string;
   type: FlowNode["kind"];
   position: { x: number; y: number };
-  data: FlowNode;
+  data: RfNodeData;
   parentId?: string;
   extent?: "parent";
   /** Placeholder until ELK measures it; kept so the first paint is not zero-sized. */
@@ -20,7 +24,7 @@ export interface RfEdge {
   label?: string;
   animated: boolean;
   style: { stroke: string; strokeWidth: number; strokeDasharray?: string };
-  data: FlowEdge;
+  data: RfEdgeData;
 }
 
 export const NODE_SIZE: Record<FlowNode["kind"], { width: number; height: number }> = {
@@ -40,7 +44,7 @@ export function toReactFlow(view: FlowView): { nodes: RfNode[]; edges: RfEdge[] 
     id: node.id,
     type: node.kind,
     position: { x: 0, y: 0 },
-    data: node,
+    data: node as RfNodeData,
     ...(node.parent ? { parentId: node.parent, extent: "parent" as const } : {}),
     ...NODE_SIZE[node.kind],
   }));
@@ -57,7 +61,7 @@ export function toReactFlow(view: FlowView): { nodes: RfNode[]; edges: RfEdge[] 
       // Anything the resolver was unsure about reads as a dashed, provisional line.
       ...(edge.confidence < 0.9 || edge.kind === "declares" ? { strokeDasharray: "4 3" } : {}),
     },
-    data: edge,
+    data: edge as RfEdgeData,
   }));
 
   return { nodes, edges };

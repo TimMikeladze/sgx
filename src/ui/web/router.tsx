@@ -2,6 +2,7 @@ import { createRootRoute, createRoute, createRouter } from "@tanstack/react-rout
 import { AppShell } from "@/components/app-shell";
 import { ContextPage, FileIndexPage, FilePage, HotspotsPage, ModulesPage, SymbolIndexPage, SymbolPage } from "@/pages/pages";
 import { OverviewPage } from "@/pages/overview";
+import { FlowPage } from "@/pages/flow";
 import { GraphPage } from "@/pages/graph";
 import { SearchPage } from "@/pages/search";
 
@@ -32,6 +33,20 @@ const graphRoute = createRoute({
   },
 });
 
+const flowRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/flow",
+  validateSearch: (s: Record<string, unknown>): { lens: "architecture" | "feature"; expand: string; seed: string; depth: number } => ({
+    lens: s.lens === "feature" ? "feature" : "architecture",
+    expand: typeof s.expand === "string" ? s.expand : "",
+    seed: typeof s.seed === "string" ? s.seed : "",
+    depth: typeof s.depth === "number" && s.depth >= 1 && s.depth <= 6 ? Math.floor(s.depth) : 3,
+  }),
+  component: function Flow() {
+    return <FlowPage {...flowRoute.useSearch()} />;
+  },
+});
+
 const symbolIndexRoute = createRoute({ getParentRoute: () => rootRoute, path: "/symbol", component: SymbolIndexPage });
 const symbolRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -54,7 +69,7 @@ const modulesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/modu
 const hotspotsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/hotspots", component: HotspotsPage });
 const contextRoute = createRoute({ getParentRoute: () => rootRoute, path: "/context", component: ContextPage });
 
-const routeTree = rootRoute.addChildren([indexRoute, searchRoute, graphRoute, symbolIndexRoute, symbolRoute, fileIndexRoute, fileRoute, modulesRoute, hotspotsRoute, contextRoute]);
+const routeTree = rootRoute.addChildren([indexRoute, searchRoute, graphRoute, flowRoute, symbolIndexRoute, symbolRoute, fileIndexRoute, fileRoute, modulesRoute, hotspotsRoute, contextRoute]);
 
 export const router = createRouter({ routeTree, defaultPreload: "intent" });
 
