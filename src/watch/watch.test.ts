@@ -307,3 +307,37 @@ test("CLI feeds report omissions and flag-like note text survives --", async () 
   await main(["--root", repo.root, "note", "add", "first", "--", "--json", "--x"], (s) => out.push(s));
   expect(out.pop()).toContain("--json --x");
 });
+
+test("`watch --json` emits ready, then an epoch for an edit made on that signal", async () => {
+  const { repo } = await open();
+  const lines: string[] = [];
+  const epoch = Promise.withResolvers<void>();
+  const stop = Promise.withResolvers<void>();
+  // An editor, a script or the end-to-end run writes the moment it sees `ready`, which is why the
+  // command registers its filesystem hooks before announcing readiness. This exercises that path
+  // but does not prove the ordering: the window it closes is wide enough to lose an edit on Linux's
+  // recursive inotify and too narrow to observe on FSEvents, so the guarantee lives in the code.
+  const out = (text: string) => {
+    lines.push(text);
+    if (text.includes('"event":"ready"')) {
+      void Bun.file(join(repo.root, "src/auth/login.ts"))
+        .text()
+        .then((t) => Bun.write(join(repo.root, "src/auth/login.ts"), t.replace('"invalid user"', '"invalid user now"')));
+    }
+    if (text.includes('"event":"epoch"')) epoch.resolve();
+  };
+  const running = main(["watch", "--json", "--root", repo.root], out);
+  cleanups.push(async () => {
+    process.emit("SIGTERM");
+    stop.resolve();
+    await running;
+  });
+  const timer = setTimeout(() => epoch.reject(new Error(`no epoch after the ready signal:\n${lines.join("\n")}`)), 15_000);
+  try {
+    await epoch.promise;
+  } finally {
+    clearTimeout(timer);
+  }
+  expect(lines[0]).toContain('"event":"ready"');
+  expect(lines.some((l) => l.includes('"event":"epoch"'))).toBe(true);
+});

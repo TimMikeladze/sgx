@@ -15,12 +15,15 @@ export const watchCommand: Command = {
   async run(ctx) {
     const graph = openGraph(ctx.root);
     const initial = await indexRepo(graph);
-    ctx.out(ctx.json ? JSON.stringify({ event: "ready", ...initial }) : `watching ${ctx.root} · ${renderIndexResult(initial)}`);
+    // Register the filesystem hooks and the subscriber *before* announcing readiness. Anything
+    // watching this output — a test, a script, an editor — writes the moment it sees `ready`, and
+    // an edit landing between the two is an edit the watcher never sees.
     const watcher = startWatcher(graph);
     watcher.feed.subscribe((e) => {
       if (ctx.json) ctx.out(JSON.stringify({ event: "epoch", ...e }));
       else ctx.out([`epoch ${e.epoch} · ${e.changed} file${e.changed === 1 ? "" : "s"} changed`, ...e.changes.map(renderChange), ...(e.omitted ? [`… ${e.omitted} older changes omitted; use sgx changes --since ${e.epoch - 1} --limit ${e.changes.length + e.omitted}`] : [])].join("\n"));
     });
+    ctx.out(ctx.json ? JSON.stringify({ event: "ready", ...initial }) : `watching ${ctx.root} · ${renderIndexResult(initial)}`);
     await new Promise<void>((resolve) => {
       process.once("SIGINT", resolve);
       process.once("SIGTERM", resolve);
