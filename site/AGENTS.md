@@ -56,4 +56,4 @@ Handles like `@twtp1` are stable ids: pass one back to `show` instead of searchi
 2. Treating an edge as type-checked. Resolution is syntactic, every edge carries a confidence, and inferred ones print `~`.
 3. Asking `where` before `sgx enrich`. Without the semantic layer it reports a finding, not an answer.
 
-Full reference: https://sgx.sh/reference.html
+Full reference: https://sgx.sh/reference

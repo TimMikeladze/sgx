@@ -278,6 +278,6 @@ sgx ui
 
 ## Links
 
-- Reference (the full README): https://sgx.sh/reference.html
+- Reference (the full README): https://sgx.sh/reference
 - Repository: https://github.com/TimMikeladze/sgx
 - Agent guide: https://sgx.sh/AGENTS.md

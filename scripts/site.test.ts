@@ -178,6 +178,18 @@ test("markup in the README is escaped, never executed", () => {
 });
 
 
+test("the card image is named absolutely and typed, so every unfurl can fetch it", () => {
+  const doc = parseDoc(README);
+  for (const html of [renderPage(doc, OPTS), renderReference(doc, OPTS)]) {
+    for (const tag of ['property="og:image:type" content="image/png"', 'property="og:image:alt"', 'property="og:site_name"']) {
+      expect(html).toContain(tag);
+    }
+    // Slack, LinkedIn and X all need an absolute image URL; X reads twitter:image first.
+    expect(html).toContain(`<meta name="twitter:image" content="${url(OPTS, "og.png")}">`);
+    expect(html).toMatch(/<meta property="og:image" content="https:\/\/[^"]+\.png">/);
+  }
+});
+
 test("the head carries the metadata a reader and a crawler need", () => {
   const doc = parseDoc(README);
   for (const [path, html] of [
@@ -237,7 +249,9 @@ test("the agent-readable siblings are written from the same references", () => {
 test("the committed site carries every file the sitemap names", () => {
   const sitemap = committed("sitemap.xml");
   for (const m of sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)) {
-    const name = m[1]!.replace(`${PAGE.origin}/`, "");
+    // Clean URLs: the origin itself is index.html, and an extensionless page is <name>.html.
+    const path = m[1]!.replace(`${PAGE.origin}/`, "");
+    const name = path === "" ? "index.html" : /\.[a-z]+$/.test(path) ? path : `${path}.html`;
     expect(committed(name).length).toBeGreaterThan(0);
   }
 });

@@ -519,8 +519,16 @@ export interface Options {
  * Page-relative links stay out of the content model: it writes `repo`, or `reference#anchor`, and
  * the renderer decides where those actually live.
  */
-/** A page's absolute URL under the origin the content model names. */
-export const url = (opts: Options, path: string): string => `${(opts.page ?? PAGE).origin.replace(/\/$/, "")}/${path}`;
+/**
+ * A page's absolute URL under the origin the content model names. `vercel.json` sets `cleanUrls`,
+ * so the canonical form of a page drops `.html`, and `index.html` is the origin itself — which is
+ * the URL people actually paste, and the one an unfurl should resolve to.
+ */
+export const url = (opts: Options, path: string): string => {
+  const origin = (opts.page ?? PAGE).origin.replace(/\/$/, "");
+  if (path === "index.html") return `${origin}/`;
+  return `${origin}/${path.replace(/\.html$/, "")}`;
+};
 
 const link = (href: string, opts: Options): string =>
   href === "repo" ? opts.repo : href === "reference" || href.startsWith("reference#") ? REFERENCE + href.slice("reference".length) : href;
@@ -539,11 +547,15 @@ const DOCUMENT = (title: string, description: string, body: string, opts: Option
 <meta property="og:title" content="${escape(title)}">
 <meta property="og:description" content="${escape(description.slice(0, 180))}">
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="sgx">
 <meta property="og:url" content="${escape(url(opts, path))}">
 <meta name="twitter:card" content="summary_large_image">
 <meta property="og:image" content="${escape(url(opts, "og.png"))}">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:alt" content="sgx — stop paying context to find code">
+<meta name="twitter:image" content="${escape(url(opts, "og.png"))}">
 <link rel="canonical" href="${escape(url(opts, path))}">
 <meta name="theme-color" content="#1c1c1c">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231c1c1c'/%3E%3Cg fill='none' stroke='%23fff' stroke-width='2'%3E%3Ccircle cx='10' cy='10' r='3'/%3E%3Ccircle cx='22' cy='16' r='3'/%3E%3Ccircle cx='10' cy='23' r='3'/%3E%3Cpath d='M13 11.6 19 14.4M13 21.4 19 18.6'/%3E%3C/g%3E%3C/svg%3E">
