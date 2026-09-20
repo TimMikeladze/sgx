@@ -29,7 +29,7 @@
     "(from T7's review) The MCP `check` tool treats a path scope as `{mode:'diff', file}`, matching `check --file`. It does not validate that the path is inside the repo or indexed, so a mistyped path returns 'check ok' rather than an error. This is minor."
   ],
   "spent": 22.623707200000002,
-  "subscription_calls": 9,
+  "subscription_calls": 12,
   "tasks": {
     "T1": {
       "attempts": 1,
@@ -113,6 +113,26 @@
       "worktree": null
     },
     "T13": {
+      "attempts": 1,
+      "built_with": 1,
+      "carry": null,
+      "cost": 0,
+      "effective_effort": "medium",
+      "failures": 0,
+      "kept": null,
+      "last_failure": [],
+      "model": null,
+      "notes": [],
+      "provider": "codex",
+      "rebuild": false,
+      "recipe_tried": false,
+      "requested_effort": "medium",
+      "status": "done",
+      "summary": "Completed T13: isolated binary e2e coverage, deterministic 2,000-file/100,000-line TS/Python/Go benchmark, all performance gates and savings comparisons, and README measurements. Preserved flavor and structured MCP coverage. Typecheck, 207 tests, build, e2e, and bench --check pass. Watcher checks required execution outside the sandbox. Performance targets are unnumbered after §11. No StructuredOutput tool was available.",
+      "tier": "standard",
+      "worktree": null
+    },
+    "T14": {
       "attempts": 0,
       "carry": null,
       "cost": 0,
@@ -123,21 +143,8 @@
       "model": null,
       "notes": [],
       "provider": "codex",
-      "rebuild": true,
       "recipe_tried": false,
       "requested_effort": "medium",
-      "status": "pending",
-      "worktree": null
-    },
-    "T14": {
-      "attempts": 0,
-      "carry": null,
-      "cost": 0,
-      "failures": 0,
-      "kept": null,
-      "last_failure": [],
-      "notes": [],
-      "recipe_tried": false,
       "status": "pending",
       "worktree": null
     },

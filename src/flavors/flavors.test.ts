@@ -173,3 +173,24 @@ test("partial indexing refreshes all flavor rows without deleting sibling packag
     ["apps/web", ["nextjs"]],
   ]);
 });
+
+test("cached syntax evidence invalidates after partial body edits and file removal", async () => {
+  const r = await repo();
+  const graph = openGraph(r.root);
+  graphs.push(graph);
+  await r.write("a.html", "<button hx-get='/a'>A</button>");
+  await r.write("b.html", "<button>B</button>");
+  await indexRepo(graph);
+  const sources = () => listFlavors(graph, { evidence: true }).packages[0]!.flavors
+    .find((flavor) => flavor.id === "htmx")?.evidence.map((e) => e.source) ?? [];
+  expect(sources()).toEqual(["a.html"]);
+  await r.write("a.html", "<button>A</button>");
+  await r.write("b.html", "<button hx-get='/b'>B</button>");
+  await indexRepo(graph, { files: ["a.html", "b.html"] });
+  expect(sources()).toEqual(["b.html"]);
+  const epoch = graph.epoch();
+  expect((await indexRepo(graph)).epoch).toBe(epoch);
+  rmSync(join(r.root, "b.html"));
+  await indexRepo(graph, { files: ["b.html"] });
+  expect(sources()).toEqual([]);
+});

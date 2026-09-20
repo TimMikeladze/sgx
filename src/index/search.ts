@@ -50,34 +50,35 @@ export function findSymbols(graph: Graph, query: string, opts: FindOptions = {})
   const terms = q.split(/\s+/).filter(Boolean);
   if (terms.length === 0 || limit <= 0) return [];
 
+  const lower = q.toLowerCase();
+  const pathy = /[/.]/.test(q);
+  // Apply eligibility and boosts before the candidate cap, including the short-query fallback.
+  const boost = `CASE WHEN lower(s.name) = ?3 THEN ${BOOST_EXACT}
+    WHEN substr(lower(s.name), 1, length(?3)) = ?3 THEN ${BOOST_PREFIX}
+    WHEN instr(lower(s.name), ?3) > 0 THEN ${BOOST_NAME_SUBSTRING} ELSE 0 END`;
+  const eligible = opts.kind ? "s.kind = ?4" : "(?4 = 'path' OR s.kind != 'module')";
+  const filter = opts.kind ?? (pathy ? "path" : "");
   let rows: Row[];
   if (terms.every((t) => [...t].length >= 3)) {
     const match = terms.map((t) => `"${t.replaceAll('"', '""')}"`).join(" ");
     rows = graph
-      .stmt<Row, [string, number]>(
-        `SELECT ${COLS}, bm25(symbols_fts, 10.0, 6.0, 1.0, 1.0) AS rank
+      .stmt<Row, [string, number, string, string]>(
+        `SELECT ${COLS}, bm25(symbols_fts, 10.0, 6.0, 1.0, 1.0) - (${boost}) AS rank
          FROM symbols_fts JOIN symbols s ON s.id = symbols_fts.rowid JOIN files f ON f.id = s.file_id
-         WHERE symbols_fts MATCH ?1 ORDER BY rank, f.path, s.start_line LIMIT ?2`,
+         WHERE symbols_fts MATCH ?1 AND ${eligible} ORDER BY rank, f.path, s.start_line LIMIT ?2`,
       )
-      .all(match, CANDIDATES);
+      .all(match, Math.max(CANDIDATES, limit), lower, filter);
   } else {
-    const like = terms.map(() => "(s.name || ' ' || s.qualname || ' ' || f.path) LIKE ? ESCAPE '\\'").join(" AND ");
+    const like = terms.map((_, i) => `(s.name || ' ' || s.qualname || ' ' || f.path) LIKE ?${i + 5} ESCAPE '\\'`).join(" AND ");
     const params = terms.map((t) => `%${t.replace(/[\\%_]/g, "\\$&")}%`);
     rows = graph
-      .db.query<Row, string[]>(`SELECT ${COLS}, 0.0 AS rank FROM symbols s JOIN files f ON f.id = s.file_id WHERE ${like} ORDER BY f.path, s.start_line LIMIT ${CANDIDATES}`)
-      .all(...params);
+      .db.query<Row, (string | number)[]>(`SELECT ${COLS}, -(${boost}) AS rank FROM symbols s JOIN files f ON f.id = s.file_id WHERE ${like} AND ${eligible} ORDER BY rank, f.path, s.start_line LIMIT ?2`)
+      .all("", Math.max(CANDIDATES, limit), lower, filter, ...params);
   }
 
-  const pathy = /[/.]/.test(q);
-  const lower = q.toLowerCase();
   const hits: FindHit[] = [];
   for (const r of rows) {
-    if (opts.kind ? r.kind !== opts.kind : r.kind === "module" && !pathy) continue;
-    const name = r.name.toLowerCase();
-    let score = r.rank;
-    if (name === lower) score -= BOOST_EXACT;
-    else if (name.startsWith(lower)) score -= BOOST_PREFIX;
-    else if (name.includes(lower)) score -= BOOST_NAME_SUBSTRING;
+    const score = r.rank;
     hits.push({ handle: r.handle, kind: r.kind, name: r.name, qualname: r.qualname, signature: r.signature, path: r.path, line: r.line, exported: r.exported === 1, score });
   }
   hits.sort((a, b) => a.score - b.score || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0) || a.line - b.line);

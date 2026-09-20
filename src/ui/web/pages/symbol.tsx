@@ -23,7 +23,7 @@ function Neighbors({ title, sub, rows, total }: { title: string; sub: string; ro
       {rows.length === 0 ? (
         <Empty>None in the graph.</Empty>
       ) : (
-        <table className={tableClasses.table}>
+        <div className="overflow-x-auto"><table className={tableClasses.table}>
           <thead>
             <tr>
               <th className={tableClasses.th}>handle</th>
@@ -57,7 +57,7 @@ function Neighbors({ title, sub, rows, total }: { title: string; sub: string; ro
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
       {rows.length > SHOWN && (
         <button className="block w-full border-t border-line px-3.5 py-1.5 text-left text-[11.5px] text-mut hover:bg-hov" onClick={() => setAll(!all)}>

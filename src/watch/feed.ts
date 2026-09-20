@@ -19,6 +19,7 @@ export interface ChangeEvent {
   /** Files added, updated or removed in the epoch. */
   changed: number;
   changes: ChangeRow[];
+  omitted?: number;
 }
 
 /** In-process publish/subscribe for epoch events: the UI's SSE stream and the MCP session cursor read it. */
@@ -121,11 +122,19 @@ export class ChangeCursor {
   poll(limit = 500): { since: number; epoch: number; rows: ChangeRow[]; omitted: number; text: string } {
     const since = this.since;
     const epoch = this.graph.epoch();
-    const all = epoch > since ? changesSince(this.graph, since, limit + 1) : [];
-    const omitted = all.length > limit ? this.graph.stmt<{ n: number }, [number]>("SELECT count(*) AS n FROM changes WHERE epoch > ?").get(since)!.n - limit : 0;
-    const rows = omitted > 0 ? all.slice(all.length - limit) : all;
+    const batch = changeBatch(this.graph, since, limit);
     this.since = epoch;
-    const note = omitted > 0 ? `\n… ${plural(omitted, "older change")} omitted (burst over ${limit}); sgx changes --since ${since} lists them` : "";
-    return { since, epoch, rows, omitted, text: renderChanges(rows, since, epoch) + note };
+    return batch;
+
   }
+}
+
+/** Shared bounded feed with an explicit omission count for every adapter. */
+export function changeBatch(graph: Graph, since: number, limit = 500): { since: number; epoch: number; rows: ChangeRow[]; omitted: number; text: string } {
+  const epoch = graph.epoch();
+  const all = changesSince(graph, since, limit + 1);
+  const omitted = all.length > limit ? graph.stmt<{ n: number }, [number]>("SELECT count(*) AS n FROM changes WHERE epoch > ?").get(since)!.n - limit : 0;
+  const rows = omitted > 0 ? all.slice(all.length - limit) : all;
+  const note = omitted > 0 ? `\n… ${plural(omitted, "older change")} omitted; sgx changes --since ${since} --limit ${rows.length + omitted} lists them` : "";
+  return { since, epoch, rows, omitted, text: renderChanges(rows, since, epoch) + note };
 }

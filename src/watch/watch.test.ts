@@ -274,3 +274,36 @@ test("a repo without git history still watches", async () => {
   const e = await seen;
   expect(e.changes.some((c) => c.kind === "added")).toBe(true);
 });
+
+test("watch retains an edit across more than three transient batch failures", async () => {
+  const { ParsePool, parseFiles } = await import("../parse/pool.ts");
+  const { repo, graph } = await open();
+  const pool = new ParsePool(0);
+  let attempts = 0;
+  pool.parse = async (requests) => {
+    if (++attempts <= 3) throw new Error("transient parser failure");
+    return parseFiles(requests);
+  };
+  const errors: unknown[] = [];
+  const watcher = startWatcher(graph, { pool, debounceMs: 5, onError: (e) => errors.push(e) });
+  cleanups.push(async () => { await watcher.stop(); pool.close(); });
+  const event = nextEvent(watcher.feed);
+  await edit(repo, "src/auth/login.ts", '"invalid user"', '"retry recovered"');
+  expect((await event).epoch).toBeGreaterThan(1);
+  expect(errors).toHaveLength(3);
+  expect(attempts).toBe(4);
+});
+
+test("CLI feeds report omissions and flag-like note text survives --", async () => {
+  const { repo, graph } = await open();
+  await repo.write("new.ts", "export function first() {}\nexport function second() {}\n");
+  await indexRepo(graph);
+  const out: string[] = [];
+  const run = (args: string[]) => main([...args, "--root", repo.root, "--no-refresh"], (s) => out.push(s));
+  await run(["changes", "--since", "1", "--limit", "1"]);
+  expect(out.pop()).toContain("older change omitted; sgx changes --since 1 --limit 2");
+  await run(["changes", "--since", "1", "--limit", "1", "--json"]);
+  expect(JSON.parse(out.pop()!).omitted).toBe(1);
+  await main(["--root", repo.root, "note", "add", "first", "--", "--json", "--x"], (s) => out.push(s));
+  expect(out.pop()).toContain("--json --x");
+});

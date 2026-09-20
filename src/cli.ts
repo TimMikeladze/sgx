@@ -92,6 +92,7 @@ export async function main(argv: string[], out: (text: string) => void = (t) => 
 
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
+    if (a === "--") { rest.push(...argv.slice(i)); break; }
     if (a === "--json") json = true;
     else if (a === "--no-refresh") noRefresh = true;
     else if (a === "--help" || a === "-h") help = true;

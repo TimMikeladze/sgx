@@ -188,3 +188,18 @@ test("init --claude refuses invalid JSON, leaves every file untouched and writes
   expect(existsSync(join(r.root, ".claude", "settings.json"))).toBe(false);
   expect(await readdir(home)).toEqual([]);
 });
+
+test("init --claude rejects config symlinks outside the repo before either write", async () => {
+  const { symlink } = await import("node:fs/promises");
+  const r = await repo();
+  const outside = await mkdtemp(join(tmpdir(), "sgx-outside-"));
+  cleanups.push(() => rm(outside, { recursive: true, force: true }));
+  await symlink(outside, join(r.root, ".claude"));
+  await expect(initClaude(r.root)).rejects.toThrow("outside");
+  expect(existsSync(join(r.root, ".mcp.json"))).toBe(false);
+  expect(await readdir(outside)).toEqual([]);
+  await rm(join(r.root, ".claude"));
+  await symlink(join(outside, "missing.json"), join(r.root, ".mcp.json"));
+  await expect(initClaude(r.root)).rejects.toThrow("symlink");
+  expect(await readdir(outside)).toEqual([]);
+});

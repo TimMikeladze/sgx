@@ -249,9 +249,13 @@ function collect(ctx: FlavorContext, packages: readonly PackageInfo[], defs: rea
         rule.path.lastIndex = 0;
         if (!rule.path.test(rel)) continue;
         if (rule.content) {
-          source ??= safeRead(ctx.root, path).slice(0, 256_000);
-          rule.content.lastIndex = 0;
-          if (!rule.content.test(source)) continue;
+          if (ctx.matchesContent) {
+            if (!ctx.matchesContent(path, rule.content)) continue;
+          } else {
+            source ??= safeRead(ctx.root, path).slice(0, 256_000);
+            rule.content.lastIndex = 0;
+            if (!rule.content.test(source)) continue;
+          }
         }
         out.get(pkg.root)!.push({ id: def.id, kind: rule.kind, source: path, detail: rule.detail, weight: rule.weight, trait: rule.trait });
       }
@@ -291,6 +295,7 @@ function activate(def: FlavorDefinition, candidates: readonly Candidate[]): Dete
 export function detectFlavors(context: FlavorContext): FlavorScan {
   const ctx: FlavorContext = {
     root: context.root,
+    matchesContent: context.matchesContent,
     files: context.files.map((f) => ({ ...f, path: cleanPath(f.path) })).sort((a, b) => lexical(a.path, b.path)),
     imports: context.imports.map((i) => ({ ...i, path: cleanPath(i.path) })).sort((a, b) => lexical(a.path, b.path) || lexical(a.source, b.source)),
   };

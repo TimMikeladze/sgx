@@ -30,6 +30,8 @@ export interface FlavorScan {
 }
 
 export interface FlavorContext {
+  /** Optional content-hash cache supplied by the indexed graph adapter. */
+  matchesContent?: (path: string, pattern: RegExp) => boolean;
   root: string;
   files: readonly { path: string; lang: string }[];
   imports: readonly { path: string; source: string }[];

@@ -172,8 +172,9 @@ export async function indexRepo(graph: Graph, opts: IndexOptions = {}): Promise<
           }
         })();
 
+  const requested = opts.files?.map((p) => p.replaceAll("\\", "/").replace(/^\.\//, ""));
   const listed = partial
-    ? opts.files!.map((p) => p.replaceAll("\\", "/").replace(/^\.\//, "")).filter((p) => !p.split("/").some((s) => SKIP_SEGMENTS.has(s)) && matchers.included(p))
+    ? requested!.filter((p) => !p.split("/").some((s) => SKIP_SEGMENTS.has(s)) && matchers.included(p))
     : await listFiles(root, cfg);
 
   const existing = new Map<string, FileRow>();
@@ -223,7 +224,7 @@ export async function indexRepo(graph: Graph, opts: IndexOptions = {}): Promise<
     work.push(w);
   }
   const removedPaths = partial
-    ? listed.filter((p) => existing.has(p) && !seen.has(p))
+    ? requested!.filter((p) => existing.has(p) && !seen.has(p))
     : [...existing.keys()].filter((p) => !seen.has(p));
 
   // ---- parse -----------------------------------------------------------------------------------
@@ -236,14 +237,14 @@ export async function indexRepo(graph: Graph, opts: IndexOptions = {}): Promise<
   for (const w of work) if (w.synthetic) results.set(w.path, w.synthetic);
   for (const r of parsed) if (r.status !== "skipped") results.set(r.path, r);
   const parseMs = performance.now() - tParse;
-  // Files that could not be parsed (binary, syntax engine failure) are not indexed.
-  const failed = work.filter((w) => !results.has(w.path)).map((w) => w.path);
-  for (const p of failed) if (existing.has(p) && !removedPaths.includes(p)) removedPaths.push(p);
+  // Preserve the last good graph on an engine failure; its old hash ensures the next pass retries.
   const changedWork = work.filter((w) => results.has(w.path));
 
   // ---- write -----------------------------------------------------------------------------------
   const tWrite = performance.now();
-  const anyChange = changedWork.length > 0 || removedPaths.length > 0;
+  const cfgText = JSON.stringify(cfg);
+  const contextChanged = graph.getMeta("resolve_ctx") !== Bun.hash(`${cfgText}\0${Resolver.contextText(graph)}`).toString(36);
+  const anyChange = changedWork.length > 0 || removedPaths.length > 0 || contextChanged;
   const startEpoch = graph.epoch();
   const stats = { added: 0, updated: 0, removed: 0, feed: 0 };
   let nextEpoch = startEpoch;
@@ -266,7 +267,7 @@ export async function indexRepo(graph: Graph, opts: IndexOptions = {}): Promise<
         results,
         removedPaths,
         isTest: matchers.isTest,
-        cfgText: JSON.stringify(cfg),
+        cfgText,
         stats,
       });
     }

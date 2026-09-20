@@ -3,7 +3,7 @@ import { openGraph } from "../db/graph.ts";
 import { parseFlags, renderIndexResult, withFreshGraph } from "../index/cli.ts";
 import { indexRepo } from "../index/indexer.ts";
 import { lookupSymbol } from "../index/handles.ts";
-import { changesSince, renderChanges, renderChange } from "./feed.ts";
+import { changeBatch, renderChange } from "./feed.ts";
 import { addNote, listNotes, removeNote, renderNote } from "./notes.ts";
 import { startWatcher } from "./watcher.ts";
 
@@ -17,7 +17,7 @@ export const watchCommand: Command = {
     const watcher = startWatcher(graph);
     watcher.feed.subscribe((e) => {
       if (ctx.json) ctx.out(JSON.stringify({ event: "epoch", ...e }));
-      else ctx.out([`epoch ${e.epoch} · ${e.changed} file${e.changed === 1 ? "" : "s"} changed`, ...e.changes.map(renderChange)].join("\n"));
+      else ctx.out([`epoch ${e.epoch} · ${e.changed} file${e.changed === 1 ? "" : "s"} changed`, ...e.changes.map(renderChange), ...(e.omitted ? [`… ${e.omitted} older changes omitted; use sgx changes --since ${e.epoch - 1} --limit ${e.changes.length + e.omitted}`] : [])].join("\n"));
     });
     await new Promise<void>((resolve) => {
       process.once("SIGINT", resolve);
@@ -45,9 +45,8 @@ export const changesCommand: Command = {
       return 2;
     }
     return withFreshGraph(ctx, (graph) => {
-      const rows = changesSince(graph, since, limit);
-      const epoch = graph.epoch();
-      ctx.out(ctx.json ? JSON.stringify({ since, epoch, changes: rows }) : renderChanges(rows, since, epoch));
+      const batch = changeBatch(graph, since, limit);
+      ctx.out(ctx.json ? JSON.stringify({ since, epoch: batch.epoch, changes: batch.rows, omitted: batch.omitted }) : batch.text);
       return 0;
     });
   },

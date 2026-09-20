@@ -5,7 +5,7 @@ import { loadConfig } from "../index/config.ts";
 import { listFiles } from "../index/files.ts";
 import { indexRepo, type IndexResult } from "../index/indexer.ts";
 import type { ParsePool } from "../parse/pool.ts";
-import { ChangeFeed, changesSince } from "./feed.ts";
+import { ChangeFeed, changeBatch } from "./feed.ts";
 
 const SKIP_SEGMENTS = new Set(["node_modules", ".git", "dist", "build", ".sgx", "vendor", "target"]);
 /** Files whose change alters the file set itself: the next batch is a full pass. */
@@ -60,7 +60,7 @@ export function startWatcher(graph: Graph, opts: WatchOptions = {}): Watcher {
     timer = setTimeout(() => {
       timer = undefined;
       if (!running) running = flush().finally(() => (running = undefined));
-    }, debounce);
+    }, failures ? Math.min(1000, debounce * 2 ** Math.min(failures, 6)) : debounce);
   };
 
   const childStmt = graph.stmt<{ n: number }, [string, string]>("SELECT count(*) AS n FROM files WHERE path >= ? AND path < ?");
@@ -98,17 +98,18 @@ export function startWatcher(graph: Graph, opts: WatchOptions = {}): Watcher {
           if (files.length === 0) continue;
         }
         const result = await indexRepo(graph, { ...(files ? { files } : {}), ...(opts.pool ? { pool: opts.pool } : {}) });
+        failures = 0;
         if (!result.changed) continue;
         opts.onIndexed?.(result);
-        feed.publish({ epoch: result.epoch, changed: result.added + result.updated + result.removed, changes: changesSince(graph, result.epoch - 1) });
+        const batch = changeBatch(graph, result.epoch - 1);
+        feed.publish({ epoch: result.epoch, changed: result.added + result.updated + result.removed, changes: batch.rows, omitted: batch.omitted });
       } catch (err) {
         onError(err);
-        // Keep the edits for a retry instead of dropping them until the file changes again; give up after 3 in a row.
-        if (++failures < 3) {
-          for (const p of paths) pending.add(p);
-          if (full) rescan = true;
-          schedule();
-        } else failures = 0;
+        // Retry with capped backoff until recovery or stop; never silently discard an edit.
+        failures++;
+        for (const p of paths) pending.add(p);
+        if (full) rescan = true;
+        schedule();
         return;
       }
       failures = 0;

@@ -16,6 +16,7 @@ export function parseFlags(args: string[], valued: string[] = []): Flags {
   const f: Flags = { positional: [], values: new Map(), bools: new Set() };
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
+    if (a === "--") { f.positional.push(...args.slice(i + 1)); break; }
     if (a.startsWith("--")) {
       const eq = a.indexOf("=");
       const name = eq < 0 ? a : a.slice(0, eq);

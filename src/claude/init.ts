@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { basename, dirname, join, resolve } from "node:path";
+import { lstat, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { Command } from "../cli.ts";
 import { openGraph } from "../db/graph.ts";
 import { indexRepo } from "../index/indexer.ts";
@@ -87,6 +87,18 @@ export interface ClaudeInitResult {
 export async function initClaude(root: string): Promise<ClaudeInitResult[]> {
   const mcpPath = join(root, ".mcp.json");
   const settingsPath = join(root, ".claude", "settings.json");
+  // Validate both destinations, including existing parents and dangling links, before any write.
+  const canonicalRoot = await realpath(root);
+  for (const path of [mcpPath, dirname(settingsPath), settingsPath]) {
+    let info;
+    try { info = await lstat(path); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") continue; throw error; }
+    let target: string;
+    try { target = await realpath(path); }
+    catch (error) { if (info.isSymbolicLink()) throw new Error(`${path}: dangling symlink; left untouched`); throw error; }
+    const rel = relative(canonicalRoot, target);
+    if (rel === ".." || rel.startsWith("../") || isAbsolute(rel)) throw new Error(`${path}: resolves outside the repo; left untouched`);
+  }
   // Parse both before writing either, so a bad file aborts with nothing changed.
   const mcp = await readJson(mcpPath, ".mcp.json");
   const settings = await readJson(settingsPath, ".claude/settings.json");

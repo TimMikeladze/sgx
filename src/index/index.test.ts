@@ -583,3 +583,53 @@ test("large batches go through the worker pool and resolve across files", async 
   expect(r.symbols).toBe(80);
   expect(edgesFrom(graph, "f40.ts", "f40", "calls")).toEqual(["calls>f39.ts#f39=1"]);
 });
+
+test("resolver config refreshes during a partial pass without source edits", async () => {
+  const repo = await makeTempRepo();
+  const graph = openGraph(repo.root);
+  cleanups.push(async () => { graph.close(); await repo.cleanup(); });
+  await repo.write("a.ts", "export function target() {}\n");
+  await repo.write("b.ts", "export function target() {}\n");
+  await repo.write("caller.ts", 'import { target } from "@target"; export function caller() { target(); }\n');
+  const config = (path: string) => JSON.stringify({ compilerOptions: { baseUrl: ".", paths: { "@target": [path] } } });
+  await repo.write("tsconfig.json", config("a.ts"));
+  await indexRepo(graph);
+  expect(edgesFrom(graph, "caller.ts", "caller", "calls")).toEqual(["calls>a.ts#target=1"]);
+  await repo.write("tsconfig.json", config("b.ts"));
+  expect((await indexRepo(graph, { files: ["caller.ts"] })).changed).toBe(true);
+  expect(edgesFrom(graph, "caller.ts", "caller", "calls")).toEqual(["calls>b.ts#target=1"]);
+});
+
+test("partial refresh removes files newly excluded by configuration", async () => {
+  const { repo, graph } = await history();
+  await indexRepo(graph);
+  await repo.write("sgx.json", JSON.stringify({ exclude: ["src/auth/login.ts"] }));
+  await indexRepo(graph, { files: ["src/auth/login.ts"] });
+  expect(graph.stmt("SELECT id FROM files WHERE path = 'src/auth/login.ts'").get()).toBeNull();
+});
+
+test("exact search matches survive a crowded candidate set, including short queries", async () => {
+  const repo = await makeTempRepo();
+  const graph = openGraph(repo.root);
+  cleanups.push(async () => { graph.close(); await repo.cleanup(); });
+  await repo.write("a.ts", Array.from({ length: 220 }, (_, i) => `export function get${i}() {}`).join("\n"));
+  await repo.write("z.ts", "export function get() {}\nexport function ge() {}\n");
+  await indexRepo(graph);
+  for (const query of ["get", "ge"]) expect(findSymbols(graph, query, { limit: 1 })[0]?.name).toBe(query);
+});
+
+test("a transient parser failure preserves the last good symbols and retries", async () => {
+  const { ParsePool } = await import("../parse/pool.ts");
+  const { repo, graph } = await history();
+  await indexRepo(graph);
+  const before = handles(graph);
+  await repo.write("src/auth/login.ts", "export function recovered() {}\n");
+  const pool = new ParsePool(0);
+  pool.parse = async () => [];
+  try {
+    expect((await indexRepo(graph, { files: ["src/auth/login.ts"], pool })).changed).toBe(false);
+    expect(handles(graph)).toEqual(before);
+    expect((await indexRepo(graph, { files: ["src/auth/login.ts"] })).changed).toBe(true);
+    expect(findSymbols(graph, "recovered")).toHaveLength(1);
+  } finally { pool.close(); }
+});

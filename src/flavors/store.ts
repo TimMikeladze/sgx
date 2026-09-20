@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Graph } from "../db/graph.ts";
 import { detectFlavors } from "./detect.ts";
 import type { DetectedFlavor, FlavorEvidence, FlavorId, FlavorReport, FlavorScan } from "./types.ts";
@@ -31,12 +33,42 @@ export function listFlavors(graph: Graph, options: { evidence?: boolean } = {}):
   return { packages };
 }
 
+// Cache only syntax-rule booleans, not source buffers. A WeakMap releases closed graphs;
+// indexed hashes invalidate body edits, and each scan prunes removed paths.
+const syntaxCache = new WeakMap<Graph, Map<string, { hash: string; matches: Map<RegExp, boolean> }>>();
+
 /** Recompute and transactionally reconcile flavors from the complete indexed inventory. */
 export function refreshFlavors(graph: Graph, files?: readonly string[]): FlavorScan {
-  void files; // The complete inventory is intentionally cheap and keeps partial indexing safe.
+  void files; // Keep package ownership/import evidence global, even during partial refreshes.
+  const inventory = graph.stmt<{ path: string; lang: string; hash: string }, []>("SELECT path, lang, hash FROM files ORDER BY path").all();
+  const hashes = new Map(inventory.map((file) => [file.path, file.hash]));
+  const cache = syntaxCache.get(graph) ?? new Map<string, { hash: string; matches: Map<RegExp, boolean> }>();
+  syntaxCache.set(graph, cache);
+  for (const path of cache.keys()) if (!hashes.has(path)) cache.delete(path);
+  const sources = new Map<string, string>();
   const context = {
     root: graph.root,
-    files: graph.stmt<{ path: string; lang: string }, []>("SELECT path, lang FROM files ORDER BY path").all(),
+    files: inventory,
+    matchesContent(path: string, pattern: RegExp): boolean {
+      const hash = hashes.get(path)!;
+      let entry = cache.get(path);
+      if (!entry || entry.hash !== hash) {
+        entry = { hash, matches: new Map() };
+        cache.set(path, entry);
+      }
+      const hit = entry.matches.get(pattern);
+      if (hit !== undefined) return hit;
+      let source = sources.get(path);
+      if (source === undefined) {
+        try { source = readFileSync(join(graph.root, path), "utf8").slice(0, 256_000); }
+        catch { return false; } // Retry unreadable files next time.
+        sources.set(path, source);
+      }
+      pattern.lastIndex = 0;
+      const matches = pattern.test(source);
+      entry.matches.set(pattern, matches);
+      return matches;
+    },
     imports: graph.stmt<{ path: string; source: string }, []>(
       "SELECT DISTINCT f.path, i.source FROM imports i JOIN files f ON f.id = i.file_id ORDER BY f.path, i.source",
     ).all(),

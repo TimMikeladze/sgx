@@ -17,10 +17,10 @@ export function Dot({ tone = "dim", live = false, className }: { tone?: Tone; li
 export function Panel({ title, sub, meta, children, className }: { title: string; sub?: ReactNode; meta?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <section className={cn("overflow-hidden rounded-lg border border-line bg-panel", className)}>
-      <div className="flex min-h-[34px] items-center gap-2 border-b border-line px-3 text-[12px] font-semibold">
+      <div className="flex min-h-[34px] flex-wrap items-center gap-2 py-1 border-b border-line px-3 text-[12px] font-semibold">
         <h2 className="text-[12px] font-semibold">{title}</h2>
         {sub && <span className="truncate text-[11.5px] font-normal text-mut">{sub}</span>}
-        {meta && <span className="ml-auto flex items-center gap-2.5 whitespace-nowrap text-[11.5px] font-normal text-mut">{meta}</span>}
+        {meta && <span className="ml-auto flex min-w-0 items-center gap-2.5 max-[760px]:whitespace-normal text-[11.5px] font-normal text-mut">{meta}</span>}
       </div>
       {children}
     </section>
@@ -81,7 +81,7 @@ export function Sparkline({ values, label, className }: { values: number[]; labe
 /** Inline meter: 6px track (--line2) with an accent fill at .75 opacity; --warn for low confidence. */
 export function Meter({ value, warn = false }: { value: number; warn?: boolean }) {
   return (
-    <span className="block h-1.5 w-full min-w-[60px] rounded-[1px] bg-line2">
+    <span className="block h-1.5 w-full rounded-[1px] bg-line2">
       <i className={cn("block h-full rounded-[1px] opacity-75", warn ? "bg-warn" : "bg-acc")} style={{ width: `${Math.max(0, Math.min(100, value))}%` }} />
     </span>
   );
