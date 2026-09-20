@@ -3,6 +3,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fixtureWithHistory, makeTempRepo } from "../../test/helpers/repo.ts";
+import { openGraph } from "../db/graph.ts";
+import { UsageRecorder } from "../telemetry/record.ts";
 import { addRepo, openRegistry, setActiveWorkspace } from "../workspace/registry.ts";
 import { sgxRepo } from "./cli.ts";
 import { startUiServer, type UiServer } from "./server.ts";
@@ -349,4 +351,29 @@ test("the server serves a whole workspace and switches repositories with ?repo="
   const second = await get(ui, "/api/stats?repo=two");
   expect(first.body.root).toBe(one.root);
   expect(second.body.root).toBe(two.root);
+});
+
+test("/api/usage serves the recorded calls, its trace and its filters", async () => {
+  const { ui, root } = await serve();
+  const graph = openGraph(root);
+  const recorder = new UsageRecorder("ui-session", "mcp", { name: "claude-code", version: "2.1" });
+  recorder.record(graph, { tool: "where", ms: 12, ok: true, out: "x".repeat(400) });
+  recorder.record(graph, { tool: "show", ms: 4, ok: false, error: "no symbol matches 'nope'" });
+  graph.close();
+
+  const summary = await get(ui, "/api/usage");
+  expect(summary.status).toBe(200);
+  expect(summary.body.totals.calls).toBe(2);
+  expect(summary.body.totals.errors).toBe(1);
+  expect(summary.body.tools.map((t: { tool: string }) => t.tool).sort()).toEqual(["show", "where"]);
+  expect(summary.body.sessions[0].client).toBe("claude-code");
+
+  const traced = await get(ui, "/api/usage/trace?limit=10&tool=where");
+  expect(traced.body.calls).toHaveLength(1);
+  expect(traced.body.calls[0].tool).toBe("where");
+
+  const narrow = await get(ui, "/api/usage?since=1s");
+  expect(narrow.body.totals.calls).toBeLessThanOrEqual(2);
+  expect((await get(ui, "/api/usage?since=whenever")).status).toBe(400);
+  expect((await get(ui, "/api/usage?surface=carrier-pigeon")).status).toBe(400);
 });

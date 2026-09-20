@@ -516,6 +516,56 @@ CREATE INDEX locals_scope ON locals(scope_id, name);
 CREATE INDEX locals_file ON locals(file_id);
 `;
 
+/**
+ * Usage telemetry (docs/telemetry.md): one row per tool call and one per session, written by the MCP
+ * handler and the CLI. Local to this repository's graph; nothing leaves the machine.
+ */
+const M13_USAGE = `
+CREATE TABLE tool_sessions (
+  id          TEXT PRIMARY KEY,
+  surface     TEXT NOT NULL DEFAULT 'mcp',
+  client      TEXT NOT NULL DEFAULT '',
+  client_ver  TEXT NOT NULL DEFAULT '',
+  started_ts  INTEGER NOT NULL,
+  last_ts     INTEGER NOT NULL,
+  calls       INTEGER NOT NULL DEFAULT 0,
+  errors      INTEGER NOT NULL DEFAULT 0,
+  out_bytes   INTEGER NOT NULL DEFAULT 0,
+  saved_bytes INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+
+CREATE TABLE tool_calls (
+  id          INTEGER PRIMARY KEY,
+  session     TEXT NOT NULL,
+  seq         INTEGER NOT NULL DEFAULT 0,
+  ts          INTEGER NOT NULL,
+  tool        TEXT NOT NULL,
+  surface     TEXT NOT NULL DEFAULT 'mcp',
+  args        TEXT NOT NULL DEFAULT '',
+  ms          REAL NOT NULL DEFAULT 0,
+  ok          INTEGER NOT NULL DEFAULT 1,
+  error       TEXT NOT NULL DEFAULT '',
+  out_bytes   INTEGER NOT NULL DEFAULT 0,
+  out_tokens  INTEGER NOT NULL DEFAULT 0,
+  saved_bytes INTEGER NOT NULL DEFAULT 0,
+  epoch       INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX tool_calls_session ON tool_calls(session, seq);
+CREATE INDEX tool_calls_ts ON tool_calls(ts);
+CREATE INDEX tool_calls_tool ON tool_calls(tool, ts);
+`;
+
+/**
+ * A finding is not a failure (docs/telemetry.md): `check` exits 1 because it found drift, `where`
+ * because nothing matched. `outcome` separates those from real errors so the error rate means
+ * something; `ok` stays as the index-friendly "not an error".
+ */
+const M14_OUTCOME = `
+ALTER TABLE tool_calls ADD COLUMN outcome TEXT NOT NULL DEFAULT 'ok';
+UPDATE tool_calls SET outcome = 'error' WHERE ok = 0;
+ALTER TABLE tool_sessions ADD COLUMN findings INTEGER NOT NULL DEFAULT 0;
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { id: 1, name: "init", sql: M1_INIT },
   { id: 2, name: "imports-exports", sql: M2_IMPORTS },
@@ -529,6 +579,8 @@ export const MIGRATIONS: readonly Migration[] = [
   { id: 10, name: "documents", sql: M10_DOCUMENTS },
   { id: 11, name: "sources", sql: M11_SOURCES },
   { id: 12, name: "locals", sql: M12_LOCALS },
+  { id: 13, name: "usage", sql: M13_USAGE },
+  { id: 14, name: "usage-outcome", sql: M14_OUTCOME },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.id;

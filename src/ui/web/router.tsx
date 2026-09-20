@@ -8,6 +8,7 @@ import { SearchPage } from "@/pages/search";
 import { WorkspacePage } from "@/pages/workspace";
 import { ConceptsPage } from "@/pages/concepts";
 import { GitPage } from "@/pages/git";
+import { UsagePage } from "@/pages/usage";
 import { GithubPage } from "@/pages/github";
 import { PullPage } from "@/pages/pull";
 
@@ -72,6 +73,7 @@ const fileRoute = createRoute({
 
 const modulesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/modules", component: ModulesPage });
 const hotspotsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/hotspots", component: HotspotsPage });
+const usageRoute = createRoute({ getParentRoute: () => rootRoute, path: "/usage", component: UsagePage });
 const contextRoute = createRoute({ getParentRoute: () => rootRoute, path: "/context", component: ContextPage });
 const workspaceRoute = createRoute({ getParentRoute: () => rootRoute, path: "/workspace", component: WorkspacePage });
 const gitRoute = createRoute({ getParentRoute: () => rootRoute, path: "/git", component: GitPage });
@@ -85,7 +87,7 @@ const pullRoute = createRoute({
   },
 });
 
-const routeTree = rootRoute.addChildren([indexRoute, searchRoute, graphRoute, flowRoute, symbolIndexRoute, symbolRoute, fileIndexRoute, fileRoute, modulesRoute, hotspotsRoute, contextRoute, workspaceRoute, gitRoute, conceptsRoute, githubRoute, pullRoute]);
+const routeTree = rootRoute.addChildren([indexRoute, searchRoute, graphRoute, flowRoute, symbolIndexRoute, symbolRoute, fileIndexRoute, fileRoute, modulesRoute, hotspotsRoute, usageRoute, contextRoute, workspaceRoute, gitRoute, conceptsRoute, githubRoute, pullRoute]);
 
 export const router = createRouter({ routeTree, defaultPreload: "intent" });
 

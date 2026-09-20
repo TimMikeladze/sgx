@@ -481,7 +481,7 @@ embedded assets in the compiled binary). Port: `--port`, else `$PORT`, else
 `sgx <command> [--root <dir>] [--json]`: `init`, `index`, `watch`, `find`,
 `outline`, `show`, `map`, `flavors`, `context`, `impact`, `tests`, `check`, `docs`, `source`, `hotspots`,
 `changes`, `note`, `stats`, `enrich`, `where`, `git`, `github`, `workspace`,
-`project`, `repo`, `mcp`, `hook`, `ui`, `demo`. `--root` defaults to
+`project`, `repo`, `mcp`, `usage`, `improve`, `hook`, `ui`, `demo`. `--root` defaults to
 the nearest ancestor with `.git`, else the cwd. `sgx demo` indexes the
 sgx repository itself (its own source and git history) and serves the UI on
 `$PORT`.

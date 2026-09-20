@@ -14,6 +14,7 @@ import { ensureSynced, syncGithub } from "../github/sync.ts";
 import { indexRepo } from "../index/indexer.ts";
 import { graphStats } from "../index/stats.ts";
 import { changesSince } from "../watch/feed.ts";
+import { parseWindow, sessions as usageSessions, trace as usageTrace, usageSummary, type UsageFilter } from "../telemetry/usage.ts";
 import { addNote, listNotes, removeNote } from "../watch/notes.ts";
 import { startWatcher, type Watcher } from "../watch/watcher.ts";
 import { federatedWhere, workspaceConcepts } from "../workspace/concepts.ts";
@@ -221,6 +222,23 @@ export function apiHandler(server: ServerScope): (req: Request) => Promise<Respo
       if (route.startsWith("symbol/")) return json(symbolDetail(graph, decodeURIComponent(route.slice("symbol/".length))));
       if (route === "file") return json(fileDetail(graph, q.get("path") ?? ""));
       if (route === "modules") return json(modules(graph));
+      if (route === "usage" || route === "usage/trace" || route === "usage/sessions") {
+        const window = q.get("since");
+        const span = window ? parseWindow(window) : null;
+        if (window && span === null) throw new ApiError(400, "since takes 90s, 30m, 24h, 7d or 2w");
+        const surface = q.get("surface");
+        if (surface && surface !== "mcp" && surface !== "cli") throw new ApiError(400, "surface takes mcp or cli");
+        const filter: UsageFilter = {
+          ...(span === null ? {} : { since: Date.now() - span }),
+          ...(q.get("session") ? { session: q.get("session")! } : {}),
+          ...(q.get("tool") ? { tool: q.get("tool")! } : {}),
+          ...(surface ? { surface: surface as "mcp" | "cli" } : {}),
+        };
+        const limit = num(q.get("limit"), 200, 1, 2000);
+        if (route === "usage/trace") return json({ calls: usageTrace(graph, filter, limit) });
+        if (route === "usage/sessions") return json({ sessions: usageSessions(graph, filter, limit) });
+        return json(usageSummary(graph, filter, { traceLimit: limit }));
+      }
       if (route === "hotspots") return json({ hotspots: hotspots(graph, num(q.get("limit"), 40, 1, 500)) });
       if (route === "context") return json(context(graph, q.get("task") ?? "", num(q.get("budget"), DEFAULT_BUDGET, 200, 64000)));
       if (route === "impact") {
@@ -275,7 +293,7 @@ function sse(server: ServerScope, repo: ServedRepo, req: Request): Response {
 /** Whether this process is the compiled binary (assets embedded) rather than `bun run` from source. */
 const compiled = import.meta.path.startsWith("/$bunfs") || import.meta.path.startsWith("B:/~BUN");
 
-const SPA_ROUTES = ["/", "/search", "/graph", "/flow", "/symbol", "/symbol/*", "/file", "/file/*", "/modules", "/hotspots", "/context", "/workspace", "/git", "/github", "/github/*", "/concepts"];
+const SPA_ROUTES = ["/", "/search", "/graph", "/flow", "/symbol", "/symbol/*", "/file", "/file/*", "/modules", "/hotspots", "/usage", "/context", "/workspace", "/git", "/github", "/github/*", "/concepts"];
 
 /**
  * Start the UI: `Bun.serve` on 127.0.0.1 with the HTML import, the JSON API and SSE. Paths that try to

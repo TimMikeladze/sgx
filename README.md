@@ -980,6 +980,143 @@ body hashes for this server session: unchanged source becomes a one-line
 `show`'s `fresh=true` bypasses deduplication. Compaction resets the ledger.
 Separate clients/server processes have separate ledgers.
 
+## Usage telemetry: how agents use sgx
+
+Every tool call is recorded locally, in the repository's own `.sgx/graph.db`
+(`docs/telemetry.md`): which tool, with what arguments, how long it took, how
+many tokens came back, whether the session ledger kept anything out of the
+response, and what the agent called next. MCP calls are recorded in the one
+handler every agent call passes through; CLI runs are recorded the same way, in a
+session shared by one shell (`$SGX_SESSION`, else `cli:<ppid>`). `SGX_USAGE=0`
+turns it off; nothing is ever sent anywhere; retention is 50,000 calls.
+
+```text
+$ sgx usage
+sgx usage · 8 calls · 2 sessions · 0s ago → 0s ago
+~371 tok returned · 87 tok saved by the ledger · 25.0% errors · 1 finding · p50 15ms · p95 75ms
+
+tool     calls  err  find   p50   p95  tok  share  saved  last
+find         2    —     —  17ms  18ms  212    57%      —  0s ago
+show         2    —     —   0ms   1ms  114    31%     87  0s ago
+impact       1    1     —  15ms  15ms    0     0%      —  0s ago
+index        1    —     —  75ms  75ms   23     6%      —  0s ago
+outline      1    1     —   0ms   0ms   11     3%      —  0s ago
+where        1    —     1  15ms  15ms   11     3%      —  0s ago
+
+what follows what:
+  find → where  ×1
+  find → show  ×1
+  index → find  ×1
+  show → show  ×1
+  show → outline  ×1
+  where → impact  ×1
+
+most repeated arguments:
+  2× show {"handles":["@twtp1"],"fresh":false}
+  1× outline {"path":"nope/nope.ts"}
+  1× find {"query":"login","limit":20}
+  1× where how do we log in
+  1× find login
+
+errors:
+  1× outline: nothing indexed at 'nope/nope.ts'
+  1× impact: sgx impact: needs a target (handle, path#name, name or file) or --diff
+
+sessions:
+  session   client           calls  err  find  tok  last    tools
+  e4132ffc  mcp/claude-code      4    1     —  232  0s ago  show outline find
+  cli:3420  cli                  4    1     1  139  0s ago  where index impact find
+```
+
+A **finding** is not a failure. `check` exits 1 because it found drift, `where`
+because there is no semantic layer yet: the tool ran, and the answer is negative.
+Those get their own column and stay out of the error rate, which is reserved for
+misuse, missing preconditions and crashes. The reason is recorded either way —
+MCP tools return their message, and a CLI run's is taken from what it printed.
+
+`share` is the tool's share of every token sgx returned in the window: the fastest
+way to see which tool is spending the agent's context.
+
+`--trace` prints the calls themselves, newest first, errors marked `!` and
+findings `~`, each carrying the message the agent received:
+
+```text
+$ sgx usage --trace --limit 6
+when    session   #  tool        ms  tok  args
+0s ago  e4132ffc  4  !outline   0ms   11  {"path":"nope/nope.ts"} → nothing indexed at 'nope/nope.ts'
+0s ago  e4132ffc  3  show       0ms   14  {"handles":["@twtp1"],"fresh":false}
+0s ago  e4132ffc  2  show       1ms  100  {"handles":["@twtp1"],"fresh":false}
+0s ago  e4132ffc  1  find      18ms  107  {"query":"login","limit":20}
+0s ago  cli:3420  4  !impact   15ms    0   → sgx impact: needs a target (handle, path#name, name or file) or --diff
+0s ago  cli:3420  3  ~where    15ms   11  how do we log in → no semantic layer yet — run `sgx enrich`
+```
+
+`--sessions` lists sessions, `--clear` forgets everything, and `--json` emits the
+whole summary. Filters: `--since 30m|24h|7d|2w`, `--tool <name>`,
+`--session <id>`, `--surface mcp|cli`, `--limit <n>`. The same numbers are on the
+`/usage` screen of the web UI, with charts and a live trace.
+
+The readings worth acting on: which tools an agent actually reaches for, which
+ones it fails against and with what message, what each one costs its context in
+tokens and as a share of the total, where latency is high enough that it would rather grep, what the ledger
+saved, which pairs of calls follow one another (`where` then `show`), and which
+questions it asked twice.
+
+## Self-improvement: `sgx improve`
+
+`sgx usage` answers how sgx was used. It cannot answer what the agent did
+*instead* — an agent that never calls sgx looks perfect there. That answer is in
+the agent's own transcript, which Claude Code and Codex both write to disk: every
+`grep -rn`, every `cat src/foo.ts`, with the size of the result it received.
+
+`sgx improve` joins the two (`docs/improve.md`), ranks what is worth changing,
+and with `--apply` rewrites the guidance the next session is given.
+
+```text
+$ sgx improve
+sgx improve · 52 sgx calls · 948 agent tool calls across 10 sessions
+361 of them were questions sgx answers, costing ~195k tok of the agent's context
+
+! displaced: the agent read a whole file 196× here, costing ~152k tok (~774 a call) · `show` cost ~1.4k tok a call here
+  → route it to `show` / `outline`
+    cat docs/telemetry.md && ls src/telemetry/
+    git diff --stat && sed -n '1,80p' src/telemetry/record.ts
+
+! displaced: the agent searched with grep 145× here, costing ~36k tok (~251 a call) · `where` cost ~145 tok a call here
+  → route it to `where` / `find`
+
+! stale: `where` was called 5× with no semantic layer built (1,532 symbols eligible)
+  → `sgx enrich`
+
+· costly: `check` returned 62% of every token sgx gave the agent (~37k tok over 14 calls)
+  → tune its defaults, or give it a smaller budget when the agent calls it
+```
+
+A call counts as *displaced* only when sgx indexes the file and has a tool for
+the question. A grep outside the repository, a read of something nothing indexed,
+a `| grep` filtering another command's output: all left alone, because a wrong
+accusation teaches an agent to distrust the report.
+
+`--apply` writes `.sgx/instructions.md` — one generated block, regenerated in
+full each time, capped at 1,200 characters:
+
+```text
+<!-- generated by `sgx improve --apply` · 2026-09-20 · do not edit -->
+Learned in this repository from 10 sessions:
+
+- Do not read a source file whole to find something in it: 196 whole-file reads here cost ~152k tok. `show` / `outline` answer the same question.
+- Do not grep this repository: 145 searches here cost ~37k tok. `where` / `find` answer the same question.
+- `impact` keeps failing with: impact needs a target (handle, path#name, name or file) or diff=true
+```
+
+Two readers pick it up, both already places an agent is told about sgx: the MCP
+server appends it to its `instructions`, and `sgx hook session-start` prints it
+under the repo map. That is the loop — measure the workaround, then change the
+instruction that allowed it.
+
+Flags: `--since 24h|7d`, `--apply`, `--no-transcripts` (telemetry only), `--json`.
+Transcripts are read, never written, and nothing read ever leaves the machine.
+
 ## Structured lookup for Jev loops
 
 `sgx mcp --root <worktree>` also exposes `lookup_candidates` and
@@ -1167,6 +1304,7 @@ The command's real help entry is:
 | `/flow` | xyflow lenses over the same graph: an architecture map of module containers with imports and cycles, and a feature-flow pipeline staged from entry points; lens, expansion, seed and depth in the URL |
 | `/modules` | Directory dependency matrix; rows depend on columns, cycles highlighted, click a count to see contributing edges |
 | `/hotspots` | TanStack scatter chart and table; churn versus square-root complexity, square-root fan-in radius, directory colors and filters |
+| `/usage` | How agents are using sgx: calls over time, latency against tokens returned, the per-tool table, what follows what, repeated arguments, errors, sessions and the live trace |
 | `/context` | Task and budget (200–64,000 estimated tokens), exact agent-facing output, budget usage and dropped candidates |
 | `/concepts` | The concept vocabulary, how many symbols carry each, a question box answered from the index, and every assignment with its confidence |
 | `/workspace` | Every served repository with counts, branch and published packages, and the cross-repo import links between them |
@@ -1182,7 +1320,7 @@ tooltips and the table retain exact values.
 The typed UI client calls local `/api/*` endpoints for `repos`, `workspace`,
 `stats`, `overview`, `feed`, `changes`, `search`/`find`, `symbol/:handle`,
 `file?path=`, `graph`, `flow`, `modules`, `hotspots`, `context`, `impact`,
-`check`, `notes`, `git`, `git/commits`, `git/commit/:sha`, `git/authors`,
+`check`, `notes`, `usage`, `usage/trace`, `usage/sessions`, `git`, `git/commits`, `git/commit/:sha`, `git/authors`,
 `git/owners`, `concepts`, `concept`, `where`, `github`, `github/pr/:number` and `github/touching`; syncing is a
 `POST` to `github/sync`, so no read ever triggers one by accident. SSE uses `/api/events`. Request paths cannot escape the
 repository; notes render as text.

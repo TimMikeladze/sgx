@@ -19,6 +19,9 @@ import { projectCommand, repoCommand, workspaceCommand } from "./workspace/cli.t
 import { openScope, resolveScope, ScopeError, type OpenScope, type ScopeSelector } from "./workspace/scope.ts";
 import { demoCommand, uiCommand } from "./ui/cli.ts";
 import { changesCommand, noteCommand, watchCommand } from "./watch/cli.ts";
+import { improveCommand } from "./improve/cli.ts";
+import { usageCommand } from "./telemetry/cli.ts";
+import { outcomeOfExit, recordCliRun } from "./telemetry/record.ts";
 
 export const VERSION: string = pkg.version;
 
@@ -77,6 +80,8 @@ export const COMMANDS: Record<string, Command> = {
   project: projectCommand,
   repo: repoCommand,
   mcp: mcpCommand,
+  usage: usageCommand,
+  improve: improveCommand,
   hook: hookCommand,
   ui: uiCommand,
   demo: demoCommand,
@@ -234,9 +239,39 @@ export async function main(argv: string[], out: (text: string) => void = (t) => 
     return 2;
   }
   const root = rootArg !== undefined ? resolve(rootArg) : findRoot();
-  const ctx: CliContext = { command, args, root, json, noRefresh, scope, out };
-  if (!scope.all && scope.repo === undefined && scope.project === undefined && scope.workspace === undefined) return cmd.run(ctx);
-  return runScoped(cmd, ctx);
+  // The CLI is the other way an agent reaches the graph, so runs are recorded like tool calls
+  // (docs/telemetry.md). Wrapping `out` measures what the command actually printed.
+  let outBytes = 0;
+  let firstLine = "";
+  const measured = (text: string) => {
+    outBytes += Buffer.byteLength(text);
+    if (!firstLine && text.trim()) firstLine = text.split("\n")[0] ?? "";
+    out(text);
+  };
+  const ctx: CliContext = { command, args, root, json, noRefresh, scope, out: measured };
+  // A command has only an exit code to say what happened, so its own stderr is the reason the
+  // trace shows (docs/telemetry.md). The wrapper still writes everything through.
+  const realError = console.error;
+  let reason = "";
+  console.error = (...parts: unknown[]) => {
+    const text = parts.map((p) => (typeof p === "string" ? p : String(p))).join(" ");
+    if (text.trim()) reason = text.split("\n")[0] ?? "";
+    realError(...parts);
+  };
+  const started = performance.now();
+  const wide = scope.all || scope.repo !== undefined || scope.project !== undefined || scope.workspace !== undefined;
+  try {
+    const code = await (wide ? runScoped(cmd, ctx) : cmd.run(ctx));
+    const outcome = outcomeOfExit(code);
+    // A finding usually reports itself on stdout (`no matches`, the drift table); misuse goes to stderr.
+    recordCliRun(root, { command, tool: command, args: args.join(" "), ms: performance.now() - started, outcome, ...(outcome === "ok" ? {} : { error: reason || firstLine }), outBytes });
+    return code;
+  } catch (err) {
+    recordCliRun(root, { command, tool: command, args: args.join(" "), ms: performance.now() - started, outcome: "error", error: err instanceof Error ? err.message : String(err) });
+    throw err;
+  } finally {
+    console.error = realError;
+  }
 }
 
 if (import.meta.main) {

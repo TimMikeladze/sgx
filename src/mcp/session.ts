@@ -8,6 +8,7 @@ import { indexRepo } from "../index/indexer.ts";
 import { ChangeCursor } from "../watch/feed.ts";
 import { SessionLedger } from "../watch/ledger.ts";
 import { startWatcher, type Watcher } from "../watch/watcher.ts";
+import { UsageRecorder } from "../telemetry/record.ts";
 
 /**
  * One MCP server process = one agent session (docs/spec.md §8): the opened graph, a watcher that keeps
@@ -18,6 +19,12 @@ export class McpSession {
   private started?: Promise<{ graph: Graph; watcher: Watcher; ledger: SessionLedger; cursor: ChangeCursor }>;
 
   private sessionId = crypto.randomUUID();
+  /** Stable for the life of the process, unlike `sessionId`, which a stale lookup resets. */
+  readonly id = crypto.randomUUID();
+  /** Records every tool call this session makes (docs/telemetry.md). */
+  readonly usage = new UsageRecorder(this.id, "mcp");
+  /** The opened graph, once `start()` has resolved: telemetry writes through it and never waits on it. */
+  private live?: Graph;
   private identity = "";
   private lookups: Promise<unknown> = Promise.resolve();
   private closed = false;
@@ -35,9 +42,15 @@ export class McpSession {
       await indexRepo(graph);
       this.identity = fileIdentity(graph.dbPath);
       const watcher = startWatcher(graph);
+      this.live = graph;
       return { graph, watcher, ledger: new SessionLedger(graph), cursor: new ChangeCursor(graph) };
     })();
     return this.started;
+  }
+
+  /** The graph if it is already open, without waiting for indexing. */
+  graphIfOpen(): Graph | undefined {
+    return this.closed ? undefined : this.live;
   }
 
   /** The graph, after the first index and any edit still in the watcher's debounce window. */
@@ -54,6 +67,7 @@ export class McpSession {
       await s.watcher.stop();
       if (fileIdentity(s.graph.dbPath) !== this.identity) {
         s.graph.close();
+        this.live = undefined;
         this.started = undefined;
         this.sessionId = crypto.randomUUID();
         s = await this.start();
@@ -86,6 +100,7 @@ export class McpSession {
     const s = await this.started.catch(() => undefined);
     if (!s) return;
     await s.watcher.stop();
+    this.live = undefined;
     s.graph.close();
   }
 }

@@ -7,7 +7,7 @@ import { COMMANDS, VERSION, helpText, main } from "./cli.ts";
 const SPEC_COMMANDS = [
   "init", "index", "watch", "find", "outline", "show", "map", "flavors", "context", "impact",
   "tests", "check", "docs", "source", "hotspots", "changes", "note", "stats", "enrich", "where", "git", "github", "workspace",
-  "project", "repo", "mcp", "hook", "ui", "demo",
+  "project", "repo", "mcp", "usage", "improve", "hook", "ui", "demo",
 ];
 
 test("command table matches spec section 11", () => {

@@ -278,6 +278,8 @@ footer.site .icon-links { margin-left: .2rem; }
         <a href="#remote-sources">Remote sources</a>
         <a href="#ecosystem-flavors">Ecosystem flavors</a>
         <a href="#mcp-agent-tools-and-schema-cost">MCP: agent tools and schema cost</a>
+        <a href="#usage-telemetry-how-agents-use-sgx">Usage telemetry: how agents use sgx</a>
+        <a href="#self-improvement-sgx-improve">Self-improvement: `sgx improve`</a>
         <a href="#structured-lookup-for-jev-loops">Structured lookup for Jev loops</a>
         <a href="#claude-code-codex-and-fx">Claude Code, Codex and fx</a>
         <a href="#web-ui-ui-and-demo">Web UI: ui and demo</a>
@@ -833,6 +835,110 @@ body hashes for this server session: unchanged source becomes a one-line
 <code>show</code>&#39;s <code>fresh=true</code> bypasses deduplication. Compaction resets the ledger.
 Separate clients/server processes have separate ledgers.</p>
 </div></section>
+<section class="doc-section" id="usage-telemetry-how-agents-use-sgx"><h2>Usage telemetry: how agents use sgx</h2><div class="prose"><p>Every tool call is recorded locally, in the repository&#39;s own <code>.sgx/graph.db</code>
+(<code>docs/telemetry.md</code>): which tool, with what arguments, how long it took, how
+many tokens came back, whether the session ledger kept anything out of the
+response, and what the agent called next. MCP calls are recorded in the one
+handler every agent call passes through; CLI runs are recorded the same way, in a
+session shared by one shell (<code>$SGX_SESSION</code>, else <code>cli:&lt;ppid&gt;</code>). <code>SGX_USAGE=0</code>
+turns it off; nothing is ever sent anywhere; retention is 50,000 calls.</p>
+<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx usage</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>sgx usage · 8 calls · 2 sessions · 0s ago → 0s ago
+~371 tok returned · 87 tok saved by the ledger · 25.0% errors · 1 finding · p50 15ms · p95 75ms
+
+tool     calls  err  find   p50   p95  tok  share  saved  last
+find         2    —     —  17ms  18ms  212    57%      —  0s ago
+show         2    —     —   0ms   1ms  114    31%     87  0s ago
+impact       1    1     —  15ms  15ms    0     0%      —  0s ago
+index        1    —     —  75ms  75ms   23     6%      —  0s ago
+outline      1    1     —   0ms   0ms   11     3%      —  0s ago
+where        1    —     1  15ms  15ms   11     3%      —  0s ago
+
+what follows what:
+  find → where  ×1
+  find → show  ×1
+  index → find  ×1
+  show → show  ×1
+  show → outline  ×1
+  where → impact  ×1
+
+most repeated arguments:
+  2× show {&quot;handles&quot;:[&quot;<span class="t-handle">@twtp1</span>&quot;],&quot;fresh&quot;:false}
+  1× outline {&quot;path&quot;:&quot;nope/nope.ts&quot;}
+  1× find {&quot;query&quot;:&quot;login&quot;,&quot;limit&quot;:20}
+  1× where how do we log in
+  1× find login
+
+errors:
+  1× outline: nothing indexed at 'nope/nope.ts'
+  1× impact: sgx impact: needs a target (handle, path#name, name or file) or --diff
+
+sessions:
+  session   client           calls  err  find  tok  last    tools
+  e4132ffc  mcp/claude-code      4    1     —  232  0s ago  show outline find
+  cli:3420  cli                  4    1     1  139  0s ago  where index impact find</code></pre></figure><p>A <strong>finding</strong> is not a failure. <code>check</code> exits 1 because it found drift, <code>where</code>
+because there is no semantic layer yet: the tool ran, and the answer is negative.
+Those get their own column and stay out of the error rate, which is reserved for
+misuse, missing preconditions and crashes. The reason is recorded either way —
+MCP tools return their message, and a CLI run&#39;s is taken from what it printed.</p>
+<p><code>share</code> is the tool&#39;s share of every token sgx returned in the window: the fastest
+way to see which tool is spending the agent&#39;s context.</p>
+<p><code>--trace</code> prints the calls themselves, newest first, errors marked <code>!</code> and
+findings <code>~</code>, each carrying the message the agent received:</p>
+<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx usage --trace --limit 6</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>when    session   #  tool        ms  tok  args
+0s ago  e4132ffc  4  !outline   0ms   11  {&quot;path&quot;:&quot;nope/nope.ts&quot;} → nothing indexed at 'nope/nope.ts'
+0s ago  e4132ffc  3  show       0ms   14  {&quot;handles&quot;:[&quot;<span class="t-handle">@twtp1</span>&quot;],&quot;fresh&quot;:false}
+0s ago  e4132ffc  2  show       1ms  100  {&quot;handles&quot;:[&quot;<span class="t-handle">@twtp1</span>&quot;],&quot;fresh&quot;:false}
+0s ago  e4132ffc  1  find      18ms  107  {&quot;query&quot;:&quot;login&quot;,&quot;limit&quot;:20}
+0s ago  cli:3420  4  !impact   15ms    0   → sgx impact: needs a target (handle, path#name, name or file) or --diff
+0s ago  cli:3420  3  ~where    15ms   11  how do we log in → no semantic layer yet — run `sgx enrich`</code></pre></figure><p><code>--sessions</code> lists sessions, <code>--clear</code> forgets everything, and <code>--json</code> emits the
+whole summary. Filters: <code>--since 30m|24h|7d|2w</code>, <code>--tool &lt;name&gt;</code>,
+<code>--session &lt;id&gt;</code>, <code>--surface mcp|cli</code>, <code>--limit &lt;n&gt;</code>. The same numbers are on the
+<code>/usage</code> screen of the web UI, with charts and a live trace.</p>
+<p>The readings worth acting on: which tools an agent actually reaches for, which
+ones it fails against and with what message, what each one costs its context in
+tokens and as a share of the total, where latency is high enough that it would rather grep, what the ledger
+saved, which pairs of calls follow one another (<code>where</code> then <code>show</code>), and which
+questions it asked twice.</p>
+</div></section>
+<section class="doc-section" id="self-improvement-sgx-improve"><h2>Self-improvement: `sgx improve`</h2><div class="prose"><p><code>sgx usage</code> answers how sgx was used. It cannot answer what the agent did
+<em>instead</em> — an agent that never calls sgx looks perfect there. That answer is in
+the agent&#39;s own transcript, which Claude Code and Codex both write to disk: every
+<code>grep -rn</code>, every <code>cat src/foo.ts</code>, with the size of the result it received.</p>
+<p><code>sgx improve</code> joins the two (<code>docs/improve.md</code>), ranks what is worth changing,
+and with <code>--apply</code> rewrites the guidance the next session is given.</p>
+<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx improve</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>sgx improve · 52 sgx calls · 948 agent tool calls across 10 sessions
+361 of them were questions sgx answers, costing ~195k tok of the agent's context
+
+! displaced: the agent read a whole file 196× here, costing ~152k tok (~774 a call) · `show` cost ~1.4k tok a call here
+  → route it to `show` / `outline`
+    cat docs/telemetry.md &amp;&amp; ls src/telemetry/
+    git diff --stat &amp;&amp; sed -n '1,80p' src/telemetry/record.ts
+
+! displaced: the agent searched with grep 145× here, costing ~36k tok (~251 a call) · `where` cost ~145 tok a call here
+  → route it to `where` / `find`
+
+! stale: `where` was called 5× with no semantic layer built (1,532 symbols eligible)
+  → `sgx enrich`
+
+· costly: `check` returned 62% of every token sgx gave the agent (~37k tok over 14 calls)
+  → tune its defaults, or give it a smaller budget when the agent calls it</code></pre></figure><p>A call counts as <em>displaced</em> only when sgx indexes the file and has a tool for
+the question. A grep outside the repository, a read of something nothing indexed,
+a <code>| grep</code> filtering another command&#39;s output: all left alone, because a wrong
+accusation teaches an agent to distrust the report.</p>
+<p><code>--apply</code> writes <code>.sgx/instructions.md</code> — one generated block, regenerated in
+full each time, capped at 1,200 characters:</p>
+<figure class="panel"><figcaption class="p-bar"><code>text</code></figcaption><pre class="p-body"><code>&lt;!-- generated by `sgx improve --apply` · 2026-09-20 · do not edit --&gt;
+Learned in this repository from 10 sessions:
+
+- Do not read a source file whole to find something in it: 196 whole-file reads here cost ~152k tok. `show` / `outline` answer the same question.
+- Do not grep this repository: 145 searches here cost ~37k tok. `where` / `find` answer the same question.
+- `impact` keeps failing with: impact needs a target (handle, path#name, name or file) or diff=true</code></pre></figure><p>Two readers pick it up, both already places an agent is told about sgx: the MCP
+server appends it to its <code>instructions</code>, and <code>sgx hook session-start</code> prints it
+under the repo map. That is the loop — measure the workaround, then change the
+instruction that allowed it.</p>
+<p>Flags: <code>--since 24h|7d</code>, <code>--apply</code>, <code>--no-transcripts</code> (telemetry only), <code>--json</code>.
+Transcripts are read, never written, and nothing read ever leaves the machine.</p>
+</div></section>
 <section class="doc-section" id="structured-lookup-for-jev-loops"><h2>Structured lookup for Jev loops</h2><div class="prose"><p><code>sgx mcp --root &lt;worktree&gt;</code> also exposes <code>lookup_candidates</code> and
 <code>lookup_materialize</code>. These read-only tools return version 1 JSON in both
 <code>structuredContent</code> and the text content, without an epoch footer. Existing
@@ -951,7 +1057,7 @@ checkout, <code>bun run demo</code> builds first if the binary is absent and hon
 Rebuild explicitly after source edits when a binary already exists.
 <code>sgx demo --root /path/to/sgx --port 4817</code> can locate the checkout explicitly.
 The command&#39;s real help entry is:</p>
-<figure class="panel"><figcaption class="p-bar"><code>text</code></figcaption><pre class="p-body"><code>  demo      index sgx's own repository and serve the UI on $PORT</code></pre></figure><div class="table-wrap"><table><thead><tr><th>Screen</th><th>What it does</th></tr></thead><tbody><tr><td><code>/</code></td><td>Counts, languages, package flavors/framework symbols, confidence, epoch/history, findings, ledger savings and live feed</td></tr><tr><td><code>/search?q=context</code></td><td>Instant symbol search with links to symbols and files</td></tr><tr><td><code>/symbol/:handle</code></td><td>Signature/docs, L0–L3 text and estimates, editable anchored notes, source, callers/callees with confidence, tests and co-change</td></tr><tr><td><code>/file/*</code></td><td>File outline and source ladder, symbol links, imports/importers, the pull requests in flight on the file, tests and notes</td></tr><tr><td><code>/graph</code></td><td>Bounded Cosmos.gl symbol graph; seed, depth, limit and relationship filters in the URL; selection shows visible neighbours and file links</td></tr><tr><td><code>/flow</code></td><td>xyflow lenses over the same graph: an architecture map of module containers with imports and cycles, and a feature-flow pipeline staged from entry points; lens, expansion, seed and depth in the URL</td></tr><tr><td><code>/modules</code></td><td>Directory dependency matrix; rows depend on columns, cycles highlighted, click a count to see contributing edges</td></tr><tr><td><code>/hotspots</code></td><td>TanStack scatter chart and table; churn versus square-root complexity, square-root fan-in radius, directory colors and filters</td></tr><tr><td><code>/context</code></td><td>Task and budget (200–64,000 estimated tokens), exact agent-facing output, budget usage and dropped candidates</td></tr><tr><td><code>/concepts</code></td><td>The concept vocabulary, how many symbols carry each, a question box answered from the index, and every assignment with its confidence</td></tr><tr><td><code>/workspace</code></td><td>Every served repository with counts, branch and published packages, and the cross-repo import links between them</td></tr><tr><td><code>/git</code></td><td>Working tree, the commit stream with a selected commit&#39;s files, and the author table</td></tr><tr><td><code>/github</code></td><td>Pull requests and issues from the API; <code>/github/:number</code> opens one pull request&#39;s files, symbols, blast radius, tests, downstream repositories and suggested reviewers</td></tr></tbody></table></div><p>All pages refetch on SSE epoch events. The sidebar offers Auto/Light/Dark;
+<figure class="panel"><figcaption class="p-bar"><code>text</code></figcaption><pre class="p-body"><code>  demo      index sgx's own repository and serve the UI on $PORT</code></pre></figure><div class="table-wrap"><table><thead><tr><th>Screen</th><th>What it does</th></tr></thead><tbody><tr><td><code>/</code></td><td>Counts, languages, package flavors/framework symbols, confidence, epoch/history, findings, ledger savings and live feed</td></tr><tr><td><code>/search?q=context</code></td><td>Instant symbol search with links to symbols and files</td></tr><tr><td><code>/symbol/:handle</code></td><td>Signature/docs, L0–L3 text and estimates, editable anchored notes, source, callers/callees with confidence, tests and co-change</td></tr><tr><td><code>/file/*</code></td><td>File outline and source ladder, symbol links, imports/importers, the pull requests in flight on the file, tests and notes</td></tr><tr><td><code>/graph</code></td><td>Bounded Cosmos.gl symbol graph; seed, depth, limit and relationship filters in the URL; selection shows visible neighbours and file links</td></tr><tr><td><code>/flow</code></td><td>xyflow lenses over the same graph: an architecture map of module containers with imports and cycles, and a feature-flow pipeline staged from entry points; lens, expansion, seed and depth in the URL</td></tr><tr><td><code>/modules</code></td><td>Directory dependency matrix; rows depend on columns, cycles highlighted, click a count to see contributing edges</td></tr><tr><td><code>/hotspots</code></td><td>TanStack scatter chart and table; churn versus square-root complexity, square-root fan-in radius, directory colors and filters</td></tr><tr><td><code>/usage</code></td><td>How agents are using sgx: calls over time, latency against tokens returned, the per-tool table, what follows what, repeated arguments, errors, sessions and the live trace</td></tr><tr><td><code>/context</code></td><td>Task and budget (200–64,000 estimated tokens), exact agent-facing output, budget usage and dropped candidates</td></tr><tr><td><code>/concepts</code></td><td>The concept vocabulary, how many symbols carry each, a question box answered from the index, and every assignment with its confidence</td></tr><tr><td><code>/workspace</code></td><td>Every served repository with counts, branch and published packages, and the cross-repo import links between them</td></tr><tr><td><code>/git</code></td><td>Working tree, the commit stream with a selected commit&#39;s files, and the author table</td></tr><tr><td><code>/github</code></td><td>Pull requests and issues from the API; <code>/github/:number</code> opens one pull request&#39;s files, symbols, blast radius, tests, downstream repositories and suggested reviewers</td></tr></tbody></table></div><p>All pages refetch on SSE epoch events. The sidebar offers Auto/Light/Dark;
 mobile navigation becomes a horizontal strip. <code>/</code> opens search; <code>⌘K</code> focuses
 the jump box, and <code>g</code> followed by a navigation hint changes screens.
 Hotspot bubbles can spread horizontally up to 0.32 commits to separate overlaps;
@@ -959,7 +1065,7 @@ tooltips and the table retain exact values.</p>
 <p>The typed UI client calls local <code>/api/*</code> endpoints for <code>repos</code>, <code>workspace</code>,
 <code>stats</code>, <code>overview</code>, <code>feed</code>, <code>changes</code>, <code>search</code>/<code>find</code>, <code>symbol/:handle</code>,
 <code>file?path=</code>, <code>graph</code>, <code>flow</code>, <code>modules</code>, <code>hotspots</code>, <code>context</code>, <code>impact</code>,
-<code>check</code>, <code>notes</code>, <code>git</code>, <code>git/commits</code>, <code>git/commit/:sha</code>, <code>git/authors</code>,
+<code>check</code>, <code>notes</code>, <code>usage</code>, <code>usage/trace</code>, <code>usage/sessions</code>, <code>git</code>, <code>git/commits</code>, <code>git/commit/:sha</code>, <code>git/authors</code>,
 <code>git/owners</code>, <code>concepts</code>, <code>concept</code>, <code>where</code>, <code>github</code>, <code>github/pr/:number</code> and <code>github/touching</code>; syncing is a
 <code>POST</code> to <code>github/sync</code>, so no read ever triggers one by accident. SSE uses <code>/api/events</code>. Request paths cannot escape the
 repository; notes render as text.</p>

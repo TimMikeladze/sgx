@@ -13,6 +13,7 @@ import type { AuthorRow, CommitDetail, CommitRow, GitOverview, OwnerRow } from "
 import type { PullReview } from "../../../github/review.ts";
 import type { PullSummary, StoredRepo } from "../../../github/store.ts";
 import type { GhIssue } from "../../../github/types.ts";
+import type { SessionStat, TraceRow, UsageSummary } from "../../../telemetry/usage.ts";
 import type { WhereResult } from "../../../semantic/query.ts";
 import type { CostEstimate, EnrichResult } from "../../../semantic/enrich.ts";
 import type { ConceptHit, ConceptRow, EnrichCoverage } from "../../../semantic/store.ts";
@@ -23,6 +24,8 @@ import { currentRepo } from "./repo";
 export type { ConceptHit, ConceptRow, CostEstimate, EnrichCoverage, EnrichResult, FederatedWhere, WhereResult, WorkspaceConcept };
 export type { AuthorRow, CheckResult, CommitDetail, CommitRow, ContextResult, FeedResult, FileDetail, FindHit, FlowEdge, FlowLens, FlowNode, FlowView, GhIssue, GitOverview, GraphEdgeKind, GraphNode, GraphStats, GraphView, Hotspot, ImpactResult, ModuleMatrix, NoteRecord, Overview, OwnerRow, PullReview, PullSummary, StoredRepo, SymbolDetail, WorkspaceOverview };
 export type { FeedEvent } from "../../api.ts";
+export type { SessionStat, TraceRow, UsageSummary };
+export type { ArgUse, Bucket, ErrorUse, ToolStat, Transition } from "../../../telemetry/usage.ts";
 
 /** One repository the server is serving. */
 export interface RepoInfo {
@@ -97,6 +100,9 @@ export const api = {
   symbol: (handle: string) => request<SymbolDetail>(`symbol/${encodeURIComponent(handle)}`),
   file: (path: string) => request<FileDetail>("file", { path }),
   modules: () => request<ModuleMatrix>("modules"),
+  usage: (since?: string, tool?: string, session?: string) => request<UsageSummary>("usage", { since, tool, session, limit: 400 }),
+  usageTrace: (limit = 200, since?: string, tool?: string, session?: string) => request<{ calls: TraceRow[] }>("usage/trace", { limit, since, tool, session }),
+  usageSessions: (limit = 60, since?: string) => request<{ sessions: SessionStat[] }>("usage/sessions", { limit, since }),
   hotspots: (limit = 40) => request<{ hotspots: Hotspot[] }>("hotspots", { limit }),
   context: (task: string, budget: number) => request<ContextResult>("context", { task, budget }),
   check: (mode: "diff" | "all" = "diff") => request<CheckResult>("check", { mode }),

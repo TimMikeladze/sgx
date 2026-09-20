@@ -6,6 +6,7 @@ import pkg from "../../package.json" with { type: "json" };
 import type { Command } from "../cli.ts";
 import { estimateTokens, fmtInt } from "../render/tokens.ts";
 import { INSTRUCTIONS } from "./instructions.ts";
+import { readGuidance } from "../improve/guidance.ts";
 import { McpSession } from "./session.ts";
 import { TOOLS } from "./tools.ts";
 import { remoteNotice } from "../sources/store.ts";
@@ -14,22 +15,52 @@ const VERSION: string = pkg.version;
 
 /** An MCP server with the registered tools bound to `session`. Legacy text responses end with `· epoch N` (docs/spec.md §8). */
 export function createMcpServer(session: McpSession): McpServer {
-  const server = new McpServer({ name: "sgx", version: VERSION }, { instructions: INSTRUCTIONS });
+  // What this repository learned about how agents work around it (docs/improve.md); absent until
+  // `sgx improve --apply` has run, and then paid for once per session like the rest of the routing.
+  const learned = readGuidance(session.root);
+  const instructions = learned ? `${INSTRUCTIONS}\n\n${learned}` : INSTRUCTIONS;
+  const server = new McpServer({ name: "sgx", version: VERSION }, { instructions });
   for (const t of TOOLS) {
     server.registerTool(t.name, { description: t.description, inputSchema: t.shape }, async (args: unknown) => {
+      // This handler is the one place every agent call passes through, so it is where usage is
+      // recorded (docs/telemetry.md). Recording never changes what the client receives.
+      const started = performance.now();
+      const before = session.graphIfOpen();
+      const savedBefore = before ? session.usage.savedSoFar(before) : null;
+      const client = server.server.getClientVersion();
+      if (client?.name) session.usage.setClient(client.name, String(client.version ?? ""));
+      // `out` is what the client received, footer and all: that is what the call cost its context.
+      // `error` is the tool's own first line, without the footer, so the trace reads as one message.
+      const done = (text: string, ok: boolean, error = "") => {
+        const graph = session.graphIfOpen();
+        session.usage.record(graph, {
+          tool: t.name,
+          args,
+          ms: performance.now() - started,
+          outcome: ok ? "ok" : "error",
+          out: text,
+          ...(ok ? {} : { error: error.split("\n")[0] ?? "" }),
+          savedBytes: graph && savedBefore !== null ? session.usage.savedSoFar(graph) - savedBefore : 0,
+        });
+      };
       try {
         const out = await t.run(session, args as never);
-        if (out.structuredContent) return {
-          structuredContent: out.structuredContent,
-          content: [{ type: "text" as const, text: JSON.stringify(out.structuredContent) }],
-        };
+        if (out.structuredContent) {
+          const text = JSON.stringify(out.structuredContent);
+          done(text, true);
+          return { structuredContent: out.structuredContent, content: [{ type: "text" as const, text }] };
+        }
         const { graph } = await session.ready();
         // Mirrored remote content is announced before it is read, every time it appears.
         const notice = remoteNotice(out.text);
         const text = `${notice ? `${notice}\n\n` : ""}${out.text}\n· epoch ${graph.epoch()}`;
+        done(text, out.isError !== true, out.text);
         return { content: [{ type: "text" as const, text }], ...(out.isError ? { isError: true } : {}) };
       } catch (err) {
-        return { content: [{ type: "text" as const, text: `error: ${err instanceof Error ? err.message : String(err)}` }], isError: true };
+        const message = err instanceof Error ? err.message : String(err);
+        const text = `error: ${message}`;
+        done(text, false, message);
+        return { content: [{ type: "text" as const, text }], isError: true };
       }
     });
   }

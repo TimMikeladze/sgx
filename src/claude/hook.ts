@@ -7,6 +7,7 @@ import { coverage } from "../semantic/store.ts";
 import { indexRepo } from "../index/indexer.ts";
 import { DEFAULT_MAP_BUDGET, repoMap } from "../render/map.ts";
 import { ROUTING_LINE } from "../mcp/instructions.ts";
+import { readGuidance } from "../improve/guidance.ts";
 import { resetLedgers } from "../watch/ledger.ts";
 
 /**
@@ -63,6 +64,9 @@ export async function sessionStart(root: string, input: HookInput): Promise<stri
     if (errors.length > 0) lines.push("", `open errors (${errors.length}):`, ...errors.map(findingLine));
     const stale = staleNote(graph);
     if (stale) lines.push("", stale);
+    // The same learned block the MCP server carries, for clients that ignore server instructions.
+    const learned = readGuidance(root);
+    if (learned) lines.push("", learned);
     return lines.join("\n");
   } finally {
     graph.close();
