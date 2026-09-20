@@ -138,7 +138,9 @@ and `budget`. A changed generation or epoch returns `status: "stale"`.
 
 Every result includes the canonical worktree root, generation, epoch, parser
 coverage, source hashes, and truncation information. Source buffers are
-checked against their indexed hashes. Results are self-contained across
+checked against their indexed hashes. Lookup refresh hashes every indexed file,
+including files whose size and mtime are unchanged, so new competing symbols
+invalidate previous mappings. Results are self-contained across
 sessions; these tools never suppress a body because another agent saw it.
 Candidate evidence budgets include serialized candidate metadata; output
 budgets apply to rendered source text. Cold indexing and freshness scans
