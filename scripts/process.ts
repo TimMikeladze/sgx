@@ -35,8 +35,13 @@ export function service(args: string[], root: string) {
   }
   const drained = Promise.all([drain(proc.stdout, s => output += s), drain(proc.stderr, s => errors += s)]);
   return {
-    async until(predicate: (s: string) => boolean): Promise<string> {
-      const deadline = performance.now() + 15_000;
+    /**
+     * `timeoutMs` is a ceiling on a hang, not a latency budget: a passing run satisfies the
+     * predicate in milliseconds, so a generous deadline costs nothing and keeps a loaded shared
+     * runner from failing the watcher step for being slow rather than wrong.
+     */
+    async until(predicate: (s: string) => boolean, timeoutMs = 60_000): Promise<string> {
+      const deadline = performance.now() + timeoutMs;
       while (!predicate(output)) {
         assert(proc.exitCode === null && performance.now() < deadline, `service ${args[0]} failed or timed out\n${output}\n${errors}`);
         await Bun.sleep(20);
