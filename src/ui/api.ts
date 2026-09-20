@@ -276,6 +276,140 @@ export function search(graph: Graph, q: string, limit = 50, kind?: string): { qu
   return { query, hits: query === "" ? [] : findSymbols(graph, query, { limit, kind }) };
 }
 
+export const GRAPH_EDGE_KINDS = ["calls", "references", "imports", "extends", "implements", "tests"] as const;
+export type GraphEdgeKind = (typeof GRAPH_EDGE_KINDS)[number];
+
+export interface GraphNode {
+  handle: string;
+  name: string;
+  qualname: string;
+  kind: string;
+  path: string;
+  line: number;
+  degree: number;
+}
+
+export interface GraphLink {
+  source: string;
+  target: string;
+  kind: GraphEdgeKind;
+  confidence: number;
+}
+
+export interface GraphView {
+  epoch: number;
+  /** Canonical handle when the view was seeded, otherwise null. */
+  seed: string | null;
+  depth: number;
+  limit: number;
+  kinds: GraphEdgeKind[];
+  truncated: boolean;
+  nodes: GraphNode[];
+  links: GraphLink[];
+}
+
+interface GraphEdgeRow {
+  src: number;
+  dst: number;
+  kind: GraphEdgeKind;
+  confidence: number;
+}
+
+/** A deterministic, bounded symbol neighborhood for the WebGL graph screen. */
+export function graphView(graph: Graph, opts: { seed?: string; depth?: number; limit?: number; kinds?: readonly string[] } = {}): GraphView {
+  const depth = Math.min(3, Math.max(1, Math.floor(opts.depth ?? 2)));
+  const limit = Math.min(500, Math.max(1, Math.floor(opts.limit ?? 180)));
+  const requested = opts.kinds ?? GRAPH_EDGE_KINDS;
+  const bad = requested.find((kind) => !(GRAPH_EDGE_KINDS as readonly string[]).includes(kind));
+  if (bad) throw new ApiError(400, `unknown graph edge kind '${bad}'`);
+  const kinds = [...new Set(requested)] as GraphEdgeKind[];
+  if (kinds.length === 0) throw new ApiError(400, "choose at least one graph edge kind");
+  kinds.sort((a, b) => GRAPH_EDGE_KINDS.indexOf(a) - GRAPH_EDGE_KINDS.indexOf(b));
+  const kindsJson = JSON.stringify(kinds);
+
+  let canonicalSeed: string | null = null;
+  let frontier: number[];
+  if (opts.seed?.trim()) {
+    const ref = opts.seed.trim();
+    const found = lookupSymbol(graph, ref);
+    if ("none" in found) throw new ApiError(404, `no symbol matches '${ref}'`);
+    if ("candidates" in found) throw new ApiError(409, `'${ref}' is ambiguous: ${found.candidates.map((c) => c.handle).join(", ")}`);
+    canonicalSeed = found.symbol.handle;
+    frontier = [found.symbol.id];
+  } else {
+    frontier = graph
+      .stmt<{ id: number }, [string, number]>(
+        `SELECT s.id FROM symbols s JOIN edges e ON e.src = s.id OR e.dst = s.id
+         WHERE s.kind != 'module' AND e.kind IN (SELECT value FROM json_each(?))
+         GROUP BY s.id ORDER BY count(*) DESC, s.handle LIMIT ?`,
+      )
+      .all(kindsJson, Math.min(limit, 12))
+      .map((row) => row.id);
+  }
+
+  const selected = new Set(frontier);
+  let truncated = false;
+  const incident = graph.stmt<GraphEdgeRow, [string, string]>(
+    `SELECT src, dst, kind, max(confidence) AS confidence FROM edges
+     WHERE kind IN (SELECT value FROM json_each(?1))
+       AND (src IN (SELECT value FROM json_each(?2)) OR dst IN (SELECT value FROM json_each(?2)))
+       AND src != dst
+     GROUP BY src, dst, kind ORDER BY confidence DESC, kind, src, dst`,
+  );
+  for (let level = 0; level < depth && frontier.length > 0; level++) {
+    const next: number[] = [];
+    for (const edge of incident.all(kindsJson, JSON.stringify(frontier))) {
+      for (const id of [edge.src, edge.dst]) {
+        if (selected.has(id)) continue;
+        if (selected.size >= limit) {
+          truncated = true;
+          continue;
+        }
+        selected.add(id);
+        next.push(id);
+      }
+    }
+    frontier = next;
+  }
+
+  const ids = [...selected];
+  if (ids.length === 0) return { epoch: graph.epoch(), seed: canonicalSeed, depth, limit, kinds, truncated, nodes: [], links: [] };
+  const idsJson = JSON.stringify(ids);
+  const rows = graph
+    .stmt<GraphNode & { id: number }, [string, string]>(
+      `SELECT s.id, s.handle, s.name, s.qualname, s.kind, f.path, s.start_line AS line,
+        (SELECT count(*) FROM edges d WHERE d.kind IN (SELECT value FROM json_each(?1)) AND (d.src = s.id OR d.dst = s.id)) AS degree
+       FROM symbols s JOIN files f ON f.id = s.file_id
+       WHERE s.id IN (SELECT value FROM json_each(?2))
+       ORDER BY degree DESC, f.path, s.start_line, s.handle`,
+    )
+    .all(kindsJson, idsJson);
+  const byId = new Map(rows.map((row) => [row.id, row.handle]));
+  if (canonicalSeed) {
+    const i = rows.findIndex((row) => row.handle === canonicalSeed);
+    if (i > 0) rows.unshift(rows.splice(i, 1)[0]!);
+  }
+
+  const linkLimit = Math.min(4000, Math.max(1, limit * 6));
+  const edgeRows = graph
+    .stmt<GraphEdgeRow, [string, string, number]>(
+      `SELECT src, dst, kind, max(confidence) AS confidence FROM edges
+       WHERE kind IN (SELECT value FROM json_each(?1))
+         AND src IN (SELECT value FROM json_each(?2)) AND dst IN (SELECT value FROM json_each(?2)) AND src != dst
+       GROUP BY src, dst, kind ORDER BY kind, src, dst, confidence DESC LIMIT ?3`,
+    )
+    .all(kindsJson, idsJson, linkLimit + 1);
+  if (edgeRows.length > linkLimit) truncated = true;
+  const links = edgeRows.slice(0, linkLimit).map((edge) => ({
+    source: byId.get(edge.src)!,
+    target: byId.get(edge.dst)!,
+    kind: edge.kind,
+    confidence: edge.confidence,
+  }));
+  const nodes = rows.map(({ id: _id, ...row }) => row);
+  return { epoch: graph.epoch(), seed: canonicalSeed, depth, limit, kinds, truncated, nodes, links };
+}
+
 export interface Neighbor {
   handle: string;
   kind: string;

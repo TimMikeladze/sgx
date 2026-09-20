@@ -7,9 +7,9 @@ import type { FindHit } from "../../../index/search.ts";
 import type { GraphStats } from "../../../index/stats.ts";
 import type { ChangeRow } from "../../../watch/feed.ts";
 import type { NoteRecord } from "../../../watch/notes.ts";
-import type { FeedResult, FileDetail, ModuleMatrix, Overview, SymbolDetail } from "../../api.ts";
+import type { FeedResult, FileDetail, GraphEdgeKind, GraphNode, GraphView, ModuleMatrix, Overview, SymbolDetail } from "../../api.ts";
 
-export type { CheckResult, ContextResult, FeedResult, FileDetail, FindHit, GraphStats, Hotspot, ImpactResult, ModuleMatrix, NoteRecord, Overview, SymbolDetail };
+export type { CheckResult, ContextResult, FeedResult, FileDetail, FindHit, GraphEdgeKind, GraphNode, GraphStats, GraphView, Hotspot, ImpactResult, ModuleMatrix, NoteRecord, Overview, SymbolDetail };
 export type { FeedEvent } from "../../api.ts";
 
 export class ApiRequestError extends Error {
@@ -36,6 +36,7 @@ export const api = {
   feed: (limit = 400) => request<FeedResult>("feed", { limit }),
   changes: (since = 0) => request<{ epoch: number; changes: ChangeRow[] }>("changes", { since }),
   search: (q: string, kind?: string) => request<{ query: string; hits: FindHit[] }>("search", { q, kind }),
+  graph: (seed: string, depth: number, limit: number, kinds: readonly GraphEdgeKind[]) => request<GraphView>("graph", { seed, depth, limit, kinds: kinds.join(",") }),
   symbol: (handle: string) => request<SymbolDetail>(`symbol/${encodeURIComponent(handle)}`),
   file: (path: string) => request<FileDetail>("file", { path }),
   modules: () => request<ModuleMatrix>("modules"),

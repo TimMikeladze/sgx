@@ -115,9 +115,12 @@ repository (`bun run demo`). The compiled binary embeds the app; from source, `b
 - `/` overview: counts, index activity, languages, edge confidence, tokens per fidelity level (sampled
   estimates), findings, hotspots, and the live change feed with the ledger's savings. Every page refetches on each
   SSE epoch event (`/api/events`).
-- `/search?q=` instant symbol search. Symbol, file, modules, hotspots and context screens follow (T11, T12).
+- `/graph` is an interactive Cosmos.gl symbol graph. Filter relationship kinds, choose depth and symbol limits,
+  focus a symbol by handle/name/path, and open the selected symbol or source file. Its URL preserves the view.
+- `/search?q=` instant symbol search. Symbol and file details are also available; modules, hotspots and context
+  remain compact previews.
 - JSON API under `/api/*` (`stats`, `overview`, `feed`, `changes`, `search`, `symbol/:handle`, `file?path=`,
-  `modules`, `hotspots`, `context`, `impact`, `check`, `notes`). Paths that leave the repository are rejected.
+  `graph`, `modules`, `hotspots`, `context`, `impact`, `check`, `notes`). Paths that leave the repository are rejected.
 
 The commands, MCP tools, hooks, UI and bench numbers are documented here as the
 tasks that build them land (T14 finishes this file).

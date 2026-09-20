@@ -3,6 +3,7 @@ import tailwind from "bun-plugin-tailwind";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { cosmosGlCompat } from "../../scripts/build-plugins.ts";
 import { copyFixture, FIXTURE_MINI } from "../../test/helpers/repo.ts";
 
 const root = join(import.meta.dir, "..", "..");
@@ -16,7 +17,7 @@ test("compiled binary parses through the worker pool", async () => {
     const built = await Bun.build({
       entrypoints: [join(root, "src/cli.ts"), join(root, "src/parse/worker.ts")],
       compile: { outfile },
-      plugins: [tailwind],
+      plugins: [tailwind, cosmosGlCompat(root)],
     });
     expect(built.success).toBe(true);
     const proc = Bun.spawn([outfile, "parse", FIXTURE_MINI, "--pool", "--workers", "2", "--json", "--root", dir], { cwd: dir, stdout: "pipe", stderr: "pipe" });
@@ -68,7 +69,7 @@ test("compiled binary serves the embedded UI", async () => {
     const built = await Bun.build({
       entrypoints: [join(root, "src/cli.ts"), join(root, "src/parse/worker.ts")],
       compile: { outfile },
-      plugins: [tailwind],
+      plugins: [tailwind, cosmosGlCompat(root)],
     });
     expect(built.success).toBe(true);
     proc = Bun.spawn([outfile, "ui", "--port", "0", "--root", repo.root], { cwd: dir, stdout: "pipe", stderr: "pipe" });

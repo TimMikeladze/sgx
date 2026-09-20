@@ -1,6 +1,7 @@
 import tailwind from "bun-plugin-tailwind";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { cosmosGlCompat } from "./build-plugins.ts";
 
 const root = join(import.meta.dir, "..");
 
@@ -19,7 +20,7 @@ mkdirSync(join(root, "dist"), { recursive: true });
 const result = await Bun.build({
   entrypoints,
   compile: { outfile: join(root, "dist/sgx") },
-  plugins: [tailwind],
+  plugins: [tailwind, cosmosGlCompat(root)],
   minify: false,
   sourcemap: "none",
 });

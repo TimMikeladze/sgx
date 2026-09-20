@@ -9,7 +9,7 @@ import { graphStats } from "../index/stats.ts";
 import { changesSince } from "../watch/feed.ts";
 import { addNote, listNotes, removeNote } from "../watch/notes.ts";
 import { startWatcher, type Watcher } from "../watch/watcher.ts";
-import { ApiError, context, feed, fileDetail, modules, overview, search, symbolDetail } from "./api.ts";
+import { ApiError, context, feed, fileDetail, graphView, modules, overview, search, symbolDetail } from "./api.ts";
 import index from "./web/index.html";
 
 export const DEFAULT_PORT = 4817;
@@ -75,6 +75,17 @@ export function apiHandler(graph: Graph, watcher?: Watcher): (req: Request) => P
       if (route === "feed") return json(feed(graph, num(q.get("limit"), 400, 1, 2000)));
       if (route === "changes") return json({ epoch: graph.epoch(), changes: changesSince(graph, num(q.get("since"), 0, 0, Number.MAX_SAFE_INTEGER), num(q.get("limit"), 500, 1, 5000)) });
       if (route === "search" || route === "find") return json(search(graph, q.get("q") ?? "", num(q.get("limit"), 50, 1, 200), q.get("kind") ?? undefined));
+      if (route === "graph") {
+        const rawKinds = q.get("kinds");
+        return json(
+          graphView(graph, {
+            seed: q.get("seed") ?? undefined,
+            depth: num(q.get("depth"), 2, 1, 3),
+            limit: num(q.get("limit"), 180, 1, 500),
+            kinds: rawKinds === null ? undefined : rawKinds.split(",").filter(Boolean),
+          }),
+        );
+      }
       if (route.startsWith("symbol/")) return json(symbolDetail(graph, decodeURIComponent(route.slice("symbol/".length))));
       if (route === "file") return json(fileDetail(graph, q.get("path") ?? ""));
       if (route === "modules") return json(modules(graph));
@@ -155,6 +166,7 @@ export async function startUiServer(opts: UiOptions): Promise<UiServer> {
         routes: {
           "/": spa,
           "/search": spa,
+          "/graph": spa,
           "/symbol": spa,
           "/symbol/*": spa,
           "/file": spa,
