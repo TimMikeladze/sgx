@@ -248,6 +248,7 @@ export async function indexRepo(graph: Graph, opts: IndexOptions = {}): Promise<
 
   let flavorChanged = false;
   graph.tx(() => {
+    if (opts.force) graph.setMeta("lookup_incarnation", crypto.randomUUID());
     const beforeFlavors = JSON.stringify(listFlavors(graph, { evidence: true }));
     const upTouch = graph.stmt("UPDATE files SET mtime_ms = ? WHERE id = ?");
     for (const t of touch) upTouch.run(t.mtime, t.id);
@@ -411,6 +412,7 @@ function applyBatch(graph: Graph, b: Batch): void {
       fileSetChanged = true;
       b.stats.added++;
     }
+    graph.stmt("UPDATE files SET parse_status = ? WHERE id = ?").run(r.status, fileId);
     changedFileIds.add(fileId);
     resolveFiles.add(fileId);
 

@@ -209,11 +209,17 @@ CREATE TABLE flavor_evidence (
 CREATE INDEX flavor_evidence_source ON flavor_evidence(source);
 `;
 
+const M5_LOOKUP = `
+ALTER TABLE files ADD COLUMN parse_status TEXT NOT NULL DEFAULT 'unknown';
+INSERT INTO meta (key, value) VALUES ('lookup_incarnation', lower(hex(randomblob(16))));
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { id: 1, name: "init", sql: M1_INIT },
   { id: 2, name: "imports-exports", sql: M2_IMPORTS },
   { id: 3, name: "history", sql: M3_HISTORY },
   { id: 4, name: "flavors", sql: M4_FLAVORS },
+  { id: 5, name: "lookup", sql: M5_LOOKUP },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.id;

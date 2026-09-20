@@ -7,6 +7,8 @@ import { getCsr, pageRank } from "./csr.ts";
 import { findSeeds, personalization } from "./seeds.ts";
 
 export interface ContextOptions {
+  /** An already validated source snapshot for code lookup. */
+  sources?: Sources;
   /** Token budget (estimated, ~4 chars/token). Default 4000. */
   budget?: number;
   /** Extra explicit seeds: handles, `path#name` or bare names. */
@@ -192,7 +194,7 @@ export function packContext(graph: Graph, task: string, opts: ContextOptions = {
     .sort((a, b) => (seeds.weights.get(b.sym.id) ?? 0) - (seeds.weights.get(a.sym.id) ?? 0) || b.score - a.score || (a.sym.handle < b.sym.handle ? -1 : 1))
     .slice(0, PRIMARY_MAX);
 
-  const sources = new Sources(graph.root);
+  const sources = opts.sources ?? new Sources(graph.root);
   const fileKids = new Map<number, Map<number, Sym[]>>();
   const kidsFor = (s: Sym) => {
     let k = fileKids.get(s.fileId);
