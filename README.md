@@ -445,6 +445,7 @@ The command's real help entry is:
 | `/symbol/:handle` | Signature/docs, L0–L3 text and estimates, editable anchored notes, source, callers/callees with confidence, tests and co-change |
 | `/file/*` | File outline and source ladder, symbol links, imports/importers, tests and notes |
 | `/graph` | Bounded Cosmos.gl symbol graph; seed, depth, limit and relationship filters in the URL; selection shows visible neighbours and file links |
+| `/flow` | xyflow lenses over the same graph: an architecture map of module containers with imports and cycles, and a feature-flow pipeline staged from entry points; lens, expansion, seed and depth in the URL |
 | `/modules` | Directory dependency matrix; rows depend on columns, cycles highlighted, click a count to see contributing edges |
 | `/hotspots` | TanStack scatter chart and table; churn versus square-root complexity, square-root fan-in radius, directory colors and filters |
 | `/context` | Task and budget (200–64,000 estimated tokens), exact agent-facing output, budget usage and dropped candidates |
@@ -457,8 +458,16 @@ tooltips and the table retain exact values.
 
 The typed UI client calls local `/api/*` endpoints for `stats`, `overview`,
 `feed`, `changes`, `search`/`find`, `symbol/:handle`, `file?path=`, `graph`,
-`modules`, `hotspots`, `context`, `impact`, `check`, and `notes`. SSE uses
+`flow`, `modules`, `hotspots`, `context`, `impact`, `check`, and `notes`. SSE uses
 `/api/events`. Request paths cannot escape the repository; notes render as text.
+
+`/flow` loads `@xyflow/react` and `elkjs` only when the screen is opened, so no
+other screen pays for them; they add 5.1 MB to `dist/sgx` (77.3 MB to 82.4 MB,
+measured on this checkout). The architecture lens groups directories with the
+same two-level rule as `/modules`, so the two screens always agree. The feature
+lens takes framework routes as its entry points where a repository has them and
+otherwise falls back to source roots: exported callables that call something and
+that no other file reaches.
 
 ## End-to-end checks and benchmark
 

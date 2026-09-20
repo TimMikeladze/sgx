@@ -368,6 +368,12 @@ embedded assets in the compiled binary). Port: `--port`, else `$PORT`, else
   - `/graph`: bounded Cosmos.gl view of the symbol graph, with seed, depth,
     symbol limit and relationship-kind filters encoded in the URL. Selecting a
     point exposes its file, degree and visible incoming/outgoing relationships.
+  - `/flow`: xyflow lenses aimed at reading rather than density. The
+    architecture lens renders directories as containers that expand to their
+    files, with imports aggregated to whichever level is visible and cycles
+    flagged; the feature lens stages entry points (framework routes, else
+    exported callables no other file reaches) and walks `calls` outward. Lens,
+    expansion, seed and depth are in the URL.
   - `/symbol/:handle`: signature, doc, notes (add/edit), source, callers and
     callees with confidence, impact (tests, co-change), and the L0–L3 ladder
     with each level's token estimate.
