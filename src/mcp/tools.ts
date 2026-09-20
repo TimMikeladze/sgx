@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { LOOKUP_TOOLS } from "./lookup-tools.ts";
 import { check, renderCheck } from "../analysis/check.ts";
 import { DEFAULT_DEPTH, diffTargets, impact, renderImpact, resolveTargets } from "../analysis/impact.ts";
 import { DEFAULT_BUDGET, packContext } from "../context/pack.ts";
@@ -15,6 +16,7 @@ import type { McpSession } from "./session.ts";
 export interface ToolOutput {
   text: string;
   isError?: boolean;
+  structuredContent?: Record<string, unknown>;
 }
 
 export interface ToolDef<S extends z.ZodRawShape = z.ZodRawShape> {
@@ -33,6 +35,7 @@ const fail = (text: string): ToolOutput => ({ text, isError: true });
 
 /** Thin adapters over the library functions the CLI also calls. */
 export const TOOLS: ToolDef[] = [
+  ...LOOKUP_TOOLS,
   tool({
     name: "find",
     description: "Search symbols by name. One line per hit: handle, kind, signature, location.",

@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "status": "stale",
+  "snapshot": {
+    "root": "/fixture",
+    "epoch": 2,
+    "generation": "fixture:1",
+    "sgx_version": "0.1.0"
+  },
+  "candidates": [],
+  "primary": null,
+  "related": [],
+  "context": "",
+  "tokens": 0,
+  "truncated": false,
+  "coverage": [],
+  "diagnostic": {
+    "code": "snapshot-changed",
+    "message": "snapshot-changed"
+  }
+}

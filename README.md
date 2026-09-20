@@ -121,3 +121,25 @@ repository (`bun run demo`). The compiled binary embeds the app; from source, `b
 
 The commands, MCP tools, hooks, UI and bench numbers are documented here as the
 tasks that build them land (T14 finishes this file).
+
+## Structured lookup for Jev loops
+
+`sgx mcp --root <worktree>` also exposes `lookup_candidates` and
+`lookup_materialize`. These read-only tools return version 1 JSON in both
+`structuredContent` and the text content, without an epoch footer. Existing
+agent tools keep their text formats.
+
+Candidates accept `query`, `kind` (`symbol` or `concept`), `limit` (0–32),
+`budget` (1–50000 estimated tokens), and `expand`. A zero limit refreshes and
+returns provenance only. Exact symbols preserve ambiguity; concept lookup
+uses indexed terms and graph ranking, and may not find unrelated synonyms.
+Materialization accepts the returned `expected` snapshot, a selected `handle`,
+and `budget`. A changed generation or epoch returns `status: "stale"`.
+
+Every result includes the canonical worktree root, generation, epoch, parser
+coverage, source hashes, and truncation information. Source buffers are
+checked against their indexed hashes. Results are self-contained across
+sessions; these tools never suppress a body because another agent saw it.
+Candidate evidence budgets include serialized candidate metadata; output
+budgets apply to rendered source text. Cold indexing and freshness scans
+still cost time: this interface does not promise constant-time search.

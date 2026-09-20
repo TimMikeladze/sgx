@@ -8,7 +8,7 @@ import { fixtureWithHistory, GIT_ENV, type TempRepo } from "../../test/helpers/r
 import { McpSession } from "./session.ts";
 import { createMcpServer, renderSchemaCost, schemaCost } from "./server.ts";
 
-const TOOL_NAMES = ["changes", "check", "context", "find", "flavors", "impact", "note", "outline", "show"];
+const TOOL_NAMES = ["changes", "check", "context", "find", "flavors", "impact", "lookup_candidates", "lookup_materialize", "note", "outline", "show"];
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -48,7 +48,7 @@ async function call(client: Client, name: string, args: Record<string, unknown> 
   return { text: res.content.map((c) => c.text).join(""), isError: res.isError === true };
 }
 
-test("over stdio: initialize, tools/list returns the 8 tools, tools/call returns spec-format text", async () => {
+test("over stdio: initialize, tools/list returns the registered tools, tools/call returns spec-format text", async () => {
   const repo = await fixtureWithHistory();
   cleanups.push(() => repo.cleanup());
   const client = await connectStdio(repo);
@@ -121,7 +121,7 @@ test("changes reports an edit made after the session started, then only what is 
   expect((await call(client, "changes")).text).toContain("no changes since");
 });
 
-test("schema cost: nine tools, sizes measured on the real tools/list, CLI prints them", async () => {
+test("schema cost: eleven tools, sizes measured on the real tools/list, CLI prints them", async () => {
   const cost = await schemaCost();
   expect(cost.tools.map((t) => t.name).sort()).toEqual(TOOL_NAMES);
   expect(cost.bytes).toBeGreaterThan(500);
@@ -130,8 +130,8 @@ test("schema cost: nine tools, sizes measured on the real tools/list, CLI prints
   expect(renderSchemaCost(cost)).toContain("tok (est.)");
   const out: string[] = [];
   expect(await main(["mcp", "--schema-cost"], (t) => out.push(t))).toBe(0);
-  expect(out[0]).toMatch(/^sgx mcp schema · 9 tools · [\d,]+ bytes · ~[\d,]+ tok \(est\.\)/);
+  expect(out[0]).toMatch(/^sgx mcp schema · 11 tools · [\d,]+ bytes · ~[\d,]+ tok \(est\.\)/);
   const json: string[] = [];
   await main(["mcp", "--schema-cost", "--json"], (t) => json.push(t));
-  expect(JSON.parse(json[0]!).tools).toHaveLength(9);
+  expect(JSON.parse(json[0]!).tools).toHaveLength(11);
 });

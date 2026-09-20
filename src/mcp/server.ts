@@ -10,13 +10,17 @@ import { TOOLS } from "./tools.ts";
 
 const VERSION: string = pkg.version;
 
-/** An MCP server with the eight tools bound to `session`. Every response ends with `· epoch N` (docs/spec.md §8). */
+/** An MCP server with the registered tools bound to `session`. Legacy text responses end with `· epoch N` (docs/spec.md §8). */
 export function createMcpServer(session: McpSession): McpServer {
   const server = new McpServer({ name: "sgx", version: VERSION });
   for (const t of TOOLS) {
     server.registerTool(t.name, { description: t.description, inputSchema: t.shape }, async (args: unknown) => {
       try {
         const out = await t.run(session, args as never);
+        if (out.structuredContent) return {
+          structuredContent: out.structuredContent,
+          content: [{ type: "text" as const, text: JSON.stringify(out.structuredContent) }],
+        };
         const { graph } = await session.ready();
         return { content: [{ type: "text" as const, text: `${out.text}\n· epoch ${graph.epoch()}` }], ...(out.isError ? { isError: true } : {}) };
       } catch (err) {
