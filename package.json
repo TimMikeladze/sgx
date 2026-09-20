@@ -15,7 +15,8 @@
     "bench": "bun run scripts/bench.ts",
     "demo": "[ -f dist/sgx ] || bun run build; ./dist/sgx demo",
     "dev": "bun --hot src/cli.ts ui",
-    "eval:context": "bun run scripts/eval-context.ts"
+    "eval:context": "bun run scripts/eval-context.ts",
+    "site": "bun run scripts/build-site.ts"
   },
   "dependencies": {
     "@cosmos.gl/graph": "^3.4.1",
@@ -44,6 +45,7 @@
     "@types/d3-scale": "^4.0.9",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "marked": "^18.0.13",
     "typescript": "^7.0.2"
   }
 }

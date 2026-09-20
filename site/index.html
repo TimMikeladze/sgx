@@ -1,0 +1,728 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sgx — a live code knowledge graph for agents</title>
+<meta name="description" content="A live code knowledge graph for coding agents and the people working beside them. Index a repository once, then ask for symbols, compact outlines, budgeted context, callers, tests ">
+<meta property="og:title" content="sgx — a live code knowledge graph for agents">
+<meta property="og:description" content="A live code knowledge graph for coding agents and the people working beside them. Index a repository once, then ask for symbols, compact outlines, budgeted context, callers, tests ">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cellipse cx='9' cy='14.5' rx='7' ry='2.5' fill='%231f6f5c' opacity='.9'/%3E%3Cellipse cx='9' cy='9.6' rx='5' ry='2.1' fill='%231f6f5c' opacity='.6'/%3E%3Cellipse cx='9' cy='5.6' rx='3' ry='1.8' fill='%231f6f5c' opacity='.35'/%3E%3C/svg%3E">
+<style>
+:root {
+  --paper: #f4f1ea;
+  --panel: #fffefb;
+  --ink: #16181a;
+  --muted: #5b6066;
+  --rule: #cec9bf;
+  --rule-soft: #e2ded5;
+  --signal: #1f6f5c;
+  --signal-deep: #14503f;
+  --accent: #b2492a;
+  --term: #14171a;
+  --term-ink: #e7e5df;
+  --term-dim: #8b9198;
+  --display: Georgia, "Times New Roman", serif;
+  --sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  color: var(--ink);
+  font: 1rem/1.65 var(--sans);
+  background:
+    linear-gradient(rgba(22,24,26,.032) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(22,24,26,.032) 1px, transparent 1px),
+    var(--paper);
+  background-size: 30px 30px;
+}
+body::before {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: -1;
+  background: linear-gradient(90deg, rgba(244,241,234,.97), rgba(244,241,234,.66) 16%, rgba(244,241,234,.66) 84%, rgba(244,241,234,.97));
+}
+a { color: inherit; text-decoration-color: var(--rule); text-underline-offset: .18em; }
+a:hover { color: var(--signal-deep); }
+a:focus-visible, summary:focus-visible { outline: 3px solid var(--signal); outline-offset: 3px; border-radius: 3px; }
+code, pre, kbd { font-family: var(--mono); }
+.shell { width: min(1120px, calc(100% - 3rem)); margin-inline: auto; }
+.skip { position: fixed; left: 1rem; top: -5rem; z-index: 100; background: var(--ink); color: var(--panel); padding: .7rem 1rem; border-radius: .35rem; }
+.skip:focus { top: 1rem; }
+
+header.site {
+  position: sticky; top: 0; z-index: 20;
+  backdrop-filter: blur(8px);
+  background: color-mix(in srgb, var(--paper) 88%, transparent);
+  border-bottom: 1px solid var(--rule-soft);
+}
+.nav-row { display: flex; align-items: center; gap: 1.2rem; min-height: 4rem; flex-wrap: wrap; }
+.brand { display: inline-flex; align-items: baseline; gap: .55rem; font: 600 1.05rem/1 var(--sans); letter-spacing: -.01em; text-decoration: none; }
+.brand .mark { font: 500 1.35rem/1 var(--display); color: var(--signal); }
+.brand .ver { font: 500 .7rem/1 var(--mono); color: var(--muted); letter-spacing: .06em; }
+.nav-links { margin-left: auto; display: flex; align-items: center; gap: 1.1rem; flex-wrap: wrap; font-size: .9rem; }
+.nav-links a { color: var(--muted); text-decoration: none; }
+.nav-links a:hover { color: var(--ink); }
+
+.eyebrow { margin: 0 0 .8rem; color: var(--signal-deep); font: 700 .7rem/1.2 var(--mono); letter-spacing: .12em; text-transform: uppercase; }
+.hero { padding-block: clamp(3.5rem, 8vw, 6.5rem); }
+.hero h1 { margin: 0 0 1.4rem; font: 500 clamp(2.9rem, 7.5vw, 6rem)/.93 var(--display); letter-spacing: -.055em; text-wrap: balance; max-width: 15ch; }
+.lede { margin: 0 0 1.6rem; max-width: 62ch; font-size: clamp(1.1rem, 2vw, 1.35rem); line-height: 1.5; color: var(--ink); text-wrap: pretty; }
+.hero-rest { display: grid; gap: 1rem; max-width: 70ch; margin: 0 0 2.2rem; color: var(--muted); }
+.hero-rest p { margin: 0; text-wrap: pretty; }
+.cta { display: flex; flex-wrap: wrap; gap: .7rem; align-items: center; }
+.button { display: inline-flex; align-items: center; gap: .5rem; padding: .62rem 1.1rem; border-radius: .4rem; border: 1px solid var(--rule); background: var(--panel); font: 500 .92rem/1 var(--sans); text-decoration: none; }
+.button.primary { background: var(--signal); border-color: var(--signal); color: #fff; }
+.button.primary:hover { background: var(--signal-deep); color: #fff; }
+.button:hover { border-color: var(--ink); }
+
+.section { padding-block: clamp(3.2rem, 7vw, 5.5rem); border-top: 1px solid var(--rule-soft); scroll-margin-top: 5rem; }
+.section > h2 { margin: 0 0 1.6rem; font: 500 clamp(1.8rem, 3.6vw, 2.9rem)/1.06 var(--display); letter-spacing: -.035em; text-wrap: balance; }
+.section h3.sub { margin: 2.4rem 0 .9rem; font: 600 1.06rem/1.3 var(--sans); letter-spacing: -.005em; }
+.section h4.sub { margin: 1.8rem 0 .7rem; font: 600 .95rem/1.3 var(--sans); }
+.prose { max-width: 74ch; }
+.prose p { margin: 0 0 1.05rem; color: var(--muted); text-wrap: pretty; }
+.prose li { margin: 0 0 .45rem; color: var(--muted); }
+.prose strong { color: var(--ink); }
+.prose > :last-child { margin-bottom: 0; }
+.prose code { background: color-mix(in srgb, var(--ink) 6%, transparent); padding: .1em .34em; border-radius: .25rem; font-size: .88em; }
+
+figure.frame { margin: 1.4rem 0; max-width: 100%; border: 1px solid var(--rule); border-radius: .5rem; overflow: hidden; background: var(--term); box-shadow: 0 18px 48px -40px rgba(22,24,26,.85); }
+.frame-bar { display: flex; align-items: center; gap: .55rem; padding: .55rem .85rem; background: #1d2126; border-bottom: 1px solid #2b3037; color: var(--term-dim); font: .8rem/1.4 var(--mono); }
+.frame-bar .dollar { color: var(--signal); font-weight: 700; }
+.frame-bar code { color: var(--term-ink); background: none; padding: 0; overflow-wrap: anywhere; }
+.frame-body { margin: 0; padding: .9rem 1rem 1.05rem; overflow-x: auto; color: var(--term-ink); font-size: .82rem; line-height: 1.55; }
+pre.block { margin: 1.3rem 0; padding: .95rem 1.05rem; overflow-x: auto; background: var(--panel); border: 1px solid var(--rule); border-radius: .5rem; font-size: .84rem; line-height: 1.55; }
+pre code { background: none; padding: 0; }
+
+.table-wrap { margin: 1.3rem 0; overflow-x: auto; border: 1px solid var(--rule); border-radius: .5rem; background: var(--panel); }
+table { border-collapse: collapse; width: 100%; min-width: 34rem; font-size: .9rem; }
+th, td { padding: .62rem .85rem; border-bottom: 1px solid var(--rule-soft); text-align: left; vertical-align: top; }
+th { font: 700 .68rem/1.3 var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--ink); }
+td { color: var(--muted); }
+tr:last-child td { border-bottom: 0; }
+blockquote { margin: 1.2rem 0; padding: .1rem 0 .1rem 1.1rem; border-left: 2px solid var(--signal); color: var(--muted); }
+
+details.folded { border-top: 1px solid var(--rule-soft); }
+details.folded > summary { list-style: none; cursor: pointer; padding-block: clamp(1.6rem, 3vw, 2.4rem); display: flex; align-items: baseline; gap: .8rem; }
+details.folded > summary::-webkit-details-marker { display: none; }
+details.folded > summary h2 { margin: 0; font: 500 clamp(1.5rem, 3vw, 2.2rem)/1.1 var(--display); letter-spacing: -.03em; }
+details.folded > summary .hint { margin-left: auto; color: var(--muted); font: 600 .72rem/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+details.folded[open] > summary .hint::after { content: " —"; }
+details.folded:not([open]) > summary .hint::after { content: " +"; }
+details.folded > .prose { padding-bottom: clamp(2.4rem, 5vw, 4rem); }
+
+footer.site { border-top: 1px solid var(--rule); padding-block: 2.6rem 3.4rem; color: var(--muted); font-size: .88rem; }
+footer.site .row { display: flex; flex-wrap: wrap; gap: 1rem 1.6rem; align-items: baseline; }
+footer.site .built { margin-left: auto; font: .78rem/1.5 var(--mono); }
+
+@media (max-width: 760px) {
+  .shell { width: calc(100% - 2rem); }
+  .nav-links { gap: .8rem; font-size: .84rem; }
+  .nav-links .hide-sm { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site">
+  <div class="shell nav-row">
+    <a class="brand" href="#main">
+      <span class="mark" aria-hidden="true">◗</span>
+      <span>sgx</span>
+      <span class="ver">v0.1.0</span>
+    </a>
+    <nav class="nav-links" aria-label="Sections">
+      <a class="" href="#install-and-start">Install and start</a>
+      <a class="" href="#workspaces-projects-and-repositories">Workspaces, projects and repositories</a>
+      <a class="" href="#ecosystem-flavors">Ecosystem flavors</a>
+      <a class="hide-sm" href="#mcp-agent-tools-and-schema-cost">MCP: agent tools and schema cost</a>
+      <a class="hide-sm" href="#structured-lookup-for-jev-loops">Structured lookup for Jev loops</a>
+      <a href="https://github.com/TimMikeladze/sgx">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="shell hero">
+    <p class="eyebrow">Local · SQLite · CLI, MCP, hooks and a web UI</p>
+    <h1>sgx</h1>
+    <p class="lede">A live code knowledge graph for coding agents and the people working beside them. Index a repository once, then ask for symbols, compact outlines, budgeted context, callers, tests and edit-time checks. A CLI, MCP server, Claude Code hooks and a local web UI share one SQLite graph. Indexing, analysis and the UI are entirely local — the UI uses loopback HTTP and SSE — and the only code that reaches the network is the GitHub sync, which you can turn off.</p>
+    <div class="hero-rest"><p>Repositories group into projects and projects into workspaces, so the same questions can be asked of one repository or of everything you work on at once. Each repository still keeps its own graph; a registry above them adds the cross-repo import links and lets every command run wide. Local git history is modelled in full — commits, per-file line counts, authors, ownership, branches — and GitHub pull requests are fetched from the real API behind a provider interface, so a pull request can be read as a blast radius rather than a list of diffs. A semantic pass judges every symbol into a concept with a calibrated confidence, so &quot;where is auth handled?&quot; finds the code whose names never say it.</p></div>
+    <div class="cta">
+      <a class="button primary" href="#install-and-start">Install and start</a>
+      <a class="button" href="https://github.com/TimMikeladze/sgx">Read the source</a>
+    </div>
+  </div>
+
+  <div class="shell">
+<section class="section" id="install-and-start"><h2>Install and start</h2><div class="prose"><p>Requires Bun 1.4+ and git. From this checkout:</p>
+<pre class="block"><code>bun install
+bun run build                 # standalone binary: dist/sgx, with WASM, workers and UI embedded
+bun link                      # registers sgx -&gt; src/cli.ts; requires this checkout and Bun
+cd /path/to/your/repository
+sgx init --claude              # index and merge repository-local Claude Code configuration
+sgx find login
+sgx ui</code></pre><p>Use the absolute path to <code>dist/sgx</code> instead of <code>sgx</code> to run the compiled binary.
+The package name is <code>sgx.sh</code>; the executable is <code>sgx</code>. This private package is
+installed from source, not from a published registry release. <code>init</code> creates
+<code>.sgx/graph.db</code> and <code>.sgx/.gitignore</code>; it does not edit your root <code>.gitignore</code>.
+<code>--claude</code> keeps existing MCP servers and hooks, adding only missing sgx entries.
+It rejects configuration paths that resolve outside the repository.</p>
+</div></section>
+<details class="folded" id="cli-reference"><summary><h2>CLI reference</h2><span class="hint">Reference</span></summary><div class="prose"><p>All commands accept <code>--root &lt;dir&gt;</code> and <code>--json</code>. The default root is the nearest
+ancestor containing <code>.git</code>, otherwise the working directory. Scope flags
+(<code>--repo</code>, <code>--project</code>, <code>--workspace</code>, <code>--all</code>) widen a command past one
+repository; see <a href="#workspaces-projects-and-repositories">Workspaces</a>. Read commands refresh
+the index first; <code>--no-refresh</code> skips that pass. <code>--help</code> lists commands and
+<code>--version</code> reports the version. Watch/UI use JSON readiness/events; MCP always
+speaks the MCP protocol and hooks retain their Claude Code output contract.</p>
+<p>These samples were captured from the compiled binary on 2026-09-19 in a temporary
+copy of <code>test/fixtures/mini</code> with git history. Paths, ports and timings are the
+actual run&#39;s values; handles remain stable across body edits. Where described as
+an excerpt, lines were omitted without rewriting the shown output. All <code>~</code> token
+counts are estimates at roughly four characters per token.</p>
+<h4 class="sub" id="init-index-watch-stats">init, index, watch, stats</h4><p><code>init [--claude]</code> creates the graph and runs its first index:</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx init --claude</code></figcaption><pre class="frame-body"><code>initialised .sgx/ in /var/folders/k3/bvwcdygn053bktwwbzm9c8vc0000gn/T/sgx-mini-HIiPLr · indexed 23 of 23 files (+23 ~0 -0) · 23 files · 44 symbols · 68 edges · epoch 1 · 66 ms · history mined
+.mcp.json: added mcpServers.sgx → /Users/tim/workspace/sgx/dist/sgx mcp
+.claude/settings.json: added hooks.SessionStart → /Users/tim/workspace/sgx/dist/sgx hook session-start
+.claude/settings.json: added hooks.PostToolUse (Edit|Write|MultiEdit) → /Users/tim/workspace/sgx/dist/sgx hook post-edit</code></pre></figure><p><code>index [--force]</code> refreshes changed files; <code>--force</code> reparses everything. <code>stats</code> reports graph size, resolution confidence and timings.</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx index</code></figcaption><pre class="frame-body"><code>indexed 2 of 25 files (+2 ~0 -0) · 25 files · 52 symbols · 68 edges · epoch 2 · 18 ms</code></pre></figure><figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx stats</code></figcaption><pre class="frame-body"><code>epoch 2 · 25 files · 293 lines · 52 symbols · 68 edges · 82 refs
+languages  typescript 9 · json 5 · python 4 · go 3 · javascript 1 · markdown 1 · other 1 · tsx 1
+symbols    function 17 · key 16 · method 6 · interface 5 · class 2 · const 2 · enum 1 · section 1 · struct 1 · type 1
+edges      calls 21 · imports 20 · tests 15 · references 12
+confidence 44 at 1.0 · 15 at 0.9 · 9 at 0.5 · 0 at 0.2
+git        HEAD 388aa7f · 23 files with history · 1 co-change pairs
+last index 18 ms (parse 1 ms) · 2 of 25 files parsed · +2 ~0 -0 · epoch 2</code></pre></figure><p><code>watch</code> keeps indexing until Ctrl-C. Edits are debounced into one epoch; failed batches retry with capped backoff. Startup from this run:</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx watch</code></figcaption><pre class="frame-body"><code>watching /var/folders/k3/bvwcdygn053bktwwbzm9c8vc0000gn/T/sgx-mini-HIiPLr · up to date · 25 files · 52 symbols · 68 edges · epoch 3 · 14 ms</code></pre></figure><h4 class="sub" id="find-outline-show-map-flavors-context">find, outline, show, map, flavors, context</h4><p><code>find &lt;query&gt; [--limit 20] [--kind &lt;kind&gt;]</code> searches names, paths and docs,
+boosting exact and prefix names before applying the result limit.</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx find login --limit 3</code></figcaption><pre class="frame-body"><code>@twtp1 fn    login(user: User, opts: LoginOpts = {}): Session   src/auth/login.ts:17
+@89nj2 iface interface LoginOpts                                src/auth/types.ts:6
+@jwcqd fn    testLogin(): void                                  tests/login.ts:3</code></pre></figure><p><code>outline &lt;file|dir&gt;</code> prints signatures, handles and anchored notes, eliding bodies:</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx outline src/auth/store.ts</code></figcaption><pre class="frame-body"><code>src/auth/store.ts · 23 lines · outline ~53 tok (full ~112)
+@atvdc export class SessionStore {
+  @rtj1r get(id: string): Session | undefined { … 3 lines }
+  @f5zfk set(session: Session): void { … 3 lines }
+  @8czjn clear(): void { … 3 lines }
+}
+@hwz8t export const store</code></pre></figure><p><code>show &lt;handle|path#qualname|unique-name&gt;... [--level 0-3] [--lines]</code>
+uses the fidelity ladder: L0 location/name, L1 signature, L2 documentation and
+member outline, L3 full source (default). <code>--lines</code> adds source line numbers.
+Use <code>--session &lt;id&gt;</code> to deduplicate L3 bodies across CLI calls and <code>--fresh</code> to
+resend them. Without a session, CLI output is self-contained.</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx show validate --level 1</code></figcaption><pre class="frame-body"><code>@f0daw fn validate(user: User): boolean  src/auth/login.ts:9</code></pre></figure><p><code>map [--budget 1500]</code> ranks central exported symbols and entry points. First lines of a 200-token-estimate map:</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx map --budget 200</code></figcaption><pre class="frame-body"><code>repo map · ~193/200 tok · 25 files · 12 symbols · epoch 2
+
+entry: go/cmd/main.go · py/app/service.py · src/cli.ts
+
+go/greeter/ (1 file)
+  @bpayd type Greeter struct  greeter.go:4
+  @b32tr fn New() *Greeter  greeter.go:14
+</code></pre></figure><p><code>flavors [--evidence]</code> lists detected ecosystems by package. The small mini fixture has none:</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx flavors</code></figcaption><pre class="frame-body"><code>no flavors detected</code></pre></figure><p><code>context &quot;&lt;task&gt;&quot; [--budget 4000] [--working-set] [--session &lt;id&gt;]</code> packs
+code into an estimated token budget. Explicit handles, paths, identifier terms
+and optionally the git working set seed personalized PageRank. The strongest
+seeds receive source before remaining space goes to neighbours. Generic/common
+terms carry less weight. Symbols are grouped by path and line; the footer lists
+what was dropped. Output is deterministic for the same graph, sources and ledger.
+<code>bun run eval:context</code> runs the relevance evaluation set.</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx context login --budget 200</code></figcaption><pre class="frame-body"><code>context · ~197/200 tok · 7 symbols in 3 files · epoch 2
+
+src/auth/login.ts
+@f0daw fn validate  :9
+@twtp1 fn login  :14-25
+/**
+ * Log a user in and remember the session.
+ */
+export function login(user: User, opts: LoginOpts = {}): Session {
+  if (!validate(user)) {
+    throw new Error(&quot;invalid user&quot;);
+  }
+  const token = `${formatName(user.name)}-${opts.remember ? &quot;long&quot; : &quot;short&quot;}`;
+  const session: Session = { token, user };
+  store.set(session);
+  return session;
+}
+@5kx7a fn logout  :27
+
+src/auth/types.ts
+@rxqer iface User  :1
+@89nj2 iface LoginOpts  :6-8
+export interface LoginOpts {
+  remember?: boolean;
+}
+@sn2v2 iface Session  :10
+
+tests/login.ts
+@jwcqd export function testLogin(): void { … 5 lines }
+
+not shown (12): @atvdc 0.32 · @b0q5q 0.29 · … — expand: sgx show &lt;handle&gt;</code></pre></figure><h4 class="sub" id="impact-tests-check-hotspots">impact, tests, check, hotspots</h4><p><code>impact &lt;target|--diff&gt; [--depth 3]</code> combines static callers/importers, tests
+and git co-change evidence. Inferred relationships print <code>~</code>; syntactic
+resolution is not a complete, type-checked call graph.</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx impact login --depth 1</code></figcaption><pre class="frame-body"><code>impact @twtp1 login · src/auth/login.ts:17
+2 callers in 3 files · 1 test · 1 co-change partner
+direct:
+  @jb7pz module src/cli.ts:1  imports
+  @eqdyv function main  src/cli.ts:3  calls
+  @2pnq2 module src/index.ts:1  imports
+  @kd19m module tests/login.ts:1  imports
+  @jwcqd function testLogin  tests/login.ts:3  calls
+tests:
+  tests/login.ts
+co-change:
+  src/auth/store.ts  support 1.00 (4 commits)</code></pre></figure><p><code>tests &lt;target|--diff&gt;</code> prints one test path per line. For example, <code>sgx tests --diff | xargs bun test</code> selects tests reachable from a working diff.</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx tests login</code></figcaption><pre class="frame-body"><code>tests/login.ts</code></pre></figure><p><code>check [--diff|--file &lt;path&gt;|--all]</code> reports removed exports, stale callers
+of changed signatures, cycles, architecture-rule violations, untested changes
+and (with <code>--all</code>) dead exports. It exits 1 for errors, 0 for warnings/info.
+The first line from the fixture&#39;s <code>--all</code> report:</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx check --all</code></figcaption><pre class="frame-body"><code>warn cycle src/core/a.ts import cycle src/core/a.ts -&gt; src/core/b.ts -&gt; src/core/a.ts</code></pre></figure><p>Architecture rules and file/test globs live in repository-local <code>sgx.json</code>:</p>
+<pre class="block"><code>{
+  &quot;exclude&quot;: [&quot;generated/**&quot;],
+  &quot;tests&quot;: [&quot;tests/**&quot;, &quot;**/*.test.ts&quot;],
+  &quot;rules&quot;: [{&quot;name&quot;: &quot;core-no-ui&quot;, &quot;from&quot;: &quot;src/core/**&quot;, &quot;to&quot;: &quot;src/ui/**&quot;}]
+}</code></pre><p><code>hotspots [--limit 20]</code> ranks normalized 90-day churn × complexity × log(1 +
+fan-in). This fixture&#39;s January commits are outside the run&#39;s 90-day window,
+so its scores are zero:</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx hotspots --limit 3</code></figcaption><pre class="frame-body"><code>0.00  src/auth/login.ts      churn 0 in 90d (4 total) · complexity 6 · fan-in 2
+0.00  .claude/settings.json  churn 0 in 90d (0 total) · complexity 5 · fan-in 0
+0.00  go/greeter/greeter.go  churn 0 in 90d (1 total) · complexity 5 · fan-in 1</code></pre></figure><h4 class="sub" id="changes-and-note">changes and note</h4><p><code>changes [--since &lt;epoch&gt;] [--limit 500]</code> prints committed symbol changes.
+When truncated, text and JSON report omitted rows and text gives a larger-limit
+command. After adding a parameter to <code>login</code>:</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx changes --since 2</code></figcaption><pre class="frame-body"><code>changes since epoch 2 · 1 symbol change in 1 file · epoch 3
+M sig  @twtp1 login(user: User, opts: LoginOpts = {}): Session → login(user: User, opts: LoginOpts = {}, required: boolean): Session  src/auth/login.ts:17</code></pre></figure><p><code>note add &lt;ref&gt; &lt;text&gt; [--author &lt;name&gt;]</code>, <code>note list [&lt;ref&gt;]</code>, and
+<code>note rm &lt;id&gt;</code> manage anchored notes. Notes become stale after body edits;
+list without a ref also shows notes whose symbol no longer resolves. Put global
+flags before <code>--</code> to preserve flag-like note text, for example
+<code>sgx note add login -- --json is an argument, not an output mode</code>.</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx note add login &quot;Retries twice on 503&quot; --author developer</code></figcaption><pre class="frame-body"><code>#1 @twtp1 login  src/auth/login.ts:17: Retries twice on 503</code></pre></figure><figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx note list login</code></figcaption><pre class="frame-body"><code>#1 @twtp1 login  src/auth/login.ts:17: Retries twice on 503</code></pre></figure><figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx note rm 1</code></figcaption><pre class="frame-body"><code>removed note #1</code></pre></figure><h4 class="sub" id="git">git</h4><p><code>sgx git [status|log|show|authors|branches|remotes|owners]</code> reads the history
+mined into the graph, plus the live working tree for <code>status</code>. History is mined
+from one <code>git log --raw --numstat</code> pass over the last 2,000 commits when HEAD
+moves; renames are not followed, so history belongs to the path it was made under.</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx git status</code></figcaption><pre class="frame-body"><code>main · 388aa7f · 5 commits · 1 authors
+working tree clean</code></pre></figure><figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx git log --limit 4</code></figcaption><pre class="frame-body"><code>388aa7f 2026-01-06 Test Author      +1/-0 1f  format note
+d0ac0ba 2026-01-04 Test Author      +2/-0 2f  auth tweak 3
+e496837 2026-01-03 Test Author      +2/-0 2f  auth tweak 2
+e99edba 2026-01-02 Test Author      +2/-0 2f  auth tweak 1</code></pre></figure><figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx git authors</code></figcaption><pre class="frame-body"><code>    5 Test Author &lt;author@example.com&gt; · 23 files · +257/-0 · 2026-01-01…2026-01-06</code></pre></figure><figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx git owners src/auth/login.ts</code></figcaption><pre class="frame-body"><code>src/auth/login.ts · 1 author
+  100% Test Author &lt;author@example.com&gt; · 4 commits · +30/-0 · last 2026-01-04</code></pre></figure><p><code>log</code> takes <code>--limit</code>, <code>--path</code> and <code>--author</code>; <code>show &lt;sha&gt;</code> accepts an
+abbreviated sha and lists the commit&#39;s files with their line counts.</p>
+<h4 class="sub" id="github">github</h4><p><code>sgx github [sync|repo|prs|issues|pr &lt;n&gt;|review &lt;n&gt;]</code> over the real GitHub GraphQL
+API.</p>
+<p><strong>Token</strong>, first hit wins: <code>$SGX_GITHUB_TOKEN</code>, <code>$GITHUB_TOKEN</code>, <code>$GH_TOKEN</code>,
+then <code>gh auth token</code>. So if you already use <code>gh</code>, there is nothing to configure.
+The token is never stored, logged or printed, and the only header sgx sends about
+itself is <code>User-Agent: sgx</code>.</p>
+<p><strong>When it goes to the network:</strong> <code>sync</code> always; any other <code>github</code> read (and the
+UI&#39;s GitHub screen) when the cache is empty or older than 15 minutes. Never
+during indexing, watching, the post-edit hook, <code>check</code> or <code>context</code>. <code>--offline</code>
+or <code>SGX_OFFLINE=1</code> keeps it off the network entirely and answers from the cache.
+A failed sync keeps the cache and tells you what failed.</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx github sync</code></figcaption><pre class="frame-body"><code>cli/cli · api · 94 pull requests (63 open) · 57 issues (40 open) · 4824 API calls left until 2026-09-20 16:16
+file lists truncated at 100 by the API for #13017</code></pre></figure><p>Each sync makes four passes at once: every open pull request — &quot;what is in
+flight&quot; has to be complete — a recent window of any state (<code>--limit</code>, default
+100), and the same two for issues. Rows are upserted, so syncing repeatedly
+accumulates history rather than truncating it. <code>files(first: 100)</code> is a hard API
+page, so a bigger pull request is reported as truncated rather than quietly
+analysed short.</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx github prs --state all</code></figcaption><pre class="frame-body"><code>#14475 open         Add a skill for chaptered CLI recordings                     BagToad        76f +16765/-0 2026-09-19
+#14462 merged       Revert &quot;Use internal Apple codesign action&quot;                  williammartin  2f +3/-3 2026-09-15
+· cli/cli · api · synced 2026-09-20 15:45</code></pre></figure><p><code>pr &lt;n&gt;</code> is the point of the integration: the pull request&#39;s changed paths are
+resolved into the graph and answered with the same blast radius <code>sgx impact</code>
+gives, plus the reviewers the file history suggests and any downstream
+repositories from the registry.</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx github pr 42</code></figcaption><pre class="frame-body"><code>#42 Retry login twice on 503
+open · dana · login-retry → main · REVIEW_REQUIRED · 2026-01-01
+checks     test failure
+files      2 files · +12/-3 · 8 symbols · 3 callers in 4 files · 1 tests
+
+symbols
+  @twtp1 function  login src/auth/login.ts:17
+  @atvdc class     SessionStore src/auth/store.ts:7
+
+impact     3 callers in 4 files · 1 test · 0 co-change partners
+   @eqdyv main src/cli.ts:3 (calls, depth 1)
+   @jwcqd testLogin tests/login.ts:3 (calls, depth 1)
+tests      tests/login.ts
+
+reviewers  Test Author (2 files, 100%)</code></pre></figure><p><code>review &lt;n&gt;</code> prints the same report followed by <code>check</code> findings scoped to the
+changed files, and exits 1 on an error finding. And <code>check</code> itself now warns when
+a file you are editing is also changed by an open pull request — the conflict you
+would otherwise meet at merge time:</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx check</code></figcaption><pre class="frame-body"><code>warn  open-pr  src/auth/login.ts  also changed by open pull request #42 (dana)</code></pre></figure><p>That finding reads only the cache, so it costs nothing on the post-edit hook.</p>
+<p><strong>Testing and pinning.</strong> <code>$SGX_GITHUB_FIXTURE</code>, else <code>&lt;root&gt;/.sgx/github.json</code>,
+replays recorded responses and wins over the API. The test suite and <code>bun run e2e</code>
+use it and never touch the network; <code>bun run scripts/record-github.ts &lt;owner/name&gt;</code>
+re-records the API payloads in <code>test/fixtures/github/</code> that the mapping is tested
+against.</p>
+<h4 class="sub" id="enrich-and-where">enrich and where</h4><p>The graph is syntactic, so <code>sgx find auth</code> misses <code>SessionStore</code> and
+<code>validateCredentials</code>. <code>sgx enrich</code> judges every eligible symbol into a concept —
+one request per symbol to TypeSafe&#39;s System One model, three questions each
+(concept, public API, change risk), each answer carrying the model&#39;s own
+confidence.</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx enrich --vocabulary</code></figcaption><pre class="frame-body"><code>40 concepts
+  auth               role  authentication, authorization, sessions, tokens, credentials
+  resilience         role  retries, timeouts, backoff, circuit breaking and error recovery
+  …
+  ui                 repo  code under the ui directory (42 files)
+  nextjs             repo  Next.js framework code</code></pre></figure><p>Half the vocabulary is universal roles; half is derived from the repository&#39;s own
+directories, package names and detected flavors, so nothing is generated and the
+list is reproducible from the graph. Docs, tests and hidden trees contribute
+nothing.</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx enrich</code></figcaption><pre class="frame-body"><code>jev-latest · judged 1,694 of 1,694 sent (1,714 eligible) · 40 concepts, 37 in use · 20944 ms · 2,311,847 input tokens</code></pre></figure><p>That is the whole of sgx: 1,694 symbols in 21 seconds, about ten cents. It is
+incremental by body hash, so a second run sends only the symbols whose bodies
+changed, and <code>--limit</code> enriches a large repository in slices.</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx where &quot;caching&quot;</code></figcaption><pre class="frame-body"><code>cache (10) · 4 symbols
+@h8kcy 100% cache          perEpoch      src/ui/api.ts:155
+@frevc  99% cache          getCsr        src/context/csr.ts:39
+@hkymv  88% cache          ensureSynced  src/github/sync.ts:88
+@m0s0e  87% cache          REFRESH_MS    src/github/sync.ts:14</code></pre></figure><p>None of those four say &quot;cache&quot; in their name. <code>sgx find --concept cache</code> filters
+lexical search the same way, and <code>sgx enrich --concepts</code> and <code>--status</code> show the
+vocabulary in use and how much of the repository has been judged.</p>
+<p>Concept matching is lexical, and a word is weighted by how many concept
+descriptions share it — &quot;sessions&quot; routes to <code>auth</code>, &quot;service&quot; routes nowhere. A
+question that matches nothing says so rather than guessing:</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx where &quot;where do we prove who the caller is before talking to a hosted service&quot;</code></figcaption><pre class="frame-body"><code>no concept matches '…' — try `--route` to ask the model
+
+$ sgx where &quot;where do we prove who the caller is before talking to a hosted service&quot; --route
+auth (7) · 3 symbols
+@fzx1a 100% auth           fromGhCli     src/github/token.ts:18
+@7nxv1 100% auth           requireToken  src/github/token.ts:35
+@8hrb7  98% auth           TokenSource   src/github/token.ts:9</code></pre></figure><p><strong>Key</strong>: <code>$SGX_TYPESAFE_API_KEY</code> or <code>$TYPESAFE_API_KEY</code>. <strong>Network</strong>: <code>sgx enrich</code>
+and <code>sgx where --route</code> are the only commands that reach the model; <code>SGX_OFFLINE=1</code>
+stops both. Recorded judgements in <code>.sgx/semantic.json</code> replace the model entirely
+and are how the test suite and <code>bun run e2e</code> run — regenerate them with
+<code>bun run scripts/record-semantic.ts</code>.</p>
+<p><strong>Precision, not just recall.</strong> <code>sgx enrich --edges</code> asks about the edges the
+graph already admits it is guessing at. On this repository that is 1,366 ambiguous
+edges across 513 call sites and 4,673 <code>tests</code> edges — the latter being three-hop
+reachability, which is generous. In a sample of 25, 18 <code>tests</code> edges were rejected
+and the rejections were right: <code>src/github/api.test.ts</code> does not exercise
+<code>findToken</code> or <code>Sources.get</code>, and the edges it kept (<code>ApiProvider.fetch</code>,
+<code>ApiProvider.page</code>) are the ones it really does. Verdicts are stored by handle, so
+they survive re-indexing. <code>sgx enrich --precision</code> shows how much is still a guess.</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx enrich --precision</code></figcaption><pre class="frame-body"><code>1,325 ambiguous edges in 494 call sites · 4,655 tests edges · 92 judged (25 confirmed, 42 rejected, 18 tests edges dropped)</code></pre></figure><p><strong>Across a workspace.</strong> <code>sgx where --all</code> answers from every repository, and
+<code>sgx where --all --shared</code> lists the concepts two or more of them share — two
+repositories both doing auth are related whether or not one imports the other,
+which is the thing package-name links cannot see.</p>
+<p><strong>Before you spend anything.</strong> <code>sgx enrich --estimate</code> prices a pass first, and
+the <code>/concepts</code> screen&#39;s button carries the same number.</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx enrich --estimate</code></figcaption><pre class="frame-body"><code>~1,245 symbols × 40 concepts ≈ 1,718,100 input tokens ≈ $0.07 and ~39s (estimates)</code></pre></figure><p><strong>What it is worth, measured.</strong> <code>bun run eval:context --no-semantic</code> packs context
+without concept seeds. On this repository the semantic layer moves overall recall
+from 68% to 70% and flips one case outright: &quot;caching computed results so they are
+not recomputed&quot; finds <code>perEpoch</code>, which the lexical packer never reached. That is
+a modest gain on the packer; the larger one is <code>sgx where</code>, which answers a
+question the graph previously could not.</p>
+</div></details>
+<section class="section" id="workspaces-projects-and-repositories"><h2>Workspaces, projects and repositories</h2><div class="prose"><p>A workspace holds projects; a project holds repositories. Every repository keeps
+its own <code>.sgx/graph.db</code>, so nothing about indexing, watching or the ledger
+changes and a repository still works entirely on its own. The registry that
+records the structure is one SQLite file outside them all — <code>$SGX_HOME/registry.db</code>,
+default <code>~/.sgx</code> — holding no symbols. Delete it and every repository still works.
+sgx never creates it as a side effect of an ordinary single-repo run.</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx workspace add acme</code></figcaption><pre class="frame-body"><code>workspace acme · active
+
+$ sgx repo add ~/work/ui --project platform --name ui
+added acme/platform/ui · /Users/you/work/ui
+
+$ sgx repo add ~/work/app --project platform --name app
+added acme/platform/app · /Users/you/work/app</code></pre></figure><p><code>sgx repo scan &lt;dir&gt; [--depth 3]</code> registers every git checkout it finds and does
+not descend into one. <code>sgx repo link</code> re-derives the cross-repo links: a
+repository publishes the package names in its manifests and consumes the import
+sources that resolved to nothing inside it, and a consumed source that equals, or
+is a subpath of, another repository&#39;s published name is a link. Matching is
+exact — <code>@acme/ui</code> matches <code>@acme/ui/button</code> and never <code>@acme/ui-kit</code>.</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx index --all</code></figcaption><pre class="frame-body"><code>app  indexed 2 of 2 files (+2 ~0 -0) · 2 files · 1 symbols · 0 edges · epoch 1 · 58 ms · history mined
+ui   indexed 2 of 2 files (+2 ~0 -0) · 2 files · 1 symbols · 0 edges · epoch 1 · 57 ms · history mined
+
+$ sgx repo link
+2 repositories · 2 published packages · 1 cross-repo links
+
+$ sgx workspace show
+workspace acme · 1 project · 2 repositories · 4 files · 2 symbols · 0 edges
+
+platform/
+  app                       2 files       1 symbols  main           epoch 1
+                       publishes @acme/app
+  ui                        2 files       1 symbols  main           epoch 1
+                       publishes @acme/ui
+
+cross-repo imports
+  app → ui  @acme/ui  1 file</code></pre></figure><p>Scope flags decide what a command runs over:</p>
+<div class="table-wrap"><table><thead><tr><th>Flag</th><th>Scope</th></tr></thead><tbody><tr><td><em>(none)</em></td><td>the repository containing the working directory, registered or not</td></tr><tr><td><code>--repo &lt;slug|project/slug|path&gt;</code></td><td>that one repository</td></tr><tr><td><code>--project &lt;slug&gt;</code></td><td>every repository in the project</td></tr><tr><td><code>--workspace &lt;slug&gt;</code></td><td>every repository in the workspace</td></tr><tr><td><code>--all</code></td><td>every repository in the active workspace</td></tr></tbody></table></div><p>One repository always takes the ordinary single-repo code path, so behaviour with
+no scope flag is unchanged. A wider scope is federated by <code>index</code>, <code>find</code>,
+<code>stats</code>, <code>hotspots</code>, <code>changes</code>, <code>impact</code>, <code>context</code> and <code>ui</code>; every other command
+says it works on one repository at a time rather than quietly answering for one.</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx find renderButton --all</code></figcaption><pre class="frame-body"><code>ui  @aq0dz fn renderButton(label: string): string   src/button.ts:1
+
+$ sgx impact renderButton --all
+ui · 0 callers in 0 files · 0 tests · 0 co-change partners
+  downstream app imports @acme/ui in 1 file
+
+$ sgx stats --all
+workspace acme · 2 repositories · 4 files · 16 lines · 2 symbols · 0 edges
+  app  epoch    1 ·      2 files ·       1 symbols ·       0 edges
+  ui   epoch    1 ·      2 files ·       1 symbols ·       0 edges
+languages json 2 · typescript 2</code></pre></figure><p>Federated answers merge per-repository results; no query joins across SQLite
+files. <code>find</code> merges by score, <code>hotspots</code> and <code>changes</code> by score and epoch, and
+<code>context</code> splits the budget by how well each repository matches the task — every
+repository packs a small probe first and the budget is shared in proportion to the
+probes&#39; seed scores, so an unrelated repository costs a header and nothing more.
+<code>impact</code> adds the downstream repositories, which is the reason multi-repo exists:
+package-level, not type-accurate, and reported as such.</p>
+<p><code>sgx workspace list|add|use|remove|show</code>, <code>sgx project list|add|remove</code> and
+<code>sgx repo list|add|scan|remove|link</code> manage the registry. <code>$SGX_WORKSPACE</code>
+overrides the active workspace for one run.</p>
+</div></section>
+<details class="folded" id="language-support"><summary><h2>Language support</h2><span class="hint">Reference</span></summary><div class="prose"><p>sgx deeply indexes TypeScript/TSX, JavaScript/JSX, Python, Go, Rust, C#,
+Java, PHP, and Ruby. It also builds compact structural outlines for Lua,
+Racket, Markdown, JSON, YAML, HTML/HTMX, CSS, and GraphQL (<code>.graphql</code>/<code>.gql</code>). Local imports, module paths,
+document links, resources, and schema references become graph edges where
+their repository targets can be resolved. Other files remain searchable by
+path and participate in churn and co-change analysis.</p>
+<p>Extension mappings and display metadata live in
+<code>src/parse/language-meta.ts</code>; parser implementations live behind the registry
+in <code>src/parse/registry.ts</code>.</p>
+</div></details>
+<section class="section" id="ecosystem-flavors"><h2>Ecosystem flavors</h2><div class="prose"><p>sgx detects package-scoped framework and ecosystem flavors independently of
+language parsing: React, Next.js, Vite, Svelte, SvelteKit, FastAPI, GraphQL,
+and HTMX. A package can have several flavors at once, and monorepo packages
+are reported separately. Detection combines dependencies, config files, file
+conventions, imports, and syntax evidence; every result retains confidence,
+version, traits, and its supporting evidence.</p>
+<p>Next.js enrichment recognizes App and Pages Router files, route handlers,
+layouts, modern <code>proxy</code> files, and backward-compatible <code>middleware</code> files.
+FastAPI routes, GraphQL declarations and operations, and HTMX endpoint
+references are added to the same symbol graph. Add simple detectors in
+<code>src/flavors/registry.ts</code>; richer graph adapters live in <code>src/flavors/</code>.</p>
+</div></section>
+<section class="section" id="mcp-agent-tools-and-schema-cost"><h2>MCP: agent tools and schema cost</h2><div class="prose"><p>Run <code>sgx mcp --root /path/to/repo</code> as a stdio MCP server. It starts a watcher;
+stdout contains only protocol messages. Any MCP client can use:</p>
+<pre class="block"><code>{
+  &quot;mcpServers&quot;: {
+    &quot;sgx&quot;: {&quot;command&quot;: &quot;/absolute/path/to/dist/sgx&quot;, &quot;args&quot;: [&quot;mcp&quot;, &quot;--root&quot;, &quot;/path/to/repo&quot;]}
+  }
+}</code></pre><p>The original eight text tools are preserved. Framework flavors add one text tool,
+Jev adds two structured lookup tools, git/GitHub add two, and the semantic layer
+adds <code>where</code>, for <strong>14 current tools</strong>:</p>
+<div class="table-wrap"><table><thead><tr><th>Tool</th><th>Inputs</th><th>Result</th></tr></thead><tbody><tr><td><code>find</code></td><td><code>query</code>, <code>limit=20</code> (1–200)</td><td>L1 symbol lines</td></tr><tr><td><code>outline</code></td><td><code>path</code></td><td>File/directory skeleton</td></tr><tr><td><code>show</code></td><td><code>handles[]</code>, <code>fresh=false</code></td><td>L3 source with session deduplication</td></tr><tr><td><code>context</code></td><td><code>task</code>, <code>budget=4000</code> (200–50000), <code>working_set=false</code></td><td>Packed text, estimates and dropped handles</td></tr><tr><td><code>impact</code></td><td><code>target</code> or <code>diff=true</code>, <code>depth=3</code> (1–6)</td><td>Callers, tests and co-change</td></tr><tr><td><code>changes</code></td><td>none</td><td>Feed since this session&#39;s last call</td></tr><tr><td><code>check</code></td><td><code>scope=&quot;diff&quot;</code>, <code>&quot;all&quot;</code>, or a path</td><td>Guard findings</td></tr><tr><td><code>note</code></td><td><code>handle</code>, <code>text</code></td><td>Stored anchored note</td></tr><tr><td><code>flavors</code></td><td><code>evidence=false</code></td><td>Ecosystems by package</td></tr><tr><td><code>where</code></td><td><code>query</code>, <code>limit=20</code>, <code>route=false</code></td><td>Symbols by concept with calibrated confidence; <code>route</code> spends one model call</td></tr><tr><td><code>git</code></td><td><code>what=&quot;status&quot;</code>, <code>&quot;log&quot;</code> or <code>&quot;owners&quot;</code>, <code>path</code>, <code>limit=20</code></td><td>Working tree, commit log, or a file&#39;s authors</td></tr><tr><td><code>pr</code></td><td><code>number?</code>, <code>state=&quot;open&quot;</code></td><td>Pull request list, or one with its changed symbols, callers, tests and downstream repositories</td></tr><tr><td><code>lookup_candidates</code></td><td><code>query</code>, <code>kind</code>, <code>limit</code>, <code>budget</code>, <code>expand</code></td><td>Structured versioned candidates and provenance</td></tr><tr><td><code>lookup_materialize</code></td><td><code>expected</code>, <code>handle</code>, <code>budget</code></td><td>Source for the selected snapshot, or stale result</td></tr></tbody></table></div><p><code>sgx mcp --schema-cost</code> measures the actual SDK <code>tools/list</code> response. JSON
+array punctuation is included in the total; estimates are not tokenizer counts.</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx mcp --schema-cost</code></figcaption><pre class="frame-body"><code>sgx mcp schema · 14 tools · 5,659 bytes · ~1,415 tok (est.)
+lookup_candidates     532 B  ~133 tok
+lookup_materialize    697 B  ~175 tok
+find                  360 B  ~90 tok
+flavors               301 B  ~76 tok
+outline               291 B  ~73 tok
+show                  403 B  ~101 tok
+context               422 B  ~106 tok
+impact                404 B  ~101 tok
+changes               224 B  ~56 tok
+check                 310 B  ~78 tok
+git                   425 B  ~107 tok
+pr                    434 B  ~109 tok
+note                  353 B  ~89 tok</code></pre></figure><p>Text-tool responses end with <code>· epoch N</code>. <code>show</code> and <code>context</code> remember sent
+body hashes for this server session: unchanged source becomes a one-line
+<code>≡ unchanged since sent</code> reference; changed bodies are resent and marked changed.
+<code>show</code>&#39;s <code>fresh=true</code> bypasses deduplication. Compaction resets the ledger.
+Separate clients/server processes have separate ledgers.</p>
+</div></section>
+<section class="section" id="structured-lookup-for-jev-loops"><h2>Structured lookup for Jev loops</h2><div class="prose"><p><code>sgx mcp --root &lt;worktree&gt;</code> also exposes <code>lookup_candidates</code> and
+<code>lookup_materialize</code>. These read-only tools return version 1 JSON in both
+<code>structuredContent</code> and the text content, without an epoch footer. Existing
+agent tools keep their text formats.</p>
+<p>Candidates accept <code>query</code>, <code>kind</code> (<code>symbol</code> or <code>concept</code>), <code>limit</code> (0–32),
+<code>budget</code> (1–50000 estimated tokens), and <code>expand</code>. A zero limit refreshes and
+returns provenance only. Exact symbols preserve ambiguity; concept lookup
+uses indexed terms and graph ranking, and may not find unrelated synonyms.
+Materialization accepts the returned <code>expected</code> snapshot, a selected <code>handle</code>,
+and <code>budget</code>. A changed generation or epoch returns <code>status: &quot;stale&quot;</code>.</p>
+<p>Every result includes the canonical worktree root, generation, epoch, parser
+coverage, source hashes, and truncation information. Source buffers are
+checked against their indexed hashes. Lookup refresh hashes every indexed file,
+including files whose size and mtime are unchanged, so new competing symbols
+invalidate previous mappings. Results are self-contained across
+sessions; these tools never suppress a body because another agent saw it.
+Candidate evidence budgets include serialized candidate metadata; output
+budgets apply to rendered source text. Cold indexing and freshness scans
+still cost time: this interface does not promise constant-time search.</p>
+</div></section>
+<section class="section" id="claude-code-hooks"><h2>Claude Code hooks</h2><div class="prose"><p><code>sgx init --claude</code> merges <code>.mcp.json</code> and <code>.claude/settings.json</code> in the
+indexed repository, using the absolute running binary path (or Bun plus the
+source entry). Existing entries survive; running it again is idempotent. No
+home-directory Claude configuration is written.</p>
+<ul>
+<li><code>sgx hook session-start</code> is installed for <code>SessionStart</code> from every source.
+It emits the repo map at ≤1,500 estimated tokens plus open errors. On
+<code>source: &quot;compact&quot;</code>, it resets the ledger because the previous bodies were
+removed from the model&#39;s context.</li>
+<li><code>sgx hook post-edit</code> is installed for <code>PostToolUse</code> with matcher
+<code>Edit|Write|MultiEdit</code>. It reads hook JSON on stdin, reindexes the given file,
+checks it against HEAD, and prints nothing when clean. Paths outside the
+indexed repository are ignored.</li>
+</ul>
+<p>First lines of the session-start output:</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx hook session-start</code></figcaption><pre class="frame-body"><code>repo map · ~363/1,500 tok · 25 files · 25 symbols · epoch 2
+
+entry: go/cmd/main.go · py/app/service.py · src/cli.ts</code></pre></figure><p>After the signature edit above, post-edit received
+<code>{&quot;tool_name&quot;:&quot;Edit&quot;,&quot;tool_input&quot;:{&quot;file_path&quot;:&quot;&lt;fixture&gt;/src/auth/login.ts&quot;}}</code>
+on stdin and produced this real response:</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx hook post-edit</code></figcaption><pre class="frame-body"><code>{&quot;hookSpecificOutput&quot;:{&quot;hookEventName&quot;:&quot;PostToolUse&quot;,&quot;additionalContext&quot;:&quot;sgx check src/auth/login.ts\nwarn signature-changed src/auth/login.ts:17 @twtp1 login: signature changed (was login(user: User, opts: LoginOpts = {}): Session; now login(user: User, opts: LoginOpts = {}, required: boolean): Session); 2 call sites in unchanged files: src/cli.ts:5, tests/login.ts:4\n0 errors · 1 warning · 0 info&quot;}}</code></pre></figure></div></section>
+<section class="section" id="web-ui-ui-and-demo"><h2>Web UI: ui and demo</h2><div class="prose"><p><code>sgx ui [--root &lt;dir&gt;] [--port &lt;n&gt;]</code> indexes, watches and serves the current
+repository; with a scope flag (<code>--all</code>, <code>--project</code>, <code>--workspace</code>) it indexes,
+watches and serves every repository in that scope behind one switcher. Port precedence is <code>--port</code>, then <code>$PORT</code>, then 4817, with fallback
+to the next free port. <code>--port 0</code> lets the OS choose. It binds only 127.0.0.1.
+The compiled binary embeds the UI; <code>bun run dev</code> runs from source with HMR.
+A bounded fixture test captured:</p>
+<figure class="frame"><figcaption class="frame-bar"><span class="dollar" aria-hidden="true">$</span><code>sgx ui --port 0</code></figcaption><pre class="frame-body"><code>sgx ui · /var/folders/k3/bvwcdygn053bktwwbzm9c8vc0000gn/T/sgx-mini-HIiPLr · epoch 3
+listening on http://127.0.0.1:52232</code></pre></figure><p><code>sgx demo</code> indexes sgx&#39;s own checkout and serves those results. From this
+checkout, <code>bun run demo</code> builds first if the binary is absent and honours <code>$PORT</code>.
+Rebuild explicitly after source edits when a binary already exists.
+<code>sgx demo --root /path/to/sgx --port 4817</code> can locate the checkout explicitly.
+The command&#39;s real help entry is:</p>
+<pre class="block"><code>  demo      index sgx's own repository and serve the UI on $PORT</code></pre><div class="table-wrap"><table><thead><tr><th>Screen</th><th>What it does</th></tr></thead><tbody><tr><td><code>/</code></td><td>Counts, languages, package flavors/framework symbols, confidence, epoch/history, findings, ledger savings and live feed</td></tr><tr><td><code>/search?q=context</code></td><td>Instant symbol search with links to symbols and files</td></tr><tr><td><code>/symbol/:handle</code></td><td>Signature/docs, L0–L3 text and estimates, editable anchored notes, source, callers/callees with confidence, tests and co-change</td></tr><tr><td><code>/file/*</code></td><td>File outline and source ladder, symbol links, imports/importers, the pull requests in flight on the file, tests and notes</td></tr><tr><td><code>/graph</code></td><td>Bounded Cosmos.gl symbol graph; seed, depth, limit and relationship filters in the URL; selection shows visible neighbours and file links</td></tr><tr><td><code>/flow</code></td><td>xyflow lenses over the same graph: an architecture map of module containers with imports and cycles, and a feature-flow pipeline staged from entry points; lens, expansion, seed and depth in the URL</td></tr><tr><td><code>/modules</code></td><td>Directory dependency matrix; rows depend on columns, cycles highlighted, click a count to see contributing edges</td></tr><tr><td><code>/hotspots</code></td><td>TanStack scatter chart and table; churn versus square-root complexity, square-root fan-in radius, directory colors and filters</td></tr><tr><td><code>/context</code></td><td>Task and budget (200–64,000 estimated tokens), exact agent-facing output, budget usage and dropped candidates</td></tr><tr><td><code>/concepts</code></td><td>The concept vocabulary, how many symbols carry each, a question box answered from the index, and every assignment with its confidence</td></tr><tr><td><code>/workspace</code></td><td>Every served repository with counts, branch and published packages, and the cross-repo import links between them</td></tr><tr><td><code>/git</code></td><td>Working tree, the commit stream with a selected commit&#39;s files, and the author table</td></tr><tr><td><code>/github</code></td><td>Pull requests and issues from the API; <code>/github/:number</code> opens one pull request&#39;s files, symbols, blast radius, tests, downstream repositories and suggested reviewers</td></tr></tbody></table></div><p>All pages refetch on SSE epoch events. The sidebar offers Auto/Light/Dark;
+mobile navigation becomes a horizontal strip. <code>/</code> opens search; <code>⌘K</code> focuses
+the jump box, and <code>g</code> followed by a navigation hint changes screens.
+Hotspot bubbles can spread horizontally up to 0.32 commits to separate overlaps;
+tooltips and the table retain exact values.</p>
+<p>The typed UI client calls local <code>/api/*</code> endpoints for <code>repos</code>, <code>workspace</code>,
+<code>stats</code>, <code>overview</code>, <code>feed</code>, <code>changes</code>, <code>search</code>/<code>find</code>, <code>symbol/:handle</code>,
+<code>file?path=</code>, <code>graph</code>, <code>flow</code>, <code>modules</code>, <code>hotspots</code>, <code>context</code>, <code>impact</code>,
+<code>check</code>, <code>notes</code>, <code>git</code>, <code>git/commits</code>, <code>git/commit/:sha</code>, <code>git/authors</code>,
+<code>git/owners</code>, <code>concepts</code>, <code>concept</code>, <code>where</code>, <code>github</code>, <code>github/pr/:number</code> and <code>github/touching</code>; syncing is a
+<code>POST</code> to <code>github/sync</code>, so no read ever triggers one by accident. SSE uses <code>/api/events</code>. Request paths cannot escape the
+repository; notes render as text.</p>
+<p>Every endpoint takes <code>?repo=&lt;slug&gt;</code>, defaulting to the first repository served;
+<code>/api/repos</code> lists them. The sidebar shows a repository picker when more than one
+is served, and every repository&#39;s epochs stream on the one SSE connection, so the
+screens refetch only for the repository they are showing.</p>
+<p><code>/flow</code> loads <code>@xyflow/react</code> and <code>elkjs</code> only when the screen is opened, so no
+other screen pays for them; they add 5.1 MB to <code>dist/sgx</code> (77.3 MB to 82.4 MB,
+measured on this checkout). The architecture lens groups directories with the
+same two-level rule as <code>/modules</code>, so the two screens always agree. The feature
+lens takes framework routes as its entry points where a repository has them and
+otherwise falls back to source roots: exported callables that call something and
+that no other file reaches.</p>
+</div></section>
+<details class="folded" id="end-to-end-checks-and-benchmark"><summary><h2>End-to-end checks and benchmark</h2><span class="hint">Reference</span></summary><div class="prose"><p><code>bun run e2e</code> builds <code>dist/sgx</code> if missing, then drives that binary in temporary
+copies of the fixtures with isolated git history. Each step prints <code>PASS</code>:
+init with Claude integration, index, find, outline, show, context, impact,
+tests, git status/log/owners, enrichment and concept lookup from recorded
+judgements, GitHub sync/prs from recorded responses and a pull request&#39;s blast
+radius,
+a signature-change guard, post-edit hook JSON, an edit under watch and
+its persisted feed, MCP initialize/list/call (including the structured lookup
+tool registrations), UI <code>/api/stats</code> on an OS-assigned port, a two-repository
+workspace with federated <code>find</code>/<code>stats</code> and the UI serving both, and flavor
+regressions. The run uses its own <code>$SGX_HOME</code> and sets <code>SGX_OFFLINE=1</code>, so it
+touches neither your registry nor the network. Children have bounded waits and are stopped before temp repos
+are removed. Rebuild first when changing application code; an existing binary
+is used as-is. On macOS, run watcher checks in an environment that permits
+filesystem events; a sandbox that suppresses those events causes timeouts.</p>
+<p><code>bun run bench</code> generates a deterministic temporary git repo with 2,000 source
+files and 100,000 lines: 1,600 TypeScript, 200 Python, 200 Go, including 160
+TypeScript test files, classes and cross-file calls. It also indexes <code>go.mod</code>.
+<code>bun run bench --check</code> exits nonzero if any latency reaches twice the spec&#39;s
+target. Core queries run over one opened graph handle; the hook uses the
+compiled binary and includes process startup. Single-file timings include
+writing the edit and committing the new epoch, without the watch debounce.
+Repeated measurements report p50 without discarding warmup samples. Cold
+indexing includes graph creation, parsing, insertion, resolution and git mining,
+with a fresh database (not a flushed OS disk cache).</p>
+<p>Run the complete command checks in order:</p>
+<pre class="block"><code>bun run typecheck
+bun test
+bun run build
+bun run e2e
+bun run eval:context --min-recall 0.75
+bun run bench --check</code></pre><p><code>.github/workflows/ci.yml</code> runs all of these on every push except the benchmark
+<em>gate</em>: the targets are wall-clock on an M-series Mac, and a shared runner measured
+the post-edit hook at 416 ms against 140 ms locally. CI records the numbers so a
+catastrophic regression is visible in the log; <code>--check</code> stays the gate on hardware
+we control.</p>
+<p>Real run, 2026-09-20; machine, runtime and all measurements below are copied
+from <code>bun run bench --check</code>:</p>
+<pre class="block"><code>machine: Tims-MacBook-Pro-2.local · Apple M5 Pro · darwin/arm64 · Bun 1.4.2
+corpus: 2,000 source files · 100,000 lines · TS 1,600 / Python 200 / Go 200 · 160 TS test files · cross-file calls and classes
+timings: core library over one graph handle; cold includes parsing, inserts, resolution and git; hook includes binary startup; no warmup samples discarded
+cold index: 522.45 ms · target 4000 ms · check &lt; 8000 ms PASS
+graph: 2001 files · 5200 symbols · 5500 edges
+no-op refresh: 40.64 ms p50 (n=21) · target 150 ms · check &lt; 300 ms PASS
+one-file edit → committed epoch: 28.20 ms p50 (n=21) · target 25 ms · check &lt; 50 ms PASS
+find: 0.16 ms p50 (n=21) · target 5 ms · check &lt; 10 ms PASS
+outline: 0.05 ms p50 (n=21) · target 5 ms · check &lt; 10 ms PASS
+show: 0.03 ms p50 (n=21) · target 5 ms · check &lt; 10 ms PASS
+impact depth 3: 0.10 ms p50 (n=21) · target 20 ms · check &lt; 40 ms PASS
+context 4k: 1.66 ms p50 (n=21) · target 60 ms · check &lt; 120 ms PASS
+full files vs outlines (entire corpus): 3637333 → 398650 bytes · saved 3238683 bytes (89.0%) · estimated tokens 910381 → 97890 (~4 chars/token)
+naive target + callers vs context (20 targets, depth 3, 4k budget): 145331 → 150653 bytes · saved -5322 bytes (-3.7%) · estimated tokens 36337 → 37393 (~4 chars/token)
+30-call show replay (10 targets, one body edit), without vs with ledger: 18933 → 7945 bytes · saved 10988 bytes (58.0%) · estimated tokens 4749 → 1988 (~4 chars/token)
+post-edit hook process start → exit: 140.20 ms p50 (n=9) · target 150 ms · check &lt; 300 ms PASS</code></pre><p>Two of these were over their nominal targets for a long time, and profiling found
+one cause rather than many. <code>workingChanges</code> — what <code>check</code>, <code>impact --diff</code>,
+<code>tests --diff</code> and the post-edit hook all start with — ran four git subprocesses
+in series at roughly 13 ms each. HEAD now comes from reading <code>.git</code> instead of
+spawning <code>git rev-parse</code>, and the three remaining commands are independent, so
+they run together: 53 ms to 13 ms, and <code>check --file</code> from 68 ms to 26 ms. The
+post-edit hook went from 243 ms to 140 ms and is now inside its 150 ms target.</p>
+<p>The one-file edit is 28 ms against a 25 ms target, down from 43 ms. What is left
+is almost entirely one <code>git ls-files</code> spawn on the full-refresh path; the watcher,
+which passes the changed paths directly, skips it and indexes in about 3 ms.</p>
+<p>Token counts are estimates (~4 characters/token). On this synthetic corpus,
+outlines save 89.0% of bytes and the replayed ledger saves 58.0%. The 4k context
+pack is 3.7% larger than the naive caller-file read: it includes additional
+related context, so savings are not guaranteed. Cold indexing also writes the
+commit log and per-file line counts now, which this corpus (one commit of 2,000
+files) absorbs without leaving its target.</p>
+</div></details>
+<section class="section" id="landing-page"><h2>Landing page</h2><div class="prose"><p><code>bun run site</code> writes <code>site/index.html</code> from this README. The page has no prose of
+its own: the hero is the first paragraphs above, the sections are the <code>##</code>
+headings, and every terminal block on it is a block from this file — which means
+every command it shows is one that was really run, and the page cannot drift from
+the documentation. Reference-heavy sections (the CLI, language support, the
+benchmark, this boundaries section) are folded by default.</p>
+<p>It is one self-contained file — inline CSS, no JavaScript, no network fonts, no
+build step to serve it. <code>bun test scripts/site.test.ts</code> fails if the committed
+page is out of date with the README.</p>
+</div></section>
+<details class="folded" id="boundaries-and-spec-reconciliation"><summary><h2>Boundaries and spec reconciliation</h2><span class="hint">Reference</span></summary><div class="prose"><p>Not in v0.1: type-accurate LSP/SCIP resolution, external-package nodes,
+embeddings, hosted/team servers, or UI authentication. Two things leave the
+machine and nothing else does: the GitHub sync and <code>sgx enrich</code> (with
+<code>where --route</code>). Both are explicit, both are stopped by <code>SGX_OFFLINE=1</code>, and both
+replay from recorded files in tests. Concept assignments are one model&#39;s judgement
+with its own confidence, reported as such — not ground truth. Cross-repo links are package-name matches, not resolution: sgx says
+which repository imports the package, never which symbol in it resolves where. The UI is local only. Unknown languages remain file nodes;
+structural extractors do not imply deep semantic analysis. Edges are syntactic
+with explicit confidence, and false positives/negatives remain possible.</p>
+<p>Session-ledger rows and savings counters currently have no automatic retention
+policy. Handles lengthen on hash collisions; in that rare case allocation can
+depend on insertion order. Renames/moves create new handles. A parser-engine
+failure retains the previous graph until a successful retry rather than deleting
+known symbols.</p>
+<p>The current contract is <a href="docs/spec.md">docs/spec.md</a>. Its final exclusion paragraph
+still says languages beyond TS/JS/Python/Go are absent and Rust has no extractor;
+that conflicts with its updated §2 and the shipped parsers. The language list
+above documents the implementation. The older task wording asks for eight MCP
+tools; current §8 adds <code>flavors</code>, the shipped Jev interface adds two more, and
+git/GitHub add <code>git</code> and <code>pr</code>.
+Go same-package cross-file calls resolve at 0.9, extending §3&#39;s literal
+same-file/same-class rule to Go&#39;s package scope. These differences are reported
+explicitly; the completion pass preserves the newer capabilities.</p>
+<p>Spec section ownership: T1 §1; T2 §2; T3 §3; T4 §§4–5; T5 §6;
+T6 §7; T7 §§8–9; T10 §10; T14 §11; T13 the benchmark. T8/T9 supply
+visual designs, T11/T12 complete the UI screens, and T15 refines §5 relevance.
+T14&#39;s acceptance covers the CLI audit and integration/documentation checks.</p>
+</div></details>
+  </div>
+</main>
+
+<footer class="site">
+  <div class="shell row">
+    <span>sgx v0.1.0</span>
+    <a href="https://github.com/TimMikeladze/sgx">GitHub</a>
+    <span class="built">Generated from README.md · every command shown was run</span>
+  </div>
+</footer>
+</body>
+</html>

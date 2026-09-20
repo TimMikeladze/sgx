@@ -21,6 +21,11 @@ jobs:
       - name: test
         run: bun test
 
+      # The landing page is generated from README.md; `bun test` fails if the committed page has
+      # drifted, and this proves the generator still runs.
+      - name: build the landing page
+        run: bun run site
+
       # The end-to-end run drives the compiled binary. It sets its own SGX_HOME and SGX_OFFLINE,
       # so it never touches a registry or the network; GitHub and semantic data come from the
       # recorded fixtures in test/fixtures/.

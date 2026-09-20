@@ -889,6 +889,19 @@ related context, so savings are not guaranteed. Cold indexing also writes the
 commit log and per-file line counts now, which this corpus (one commit of 2,000
 files) absorbs without leaving its target.
 
+## Landing page
+
+`bun run site` writes `site/index.html` from this README. The page has no prose of
+its own: the hero is the first paragraphs above, the sections are the `##`
+headings, and every terminal block on it is a block from this file — which means
+every command it shows is one that was really run, and the page cannot drift from
+the documentation. Reference-heavy sections (the CLI, language support, the
+benchmark, this boundaries section) are folded by default.
+
+It is one self-contained file — inline CSS, no JavaScript, no network fonts, no
+build step to serve it. `bun test scripts/site.test.ts` fails if the committed
+page is out of date with the README.
+
 ## Boundaries and spec reconciliation
 
 Not in v0.1: type-accurate LSP/SCIP resolution, external-package nodes,
