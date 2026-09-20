@@ -43,11 +43,23 @@ from the header, the boundaries section and the footer.
 
 ## Design
 
-Palette, type and layout follow a light, editorial technical-product house style:
-white with `#f6f7f8` alternating bands, near-black headings, grey body, one blue
-(`#2f6fed`) for eyebrows and links, one green for pass states, one red for
-failures. System sans throughout — no network fonts. Headlines are sentence case
-and end in a full stop.
+Dark first and near-black: `oklch(12.5% 0 0)` paper, a `15.5%` band for alternating
+sections and code-panel bars, `18.5%` for anything raised — panels, chips, controls.
+Depth comes from that lightness ladder alone; there are no shadows and no gradients,
+because on a near-black background a shadow reads as dirt. The chrome is greyscale,
+and colour is reserved for meaning: green for pass, red for fail, amber for warn, and
+one blue accent for handles, focus rings and link underlines on hover. OKLCH
+throughout, so the neutral steps stay even. System sans and system mono — no network
+fonts. Headlines are sentence case and end in a full stop.
+
+The hero is the product mark, the H1, the lede, one action row and a version line.
+The action row is three controls: the install command as a `<code>` on a raised chip
+(the page ships no script, so the reader selects it rather than clicking copy), a
+`For agents` disclosure listing the files the build writes, and `Documentation` as the
+one solid control. The header carries the brand, `by linesofcode`, the section links —
+an off-site one marked `↗` — and the icon links, which never collapse. There is no
+call-to-action button in the header; duplicating the hero's is what makes a page look
+like a template.
 
 Components, in the order the page uses them:
 
@@ -96,6 +108,7 @@ origin are written once:
 | `reference.html` | The README, unabridged, behind a sticky contents column |
 | `llms.txt` | The project in Markdown: the lede, one `##` per capability with its prose and its captured example, then the links |
 | `AGENTS.md` | Install, the smallest real run, the MCP tool table lifted from the README, and the three mistakes that waste a context window |
+| `index.md`, `reference.md` | Each page as Markdown, so "copy page as Markdown" has something to point at |
 | `sitemap.xml` | Every page the build wrote, under `PAGE.origin` |
 | `robots.txt` | Allow everything, and name the sitemap |
 
@@ -103,9 +116,9 @@ Each page's head carries a canonical URL, `og:title`/`description`/`type`/`url`,
 a Twitter card and a `SoftwareSourceCode` JSON-LD block whose `name`,
 `softwareVersion`, `url` and `codeRepository` come from the model rather than
 being retyped. The JSON-LD is the only `<script>` on either page, and it executes
-nothing — the self-containment test asserts there is exactly one. There is no
-`og:image`: no 1200×630 image is committed, and pointing at one that 404s is
-worse than omitting the tags.
+nothing — the self-containment test asserts there is exactly one. `og.png` is real: a committed 1200×630 card carrying the product mark, the H1, the
+lede and the install command, drawn with the same tokens as the page. The test reads
+its IHDR and fails if the dimensions stop matching the tags.
 
 ## Files
 

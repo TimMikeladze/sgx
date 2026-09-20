@@ -1449,7 +1449,8 @@ link to each other.
 Beside them the build writes `llms.txt` (the project in Markdown: one `##` per
 capability with its captured example), `AGENTS.md` (install, the smallest real
 run, the tool table and the three mistakes that waste a context window),
-`sitemap.xml` and `robots.txt`. Both pages carry a canonical URL, Open Graph and
+`index.md` and `reference.md` (each page as Markdown), `sitemap.xml`, `robots.txt`
+and a committed 1200×630 `og.png`. Both pages carry a canonical URL, Open Graph and
 Twitter tags and a `SoftwareSourceCode` JSON-LD block written from the same model.
 
 Neither page has network fonts, a build step to serve it, or any script but that

@@ -121,6 +121,22 @@ pr                    434 B  ~109 tok
 note                  353 B  ~89 tok
 ```
 
+## Mirror what the repository depends on
+
+A vendor's API reference or a sibling checkout is not in your tree, so nothing checks your code against it. `sgx source add <uri> --as <name> --covers '<glob>'` mirrors it into `.sgx/sources/`, indexes it with the ordinary pipeline, and gives it the same `covers:` edge a local document gets.
+
+```text
+$ sgx source add ../vendor-docs --as vendor --covers 'src/billing/**' --ttl 7d
+vendor: fetched · 1 file · 131 B
+
+$ sgx source list
+1 source
+
+vendor  ../vendor-docs
+  1 file · 131 B · synced 0s ago · trusted · ttl 1w
+  covers src/billing/**
+```
+
 ## See how the agent actually used it
 
 Every tool call is recorded in the repository's own `.sgx/graph.db` — which tool, with what arguments, how long it took, how many tokens came back, and what the agent called next. `SGX_USAGE=0` turns it off; nothing is ever sent anywhere.

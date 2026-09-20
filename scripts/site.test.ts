@@ -11,7 +11,9 @@ import {
   renderAgents,
   renderLlms,
   renderPage,
+  renderPageMarkdown,
   renderReference,
+  renderReferenceMarkdown,
   renderRobots,
   renderSitemap,
   resolve,
@@ -106,28 +108,23 @@ test("the landing page argues the case and hands the documentation on", () => {
   expect(prose(html)).not.toMatch(/^#{1,4} /m);
 });
 
-test("both pages carry the project's links, as icons or as text", () => {
+test("both pages carry the project's links, as icons in the chrome and as text in the columns", () => {
   const doc = parseDoc(README);
   for (const html of [renderPage(doc, OPTS), renderReference(doc, OPTS)]) {
     for (const item of PAGE.social) {
       const href = item.href === "repo" ? OPTS.repo : item.href;
-      if (item.icon === "text") {
-        // A domain is a link, never a glyph.
-        expect(html).toContain(`<a href="${href}">${item.label}</a>`);
-        expect(html).not.toContain(`href="${href}" title="${item.label}"`);
-      } else {
-        // Icons are decorative; the accessible name is the label, and it is the link's only text.
-        expect(html).toContain(`href="${href}" title="${item.label}"`);
-      }
+      // Icons are decorative; the accessible name is the label, and it is the link's only text.
+      expect(html).toContain(`href="${href}" title="${item.label}"`);
     }
+    // A domain is a link, never a glyph: it reads as itself in the footer columns.
+    expect(html).toContain('>linesofcode.dev');
     // One icon row in the header and one in the footer, and the header's are never hidden.
     expect(html.match(/<span class="icon-links">/g)).toHaveLength(2);
-    const header = html.slice(0, html.indexOf("</header>"));
+    const header = html.slice(html.indexOf("<header"), html.indexOf("</header>"));
     for (const item of PAGE.social.filter((s) => s.where.includes("header"))) {
       const href = item.href === "repo" ? OPTS.repo : item.href;
       expect(header).toContain(`href="${href}"`);
     }
-    expect(header).not.toContain('class="hide-sm icon-links"');
   }
 });
 
@@ -137,8 +134,8 @@ test("every section eyebrow carries its glyph", () => {
   // Every eyebrow opens with a glyph — one per section, one per card.
   const cards = PAGE.sections.filter((s) => s.kind === "cards").reduce((n, s) => n + (s.kind === "cards" ? s.cards.length : 0), 0);
   expect(html.match(/<p class="eyebrow[^"]*"><svg class="glyph"/g)).toHaveLength(PAGE.sections.length + cards);
-  // The buttons carry one too.
-  expect(html).toContain(`<a class="button" href="#start"><svg class="glyph"`);
+  // The hero's three controls carry one each: the install chip, the disclosure, the solid link.
+  expect(html.match(/class="control[^"]*"[^>]*>(<svg class="glyph")/g) ?? []).toHaveLength(3);
 });
 
 test("the reference page carries every README section", () => {
@@ -190,7 +187,9 @@ test("the head carries the metadata a reader and a crawler need", () => {
     const canonical = url(OPTS, path);
     expect(html).toContain(`<link rel="canonical" href="${canonical}">`);
     expect(html).toContain(`<meta property="og:url" content="${canonical}">`);
-    expect(html).toContain('<meta name="twitter:card" content="summary">');
+    expect(html).toContain('<meta name="twitter:card" content="summary_large_image">');
+    // The card image is a real committed file, not a promise of one.
+    expect(html).toContain(`<meta property="og:image" content="${url(OPTS, "og.png")}">`);
     for (const tag of ["og:title", "og:description", "og:type"]) expect(html).toContain(`property="${tag}"`);
     const description = html.match(/<meta name="description" content="([^"]*)">/)?.[1] ?? "";
     expect(description.length).toBeGreaterThan(40);
@@ -252,4 +251,51 @@ test("the committed site is current with the README", () => {
   expect(committed("llms.txt")).toBe(renderLlms(doc, OPTS));
   expect(committed("AGENTS.md")).toBe(renderAgents(doc, OPTS));
   expect(committed("robots.txt")).toBe(renderRobots(OPTS));
+  expect(committed("index.md")).toBe(renderPageMarkdown(doc, OPTS));
+  expect(committed("reference.md")).toBe(renderReferenceMarkdown(README));
+});
+
+test("the card image is committed at the size the head claims", () => {
+  const png = readFileSync(join(project, "site", "og.png"));
+  expect(png.subarray(1, 4).toString()).toBe("PNG");
+  // IHDR: width and height, big-endian, straight after the signature and the chunk header.
+  expect(png.readUInt32BE(16)).toBe(1200);
+  expect(png.readUInt32BE(20)).toBe(630);
+});
+
+test("the hero offers the install command, the agent files and one solid control", () => {
+  const doc = parseDoc(README);
+  const html = renderPage(doc, OPTS);
+  const hero = html.slice(html.indexOf('class="section hero"'), html.indexOf("</main>"));
+  // The install command is a `code` the reader selects: the page ships no script to copy it.
+  expect(hero).toContain(`<code>${PAGE.hero.install}</code>`);
+  for (const file of PAGE.hero.agents) expect(hero).toContain(`href="${file.href}"`);
+  expect(hero).toContain(`>${PAGE.hero.primary.text}</span></a>`);
+  expect(hero).toContain(`Currently v${OPTS.version}`);
+  // One h1, and the product mark above it.
+  expect(html.match(/<h1>/g)).toHaveLength(1);
+  expect(hero).toContain('class="mark-lg"');
+});
+
+test("the header leads with the brand and the footer with the credit", () => {
+  const doc = parseDoc(README);
+  for (const [current, html] of [
+    ["index.html", renderPage(doc, OPTS)],
+    [REFERENCE, renderReference(doc, OPTS)],
+  ] as const) {
+    const header = html.slice(html.indexOf("<header"), html.indexOf("</header>"));
+    // No call-to-action button in the header: the hero's action row is the CTA.
+    expect(header).not.toContain("control--solid");
+    // The current page's nav link says so, and a link that leaves the site carries one mark.
+    expect(header).toContain(`aria-current="page"`);
+    expect(header).toContain(`href="${OPTS.repo}">Source <span class="ext" aria-hidden="true">↗</span>`);
+    expect(header).toContain(current === "index.html" ? 'href="index.html"' : `href="${REFERENCE}"`);
+
+    const footer = html.slice(html.indexOf("<footer"));
+    expect(footer).toContain('<p class="credit">');
+    for (const column of PAGE.footer.columns) {
+      expect(footer).toContain(`<h2>${column.heading}</h2>`);
+      for (const l of column.links) expect(footer).toContain(`>${l.label}`);
+    }
+  }
 });

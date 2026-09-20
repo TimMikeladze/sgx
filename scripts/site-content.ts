@@ -12,7 +12,7 @@
 export type IconName =
   | "search" | "file" | "expand" | "layers" | "gauge" | "shield" | "radius" | "spark"
   | "code" | "grid" | "folders" | "bolt" | "scale" | "help" | "terminal" | "repeat"
-  | "signature" | "pull-request" | "activity" | "trend";
+  | "signature" | "pull-request" | "activity" | "trend" | "book" | "copy" | "chevron" | "download";
 
 /** A fenced block in the README, found by a `$` command line inside it. */
 export const terminal = (command: string): Ref => ({ command });
@@ -65,7 +65,7 @@ export interface Social {
   /** A URL, or `repo` for the repository this site was built from. */
   href: string;
   icon: "x" | "github" | "linkedin" | "text";
-  /** Where the link appears. Header links are icons and are never hidden at small widths. */
+  /** Where the icon appears. Header icons are never hidden at small widths. */
   where: ("header" | "footer")[];
 }
 
@@ -78,11 +78,20 @@ export interface Page {
   hero: {
     headline: string;
     note: string;
+    /** The install command, shown as the primary control. A `<code>` the reader selects: no script. */
+    install: string;
+    /** The one solid control. */
     primary: { text: string; href: string; icon: IconName };
-    secondary: { text: string; href: string; icon: IconName };
+    /** The agent-readable files the build writes, listed in a disclosure beside the install chip. */
+    agents: { label: string; href: string }[];
     block: Ref;
     checks: { label: string; value: string }[];
     caption: string;
+  };
+  /** The footer: a credit line in prose, then the link columns. */
+  footer: {
+    credit: string;
+    columns: { heading: string; links: { label: string; href: string }[] }[];
   };
   sections: Section[];
   /** The reference page's own heading: the README, rendered on a page of its own. */
@@ -94,7 +103,6 @@ export const PAGE: Page = {
   origin: "https://sgx.sh",
 
   social: [
-    { label: "linesofcode.dev", href: "https://linesofcode.dev", icon: "text", where: ["footer"] },
     { label: "linesofcode on X", href: "https://x.com/linesofcode", icon: "x", where: ["header", "footer"] },
     { label: "TimMikeladze/sgx on GitHub", href: "repo", icon: "github", where: ["header", "footer"] },
     { label: "tim-mikeladze on LinkedIn", href: "https://www.linkedin.com/in/tim-mikeladze", icon: "linkedin", where: ["footer"] },
@@ -103,8 +111,13 @@ export const PAGE: Page = {
   hero: {
     headline: "Stop paying context to find code.",
     note: "Bun 1.4+ and git. Indexing, analysis and the UI are entirely local. The GitHub sync is the only code that reaches the network, and SGX_OFFLINE=1 turns it off.",
-    primary: { text: "Install and start", href: "#start", icon: "terminal" },
-    secondary: { text: "Read the source", href: "repo", icon: "code" },
+    install: "bun link",
+    primary: { text: "Documentation", href: "reference", icon: "book" },
+    agents: [
+      { label: "llms.txt — the whole page as Markdown, for a model", href: "llms.txt" },
+      { label: "AGENTS.md — install, the tools, and the three mistakes", href: "AGENTS.md" },
+      { label: "index.md — copy this page as Markdown", href: "index.md" },
+    ],
     block: terminal("sgx context login --budget 200"),
     checks: [
       { label: "A budget you set, and it reports what it spent", value: "~197/200 tok" },
@@ -381,6 +394,35 @@ export const PAGE: Page = {
     },
 
     {
+      kind: "split",
+      id: "sources",
+      eyebrow: "Remote sources",
+      icon: "download",
+      title: "Mirror what the repository depends on.",
+      lede: "A vendor's API reference or a sibling checkout is not in your tree, so nothing checks your code against it. `sgx source add <uri> --as <name> --covers '<glob>'` mirrors it into `.sgx/sources/`, indexes it with the ordinary pipeline, and gives it the same `covers:` edge a local document gets.",
+      notes: [
+        {
+          title: "A mirrored page is ordinary graph content",
+          body: "Its headings become symbols with handles, so `find`, `context` and `show` answer from it. A path or `file://` mirrors a file or a directory of text files; an `https://` URL serving Markdown or plain text is fetched with `ETag`; HTML and `git+https://` are refused by name rather than half-supported.",
+        },
+        {
+          title: "The mirror is what everything reads",
+          body: "`source add` and `source sync` are the only commands in sgx that touch the network. `check`, `context`, `find`, the MCP server and the hooks all read the mirror, so a source that is unreachable today still answers and a flaky CDN can never block an edit-time guard.",
+        },
+        {
+          title: "`--ttl` marks, it does not schedule",
+          body: "It marks a source `due`, and `sgx source sync --stale` fetches those and nothing else — an unchanged page is a conditional request answered `304`. `sgx watch --sync-sources` and `sgx init --claude --sync-sources` are the two ways to run it automatically, and neither is on by default.",
+        },
+        {
+          title: "Then it governs code",
+          body: "The manifest's `covers:` becomes a `documents` edge, so the vendor's reference goes stale against your billing code exactly as `docs/auth.md` would, and `check` says so. A mirrored file has no commits of its own, so its last fetch stands in for the timestamp.",
+        },
+      ],
+      panels: [terminal("sgx source add ../vendor-docs --as vendor --covers 'src/billing/**' --ttl 7d"), terminal("sgx source show vendor")],
+      caption: "The last line is the point: a vendor's page now governs billing code.",
+    },
+
+    {
       kind: "annotated",
       id: "usage",
       eyebrow: "Telemetry",
@@ -592,6 +634,37 @@ export const PAGE: Page = {
       ],
     },
   ],
+
+  footer: {
+    credit:
+      "Built by Tim Mikeladze, who also writes [Jev](https://typesafe.sh) and a shelf of open source libraries. sgx is the tool he wanted while working beside coding agents all day: one index, asked in symbols, answering the same way to a person and to a model.",
+    columns: [
+      {
+        heading: "sgx",
+        links: [
+          { label: "Overview", href: "index.html" },
+          { label: "Reference", href: "reference" },
+          { label: "Source", href: "repo" },
+        ],
+      },
+      {
+        heading: "For agents",
+        links: [
+          { label: "llms.txt", href: "llms.txt" },
+          { label: "AGENTS.md", href: "AGENTS.md" },
+          { label: "This page as Markdown", href: "index.md" },
+        ],
+      },
+      {
+        heading: "Elsewhere",
+        links: [
+          { label: "linesofcode.dev", href: "https://linesofcode.dev" },
+          { label: "X", href: "https://x.com/linesofcode" },
+          { label: "LinkedIn", href: "https://www.linkedin.com/in/tim-mikeladze" },
+        ],
+      },
+    ],
+  },
 
   reference: {
     eyebrow: "Reference",
