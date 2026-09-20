@@ -10,6 +10,7 @@ import { ROUTING_LINE } from "../mcp/instructions.ts";
 import { initClaude } from "./init.ts";
 import { CODEX_EDIT_MATCHER, initCodex, mergeCodex } from "./codex.ts";
 import { FX_APPROVAL_NOTE, FX_END, FX_START, initFx, mergeAgents } from "./fx.ts";
+import { initGlobal } from "./global.ts";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -25,8 +26,8 @@ async function repo(): Promise<TempRepo> {
 const CLI = join(import.meta.dir, "..", "cli.ts");
 
 /** Run `sgx hook <which>` as a real process with the hook JSON on stdin, as Claude Code does. */
-async function runHook(root: string, which: string, input: unknown): Promise<{ stdout: string; code: number }> {
-  const proc = Bun.spawn([process.execPath, CLI, "hook", which], {
+async function runHook(root: string, which: string, input: unknown, extra: string[] = []): Promise<{ stdout: string; code: number }> {
+  const proc = Bun.spawn([process.execPath, CLI, "hook", which, ...extra], {
     cwd: root,
     stdin: new Blob([JSON.stringify(input)]),
     stdout: "pipe",
@@ -365,4 +366,54 @@ test("init --sync-sources adds the one hook that reaches the network, and only w
   await main(["init", "--claude", "--codex", "--fx", "--sync-sources", "--root", r2.root], (t) => again.push(t));
   expect(again[0]).toContain(".claude/settings.json: unchanged");
   expect(JSON.parse(await readFile(join(r2.root, ".claude", "settings.json"), "utf8")).hooks.SessionStart).toHaveLength(2);
+});
+
+test("init --global wires all three agents under HOME with --git-only hooks, and is idempotent", async () => {
+  const home = await mkdtemp(join(tmpdir(), "sgx-home-"));
+  cleanups.push(() => rm(home, { recursive: true, force: true }));
+
+  const first = await initGlobal({ home });
+  expect(first.map((r) => r.file)).toEqual(["~/.claude.json", "~/.claude/settings.json", "~/.codex/config.toml", "~/.fx/mcp.json", "~/.fx/AGENTS.md"]);
+  expect(first.every((r) => r.changes.length > 0)).toBe(true);
+
+  const settings = JSON.parse(await readFile(join(home, ".claude", "settings.json"), "utf8"));
+  expect(settings.hooks.SessionStart[0].hooks[0].command).toMatch(/hook session-start --git-only$/);
+  expect(settings.hooks.PostToolUse[0].hooks[0].command).toMatch(/hook post-edit --git-only$/);
+  // User-scope MCP lives in ~/.claude.json, not in settings.json.
+  const mcp = JSON.parse(await readFile(join(home, ".claude.json"), "utf8"));
+  expect(mcp.mcpServers.sgx.args.at(-1)).toBe("mcp");
+  const toml = await readFile(join(home, ".codex", "config.toml"), "utf8");
+  expect(toml).toContain("[mcp_servers.sgx]");
+  expect(toml).toContain("hook session-start --git-only");
+  expect(await readFile(join(home, ".fx", "AGENTS.md"), "utf8")).toContain(FX_START);
+
+  const again = await initGlobal({ home });
+  expect(again.flatMap((r) => r.changes)).toEqual([]);
+});
+
+test("init --global --codex writes only Codex's config, and a malformed file aborts with nothing written", async () => {
+  const home = await mkdtemp(join(tmpdir(), "sgx-home-"));
+  cleanups.push(() => rm(home, { recursive: true, force: true }));
+
+  const only = await initGlobal({ home, codex: true });
+  expect(only.map((r) => r.file)).toEqual(["~/.codex/config.toml"]);
+  expect(existsSync(join(home, ".claude.json"))).toBe(false);
+  expect(existsSync(join(home, ".fx"))).toBe(false);
+
+  await writeFile(join(home, ".claude.json"), "{ not json");
+  await expect(initGlobal({ home, claude: true })).rejects.toThrow(/~\/\.claude\.json is not valid JSON/);
+  expect(existsSync(join(home, ".claude", "settings.json"))).toBe(false);
+});
+
+test("a --git-only hook stays silent outside a git repository and still runs inside one", async () => {
+  const bare = await mkdtemp(join(tmpdir(), "sgx-nogit-"));
+  cleanups.push(() => rm(bare, { recursive: true, force: true }));
+  const skipped = await runHook(bare, "session-start", { source: "startup" }, ["--git-only"]);
+  expect(skipped).toEqual({ stdout: "", code: 0 });
+  expect(existsSync(join(bare, ".sgx"))).toBe(false);
+
+  const r = await repo();
+  const served = await runHook(r.root, "session-start", { source: "startup" }, ["--git-only"]);
+  expect(served.code).toBe(0);
+  expect(served.stdout).toContain(ROUTING_LINE);
 });

@@ -50,3 +50,49 @@ export function outline(graph: Graph, input: string, sources = new Sources(graph
   const header = `${prefix || "./"} · ${plural(files.length, "file")} · outline ~${fmtTokens(outlineTokens)} tok (full ~${fmtTokens(fullTokens)})`;
   return { target: prefix, files, text: [header, ...files.map((f) => `\n${f.text}`)].join("\n") };
 }
+
+/**
+ * The indexed paths closest to one that matched nothing (docs/routing.md §Four rules, rule 1).
+ * A misspelt or moved path used to come back as a bare failure, which sends the agent to `ls`;
+ * the basename is almost always right, so the near misses are almost always the answer.
+ */
+export function nearestPaths(graph: Graph, input: string, limit = 5): string[] {
+  const path = normalizePath(graph, input);
+  const parts = path.split("/");
+  const base = (parts.pop() ?? path).toLowerCase();
+  const stem = base.replace(/\.[^.]+$/, "");
+  const dir = parts.join("/");
+  const cap = Math.max(1, Math.min(limit, 20));
+  const like = (sql: string, ...args: string[]) =>
+    graph.stmt<{ path: string }, any[]>(`SELECT path FROM files WHERE ${sql} ORDER BY length(path), path LIMIT ${cap}`).all(...args).map((r) => r.path);
+
+  const out: string[] = [];
+  const add = (paths: string[]) => {
+    for (const p of paths) if (!out.includes(p) && out.length < limit) out.push(p);
+  };
+  // The basename is usually right and the directory usually wrong, so try the name first, then
+  // the stem, and only then fall back to whatever sits in the directory that was named.
+  if (base) add(like("instr(lower(path), ?1) > 0", base));
+  if (stem && stem !== base) add(like("instr(lower(path), ?1) > 0", stem));
+  if (dir) add(like("substr(path, 1, ?1) = ?2", String(dir.length + 1), `${dir}/`));
+  return out;
+}
+
+/** Outlines of several paths in one answer, so ten files are one call rather than ten. */
+export function outlineAll(graph: Graph, inputs: string[]): { text: string; missing: string[] } {
+  const sources = new Sources(graph.root);
+  const parts: string[] = [];
+  const missing: string[] = [];
+  const seen = new Set<string>();
+  for (const input of inputs) {
+    const result = outline(graph, input, sources);
+    if (!result) {
+      missing.push(input);
+      continue;
+    }
+    if (seen.has(result.target)) continue;
+    seen.add(result.target);
+    parts.push(result.text);
+  }
+  return { text: parts.join("\n\n"), missing };
+}

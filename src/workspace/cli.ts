@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { PULSE_FRAMES, spinner } from "../render/term.ts";
 import { basename, join, resolve } from "node:path";
 import type { CliContext, Command } from "../cli.ts";
 import { git } from "../git/git.ts";
@@ -251,7 +252,9 @@ export const repoCommand: Command = {
           }
           const roots = scanRepos(dir, depth);
           const added = [];
+          const scanning = spinner(`reading ${roots.length} ${roots.length === 1 ? "repository" : "repositories"}`, { frames: PULSE_FRAMES });
           for (const root of roots) {
+            scanning.label(`reading ${basename(root)}`);
             const facts = await repoFacts(root);
             const parsed = parseRemoteUrl(facts.remote);
             added.push(
@@ -266,6 +269,7 @@ export const repoCommand: Command = {
               }),
             );
           }
+          scanning.stop();
           ctx.out(
             ctx.json
               ? JSON.stringify({ scanned: dir, added })

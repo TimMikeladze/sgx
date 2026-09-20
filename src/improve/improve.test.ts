@@ -10,6 +10,9 @@ import { claudeSlug, scanTranscripts } from "./transcripts.ts";
 import { UsageRecorder } from "../telemetry/record.ts";
 import { copyFixture, type TempRepo } from "../../test/helpers/repo.ts";
 
+// Telemetry is off for the suite (test/helpers/preload.ts); these tests are about it, so they turn it back on.
+process.env.SGX_USAGE = "1";
+
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   while (cleanups.length) await cleanups.pop()!();

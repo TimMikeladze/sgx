@@ -1,4 +1,5 @@
 import type { Command } from "../cli.ts";
+import { withSpinner } from "../render/term.ts";
 import type { Graph } from "../db/graph.ts";
 import { parseFlags, withFreshGraph } from "../index/cli.ts";
 import { intFlag } from "../render/cli.ts";
@@ -95,7 +96,7 @@ export const checkCommand: Command = {
       return 2;
     }
     return withFreshGraph(ctx, async (graph) => {
-      const result = await check(graph, { mode: flags.bools.has("--all") ? "all" : "diff", file });
+      const result = await withSpinner(flags.bools.has("--all") ? "checking every contract" : "checking the diff", () => check(graph, { mode: flags.bools.has("--all") ? "all" : "diff", file }));
       ctx.out(ctx.json ? JSON.stringify(result) : renderCheck(result));
       return result.counts.error > 0 ? 1 : 0;
     });

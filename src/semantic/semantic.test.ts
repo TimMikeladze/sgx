@@ -6,14 +6,14 @@ import { packContext } from "../context/pack.ts";
 import { indexRepo } from "../index/indexer.ts";
 import { fixtureWithHistory, type TempRepo } from "../../test/helpers/repo.ts";
 import { CONFIRMED, edgePrecision, enrichEdges, judgeAmbiguous, unjudgedTestEdges, type EdgeSource } from "./edges.ts";
-import { enrich, pendingSubjects } from "./enrich.ts";
+import { enrich, pendingSubjects, STORE_BATCH } from "./enrich.ts";
 import { FixtureJudge, fixtureJudge } from "./fixture.ts";
 import { JevJudge, toJudgement, type FetchLike } from "./jev.ts";
-import { matchConcepts, renderWhere, where } from "./query.ts";
+import { DEFAULT_WHERE_LIMIT, matchConcepts, renderWhere, where } from "./query.ts";
 import { NO_CONCEPT, routeConcepts, storedVocabulary } from "./route.ts";
 import { conceptsOfSymbol, coverage, listConcepts, pruneIneligible, symbolsOfConcept } from "./store.ts";
 import { buildVocabulary, repoConcepts } from "./taxonomy.ts";
-import type { Vocabulary } from "./types.ts";
+import type { Judge, Vocabulary } from "./types.ts";
 
 const RECORDED = join(import.meta.dir, "..", "..", "test", "fixtures", "semantic", "mini.json");
 
@@ -306,5 +306,47 @@ test("an ambiguous call site is resolved to one candidate, and the rest keep a t
   expect(verdicts.find((v) => v.dstHandle === a!.handle)!.verdict).toBeGreaterThanOrEqual(CONFIRMED);
   // The rejected candidate is lowered, not deleted: sgx never claims a call graph is complete.
   expect(verdicts.find((v) => v.dstHandle === b!.handle)!.verdict).toBeLessThan(CONFIRMED);
+  graph.close();
+});
+
+test("judgements reach disk in batches, so an interrupted pass keeps what it paid for", async () => {
+  const repo = await fixtureWithHistory();
+  repos.push(repo);
+  const graph = openGraph(repo.root);
+  await indexRepo(graph);
+  copyFileSync(RECORDED, join(repo.root, SGX_DIR, "semantic.json"));
+  const recorded = fixtureJudge(repo.root)!;
+  const vocabulary = buildVocabulary(graph);
+  const all = await recorded.judge(pendingSubjects(graph), vocabulary);
+  expect(all.judgements.length).toBeGreaterThan(STORE_BATCH);
+
+  // A judge that fails after the first batch: everything already stored must survive the throw.
+  const failing: Judge = {
+    kind: "fixture",
+    model: recorded.model,
+    async judge(_subjects, _vocabulary, opts) {
+      for (const j of all.judgements.slice(0, STORE_BATCH)) opts?.onJudgement?.(j);
+      throw new Error("connection reset");
+    },
+  };
+  await expect(enrich(graph, { judge: failing, now: 1_700_000_000_000 })).rejects.toThrow("connection reset");
+  expect(coverage(graph).judged).toBe(STORE_BATCH);
+
+  // And the next pass only has to send what was never judged.
+  const rest = await enrich(graph, { now: 1_700_000_100_000 });
+  expect(rest.sent).toBe(all.judgements.length - STORE_BATCH + rest.failed.length);
+  expect(coverage(graph).judged).toBe(all.judgements.length);
+  graph.close();
+});
+
+test("`where` returns ten hits by default and drops the concept column when there is one concept", async () => {
+  const { graph } = await enriched();
+  expect(where(graph, "where is authentication handled").hits.length).toBeLessThanOrEqual(DEFAULT_WHERE_LIMIT);
+  const r = where(graph, "where is authentication handled");
+  const rows = renderWhere(r).split("\n").slice(1);
+  // One concept: its name is in the header, so repeating it on every row is paid-for noise.
+  expect(new Set(r.hits.map((h) => h.concept)).size).toBe(1);
+  expect(rows.every((line) => !line.includes(" auth "))).toBe(true);
+  expect(rows[0]).toMatch(/^@\w+ +\d+% \w/);
   graph.close();
 });

@@ -1,0 +1,38 @@
+# Installing sgx once, for every repository
+
+`sgx init --claude|--codex|--fx` wires one repository. `sgx init --global` wires the
+*agent*, once, so every repository you open is indexed and routed through sgx without
+per-repo setup.
+
+## What it writes
+
+| Agent | File | What is merged |
+| --- | --- | --- |
+| Claude Code | `~/.claude.json` | `mcpServers.sgx` (user scope — available in every project) |
+| Claude Code | `~/.claude/settings.json` | `SessionStart` and `PostToolUse` hooks, both with `--git-only` |
+| Codex | `~/.codex/config.toml` | `[mcp_servers.sgx]` plus the same two hooks |
+| fx | `~/.fx/mcp.json`, `~/.fx/AGENTS.md` | the server, and the block that stands in for hooks fx cannot run |
+
+Merging follows the repository-local rules exactly: never overwrite, never reformat,
+an existing `sgx` entry is left as it is, and a malformed file aborts with nothing written.
+`--global` and the repo-local flags are independent; `sgx init --global` with no agent flag
+wires all three.
+
+## `--git-only`
+
+A global hook fires in every directory an agent is started in, including `$HOME` and
+throwaway scratch dirs. Indexing those is wrong, so the hooks installed globally carry
+`--git-only`: the hook exits silently, printing nothing, unless the directory resolves to a
+git repository or already has a `.sgx/`. Repo-local wiring does not need the flag and does
+not get it.
+
+## Opting one repository out
+
+`SGX_DISABLE=1` in the environment, or delete `.sgx/` and keep the directory out of git.
+A repository with `.sgx/` is always served, git or not.
+
+## Binary
+
+The hooks and the MCP server record an absolute path to the sgx that installed them
+(`dist/sgx`, or `bun <checkout>/src/cli.ts` when run from source). Rebuild in place and
+every agent picks it up; move the checkout and re-run `sgx init --global`.

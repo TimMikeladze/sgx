@@ -8,8 +8,9 @@ import { fixtureWithHistory, GIT_ENV, type TempRepo } from "../../test/helpers/r
 import { McpSession } from "./session.ts";
 import { INSTRUCTIONS } from "./instructions.ts";
 import { createMcpServer, renderSchemaCost, schemaCost } from "./server.ts";
+import { autoEnabled, recover } from "./recover.ts";
 
-const TOOL_NAMES = ["changes", "check", "context", "docs", "find", "flavors", "git", "impact", "lookup_candidates", "lookup_materialize", "note", "outline", "pr", "show", "where"];
+const TOOL_NAMES = ["changes", "check", "context", "docs", "find", "flavors", "git", "hunt", "impact", "lookup_candidates", "lookup_materialize", "note", "outline", "pr", "show", "status", "where"];
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -94,7 +95,8 @@ test("tools: show dedupes through the ledger, context, impact, check, note, chan
 
   const imp = await call(client, "impact", { target: handle });
   expect(imp.text).toMatch(/\d+ callers? in \d+ files?/);
-  expect((await call(client, "impact", {})).isError).toBe(true);
+  // No target is not an error: it means the working diff (docs/routing.md).
+  expect((await call(client, "impact", {})).text).toContain("no changed symbols");
   expect((await call(client, "impact", { diff: true })).text).toContain("no changed symbols");
 
   expect((await call(client, "check", { scope: "diff" })).text).toMatch(/^check ok/);
@@ -129,13 +131,72 @@ test("schema cost: every tool, sizes measured on the real tools/list, CLI prints
   const cost = await schemaCost();
   expect(cost.tools.map((t) => t.name).sort()).toEqual(TOOL_NAMES);
   expect(cost.bytes).toBeGreaterThan(500);
-  expect(cost.bytes).toBeLessThan(7000);
+  expect(cost.bytes).toBeLessThan(7500);
   expect(cost.tokens).toBe(Math.ceil(cost.tokens));
   expect(renderSchemaCost(cost)).toContain("tok (est.)");
   const out: string[] = [];
   expect(await main(["mcp", "--schema-cost"], (t) => out.push(t))).toBe(0);
-  expect(out[0]).toMatch(/^sgx mcp schema · 15 tools · [\d,]+ bytes · ~[\d,]+ tok \(est\.\)/);
+  expect(out[0]).toMatch(/^sgx mcp schema · 17 tools · [\d,]+ bytes · ~[\d,]+ tok \(est\.\)/);
   const json: string[] = [];
   await main(["mcp", "--schema-cost", "--json"], (t) => json.push(t));
   expect(JSON.parse(json[0]!).tools).toHaveLength(TOOL_NAMES.length);
+});
+
+test("no tool dead-ends: where falls back to names, outline suggests near misses, status reports freshness", async () => {
+  const repo = await fixtureWithHistory();
+  const { client } = await connectInMemory(repo);
+
+  // The fixture has no semantic layer, which used to be an error telling the agent to run `sgx enrich`.
+  const w = await call(client, "where", { query: "login" });
+  expect(w.isError).toBe(false);
+  expect(w.text).toContain("no semantic layer here");
+  expect(w.text).toMatch(/@\w+ +fn +login\(/);
+  // A question nothing in the repository matches is still an honest failure.
+  expect((await call(client, "where", { query: "kubernetes sidecar injection" })).isError).toBe(true);
+
+  const many = await call(client, "outline", { paths: ["src/auth/login.ts", "src/auth/nope.ts"] });
+  expect(many.isError).toBe(false);
+  expect(many.text).toContain("src/auth/login.ts ·");
+  expect(many.text).toContain("did you mean");
+  expect((await call(client, "outline", { paths: ["does/not/exist.ts"] })).isError).toBe(true);
+
+  const st = await call(client, "status", {});
+  expect(st.text).toMatch(/^epoch \d+/);
+  expect(st.text).toContain("`where` falls back to name search");
+  const sized = await call(client, "status", { paths: ["src/auth"] });
+  expect(sized.text).toMatch(/src\/auth\/login\.ts +\d+ lines +\d+ sym +~\d/);
+  expect(sized.text).toContain("reading them all ~");
+});
+
+test("auto mode repairs a failed call and records it apart from an error", async () => {
+  const repo = await fixtureWithHistory();
+  const { client, session } = await connectInMemory(repo);
+
+  // A reference that no longer resolves is answered by name rather than refused.
+  const stale = await call(client, "show", { handles: ["src/auth/gone.ts#login"] });
+  expect(stale.isError).toBe(false);
+  expect(stale.text).toContain("does not resolve — by name instead");
+  expect(stale.text).toMatch(/@\w+ +fn +login\(/);
+
+  // A path that matched nothing comes back with the paths that did.
+  const near = await call(client, "docs", { target: "src/auth/nope.ts" });
+  expect(near.isError).toBe(false);
+
+  // A question with no answer anywhere is still an error: auto mode invents nothing.
+  const gone = await call(client, "show", { handles: ["@zzzzz"] });
+  expect(gone.isError).toBe(true);
+
+  // Telemetry is off in tests, so the outcome mapping is asserted on the repair itself: a repaired
+  // call reports which repair answered, which is what makes it `recovered` rather than `error`.
+  const repaired = await recover(session, { text: "no symbol matches 'src/auth/gone.ts#login'", isError: true });
+  expect(repaired.repair).toBe("by-name");
+  expect(repaired.output.isError).toBeUndefined();
+  const unrepaired = await recover(session, { text: "no symbol matches '@zzzzz'", isError: true });
+  expect(unrepaired.repair).toBeUndefined();
+  expect(unrepaired.output.isError).toBe(true);
+});
+
+test("SGX_AUTO=0 turns the repairs off", () => {
+  expect(autoEnabled({ SGX_AUTO: "0" })).toBe(false);
+  expect(autoEnabled({})).toBe(true);
 });

@@ -6,7 +6,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { SGX_DIR } from "../db/graph.ts";
-import type { Judge, JudgeResult, Judgement, Subject, Vocabulary } from "./types.ts";
+import type { Judge, JudgeResult, Judgement, Subject, Vocabulary, JudgeOptions } from "./types.ts";
 
 export const FIXTURE_FILE = "semantic.json";
 
@@ -50,13 +50,17 @@ export class FixtureJudge implements Judge {
     );
   }
 
-  async judge(subjects: Subject[], vocabulary: Vocabulary): Promise<JudgeResult> {
+  async judge(subjects: Subject[], vocabulary: Vocabulary, opts: JudgeOptions = {}): Promise<JudgeResult> {
     const judgements: Judgement[] = [];
     const failed: JudgeResult["failed"] = [];
     for (const s of subjects) {
       const j = this.byHandle.get(s.handle);
       // A recorded judgement only counts for concepts this repository's vocabulary still has.
-      if (j) judgements.push({ ...j, concepts: j.concepts.filter((c) => vocabulary.concepts.has(c.concept)) });
+      if (j) {
+        const judgement = { ...j, concepts: j.concepts.filter((c) => vocabulary.concepts.has(c.concept)) };
+        judgements.push(judgement);
+        opts.onJudgement?.(judgement);
+      }
       else failed.push({ handle: s.handle, reason: "not in the recorded judgements" });
     }
     return { judgements, usage: { requests: 0, inputTokens: 0, outputTokens: 0 }, failed };

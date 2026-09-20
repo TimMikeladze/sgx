@@ -9,7 +9,7 @@ import { UsagePage } from "./usage";
 const now = Date.now();
 
 const call = (id: number, tool: string, over: Partial<TraceRow> = {}): TraceRow => ({
-  id, session: "0123456789abcdef", seq: id, ts: now - id * 1000, tool, surface: "mcp",
+  id, session: "0123456789abcdef", seq: id, ts: now - id * 1000, tool, surface: "mcp", client: "claude-code",
   args: `{"q":"${tool}"}`, ms: 10 * id, ok: true, outcome: "ok", error: "", outBytes: 400, outTokens: 100, savedBytes: 0, epoch: 3, ...over,
 });
 
@@ -28,6 +28,7 @@ const summary: UsageSummary = {
   transitions: [{ from: "where", to: "show", count: 4 }],
   args: [{ tool: "show", args: '{"handles":["@k3f9a"]}', count: 3, lastTs: now, outTokens: 300 }],
   errors: [{ tool: "where", error: "no symbol matches 'nope'", count: 1, lastTs: now }],
+  recovered: [],
   recent: [call(1, "show"), call(2, "where", { ok: false, outcome: "error", error: "no symbol matches 'nope'" })],
 };
 

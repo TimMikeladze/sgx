@@ -10,6 +10,7 @@ import { indexRepo, type IndexResult } from "../index/indexer.ts";
 import { findSymbols, type FindHit } from "../index/search.ts";
 import { graphStats, type GraphStats } from "../index/stats.ts";
 import { changesSince, type ChangeRow } from "../watch/feed.ts";
+import { accumulate, finishGroups, type GroupAgg, type GroupBy, type GroupStat, type UsageFilter } from "../telemetry/usage.ts";
 import { conceptNeighbours, type ConceptNeighbour } from "./concepts.ts";
 import { consumersOf, listLinks, listProjects, type LinkRow } from "./registry.ts";
 import type { OpenRepo, OpenScope } from "./scope.ts";
@@ -223,4 +224,22 @@ export function workspaceOverview(scope: OpenScope): WorkspaceOverview {
     totals: stats.totals,
     languages: stats.languages,
   };
+}
+
+/**
+ * Usage across a scope (docs/usage-breakdown.md). `repo` and `project` key by where the calls were
+ * recorded; `agent`, `tool`, `surface` and `session` sum the same key across every repository.
+ * Each repo is read from its own graph — nothing joins across SQLite files.
+ */
+export function federatedUsage(scope: OpenScope, filter: UsageFilter, by: GroupBy): GroupStat[] {
+  const aggs = new Map<string, GroupAgg>();
+  for (const repo of scope.repos) {
+    if (by === "repo" || by === "project") {
+      const key = by === "repo" ? repo.slug : repo.project || "-";
+      accumulate(repo.graph, filter, "tool", aggs, () => key);
+    } else {
+      accumulate(repo.graph, filter, by, aggs);
+    }
+  }
+  return finishGroups(aggs.values());
 }

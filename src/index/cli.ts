@@ -7,6 +7,7 @@ import { indexRepo, type IndexResult } from "./indexer.ts";
 import { findSymbols, type FindHit } from "./search.ts";
 import { symbolsOfConcept } from "../semantic/store.ts";
 import { graphStats, renderStats } from "./stats.ts";
+import { PULSE_FRAMES, withSpinner } from "../render/term.ts";
 
 export interface Flags {
   positional: string[];
@@ -37,7 +38,10 @@ export function parseFlags(args: string[], valued: string[] = []): Flags {
 export async function withFreshGraph<T>(ctx: CliContext, fn: (graph: Graph) => Promise<T> | T): Promise<T> {
   const graph = openGraph(ctx.root);
   try {
-    if (!ctx.noRefresh) await indexRepo(graph);
+    if (!ctx.noRefresh) {
+      // The refresh is the only slow step of a short command, so it is the one that animates.
+      await withSpinner("refreshing the graph", () => indexRepo(graph));
+    }
     return await fn(graph);
   } finally {
     graph.close();
@@ -57,7 +61,7 @@ export const indexCommand: Command = {
     const flags = parseFlags(ctx.args);
     const graph = openGraph(ctx.root);
     try {
-      const r = await indexRepo(graph, { force: flags.bools.has("--force") });
+      const r = await withSpinner("indexing", () => indexRepo(graph, { force: flags.bools.has("--force") }));
       ctx.out(ctx.json ? JSON.stringify(r) : renderIndexResult(r));
       return 0;
     } finally {
@@ -65,7 +69,7 @@ export const indexCommand: Command = {
     }
   },
   async federated(ctx, scope) {
-    const rows = await federatedIndex(scope, { force: parseFlags(ctx.args).bools.has("--force") });
+    const rows = await withSpinner(`indexing ${scope.repos.length} repositories`, () => federatedIndex(scope, { force: parseFlags(ctx.args).bools.has("--force") }), { frames: PULSE_FRAMES });
     ctx.out(ctx.json ? JSON.stringify({ workspace: scope.workspace, repos: rows }) : renderFederatedIndex(rows));
     return 0;
   },

@@ -1,4 +1,5 @@
 import { readdirSync, statSync } from "node:fs";
+import { PULSE_FRAMES, withSpinner } from "../render/term.ts";
 import { join, relative, resolve } from "node:path";
 import type { CliContext, Command } from "../cli.ts";
 import { INLINE_BELOW, ParsePool, defaultWorkerCount, parseFiles } from "./pool.ts";
@@ -51,7 +52,7 @@ export const parseCommand: Command = {
     let results;
     let failures = 0;
     try {
-      results = await parseFiles(requests, pool ? { pool } : {});
+      results = await withSpinner(`parsing ${requests.length} ${requests.length === 1 ? "file" : "files"}`, () => parseFiles(requests, pool ? { pool } : {}), requests.length >= INLINE_BELOW ? { frames: PULSE_FRAMES } : {});
       failures = pool?.failures ?? 0;
     } finally {
       pool?.close();

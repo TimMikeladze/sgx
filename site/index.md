@@ -68,16 +68,16 @@ docs/auth.md  2 commits behind src/auth/login.ts  owner platform
 $ sgx impact login --depth 1
 impact @twtp1 login · src/auth/login.ts:17
 2 callers in 3 files · 1 test · 1 co-change partner
-direct:
-  @jb7pz module src/cli.ts:1  imports
-  @eqdyv function main  src/cli.ts:3  calls
-  @2pnq2 module src/index.ts:1  imports
-  @kd19m module tests/login.ts:1  imports
-  @jwcqd function testLogin  tests/login.ts:3  calls
-tests:
-  tests/login.ts
-co-change:
-  src/auth/store.ts  support 1.00 (4 commits)
+direct
+  ├⇢▶ @jb7pz module src/cli.ts:1  imports
+  ├─▶ @eqdyv function main  src/cli.ts:3  calls
+  ├⇢▶ @2pnq2 module src/index.ts:1  imports
+  ├⇢▶ @kd19m module tests/login.ts:1  imports
+  └─▶ @jwcqd function testLogin  tests/login.ts:3  calls
+tests
+  └─ tests/login.ts
+co-change
+  └─ src/auth/store.ts  support 1.00 (4 commits)
 ```
 
 ## Find the code whose names never say it
@@ -86,11 +86,17 @@ The graph is syntactic, so `sgx find auth` misses `SessionStore` and `validateCr
 
 ```text
 $ sgx where "caching"
-cache (10) · 4 symbols
-@h8kcy 100% cache          perEpoch      src/ui/api.ts:155
-@frevc  99% cache          getCsr        src/context/csr.ts:39
-@hkymv  88% cache          ensureSynced  src/github/sync.ts:88
-@m0s0e  87% cache          REFRESH_MS    src/github/sync.ts:14
+cache (16) · 10 symbols
+@h8kcy 100% perEpoch           src/ui/api.ts:156
+@frevc  96% getCsr             src/context/csr.ts:40
+@hkymv  88% ensureSynced       src/github/sync.ts:88
+@m0s0e  84% REFRESH_MS         src/github/sync.ts:14
+@m2ed7  78% Sources            src/render/symbols.ts:125
+@2wswt  77% Sources.get        src/render/symbols.ts:129
+@f9qvt  58% Resolver.localsOf  src/index/resolve.ts:205
+@cw9ph  52% Resolver.sym       src/index/resolve.ts:173
+@p4tnw  50% isDue              src/sources/cli.ts:32
+@vwg5n  50% FetchOptions       src/sources/fetch.ts:67
 ```
 
 ## Deep where it can be, structural everywhere else
@@ -103,21 +109,23 @@ The same answers reach a person and an agent: `sgx <command>`, `sgx mcp`, `sgx h
 
 ```text
 $ sgx mcp --schema-cost
-sgx mcp schema · 15 tools · 6,049 bytes · ~1,513 tok (est.)
+sgx mcp schema · 17 tools · 7,052 bytes · ~1,763 tok (est.)
 lookup_candidates     532 B  ~133 tok
 lookup_materialize    697 B  ~175 tok
 find                  360 B  ~90 tok
 flavors               301 B  ~76 tok
-outline               291 B  ~73 tok
-show                  403 B  ~101 tok
+outline               379 B  ~95 tok
+show                  450 B  ~113 tok
 context               422 B  ~106 tok
-impact                404 B  ~101 tok
+impact                421 B  ~106 tok
+hunt                  414 B  ~104 tok
 docs                  389 B  ~98 tok
 changes               224 B  ~56 tok
 check                 310 B  ~78 tok
-where                 488 B  ~122 tok
+where                 522 B  ~130 tok
 git                   425 B  ~107 tok
 pr                    434 B  ~109 tok
+status                401 B  ~101 tok
 note                  353 B  ~89 tok
 ```
 
@@ -271,6 +279,7 @@ cd /path/to/your/repository
 sgx init --claude              # index and merge repository-local Claude Code configuration
 sgx init --codex               # the same, for Codex (.codex/config.toml)
 sgx init --fx                  # the same, for fx (.mcp.json and AGENTS.md)
+sgx init --global              # wire the agents themselves, once, for every repository
 sgx find login
 sgx source add https://docs.example.com/api.md --covers 'src/api/**'
 sgx ui

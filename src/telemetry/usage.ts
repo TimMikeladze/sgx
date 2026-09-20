@@ -9,6 +9,8 @@ export interface UsageFilter {
   session?: string;
   tool?: string;
   surface?: Surface;
+  /** The agent that made the call, as `detectAgent`/`clientInfo` named it (docs/usage-breakdown.md). */
+  client?: string;
 }
 
 /** One recorded call, as the trace shows it. */
@@ -19,6 +21,7 @@ export interface TraceRow {
   ts: number;
   tool: string;
   surface: string;
+  client: string;
   args: string;
   ms: number;
   ok: boolean;
@@ -121,6 +124,8 @@ export interface UsageSummary {
   transitions: Transition[];
   args: ArgUse[];
   errors: ErrorUse[];
+  /** Calls a repair answered after the tool failed. */
+  recovered: ErrorUse[];
   recent: TraceRow[];
 }
 
@@ -177,11 +182,12 @@ function whereOf(f: UsageFilter, alias = ""): { sql: string; args: (string | num
   if (f.session) { parts.push(`${p}session = ?`); args.push(f.session); }
   if (f.tool) { parts.push(`${p}tool = ?`); args.push(f.tool); }
   if (f.surface) { parts.push(`${p}surface = ?`); args.push(f.surface); }
+  if (f.client) { parts.push(`${p}client = ?`); args.push(f.client); }
   return { sql: parts.length ? `WHERE ${parts.join(" AND ")}` : "", args };
 }
 
 const traceRow = (r: Record<string, any>): TraceRow => ({
-  id: r.id, session: r.session, seq: r.seq, ts: r.ts, tool: r.tool, surface: r.surface, args: r.args,
+  id: r.id, session: r.session, seq: r.seq, ts: r.ts, tool: r.tool, surface: r.surface, client: r.client ?? "", args: r.args,
   ms: r.ms, ok: r.ok === 1, outcome: (r.outcome ?? (r.ok === 1 ? "ok" : "error")) as Outcome, error: r.error, outBytes: r.out_bytes, outTokens: r.out_tokens, savedBytes: r.saved_bytes, epoch: r.epoch,
 });
 
@@ -314,6 +320,12 @@ export function usageSummary(graph: Graph, f: UsageFilter = {}, opts: { traceLim
     `SELECT tool, args, count(*) AS count, max(ts) AS last_ts, sum(out_tokens) AS out_tokens FROM tool_calls ${w.sql ? `${w.sql} AND` : "WHERE"} args != ''
       GROUP BY tool, args ORDER BY count DESC, last_ts DESC LIMIT ?`,
   ).all(...w.args, topArgs);
+  // Auto mode's repairs (docs/routing.md): a call that failed and was answered anyway. Counted
+  // apart from errors, because an agent that got an answer did not learn to distrust the tool.
+  const recoveredRows = graph.stmt<Record<string, any>, any[]>(
+    `SELECT tool, error, count(*) AS count, max(ts) AS last_ts FROM tool_calls ${w.sql ? `${w.sql} AND` : "WHERE"} outcome = 'recovered'
+      GROUP BY tool, error ORDER BY count DESC, last_ts DESC LIMIT 10`,
+  ).all(...w.args);
   const errorRows = graph.stmt<Record<string, any>, any[]>(
     `SELECT tool, error, count(*) AS count, max(ts) AS last_ts FROM tool_calls ${w.sql ? `${w.sql} AND` : "WHERE"} outcome = 'error'
       GROUP BY tool, error ORDER BY count DESC, last_ts DESC LIMIT 10`,
@@ -333,8 +345,100 @@ export function usageSummary(graph: Graph, f: UsageFilter = {}, opts: { traceLim
     transitions: [...transitions.values()].sort((a, b) => b.count - a.count || a.from.localeCompare(b.from)).slice(0, 15),
     args: argRows.map((r) => ({ tool: r.tool, args: r.args, count: r.count, lastTs: r.last_ts, outTokens: r.out_tokens ?? 0 })),
     errors: errorRows.map((r) => ({ tool: r.tool, error: r.error, count: r.count, lastTs: r.last_ts })),
+    recovered: recoveredRows.map((r) => ({ tool: r.tool, error: r.error, count: r.count, lastTs: r.last_ts })),
     recent: trace(graph, f, opts.traceLimit ?? 12),
   };
+}
+
+
+/** What `--by` can group calls by. `repo` and `project` are answered by the federated path. */
+export type GroupBy = "tool" | "agent" | "surface" | "session" | "repo" | "project";
+
+/** Dimensions one repository's rows can answer; `repo` and `project` need a scope. */
+export type LocalGroup = "tool" | "agent" | "surface" | "session";
+
+export function isLocalGroup(by: GroupBy): by is LocalGroup {
+  return by === "tool" || by === "agent" || by === "surface" || by === "session";
+}
+
+/** One row of a `--by` breakdown: the same numbers whatever the dimension is. */
+export interface GroupStat {
+  key: string;
+  calls: number;
+  errors: number;
+  findings: number;
+  outTokens: number;
+  savedBytes: number;
+  totalMs: number;
+  p50: number;
+  p95: number;
+  lastTs: number;
+  /** Most-called first, for the last column. */
+  tools: string[];
+}
+
+export interface GroupAgg {
+  key: string;
+  calls: number;
+  errors: number;
+  findings: number;
+  outTokens: number;
+  savedBytes: number;
+  totalMs: number;
+  lastTs: number;
+  times: number[];
+  tools: Map<string, number>;
+}
+
+const emptyAgg = (key: string): GroupAgg => ({ key, calls: 0, errors: 0, findings: 0, outTokens: 0, savedBytes: 0, totalMs: 0, lastTs: 0, times: [], tools: new Map() });
+
+/** The column a dimension groups on; `agent` is the recorded client, empty meaning "never said". */
+const COLUMN: Record<LocalGroup, string> = { tool: "tool", agent: "client", surface: "surface", session: "session" };
+
+/**
+ * Accumulate one repository's calls into `into`, keyed by `by`. Aggregates merge, which is what
+ * lets the federated path sum the same agent across repositories (docs/usage-breakdown.md).
+ */
+export function accumulate(graph: Graph, f: UsageFilter, by: LocalGroup, into: Map<string, GroupAgg> = new Map(), keyOf?: (row: Record<string, any>) => string): Map<string, GroupAgg> {
+  const w = whereOf(f);
+  const rows = graph.stmt<Record<string, any>, any[]>(
+    `SELECT tool, client, surface, session, ts, ms, outcome, out_tokens, saved_bytes FROM tool_calls ${w.sql}`,
+  ).all(...w.args);
+  for (const r of rows) {
+    const key = keyOf ? keyOf(r) : String(r[COLUMN[by]] ?? "") || (by === "agent" ? "unknown" : "—");
+    const a = into.get(key) ?? emptyAgg(key);
+    a.calls++;
+    a.times.push(r.ms);
+    a.totalMs += r.ms;
+    a.outTokens += r.out_tokens ?? 0;
+    a.savedBytes += r.saved_bytes ?? 0;
+    if (r.outcome === "error") a.errors++;
+    else if (r.outcome === "finding") a.findings++;
+    if (r.ts > a.lastTs) a.lastTs = r.ts;
+    a.tools.set(r.tool, (a.tools.get(r.tool) ?? 0) + 1);
+    into.set(key, a);
+  }
+  return into;
+}
+
+/** Aggregates as rows, busiest first. */
+export function finishGroups(aggs: Iterable<GroupAgg>): GroupStat[] {
+  return [...aggs]
+    .map((a) => {
+      const sorted = [...a.times].sort((x, y) => x - y);
+      return {
+        key: a.key, calls: a.calls, errors: a.errors, findings: a.findings, outTokens: a.outTokens,
+        savedBytes: a.savedBytes, totalMs: Math.round(a.totalMs), p50: percentile(sorted, 50), p95: percentile(sorted, 95),
+        lastTs: a.lastTs,
+        tools: [...a.tools.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).slice(0, 5).map(([t]) => t),
+      };
+    })
+    .sort((a, b) => b.calls - a.calls || a.key.localeCompare(b.key));
+}
+
+/** `sgx usage --by tool|agent|surface|session` for one repository. */
+export function usageBy(graph: Graph, f: UsageFilter, by: LocalGroup): GroupStat[] {
+  return finishGroups(accumulate(graph, f, by).values());
 }
 
 const ms = (n: number): string => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1)}s` : `${Math.round(n)}ms`);
@@ -404,6 +508,25 @@ export function renderUsage(s: UsageSummary, now = Date.now()): string {
     );
   }
   return out.join("\n");
+}
+
+/** A `--by` breakdown as the CLI prints it. */
+export function renderGroups(by: GroupBy, rows: GroupStat[], now = Date.now()): string {
+  if (rows.length === 0) return `no tool calls recorded in this window`;
+  const calls = rows.reduce((n, r) => n + r.calls, 0);
+  return [
+    `sgx usage by ${by} · ${plural(calls, "call")} · ${plural(rows.length, by)}`,
+    "",
+    ...table(
+      [by, "calls", "err", "find", "p50", "p95", "tok", "share", "saved", "last", "tools"],
+      rows.map((r) => [
+        r.key, String(r.calls), r.errors ? String(r.errors) : "—", r.findings ? String(r.findings) : "—",
+        ms(r.p50), ms(r.p95), fmtTokens(r.outTokens), `${calls ? Math.round((100 * r.calls) / calls) : 0}%`,
+        r.savedBytes ? fmtTokens(estimateTokens("x".repeat(r.savedBytes))) : "—", ago(r.lastTs, now), r.tools.join(" "),
+      ]),
+      new Set([1, 2, 3, 4, 5, 6, 7, 8]),
+    ),
+  ].join("\n");
 }
 
 /** One line per call, newest first. */

@@ -37,6 +37,7 @@ cd /path/to/your/repository
 sgx init --claude              # index and merge repository-local Claude Code configuration
 sgx init --codex               # the same, for Codex (.codex/config.toml)
 sgx init --fx                  # the same, for fx (.mcp.json and AGENTS.md)
+sgx init --global              # wire the agents themselves, once, for every repository
 sgx find login
 sgx source add https://docs.example.com/api.md --covers 'src/api/**'
 sgx ui
@@ -230,16 +231,16 @@ resolution is not a complete, type-checked call graph.
 $ sgx impact login --depth 1
 impact @twtp1 login · src/auth/login.ts:17
 2 callers in 3 files · 1 test · 1 co-change partner
-direct:
-  @jb7pz module src/cli.ts:1  imports
-  @eqdyv function main  src/cli.ts:3  calls
-  @2pnq2 module src/index.ts:1  imports
-  @kd19m module tests/login.ts:1  imports
-  @jwcqd function testLogin  tests/login.ts:3  calls
-tests:
-  tests/login.ts
-co-change:
-  src/auth/store.ts  support 1.00 (4 commits)
+direct
+  ├⇢▶ @jb7pz module src/cli.ts:1  imports
+  ├─▶ @eqdyv function main  src/cli.ts:3  calls
+  ├⇢▶ @2pnq2 module src/index.ts:1  imports
+  ├⇢▶ @kd19m module tests/login.ts:1  imports
+  └─▶ @jwcqd function testLogin  tests/login.ts:3  calls
+tests
+  └─ tests/login.ts
+co-change
+  └─ src/auth/store.ts  support 1.00 (4 commits)
 ```
 
 `tests <target|--diff>` prints one test path per line. For example, `sgx tests --diff | xargs bun test` selects tests reachable from a working diff.
@@ -463,14 +464,26 @@ changed, and `--limit` enriches a large repository in slices.
 
 ```text
 $ sgx where "caching"
-cache (10) · 4 symbols
-@h8kcy 100% cache          perEpoch      src/ui/api.ts:155
-@frevc  99% cache          getCsr        src/context/csr.ts:39
-@hkymv  88% cache          ensureSynced  src/github/sync.ts:88
-@m0s0e  87% cache          REFRESH_MS    src/github/sync.ts:14
+cache (16) · 10 symbols
+@h8kcy 100% perEpoch           src/ui/api.ts:156
+@frevc  96% getCsr             src/context/csr.ts:40
+@hkymv  88% ensureSynced       src/github/sync.ts:88
+@m0s0e  84% REFRESH_MS         src/github/sync.ts:14
+@m2ed7  78% Sources            src/render/symbols.ts:125
+@2wswt  77% Sources.get        src/render/symbols.ts:129
+@f9qvt  58% Resolver.localsOf  src/index/resolve.ts:205
+@cw9ph  52% Resolver.sym       src/index/resolve.ts:173
+@p4tnw  50% isDue              src/sources/cli.ts:32
+@vwg5n  50% FetchOptions       src/sources/fetch.ts:67
 ```
 
-None of those four say "cache" in their name. `sgx find --concept cache` filters
+Ten hits is the default, and the concept column is gone because every hit came
+from the same concept — the header already says which. Twenty hits with the word
+`cache` repeated down the side made `where` the most expensive tool sgx had, at
+40% of every token it returned to one agent; the same five questions now cost
+52% fewer tokens. Pass `--limit` for more.
+
+None of those first four say "cache" in their name. `sgx find --concept cache` filters
 lexical search the same way, and `sgx enrich --concepts` and `--status` show the
 vocabulary in use and how much of the repository has been judged.
 
@@ -484,9 +497,9 @@ no concept matches '…' — try `--route` to ask the model
 
 $ sgx where "where do we prove who the caller is before talking to a hosted service" --route
 auth (7) · 3 symbols
-@fzx1a 100% auth           fromGhCli     src/github/token.ts:18
-@7nxv1 100% auth           requireToken  src/github/token.ts:35
-@8hrb7  98% auth           TokenSource   src/github/token.ts:9
+@fzx1a 100% fromGhCli     src/github/token.ts:18
+@7nxv1 100% requireToken  src/github/token.ts:35
+@8hrb7  98% TokenSource   src/github/token.ts:9
 ```
 
 **Two confidences, never merged.** The percentage on a symbol line is the judge's
@@ -682,11 +695,11 @@ The foreign key is an edge, so a table has a blast radius like anything else:
 $ sgx impact accounts --depth 1
 impact @a7f10 accounts · db/schema.sql:1
 2 callers in 1 file · 0 tests · 0 co-change partners
-direct:
-  @2stvy column sessions.account  db/schema.sql:11  ~0.90 references
-  @73vxx view active_sessions  db/schema.sql:16  ~0.90 references
-documented by:
-  docs/auth.md
+direct
+  ├⋯▶ @2stvy column sessions.account  db/schema.sql:11  references ~0.90
+  └⋯▶ @73vxx view active_sessions  db/schema.sql:16  references ~0.90
+documented by
+  └─ docs/auth.md
 ```
 
 YAML keys with scalar values are indexed to two levels of nesting, so `runs-on:
@@ -929,25 +942,38 @@ editing — because an agent that is merely offered the tools keeps reaching for
 grep and whole-file reads, which it always has. The same first line is prepended
 to the SessionStart hook output, for clients that ignore server instructions.
 
+Routing is only half of it. An agent that gets an error does not retry
+differently, it leaves — and `sgx improve` then writes the failure into
+`.sgx/instructions.md`, so one bad answer costs every future session too. So no
+tool dead-ends (`docs/routing.md`): `where` falls back to name search on a
+repository with no semantic layer, `impact` with no target reads the working
+diff, `outline` on an unknown path answers with the closest indexed ones, and a
+handle that no longer resolves is looked up by name. A repaired call is recorded
+as `recovered` rather than `error`, so it never becomes an instruction to stop
+calling the tool. `SGX_AUTO=0` turns the repairs off.
+
 The original eight text tools are preserved. Framework flavors add one text tool,
 Jev adds two structured lookup tools, git/GitHub add two, the semantic layer adds
-`where` and documents add `docs`, for **15 current tools**:
+`where`, documents add `docs`, `hunt` locates the code behind a symptom, and
+`status` reports the index itself, for **17 current tools**:
 
 | Tool | Inputs | Result |
 | --- | --- | --- |
 | `find` | `query`, `limit=20` (1–200) | L1 symbol lines |
-| `outline` | `path` | File/directory skeleton |
+| `outline` | `path` or `paths[]` | Skeletons of files and directories, many per call |
 | `show` | `handles[]`, `fresh=false` | L3 source with session deduplication |
 | `context` | `task`, `budget=4000` (200–50000), `working_set=false` | Packed text, estimates and dropped handles |
-| `impact` | `target` or `diff=true`, `depth=3` (1–6) | Callers, tests and co-change |
+| `impact` | `target?` (no target means the working diff), `depth=3` (1–6) | Callers, tests and co-change |
+| `hunt` | `symptom`, `rounds=6` (0–12), `dry_run=false` | Ranked suspects, the probes it ran, and the verdict; `structuredContent` carries the culprit |
 | `changes` | none | Feed since this session's last call |
 | `check` | `scope="diff"`, `"all"`, or a path | Guard findings |
 | `docs` | `target?`, `stale=false` | Which documents cover which code, or what has fallen behind |
 | `note` | `handle`, `text` | Stored anchored note |
 | `flavors` | `evidence=false` | Ecosystems by package |
-| `where` | `query`, `limit=20`, `route=false` | Symbols by concept with calibrated confidence; `route` spends one model call |
+| `where` | `query`, `limit=10`, `route=false` | Symbols by concept with calibrated confidence, falling back to name search; `route` spends one model call |
 | `git` | `what="status"`, `"log"` or `"owners"`, `path`, `limit=20` | Working tree, commit log, or a file's authors |
 | `pr` | `number?`, `state="open"` | Pull request list, or one with its changed symbols, callers, tests and downstream repositories |
+| `status` | `paths=[]` | Epoch, when the index was built, counts, semantic coverage; with paths, per-file lines, symbols and token cost |
 | `lookup_candidates` | `query`, `kind`, `limit`, `budget`, `expand` | Structured versioned candidates and provenance |
 | `lookup_materialize` | `expected`, `handle`, `budget` | Source for the selected snapshot, or stale result |
 
@@ -956,21 +982,23 @@ array punctuation is included in the total; estimates are not tokenizer counts.
 
 ```text
 $ sgx mcp --schema-cost
-sgx mcp schema · 15 tools · 6,049 bytes · ~1,513 tok (est.)
+sgx mcp schema · 17 tools · 7,052 bytes · ~1,763 tok (est.)
 lookup_candidates     532 B  ~133 tok
 lookup_materialize    697 B  ~175 tok
 find                  360 B  ~90 tok
 flavors               301 B  ~76 tok
-outline               291 B  ~73 tok
-show                  403 B  ~101 tok
+outline               379 B  ~95 tok
+show                  450 B  ~113 tok
 context               422 B  ~106 tok
-impact                404 B  ~101 tok
+impact                421 B  ~106 tok
+hunt                  414 B  ~104 tok
 docs                  389 B  ~98 tok
 changes               224 B  ~56 tok
 check                 310 B  ~78 tok
-where                 488 B  ~122 tok
+where                 522 B  ~130 tok
 git                   425 B  ~107 tok
 pr                    434 B  ~109 tok
+status                401 B  ~101 tok
 note                  353 B  ~89 tok
 ```
 
@@ -1051,8 +1079,35 @@ when    session   #  tool        ms  tok  args
 0s ago  cli:3420  3  ~where    15ms   11  how do we log in → no semantic layer yet — run `sgx enrich`
 ```
 
+`--by` regroups the same numbers by agent, surface, session, repository or project.
+Every call records the agent that made it — `clientInfo` over MCP, the environment the
+agent left behind for a CLI run (`docs/usage-breakdown.md`) — so "which agent is
+actually using sgx" is one flag:
+
+```text
+$ sgx usage --by agent
+sgx usage by agent · 143 calls · 3 agents
+
+agent        calls  err  find   p50    p95   tok  share  saved  last    tools
+claude-code    115   38     3  56ms  482ms  173k    80%   1.4k  3m ago  where show context impact check
+codex           26    4     —   1ms   82ms   13k    18%      —  0s ago  find outline
+shell            2    —     —  17ms   41ms   247     1%      —  0s ago  check
+```
+
+`--by repo` and `--by project` are cross-repository, so they take a scope — each
+repository answers from its own graph and the rows merge, like every federated command:
+
+```text
+$ sgx usage --by repo --all
+sgx usage by repo · 143 calls · 2 repos
+
+repo  calls  err  find   p50    p95   tok  share  saved  last     tools
+sgx     140   42     3  52ms  346ms  186k    98%   1.4k  21s ago  check hook outline impact show
+api       3    —     —  18ms   54ms    43     2%      —  0s ago   find index repo
+```
+
 `--sessions` lists sessions, `--clear` forgets everything, and `--json` emits the
-whole summary. Filters: `--since 30m|24h|7d|2w`, `--tool <name>`,
+whole summary. Filters: `--since 30m|24h|7d|2w`, `--tool <name>`, `--agent <name>`,
 `--session <id>`, `--surface mcp|cli`, `--limit <n>`. The same numbers are on the
 `/usage` screen of the web UI, with charts and a live trace.
 
@@ -1117,6 +1172,215 @@ instruction that allowed it.
 Flags: `--since 24h|7d`, `--apply`, `--no-transcripts` (telemetry only), `--json`.
 Transcripts are read, never written, and nothing read ever leaves the machine.
 
+## hunt: find the code behind a symptom
+
+`sgx hunt "<symptom>"` locates the code that explains a failure. The graph
+proposes the candidates, a [Jev](https://jevlang.sh) policy ranks all of them in
+one request, and a deterministic bisect over the tests that cover them narrows
+the set. It reads, and it runs tests; it never edits. The design is in
+[docs/jev-harness.md](docs/jev-harness.md).
+
+```text
+$ sgx hunt "bisect.test.ts fails: 'a lone candidate has the whole margin' — expected 1, received 0"
+hunt · bisect.test.ts fails: 'a lone candidate has the whole margin' — expected 1, received 0
+  24 candidates (+498 dropped) · 33 probes available · epoch 289 · judged by typesafe/jev-1.13.0 · 2 requests
+  the prior's request: ~11,020 tokens, ~$0.0005
+
+   91%  margin                       src/loop/bisect.ts:131  case · tested · changed
+    1%  update                       src/loop/bisect.ts:72  tested · changed
+    1%  normalize                    src/loop/bisect.ts:42  tested · changed
+
+  probes
+   ✗ src/loop/bisect.test.ts::a lone candidate has the whole margin reproduced · 0 ms · covers 1
+
+  culprit margin src/loop/bisect.ts:131 (@dxxp9)
+  a failing probe covers this candidate alone
+```
+
+**Quote the failing test.** A symptom that names a case is the sharpest evidence
+there is: the symbols that case touches become the strongest candidates, and the
+probe it names is taken as already failing — it is never re-run, and it settles
+that hunt for free. Everything else is ordinary: what the working tree changed,
+what a stack frame names, what those call. Prose and data files are dropped, and
+each candidate carries its clipped source, its covering tests, its `check` drift
+and its churn.
+
+**Probes are test cases, not test files.** The graph's `tests` edges are
+file-level, and a probe covering every candidate teaches nothing, so each test
+file is split into its cases by reading it, and the candidates are attributed to
+a case through the `refs` the indexer already recorded. The whole file survives
+as a probe only for candidates no case claims. Which probe runs next is
+arithmetic — the highest expected information gain, Bayes update with an explicit
+false-negative rate — so the search is deterministic and replayable.
+
+**The verdict is a policy, asked after every probe.** `sgx-verdict` answers
+*probe again*, *accept*, or *hand it over*; `sgx-locate` decides whether the
+symptom is usable at all, and asks a question when it is not:
+
+```text
+$ sgx hunt "it feels slow"
+  question What actually went wrong — the error message, the wrong value, the
+           failing test's name, or the command you ran?
+  answer it with: sgx hunt --answer "<your answer>"
+```
+
+Evidence comes before a verdict: while a probe can still teach something, it
+runs. A leader is named only when it is clear of the runner-up and the judge says
+the transcript singles it out — otherwise the hunt hands over its best candidate
+and its transcript rather than guessing.
+
+### What it measured
+
+Six one-line regressions were seeded into this repository's own source, each
+breaking a test that covers it, and hunted with the working tree already dirty
+(~500 changed symbols). `bun run scripts/bench-hunt.ts` re-runs it; every
+mutation is restored in a `finally`.
+
+| arm | culprit ranked first | in the top three | named, and right | named, and wrong | requests | per case |
+| --- | --- | --- | --- | --- | --- | --- |
+| the whole loop | 5/6 | 6/6 | 5 | **0** | 2.5 | 0.7 s |
+| no judge at all | 5/6 | 5/6 | 2 | 0 | 0 | 4.4 s |
+| whole-file probes | 3/6 | 6/6 | 0 | 0 | 5.0 | 1.9 s |
+
+Case-level probes are what let it name anything: with file-level probes nothing
+could be isolated, so every hunt escalated. The judge is what makes it *cheap* —
+two requests and under a second, against four seconds of probing without one.
+Six cases is a demo, not a calibration set.
+
+### Which commit introduced it
+
+`--since <ref>` bisects history instead of code. `git bisect` searches every commit
+in a range; sgx knows which files could explain the symptom, so the range is
+filtered to the commits that touched them *before* the search starts.
+
+```text
+$ sgx hunt --since HEAD~8 "analysis.test.ts fails: 'check --all on the clean fixture'"
+blame · analysis.test.ts fails: 'check --all on the clean fixture'
+  2 commits since HEAD~8 touching 4 candidate files · judged by jev-1.13.0 · 2 requests
+
+   50%  378762e6   feat: usage telemetry and improve command            TimMikeladze
+   50%  4757ee4d   feat: remote sources, fx wiring, sharper resolution  TimMikeladze
+```
+
+Eight commits, two worth testing. Each probe is a checkout in a temporary
+worktree — the repository's own working tree is never touched — running only the
+test that covers the symptom. Testing commit *i* and reproducing the failure
+implicates every commit up to *i*, which is a set, so the same Bayes update from
+the code bisect turns into a bisect over history; a judged prior only changes
+where the first checkout lands, and the search stays correct whatever it says. A
+test that did not exist yet is skipped rather than counted as evidence, and when
+the oldest commit in the range ends up leading, the report says the cause may
+predate `--since`.
+
+### It learns from its own runs
+
+Every hunt appends to `.sgx/hunts.jsonl`; `--label` says what it actually was.
+
+```text
+$ sgx hunt --label @dxxp9        # or --label none when the culprit was not on the list
+$ sgx hunt --stats
+hunt stats · 38 labelled, 2 waiting for a label
+
+   54%  the culprit led the final belief (of 37 hunts whose culprit was on the list)
+   73%  it was in the top three of the prior
+    10  named and right
+     0  named and wrong
+    28  escalated (1 where the culprit really was not on the list)
+
+  probe rates
+   miss  0.70  40 probes covered the culprit
+   flake 0.00  32 did not
+   measured
+
+  calibration of the prior
+   suspect  n=912  ECE 0.228  Brier 0.103
+```
+
+Those rates are then the ones the hunt uses. The guessed 0.15 was wrong by a
+factor of four: a probe that covers the culprit passes 70% of the time, because
+referencing a symbol is not exercising the broken path. `sgx hunt --tune` replays
+the recorded verdicts under every threshold combination — jev's own decide-time
+overrides, so nothing is re-asked — and prints what the evidence says the
+thresholds should be.
+
+### Guards
+
+Running a probe is a side effect in someone's repository, so it is a declared Jev
+action rather than a bare call. The dispatcher claims each probe once per epoch
+(the same test over the same code is the same observation, and the claim is a row
+in `.sgx/journal.db`, so a second process reuses it instead of re-running),
+counts it against a daily budget, and implements `--dry-run` itself. Candidate
+source is redacted before it leaves the process — emails, keys, cards, numbers —
+with jev's named redactors; the loop keeps the unredacted text for itself.
+
+| flag | |
+| --- | --- |
+| `--seed a,b` | extra starting points: handles, `path#name`, names or files |
+| `--rounds n` | most probes to run (default 6) |
+| `--probe "<cmd> {file} -t {test}"` | the probe command; detected from the repository otherwise |
+| `--dry-run` | rank, and report the probe it would run next, without running it |
+| `--no-cases` | probe whole test files only |
+| `--provider/--model/--effort` | route the questions through jev's provider spine (claude, codex, fx) |
+| `--max-tokens n` | refuse to send a request estimated above this; drop to facts only |
+| `--no-judge` | facts only: nothing is asked of a model |
+| `--answer`, `--label`, `--stats`, `--tune` | resume a question, label a hunt, read the history |
+| `--schema` | the probe action as JSON Schema, with the `jev/*` safety rules it carries |
+
+Without a TypeSafe key (`$SGX_TYPESAFE_API_KEY` or `$TYPESAFE_API_KEY`) a hunt
+still runs: it ranks on the graph alone, says `facts only: no judge answered`,
+and escalates rather than naming anything — though on the benchmark above it
+still put the culprit first five times out of six. It needs `@jev/core`, the
+portable Jev engine, which lives beside this repository at
+`../jev-lang/packages/jev`.
+
+## loop: from a symptom to a verified fix
+
+`sgx loop "<symptom>"` takes the next step: locate, route, let an agent fix it in
+an isolated worktree, run the covering tests, and decide.
+
+```text
+$ sgx loop --target "src/slug.ts#slug" "slug.test.ts fails: 'drops punctuation' — expected 'hello-world'"
+loop · slug.test.ts fails: 'drops punctuation' — expected 'hello-world'
+  slug  src/slug.ts:2 · light tier · 2 requests
+
+  ✓ attempt 1 · light · claude · 1 file
+    Fixed the 'drops punctuation' test failure. `slug` used to only swap single spaces for hyphens…
+    tests pass — accept
+
+  fixed on sgx/fix-muag33yg
+   src/slug.ts | 2 +-
+   1 file changed, 1 insertion(+), 1 deletion(-)
+
+  land it with: git merge sgx/fix-muag33yg
+```
+
+**Your working tree is never touched.** The work happens in `git worktree` on a
+branch of its own, the branch is committed only when the loop accepts, and
+merging it stays your decision. A branch that was not accepted is deleted.
+
+**The tier comes from the graph, not from a guess.** `jev-ship`'s route policy
+asks a model how much of the codebase a task touches and whether a mistake would
+be dangerous; sgx counts the callers and the caller files with `impact()` and
+reads the risk the semantic layer already scored, so those are facts and the tier
+is arithmetic over them. Two questions are left, because no graph can answer
+them: whether doing the work would itself reach outside the repository — deploy,
+publish, spend, use real credentials — which sends it to a person whatever the
+tier would have been, and whether the brief says what the code should do instead
+of what it does now, which asks you rather than guessing.
+
+**The loop runs the checks; the worker's summary is one input, never the
+verdict.** `sgx-finish` reads whether the covering tests pass, whether the change
+left new `check` drift, and how many files actually changed, beside the worker's
+own words. A retry carries what failed into the next brief, and a second attempt
+climbs the tier — expensive models are used where a cheaper one demonstrably
+failed, not on a guess about difficulty. A symbol nothing covers is never
+accepted, because nothing could check it.
+
+Workers run through jev's provider spine, so `--provider claude|codex|fx` and
+`--model`/`--budget` reach a CLI by capability; the effort sent is the tier's and
+is never quietly lowered. `--dry-run` prints the brief it would send and calls
+nobody.
+
 ## Structured lookup for Jev loops
 
 `sgx mcp --root <worktree>` also exposes `lookup_candidates` and
@@ -1145,8 +1409,8 @@ still cost time: this interface does not promise constant-time search.
 
 `sgx init --claude` merges `.mcp.json` and `.claude/settings.json` in the
 indexed repository, using the absolute running binary path (or Bun plus the
-source entry). Existing entries survive; running it again is idempotent. No
-home-directory Claude configuration is written.
+source entry). Existing entries survive; running it again is idempotent. Nothing
+under `$HOME` is touched unless you ask for it with `--global`.
 
 - `sgx hook session-start` is installed for `SessionStart` from every source.
   It emits the routing line, then the repo map at ≤1,500 estimated tokens plus
@@ -1181,6 +1445,38 @@ on stdin and produced this real response:
 ```text
 $ sgx hook post-edit
 {"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"sgx check src/auth/login.ts\nwarn signature-changed src/auth/login.ts:17 @twtp1 login: signature changed (was login(user: User, opts: LoginOpts = {}): Session; now login(user: User, opts: LoginOpts = {}, required: boolean): Session); 2 call sites in unchanged files: src/cli.ts:5, tests/login.ts:4\n0 errors · 1 warning · 0 info"}}
+```
+
+### Every repository at once
+
+`sgx init --global` writes the same wiring to the agent's own configuration instead of
+to a repository, so every repository you open is indexed and routed through sgx with no
+per-repo `sgx init`:
+
+| Agent | File | What is merged |
+| --- | --- | --- |
+| Claude Code | `~/.claude.json` | `mcpServers.sgx`, at user scope |
+| Claude Code | `~/.claude/settings.json` | the `SessionStart` and `PostToolUse` hooks |
+| Codex | `~/.codex/config.toml` | `[mcp_servers.sgx]` and the same two hooks |
+| fx | `~/.fx/mcp.json`, `~/.fx/AGENTS.md` | the server, and the block that stands in for the hooks fx has no place for |
+
+`--global` with no agent flag wires all three; `sgx init --global --codex` wires only
+Codex. The merge rules are the repo-local ones exactly: never overwrite, never reformat,
+an existing `sgx` entry left as it is, and a malformed file aborts with nothing written.
+
+The hooks installed this way carry `--git-only`, because a global hook fires wherever an
+agent starts — including `$HOME` and scratch directories. With it the hook exits silently,
+printing nothing and creating nothing, unless the directory is a git repository or already
+has a `.sgx/`. `SGX_DISABLE=1` in the environment turns sgx off anywhere. Details in
+[docs/global-install.md](docs/global-install.md).
+
+```text
+$ sgx init --global
+~/.claude.json: added mcpServers.sgx → /usr/local/bin/sgx mcp
+~/.claude/settings.json: added hooks.SessionStart → /usr/local/bin/sgx hook session-start --git-only
+~/.claude/settings.json: added hooks.PostToolUse (Edit|Write|MultiEdit) → /usr/local/bin/sgx hook post-edit --git-only
+~/.codex/config.toml: added mcp_servers.sgx → /usr/local/bin/sgx mcp
+note: global hooks carry --git-only — they stay silent outside a git repository
 ```
 
 ### Codex

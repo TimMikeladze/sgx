@@ -6,12 +6,18 @@
 import type { Graph } from "../db/graph.ts";
 import { Sources } from "../render/symbols.ts";
 import { fixtureJudge } from "./fixture.ts";
-import { JevJudge, findApiKey } from "./jev.ts";
+import { DEFAULT_CONCURRENCY, JevJudge, findApiKey } from "./jev.ts";
 import { ELIGIBLE_WHERE, pruneIneligible, recountConcepts, storeJudgement, storeVocabulary } from "./store.ts";
 import { buildVocabulary } from "./taxonomy.ts";
-import type { Judge, Subject, Vocabulary } from "./types.ts";
+import type { Judge, Judgement, Subject, Vocabulary } from "./types.ts";
 
 export const isOffline = (): boolean => process.env.SGX_OFFLINE === "1";
+
+/**
+ * Judgements written per transaction. Small enough that an interrupted pass loses seconds of work,
+ * large enough that the write is not what the pass is waiting on.
+ */
+export const STORE_BATCH = 25;
 
 /**
  * Input tokens per symbol, measured over a real run: 2,311,847 tokens for 1,694 symbols against a
@@ -42,7 +48,7 @@ export function estimateCost(graph: Graph, opts: { force?: boolean; limit?: numb
     .get()!.n;
   const symbols = opts.limit !== undefined ? Math.min(pending, opts.limit) : pending;
   const inputTokens = symbols * (TOKENS_PER_SYMBOL_BASE + concepts * TOKENS_PER_CONCEPT);
-  return { symbols, concepts, inputTokens, usd: inputTokens * USD_PER_INPUT_TOKEN, seconds: (symbols * 0.25) / Math.max(1, opts.concurrency ?? 8) };
+  return { symbols, concepts, inputTokens, usd: inputTokens * USD_PER_INPUT_TOKEN, seconds: (symbols * 0.25) / Math.max(1, opts.concurrency ?? DEFAULT_CONCURRENCY) };
 }
 
 interface Candidate extends Subject {
@@ -114,6 +120,8 @@ export interface EnrichOptions {
   limit?: number;
   concurrency?: number;
   now?: number;
+  /** Called after each batch reaches disk, for a progress line on a pass that takes minutes. */
+  onProgress?(p: { judged: number; sent: number }): void;
 }
 
 /** Recorded judgements on disk win over the network, exactly as the GitHub layer does it. */
@@ -138,18 +146,36 @@ export async function enrich(graph: Graph, opts: EnrichOptions = {}): Promise<En
   const subjects = pendingSubjects(graph, { force: opts.force, limit: opts.limit });
   const byHandle = new Map(subjects.map((s) => [s.handle, s]));
 
+  const now = opts.now ?? Date.now();
+  // Judgements land on disk as they arrive, in batches, rather than all at the end. A pass over a
+  // few thousand symbols takes minutes, and holding everything in memory until the last request
+  // meant an interrupted run kept nothing and `where` stayed unusable for the whole pass
+  // (docs/routing.md). Each batch is one transaction, so the file is never half a judgement.
+  let batch: Judgement[] = [];
+  let stored = 0;
+  const flush = () => {
+    if (batch.length === 0) return;
+    const pending = batch;
+    batch = [];
+    graph.tx(() => {
+      for (const j of pending) {
+        const subject = byHandle.get(j.handle);
+        if (subject) storeJudgement(graph, subject.id, j.handle, subject.bodyHash, j, now);
+      }
+    });
+    opts.onProgress?.({ judged: (stored += pending.length), sent: subjects.length });
+  };
+
   const result = subjects.length === 0
     ? { judgements: [], usage: { requests: 0, inputTokens: 0, outputTokens: 0 }, failed: [] }
-    : await judge.judge(subjects, vocabulary);
-
-  const now = opts.now ?? Date.now();
-  graph.tx(() => {
-    for (const j of result.judgements) {
-      const subject = byHandle.get(j.handle);
-      if (subject) storeJudgement(graph, subject.id, j.handle, subject.bodyHash, j, now);
-    }
-    recountConcepts(graph);
-  });
+    : await judge.judge(subjects, vocabulary, {
+        onJudgement: (j) => {
+          batch.push(j);
+          if (batch.length >= STORE_BATCH) flush();
+        },
+      }).finally(flush);
+  flush();
+  graph.tx(() => recountConcepts(graph));
 
   return {
     vocabulary: vocabulary.concepts.size,

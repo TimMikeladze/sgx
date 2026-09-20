@@ -12,6 +12,7 @@ cd /path/to/your/repository
 sgx init --claude              # index and merge repository-local Claude Code configuration
 sgx init --codex               # the same, for Codex (.codex/config.toml)
 sgx init --fx                  # the same, for fx (.mcp.json and AGENTS.md)
+sgx init --global              # wire the agents themselves, once, for every repository
 sgx find login
 sgx source add https://docs.example.com/api.md --covers 'src/api/**'
 sgx ui
@@ -35,18 +36,20 @@ Handles like `@twtp1` are stable ids: pass one back to `show` instead of searchi
 | Tool | Inputs | Result |
 | --- | --- | --- |
 | `find` | `query`, `limit=20` (1–200) | L1 symbol lines |
-| `outline` | `path` | File/directory skeleton |
+| `outline` | `path` or `paths[]` | Skeletons of files and directories, many per call |
 | `show` | `handles[]`, `fresh=false` | L3 source with session deduplication |
 | `context` | `task`, `budget=4000` (200–50000), `working_set=false` | Packed text, estimates and dropped handles |
-| `impact` | `target` or `diff=true`, `depth=3` (1–6) | Callers, tests and co-change |
+| `impact` | `target?` (no target means the working diff), `depth=3` (1–6) | Callers, tests and co-change |
+| `hunt` | `symptom`, `rounds=6` (0–12), `dry_run=false` | Ranked suspects, the probes it ran, and the verdict; `structuredContent` carries the culprit |
 | `changes` | none | Feed since this session's last call |
 | `check` | `scope="diff"`, `"all"`, or a path | Guard findings |
 | `docs` | `target?`, `stale=false` | Which documents cover which code, or what has fallen behind |
 | `note` | `handle`, `text` | Stored anchored note |
 | `flavors` | `evidence=false` | Ecosystems by package |
-| `where` | `query`, `limit=20`, `route=false` | Symbols by concept with calibrated confidence; `route` spends one model call |
+| `where` | `query`, `limit=10`, `route=false` | Symbols by concept with calibrated confidence, falling back to name search; `route` spends one model call |
 | `git` | `what="status"`, `"log"` or `"owners"`, `path`, `limit=20` | Working tree, commit log, or a file's authors |
 | `pr` | `number?`, `state="open"` | Pull request list, or one with its changed symbols, callers, tests and downstream repositories |
+| `status` | `paths=[]` | Epoch, when the index was built, counts, semantic coverage; with paths, per-file lines, symbols and token cost |
 | `lookup_candidates` | `query`, `kind`, `limit`, `budget`, `expand` | Structured versioned candidates and provenance |
 | `lookup_materialize` | `expected`, `handle`, `budget` | Source for the selected snapshot, or stale result |
 

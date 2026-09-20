@@ -4,9 +4,11 @@ import { enrich, estimateCost, hasApiKey, isOffline, resolveJudge } from "./enri
 import { edgePrecision, enrichEdges, type EdgeSource } from "./edges.ts";
 import { JudgeError } from "./jev.ts";
 import { renderConcepts, renderWhere, where } from "./query.ts";
+import { whereAnswer } from "./answer.ts";
 import { routeConcepts } from "./route.ts";
 import { coverage, listConcepts } from "./store.ts";
 import { buildVocabulary, renderVocabulary } from "./taxonomy.ts";
+import { PULSE_FRAMES, withSpinner } from "../render/term.ts";
 import { conceptNeighbours, federatedWhere, renderConceptNeighbours, renderFederatedWhere } from "../workspace/concepts.ts";
 
 const n = (x: number) => x.toLocaleString("en-US");
@@ -20,7 +22,7 @@ export const enrichCommand: Command = {
     let failed = 0;
     for (const repo of scope.repos) {
       try {
-        const r = await enrich(repo.graph, {});
+        const r = await withSpinner(`judging ${repo.slug}`, () => enrich(repo.graph, {}), { frames: PULSE_FRAMES });
         ctx.out(ctx.json ? JSON.stringify({ repo: repo.slug, ...r }) : `${repo.slug.padEnd(20)} ${r.model} · judged ${n(r.judged)} of ${n(r.sent)} · ${r.concepts} concepts in use`);
       } catch (err) {
         failed++;
@@ -90,7 +92,7 @@ export const enrichCommand: Command = {
           console.error("sgx enrich --edges: needs a TypeSafe API key, or recorded verdicts in .sgx/semantic.json");
           return 1;
         }
-        const r = await enrichEdges(graph, judge as unknown as EdgeSource, { limit });
+        const r = await withSpinner("judging edges", () => enrichEdges(graph, judge as unknown as EdgeSource, { limit }), { frames: PULSE_FRAMES });
         ctx.out(
           ctx.json
             ? JSON.stringify(r)
@@ -103,7 +105,14 @@ export const enrichCommand: Command = {
         return 1;
       }
       try {
-        const r = await enrich(graph, { judge, force: flags.bools.has("--force"), limit });
+        // The judge runs for as long as the repository is big, so it gets the wider graph pulse.
+        // Judgements are stored in batches as they arrive, so the spinner counts what is already on
+        // disk: an interrupted pass keeps everything the label last showed.
+        const r = await withSpinner(
+          "judging symbols",
+          (sp) => enrich(graph, { judge, force: flags.bools.has("--force"), limit, onProgress: (p) => sp.label(`judging symbols · ${n(p.judged)} of ${n(p.sent)} stored`) }),
+          { frames: PULSE_FRAMES },
+        );
         const cost = r.inputTokens > 0 ? ` · ${n(r.inputTokens)} input tokens` : "";
         const failed = r.failed.length > 0 ? `\n${r.failed.length} symbols failed: ${r.failed.slice(0, 3).map((f) => f.handle).join(", ")}${r.failed.length > 3 ? " …" : ""}` : "";
         ctx.out(
@@ -153,14 +162,15 @@ export const whereCommand: Command = {
           return 1;
         }
         try {
-          concepts = await routeConcepts(graph, query);
+          concepts = await withSpinner("routing the question to concepts", () => routeConcepts(graph, query));
         } catch (err) {
           console.error(`sgx where: routing failed (${err instanceof Error ? err.message : String(err)}); matching words instead`);
         }
       }
-      const r = where(graph, query, { limit, min, concepts });
-      ctx.out(ctx.json ? JSON.stringify(r) : renderWhere(r));
-      return r.hits.length === 0 ? 1 : 0;
+      // Same promise as the MCP tool: a question the concept index cannot answer falls through to name search.
+      const a = whereAnswer(graph, query, { limit, min, concepts });
+      ctx.out(ctx.json ? JSON.stringify({ ...a.result, fallback: a.fallback }) : a.text);
+      return a.empty ? 1 : 0;
     });
   },
   federated(ctx, scope) {

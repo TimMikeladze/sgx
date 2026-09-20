@@ -1,8 +1,8 @@
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { check, renderCheck, type Finding } from "../analysis/check.ts";
 import type { Command } from "../cli.ts";
-import { openGraph, type Graph } from "../db/graph.ts";
+import { openGraph, SGX_DIR, type Graph } from "../db/graph.ts";
 import { coverage } from "../semantic/store.ts";
 import { indexRepo } from "../index/indexer.ts";
 import { DEFAULT_MAP_BUDGET, repoMap } from "../render/map.ts";
@@ -118,17 +118,31 @@ export async function postEdit(root: string, input: HookInput): Promise<string> 
   }
 }
 
-const USAGE = "usage: sgx hook session-start | post-edit  (reads Claude Code's hook JSON on stdin)";
+const USAGE = "usage: sgx hook session-start | post-edit [--git-only]  (reads Claude Code's hook JSON on stdin)";
+
+/**
+ * Whether the hook should run here at all. Globally installed hooks (`sgx init --global`) fire in
+ * every directory an agent is started in, including `$HOME` and scratch dirs, and indexing those is
+ * wrong — so with `--git-only` the hook is silent unless this is a git repository or already has a
+ * graph. `SGX_DISABLE` turns sgx off anywhere, global wiring or not.
+ */
+export function hookApplies(root: string, gitOnly: boolean): boolean {
+  if (process.env.SGX_DISABLE) return false;
+  if (!gitOnly) return true;
+  return existsSync(join(root, ".git")) || existsSync(join(root, SGX_DIR));
+}
 
 export const hookCommand: Command = {
   summary: "Claude Code hooks: session-start, post-edit",
   owner: "T7",
   async run(ctx) {
     const [which] = ctx.args;
+    const gitOnly = ctx.args.includes("--git-only");
     if (which !== "session-start" && which !== "post-edit") {
       console.error(USAGE);
       return 2;
     }
+    if (!hookApplies(ctx.root, gitOnly)) return 0;
     try {
       const input = await readInput();
       const text = which === "session-start" ? await sessionStart(ctx.root, input) : await postEdit(ctx.root, input);

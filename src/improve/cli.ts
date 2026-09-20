@@ -1,4 +1,5 @@
 import type { Command } from "../cli.ts";
+import { withSpinner } from "../render/term.ts";
 import { openGraph } from "../db/graph.ts";
 import { parseFlags } from "../index/cli.ts";
 import { parseWindow } from "../telemetry/usage.ts";
@@ -26,10 +27,12 @@ export const improveCommand: Command = {
     }
     const graph = openGraph(ctx.root);
     try {
-      const report = await improve(graph, ctx.root, {
-        ...(since === undefined ? {} : { since }),
-        ...(flags.bools.has("--no-transcripts") ? { noTranscripts: true } : {}),
-      });
+      const report = await withSpinner("reading transcripts and telemetry", () =>
+        improve(graph, ctx.root, {
+          ...(since === undefined ? {} : { since }),
+          ...(flags.bools.has("--no-transcripts") ? { noTranscripts: true } : {}),
+        }),
+      );
       const applied = flags.bools.has("--apply") ? await applyGuidance(ctx.root, report) : null;
       if (ctx.json) {
         ctx.out(JSON.stringify({ ...report, applied }));

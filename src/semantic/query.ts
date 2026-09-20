@@ -48,6 +48,11 @@ export interface ConceptMatch {
  * nonsense. A question that scores under it gets no answer rather than a wrong one.
  */
 export const MIN_MATCH_SCORE = 1.5;
+/**
+ * Hits returned when the caller names no limit. Twenty was the old default and it made `where` the
+ * most expensive tool sgx had: an agent reads the first few lines and pays for all of them.
+ */
+export const DEFAULT_WHERE_LIMIT = 10;
 /** A description match this far below covering the question is a brush, not an answer. */
 const STRONG_COVERAGE = 0.5;
 
@@ -120,7 +125,7 @@ export interface WhereResult {
 /** Symbols for a concept question, best confidence first, deduplicated across matched concepts. */
 export function where(graph: Graph, query: string, opts: { limit?: number; min?: number; concepts?: ConceptMatch[] } = {}): WhereResult {
   const unenriched = graph.stmt<{ n: number }, []>("SELECT count(*) AS n FROM symbol_concepts").get()!.n === 0;
-  const limit = Math.max(1, Math.min(opts.limit ?? 20, 200));
+  const limit = Math.max(1, Math.min(opts.limit ?? DEFAULT_WHERE_LIMIT, 200));
   // `concepts` is the routed answer when the caller spent a model call; otherwise match lexically.
   const matched = opts.concepts ?? matchConcepts(graph, query);
   const seen = new Set<string>();
@@ -155,10 +160,15 @@ export function renderWhere(r: WhereResult): string {
   // A lone description word inside a longer question is the one case lexical matching cannot judge.
   const caveat = weak ? `weak match: ${best.words} of ${best.of} question words reached '${best.concept}' — \`--route\` asks the model instead` : "";
   const width = Math.max(...r.hits.map((h) => (h.qualname || h.name).length));
+  // The concept column repeats a word the header already carries. It only earns its tokens when the
+  // hits came from more than one concept and the reader needs to know which — `where` was returning
+  // 40% of every token sgx gave one agent, and a column of the same word 20 times was part of it.
+  const oneConcept = new Set(r.hits.map((h) => h.concept)).size === 1;
+  const cw = oneConcept ? 0 : Math.max(...r.hits.map((h) => h.concept.length));
   return [
     header,
     ...(caveat ? [caveat] : []),
-    ...r.hits.map((h) => `${h.handle} ${pct(h.confidence).padStart(4)} ${h.concept.padEnd(14)} ${(h.qualname || h.name).padEnd(width)}  ${h.path}:${h.line}`),
+    ...r.hits.map((h) => `${h.handle} ${pct(h.confidence).padStart(4)} ${oneConcept ? "" : `${h.concept.padEnd(cw)} `}${(h.qualname || h.name).padEnd(width)}  ${h.path}:${h.line}`),
   ].join("\n");
 }
 

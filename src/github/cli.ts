@@ -1,4 +1,5 @@
 import type { CliContext, Command } from "../cli.ts";
+import { PULSE_FRAMES, withSpinner } from "../render/term.ts";
 import { check } from "../analysis/check.ts";
 import type { Graph } from "../db/graph.ts";
 import { parseFlags, withFreshGraph } from "../index/cli.ts";
@@ -75,7 +76,7 @@ export const githubCommand: Command = {
 
       /** Refresh a stale cache before a read; a failure warns and falls back to what is cached. */
       const refresh = async (): Promise<void> => {
-        const r = await ensureSynced(graph, { offline, limit });
+        const r = await withSpinner("syncing GitHub", () => ensureSynced(graph, { offline, limit }));
         if (r.error) console.error(`sgx github: ${r.error.message} (showing the cache)`);
         if (r.skipped === "no-remote") console.error("sgx github: this repository has no GitHub remote");
       };
@@ -87,7 +88,7 @@ export const githubCommand: Command = {
       switch (sub) {
         case "sync": {
           try {
-            const s = await syncGithub(graph, { limit });
+            const s = await withSpinner("syncing GitHub", () => syncGithub(graph, { limit }), { frames: PULSE_FRAMES });
             emit(s, renderSync(s));
             return 0;
           } catch (err) {
@@ -133,7 +134,7 @@ export const githubCommand: Command = {
             emit(r, renderReview(r));
             return 0;
           }
-          const findings = await check(graph, { mode: "all" });
+          const findings = await withSpinner("checking every contract", () => check(graph, { mode: "all" }));
           const scoped = { ...findings, findings: findings.findings.filter((f) => r.indexed.includes(f.path)) };
           const text = [
             renderReview(r),

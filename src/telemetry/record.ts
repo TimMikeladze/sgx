@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { DB_FILE, openGraph, SGX_DIR, type Graph } from "../db/graph.ts";
 import { estimateTokens } from "../render/tokens.ts";
 import { ledgerSavings } from "../watch/ledger.ts";
+import { detectAgent, normalizeAgent } from "./agent.ts";
 
 /** Arguments are the interesting part of a call; they are kept short and never leave the machine. */
 export const ARGS_MAX = 240;
@@ -20,7 +21,8 @@ export type Surface = "mcp" | "cli";
  * found drift and `where` because nothing matched: those are findings, and counting them as errors
  * made a healthy repository read as a third broken.
  */
-export type Outcome = "ok" | "finding" | "error";
+/** `recovered`: the tool failed and auto mode answered anyway (docs/routing.md) — an answer, but one worth counting. */
+export type Outcome = "ok" | "finding" | "error" | "recovered";
 
 /** Exit codes carry the meaning the whole CLI already used: 1 is a negative answer, 2+ is misuse. */
 export function outcomeOfExit(code: number): Outcome {
@@ -84,8 +86,9 @@ export class UsageRecorder {
 
   /** Late-arriving identity: MCP `clientInfo` is only known once the client has initialized. */
   setClient(name: string, version: string): void {
-    if (!name || (this.client.name === name && this.client.version === version)) return;
-    this.client = { name, version };
+    const slug = normalizeAgent(name);
+    if (!slug || (this.client.name === slug && this.client.version === version)) return;
+    this.client = { name: slug, version };
     this.opened = false;
   }
 
@@ -143,14 +146,15 @@ export class UsageRecorder {
           this.opened = true;
         }
         graph.stmt(
-          `INSERT INTO tool_calls (session, seq, ts, tool, surface, args, ms, ok, outcome, error, out_bytes, out_tokens, saved_bytes, epoch)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO tool_calls (session, seq, ts, tool, surface, client, args, ms, ok, outcome, error, out_bytes, out_tokens, saved_bytes, epoch)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           this.session,
           seq,
           ts,
           call.tool,
           this.surface,
+          this.client.name,
           clipArgs(call.args),
           Math.round(call.ms * 1000) / 1000,
           ok ? 1 : 0,
@@ -231,7 +235,8 @@ export function recordCliRun(root: string, call: CallRecord & { command: string 
     if (!existsSync(join(root, SGX_DIR, DB_FILE))) return;
     const graph = openGraph(root);
     try {
-      const recorder = new UsageRecorder(cliSession(), "cli");
+      // The CLI surface has no `clientInfo`: the agent is named by the environment it left behind.
+      const recorder = new UsageRecorder(cliSession(), "cli", detectAgent());
       recorder.resume(graph);
       recorder.record(graph, { ...call, tool: call.command });
     } finally {

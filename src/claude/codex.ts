@@ -40,8 +40,10 @@ export interface CodexBlocks {
  * The blocks missing from `toml`, and what they add. Existing sgx entries are left exactly as they
  * are, so running this twice changes nothing the second time.
  */
-export function mergeCodex(toml: string, self = selfCommand(), opts: { syncSources?: boolean } = {}): CodexBlocks {
+export function mergeCodex(toml: string, self = selfCommand(), opts: { syncSources?: boolean; gitOnly?: boolean } = {}): CodexBlocks {
   const run = (...extra: string[]) => [self.command, ...self.args, ...extra];
+  /** A hook invocation, carrying `--git-only` when the wiring is global (see `initGlobal`). */
+  const hook = (sub: string) => run("hook", sub, ...(opts.gitOnly ? ["--git-only"] : []));
   const blocks: string[] = [];
   const changes: string[] = [];
 
@@ -53,16 +55,16 @@ export function mergeCodex(toml: string, self = selfCommand(), opts: { syncSourc
 
   if (!hasHook(toml, "session-start")) {
     blocks.push(
-      ["[[hooks.SessionStart]]", 'matcher = "startup|resume"', "", "[[hooks.SessionStart.hooks]]", 'type = "command"', `command = ${tomlString(run("hook", "session-start").join(" "))}`, 'statusMessage = "sgx repo map"'].join("\n"),
+      ["[[hooks.SessionStart]]", 'matcher = "startup|resume"', "", "[[hooks.SessionStart.hooks]]", 'type = "command"', `command = ${tomlString(hook("session-start").join(" "))}`, 'statusMessage = "sgx repo map"'].join("\n"),
     );
-    changes.push(`added hooks.SessionStart → ${run("hook", "session-start").join(" ")}`);
+    changes.push(`added hooks.SessionStart → ${hook("session-start").join(" ")}`);
   }
 
   if (!hasHook(toml, "post-edit")) {
     blocks.push(
-      ["[[hooks.PostToolUse]]", `matcher = ${tomlString(CODEX_EDIT_MATCHER)}`, "", "[[hooks.PostToolUse.hooks]]", 'type = "command"', `command = ${tomlString(run("hook", "post-edit").join(" "))}`, 'statusMessage = "sgx check"'].join("\n"),
+      ["[[hooks.PostToolUse]]", `matcher = ${tomlString(CODEX_EDIT_MATCHER)}`, "", "[[hooks.PostToolUse.hooks]]", 'type = "command"', `command = ${tomlString(hook("post-edit").join(" "))}`, 'statusMessage = "sgx check"'].join("\n"),
     );
-    changes.push(`added hooks.PostToolUse (${CODEX_EDIT_MATCHER}) → ${run("hook", "post-edit").join(" ")}`);
+    changes.push(`added hooks.PostToolUse (${CODEX_EDIT_MATCHER}) → ${hook("post-edit").join(" ")}`);
   }
 
   // Opt-in, and the only wiring here that reaches the network (see `SYNC_ARGS`).

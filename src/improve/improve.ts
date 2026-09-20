@@ -24,7 +24,7 @@ export const UNUSED_CALLS = 3;
 export const BUSY_CALLS = 20;
 
 export type Severity = "high" | "medium" | "low";
-export type FindingKind = "displaced" | "unused" | "failing" | "repeat" | "costly" | "slow" | "stale";
+export type FindingKind = "displaced" | "unused" | "failing" | "recovered" | "repeat" | "costly" | "slow" | "stale";
 
 export interface ImproveFinding {
   kind: FindingKind;
@@ -173,6 +173,20 @@ export async function improve(graph: Graph, root: string, opts: ImproveOptions =
       evidence: [e.error],
       count: e.count,
       guidance: `\`${e.tool}\` keeps failing with: ${shorten(e.error, 100)}`,
+    });
+  }
+
+  // 3b. Repairs that keep firing. These are not failures — the agent got an answer — but a repair
+  // running often names a tool whose first answer is wrong, and it names it without telling any
+  // future session to stop calling the tool, which is what a `failing` line would do.
+  for (const r of summary.recovered.filter((x) => x.count >= 3).slice(0, 2)) {
+    findings.push({
+      kind: "recovered",
+      severity: "low",
+      summary: `\`${r.tool}\` was repaired ${fmtInt(r.count)}× by auto mode after: ${shorten(r.error, 70)}`,
+      action: `the agent got an answer, but \`${r.tool}\` should produce it first time`,
+      evidence: [r.error],
+      count: r.count,
     });
   }
 

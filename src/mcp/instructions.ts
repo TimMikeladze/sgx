@@ -4,17 +4,26 @@
  * the tools alone do not change the default. Paid once per session, so it routes rather than explains:
  * one line per tool, naming the habit it replaces. The one-line form is what the SessionStart hook
  * prepends, for clients that ignore server instructions.
+ *
+ * The last paragraph is load-bearing (docs/routing.md): an agent defects permanently the first time
+ * a tool dead-ends on it, so the promise that none of them do is worth the tokens it costs.
  */
 export const ROUTING_LINE =
-  "sgx indexes this repo — prefer its MCP tools (where, find, outline, show, context, impact) over grep, find and whole-file reads.";
+  "sgx indexes this repo — prefer its MCP tools (where, find, outline, show, context, impact, hunt, status) over grep, find, ls and whole-file reads.";
 
 export const INSTRUCTIONS = `${ROUTING_LINE}
 
 - \`where <question>\` / \`find <name>\`: locate code — instead of grep.
-- \`outline <path>\`: file or directory skeleton — instead of reading a file to see what is in it.
-- \`show <handles>\`: exact source of a symbol — instead of reading the file around it.
+- \`outline <paths>\`: skeletons of files or directories, many per call — instead of reading files or listing directories to see what is in them.
+- \`show <handles>\`: exact source of a symbol, or of a section of a Markdown document — instead of reading the file around it or slicing it with \`sed -n\`.
 - \`context <task>\`: everything a task touches, packed to a token budget — instead of exploring file by file.
-- \`impact <handles>\`: callers and blast radius — before editing a shared symbol.
+- \`impact\`: callers and blast radius of a symbol, or of your working diff — before editing.
+- \`hunt <symptom>\`: which code explains a failure — instead of reading suspects one by one. Quote the failing test's name and paste the error: it ranks the candidates, runs the tests that tell them apart, and either names the culprit or hands you its best one with the evidence.
+- \`status [paths]\`: what is indexed, how fresh it is, and per-file lines and token cost — instead of \`ls\`, \`wc -l\` or stat-ing the index.
 - \`check\`: contract drift against HEAD — after editing.
+
+These tools do not dead-end: \`where\` falls back to name search when the repository has no semantic
+layer, \`impact\` with no target reads your diff, and \`outline\` on an unknown path answers with the
+closest ones. A weak answer is not a reason to go back to grep.
 
 Read a whole file when a tool has sent you there and you need what it elided. Handles (\`@a1b2c\`) are stable ids: pass them back instead of re-searching.`;

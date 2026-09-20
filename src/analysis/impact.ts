@@ -1,4 +1,5 @@
 import type { Graph } from "../db/graph.ts";
+import { edgeGlyph, paint, treeLines } from "../render/term.ts";
 import { lookupSymbol } from "../index/handles.ts";
 import { changedSymbols, symbolsByIds, symbolsOfFiles, workingChanges, type SymLite } from "./diff.ts";
 import { documentsCovering } from "./documents.ts";
@@ -176,21 +177,36 @@ export function cochangeOf(graph: Graph, paths: string[]): CoChange[] {
 
 const confText = (c: number): string => (c < 1 ? `~${c.toFixed(2)}` : "");
 
-/** `sgx impact` text: summary line, callers by depth with `~` on inferred edges, tests, co-change. */
+/**
+ * `sgx impact` text: summary line, then each depth as a connector tree whose rows carry the edge
+ * glyph for how the caller reaches the target (`⋯▶` when the edge was inferred).
+ */
 export function renderImpact(r: ImpactResult): string {
+  const ink = paint();
+  const dim = ink.grey;
   const head = r.targets.length === 1 ? `${r.targets[0]!.handle} ${r.targets[0]!.qualname || r.targets[0]!.path} · ${r.targets[0]!.path}:${r.targets[0]!.line}` : `${r.targets.length} targets`;
-  const lines = [`impact ${head}`, r.summary];
+  const lines = [`${ink.bold("impact")} ${head}`, dim(r.summary)];
+  const group = (title: string, rows: (string | { text: string; lead: string })[]) => {
+    if (rows.length === 0) return;
+    const items = rows.map((r) => (typeof r === "string" ? { depth: 0, text: r } : { depth: 0, ...r }));
+    lines.push(title, ...treeLines(items, { indent: "  ", ink: dim }));
+  };
   for (let d = 1; d <= r.depth; d++) {
     const at = r.callers.filter((c) => c.depth === d);
     if (at.length === 0) continue;
-    lines.push(`${d === 1 ? "direct" : `depth ${d}`}:`);
-    for (const c of at) {
-      const via = [confText(c.confidence), c.via].filter(Boolean).join(" ");
-      lines.push(c.kind === "module" ? `  ${c.handle} module ${c.path}:${c.line}  ${via}` : `  ${c.handle} ${c.kind} ${c.qualname}  ${c.path}:${c.line}  ${via}`);
-    }
+    group(
+      d === 1 ? "direct" : `depth ${d}`,
+      at.map((c) => {
+        const conf = confText(c.confidence);
+        const tail = dim([c.via, conf].filter(Boolean).join(" "));
+        const what = c.kind === "module" ? `${ink.cyan(c.handle)} module ${c.path}:${c.line}` : `${ink.cyan(c.handle)} ${c.kind} ${c.qualname}  ${c.path}:${c.line}`;
+        return { lead: edgeGlyph(c.via, c.confidence), text: `${what}  ${tail}` };
+      }),
+    );
   }
-  if (r.tests.length > 0) lines.push("tests:", ...r.tests.map((t) => `  ${t}`));
-  if (r.cochange.length > 0) lines.push("co-change:", ...r.cochange.map((c) => `  ${c.path}  support ${c.support.toFixed(2)} (${c.count} commits)`));
-  if (r.documents.length > 0) lines.push("documented by:", ...r.documents.map((d) => `  ${d.path}${confText(d.confidence) ? `  ${confText(d.confidence)}` : ""}`));
+  group("tests", r.tests);
+  group("co-change", r.cochange.map((c) => `${c.path}  support ${c.support.toFixed(2)} (${c.count} commits)`));
+  group("documented by", r.documents.map((d) => `${d.path}${confText(d.confidence) ? `  ${dim(confText(d.confidence))}` : ""}`));
   return lines.join("\n");
 }
+

@@ -406,12 +406,16 @@ cleared when a `ledger_resets` row newer than the session's entries appears.
   manifest; `sync [name] [--force] [--stale] [--deadline <s>] [--quiet]`
   reconciles with the manifest and refetches; `rm <name>` drops the rows, the
   mirror and the manifest entry.
-- `sgx init [--claude] [--codex] [--fx] [--sync-sources]`: creates `.sgx/`, runs the first index. With
+- `sgx init [--claude] [--codex] [--fx] [--global] [--sync-sources]`: creates `.sgx/`, runs the first index. With
   `--claude`, merges (never overwrites) a `sgx` server into `.mcp.json` and
   the two hooks into `.claude/settings.json`, using the absolute path of the
   running binary, and prints exactly what it changed. With `--codex`, the same
   into the project-scoped `.codex/config.toml` (`[mcp_servers.sgx]` and
-  `[[hooks.*]]`); no home-directory configuration is written for either. Codex
+  `[[hooks.*]]`). With `--global`, the same wiring goes to the agent's own
+  configuration under `$HOME` (`~/.claude.json`, `~/.claude/settings.json`,
+  `~/.codex/config.toml`, `~/.fx/mcp.json`, `~/.fx/AGENTS.md`) rather than to a
+  repository, and its hooks carry `--git-only` so they stay silent outside a git
+  repository; without `--global` no home-directory configuration is written. Codex
   shares Claude Code's hook contract — same stdin JSON, same
   `hookSpecificOutput` — so one hook implementation serves both. TOML is merged
   by appending missing blocks, never reformatted, and detection is textual, so a
@@ -476,12 +480,38 @@ embedded assets in the compiled binary). Port: `--port`, else `$PORT`, else
   `?repo=<slug>` and `/api/repos` lists what is being served. `sgx ui --all` opens
   the whole workspace behind one switcher.
 
+### 10b. The harness loop (`src/loop/`)
+
+A leaf module: nothing else in sgx imports it, and it can be lifted out whole. It pairs the graph's
+exact answers with `@jev/core`, the portable Jev engine, so that every decision the loop makes is a
+typed policy with example cases rather than a prompt (`docs/jev-harness.md`).
+
+- **`sgx hunt <symptom>`** — candidates from what the symptom names (a stack frame, a file, a quoted
+  failing test case), what the working tree changed, and what those call; one batched judgement
+  ranks them; a bisect over the tests that cover them narrows it. Probes are test *cases*, not test
+  files, because a probe covering every candidate carries no information. A probe the symptom itself
+  reports as failing is applied as evidence and never run.
+- **`sgx hunt --since <ref>`** — the same bisect over history. The range is filtered to the commits
+  that touched candidate files before the search starts, and each probe is a checkout in a temporary
+  worktree.
+- **`sgx loop <symptom>`** — locate, route to a tier from `impact()` and the semantic layer's risk,
+  let a worker edit in an isolated worktree through jev's provider spine, run the covering tests,
+  and decide. The working tree is never touched and nothing is merged automatically.
+- **Guards.** Running a probe and running a worker are declared Jev actions: parameters checked, one
+  idempotency claim per probe-per-epoch and per attempt-per-commit, a budget each, and a durable
+  journal at `.sgx/journal.db`. State sent to a judge is redacted with jev's named redactors.
+- **Evidence.** Every hunt and bisect appends to `.sgx/hunts.jsonl`; `--label` says what it actually
+  was, and an accepted `sgx loop` fix labels its own hunt. `--stats` reports accuracy, the *measured*
+  probe rates (which replace the documented guesses once there are enough observations) and the
+  prior's calibration; `--tune` replays the recorded verdicts under a grid of thresholds.
+
 ### 11. CLI (`src/cli.ts`)
 
 `sgx <command> [--root <dir>] [--json]`: `init`, `index`, `watch`, `find`,
-`outline`, `show`, `map`, `flavors`, `context`, `impact`, `tests`, `check`, `docs`, `source`, `hotspots`,
+`outline`, `show`, `map`, `flavors`, `context`, `impact`, `hunt`, `loop`, `tests`, `check`, `docs`, `source`, `hotspots`,
 `changes`, `note`, `stats`, `enrich`, `where`, `git`, `github`, `workspace`,
-`project`, `repo`, `mcp`, `usage`, `improve`, `hook`, `ui`, `demo`. `--root` defaults to
+`project`, `repo`, `mcp`, `usage` (with `--by tool|agent|surface|session|repo|project`,
+the last two under a wide scope), `improve`, `hook`, `ui`, `demo`. `--root` defaults to
 the nearest ancestor with `.git`, else the cwd. `sgx demo` indexes the
 sgx repository itself (its own source and git history) and serves the UI on
 `$PORT`.

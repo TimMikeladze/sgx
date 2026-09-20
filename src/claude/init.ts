@@ -7,6 +7,7 @@ import { indexRepo } from "../index/indexer.ts";
 import { parseFlags, renderIndexResult } from "../index/cli.ts";
 import { initCodex, type CodexInitResult } from "./codex.ts";
 import { initFx, type FxInit } from "./fx.ts";
+import { initGlobal, type GlobalInitResult } from "./global.ts";
 
 export type Json = Record<string, unknown>;
 
@@ -77,7 +78,7 @@ const commandsOf = (entry: unknown): string[] =>
   isObject(entry) && Array.isArray(entry.hooks) ? entry.hooks.flatMap((h) => (isObject(h) && typeof h.command === "string" ? [h.command] : [])) : [];
 
 /** Add the two hooks to `.claude/settings.json` data. A hook already running `sgx hook <sub>` is left alone. */
-export function mergeSettings(config: Json, self = selfCommand(), opts: { syncSources?: boolean } = {}): string[] {
+export function mergeSettings(config: Json, self = selfCommand(), opts: { syncSources?: boolean; gitOnly?: boolean } = {}): string[] {
   const hooks = config.hooks ?? (config.hooks = {});
   if (!isObject(hooks)) throw new Error(".claude/settings.json: hooks is not an object; left untouched");
   const changes: string[] = [];
@@ -85,7 +86,7 @@ export function mergeSettings(config: Json, self = selfCommand(), opts: { syncSo
     if (spec.optional && !opts.syncSources) continue;
     const list = hooks[spec.event] ?? (hooks[spec.event] = []);
     if (!Array.isArray(list)) throw new Error(`.claude/settings.json: hooks.${spec.event} is not an array; left untouched`);
-    const args = spec.args ?? ["hook", spec.sub];
+    const args = spec.args ?? ["hook", spec.sub, ...(opts.gitOnly ? ["--git-only"] : [])];
     const marker = spec.args ? "source sync --stale" : `hook ${spec.sub}`;
     if (list.some((e) => commandsOf(e).some((c) => c.includes(marker) && /sgx|cli\.ts/.test(c)))) continue;
     const command = [self.command, ...self.args, ...args].map(shellQuote).join(" ");
@@ -137,7 +138,7 @@ export async function initClaude(root: string, opts: { syncSources?: boolean } =
 }
 
 export const initCommand: Command = {
-  summary: "create .sgx/, run the first index (--claude, --codex, --fx; --sync-sources adds source refresh)",
+  summary: "create .sgx/, run the first index (--claude, --codex, --fx, --global; --sync-sources adds source refresh)",
   owner: "T7",
   async run(ctx) {
     const flags = parseFlags(ctx.args);
@@ -151,25 +152,33 @@ export const initCommand: Command = {
     let claude: ClaudeInitResult[] | undefined;
     let codex: CodexInitResult[] | undefined;
     let fx: FxInit | undefined;
+    let global: GlobalInitResult[] | undefined;
     try {
       const wiring = { syncSources: flags.bools.has("--sync-sources") };
-      if (flags.bools.has("--claude")) claude = await initClaude(ctx.root, wiring);
-      if (flags.bools.has("--codex")) codex = await initCodex(ctx.root, wiring);
-      if (flags.bools.has("--fx")) fx = await initFx(ctx.root, wiring);
+      // `--global` writes the agent's own configuration instead of this repository's; the agent
+      // flags then say which agents, and none of them means all three.
+      if (flags.bools.has("--global")) {
+        global = await initGlobal({ ...wiring, claude: flags.bools.has("--claude"), codex: flags.bools.has("--codex"), fx: flags.bools.has("--fx") });
+      } else {
+        if (flags.bools.has("--claude")) claude = await initClaude(ctx.root, wiring);
+        if (flags.bools.has("--codex")) codex = await initCodex(ctx.root, wiring);
+        if (flags.bools.has("--fx")) fx = await initFx(ctx.root, wiring);
+      }
     } catch (err) {
       console.error(`sgx init: ${err instanceof Error ? err.message : err}`);
       return 1;
     }
     if (ctx.json) {
-      ctx.out(JSON.stringify({ root: ctx.root, index: indexed, ...(claude ? { claude } : {}), ...(codex ? { codex } : {}), ...(fx ? { fx } : {}) }));
+      ctx.out(JSON.stringify({ root: ctx.root, index: indexed, ...(claude ? { claude } : {}), ...(codex ? { codex } : {}), ...(fx ? { fx } : {}), ...(global ? { global } : {}) }));
       return 0;
     }
     const lines = [`initialised .sgx/ in ${ctx.root} · ${renderIndexResult(indexed)}`];
-    for (const r of [...(claude ?? []), ...(codex ?? []), ...(fx?.files ?? [])]) {
+    for (const r of [...(claude ?? []), ...(codex ?? []), ...(fx?.files ?? []), ...(global ?? [])]) {
       if (r.changes.length === 0) lines.push(`${r.file}: unchanged (sgx already configured)`);
       else for (const c of r.changes) lines.push(`${r.file}: ${c}`);
     }
     if (fx) lines.push(`note: ${fx.note}`);
+    if (global) lines.push("note: global hooks carry --git-only — they stay silent outside a git repository");
     ctx.out(lines.join("\n"));
     return 0;
   },

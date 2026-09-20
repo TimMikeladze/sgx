@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
+import { withSpinner } from "../render/term.ts";
 import { dirname, join } from "node:path";
 import type { CliContext, Command } from "../cli.ts";
 import { parseFlags } from "../index/cli.ts";
@@ -18,7 +19,7 @@ function parsePort(ctx: CliContext, name: string): number | undefined | "error" 
 
 /** Serve until SIGINT/SIGTERM. */
 async function serve(ctx: CliContext, root: string, port: number | undefined): Promise<number> {
-  const ui = await startUiServer({ root, port, scope: ctx.scope });
+  const ui = await withSpinner("starting the ui", () => startUiServer({ root, port, scope: ctx.scope }));
   const stats = ui.graph.epoch();
   const what = ui.repos.length > 1 ? `${ui.repos.length} repositories` : root;
   if (ctx.json) ctx.out(JSON.stringify({ event: "ready", url: ui.url, port: ui.port, root, epoch: stats, repos: ui.repos.map((r) => r.slug) }));

@@ -1,4 +1,5 @@
 import type { Command } from "../cli.ts";
+import { withSpinner } from "../render/term.ts";
 import { openGraph } from "../db/graph.ts";
 import { parseFlags, renderIndexResult, withFreshGraph } from "../index/cli.ts";
 import { indexRepo } from "../index/indexer.ts";
@@ -28,7 +29,7 @@ export const watchCommand: Command = {
       return 2;
     }
     const graph = openGraph(ctx.root);
-    const initial = await indexRepo(graph);
+    const initial = await withSpinner("indexing before watching", () => indexRepo(graph));
     // Register the filesystem hooks and the subscriber *before* announcing readiness. Anything
     // watching this output — a test, a script, an editor — writes the moment it sees `ready`, and
     // an edit landing between the two is an edit the watcher never sees.

@@ -9,6 +9,7 @@ import { INSTRUCTIONS } from "./instructions.ts";
 import { readGuidance } from "../improve/guidance.ts";
 import { McpSession } from "./session.ts";
 import { TOOLS } from "./tools.ts";
+import { recover } from "./recover.ts";
 import { remoteNotice } from "../sources/store.ts";
 
 const VERSION: string = pkg.version;
@@ -31,20 +32,23 @@ export function createMcpServer(session: McpSession): McpServer {
       if (client?.name) session.usage.setClient(client.name, String(client.version ?? ""));
       // `out` is what the client received, footer and all: that is what the call cost its context.
       // `error` is the tool's own first line, without the footer, so the trace reads as one message.
-      const done = (text: string, ok: boolean, error = "") => {
+      const done = (text: string, ok: boolean, error = "", repair = "") => {
         const graph = session.graphIfOpen();
         session.usage.record(graph, {
           tool: t.name,
           args,
           ms: performance.now() - started,
-          outcome: ok ? "ok" : "error",
+          outcome: ok ? "ok" : repair ? "recovered" : "error",
           out: text,
-          ...(ok ? {} : { error: error.split("\n")[0] ?? "" }),
+          // A recovered call keeps the error it started from: that is what says which repair earns its keep.
+          ...(ok && !repair ? {} : { error: error.split("\n")[0] ?? "" }),
           savedBytes: graph && savedBefore !== null ? session.usage.savedSoFar(graph) - savedBefore : 0,
         });
       };
       try {
-        const out = await t.run(session, args as never);
+        const raw = await t.run(session, args as never);
+        // Auto mode: a failure sgx can turn into an answer becomes one (docs/routing.md).
+        const { output: out, repair } = await recover(session, raw);
         if (out.structuredContent) {
           const text = JSON.stringify(out.structuredContent);
           done(text, true);
@@ -54,7 +58,7 @@ export function createMcpServer(session: McpSession): McpServer {
         // Mirrored remote content is announced before it is read, every time it appears.
         const notice = remoteNotice(out.text);
         const text = `${notice ? `${notice}\n\n` : ""}${out.text}\n· epoch ${graph.epoch()}`;
-        done(text, out.isError !== true, out.text);
+        done(text, out.isError !== true, repair ? raw.text : out.text, repair ?? "");
         return { content: [{ type: "text" as const, text }], ...(out.isError ? { isError: true } : {}) };
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);

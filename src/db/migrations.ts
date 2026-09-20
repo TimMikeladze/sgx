@@ -566,6 +566,16 @@ UPDATE tool_calls SET outcome = 'error' WHERE ok = 0;
 ALTER TABLE tool_sessions ADD COLUMN findings INTEGER NOT NULL DEFAULT 0;
 `;
 
+/**
+ * Which agent made the call, on the call itself (docs/usage-breakdown.md). A CLI session is one
+ * shell — `cli:<ppid>` — so its agent varies run by run and cannot be read off the session row.
+ */
+const M15_CALL_CLIENT = `
+ALTER TABLE tool_calls ADD COLUMN client TEXT NOT NULL DEFAULT '';
+UPDATE tool_calls SET client = coalesce((SELECT s.client FROM tool_sessions s WHERE s.id = tool_calls.session), '');
+CREATE INDEX tool_calls_client ON tool_calls(client, ts);
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { id: 1, name: "init", sql: M1_INIT },
   { id: 2, name: "imports-exports", sql: M2_IMPORTS },
@@ -581,6 +591,7 @@ export const MIGRATIONS: readonly Migration[] = [
   { id: 12, name: "locals", sql: M12_LOCALS },
   { id: 13, name: "usage", sql: M13_USAGE },
   { id: 14, name: "usage-outcome", sql: M14_OUTCOME },
+  { id: 15, name: "usage-client", sql: M15_CALL_CLIENT },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.id;

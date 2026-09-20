@@ -3,7 +3,7 @@
  * a symbol costs one round trip (~250 ms measured), and the `choice` answer's probability
  * distribution gives the whole concept ranking without a second question.
  */
-import type { Judge, JudgeResult, Judgement, JudgeUsage, Subject, Vocabulary } from "./types.ts";
+import type { Judge, JudgeOptions, JudgeResult, Judgement, JudgeUsage, Subject, Vocabulary } from "./types.ts";
 
 export const ENDPOINT = "https://api.typesafe.ai/v1/systemone";
 export const DEFAULT_MODEL = "jev-latest";
@@ -11,6 +11,12 @@ export const TOKEN_ENV = ["SGX_TYPESAFE_API_KEY", "TYPESAFE_API_KEY"] as const;
 
 /** Source sent per symbol. Enough to judge by, small enough to keep a request cheap. */
 const SOURCE_BUDGET = 1600;
+/**
+ * Requests in flight. One symbol is one request, so this is the only throughput knob there is, and
+ * a pass over a few thousand symbols is entirely bounded by it. Retries already absorb a 429, so
+ * the cost of aiming too high is a backoff, not a failed pass.
+ */
+export const DEFAULT_CONCURRENCY = 16;
 /** Concepts kept from the `choice` distribution. */
 export const KEPT_CONCEPTS = 5;
 const RETRIES = 2;
@@ -146,12 +152,14 @@ export class JevJudge implements Judge {
     throw last ?? new JudgeError("the request failed");
   }
 
-  async judge(subjects: Subject[], vocabulary: Vocabulary): Promise<JudgeResult> {
+  async judge(subjects: Subject[], vocabulary: Vocabulary, opts: JudgeOptions = {}): Promise<JudgeResult> {
     const failed: JudgeResult["failed"] = [];
-    const results = await pool(subjects, this.opts.concurrency ?? 8, async (subject) => {
+    const results = await pool(subjects, this.opts.concurrency ?? DEFAULT_CONCURRENCY, async (subject) => {
       try {
         const { answers, model } = await this.request(this.body(subject, vocabulary));
-        return toJudgement(subject.handle, answers, model, vocabulary);
+        const judgement = toJudgement(subject.handle, answers, model, vocabulary);
+        opts.onJudgement?.(judgement);
+        return judgement;
       } catch (err) {
         // A 401 or 422 is the whole pass failing; anything else is one symbol we skip and report.
         if (err instanceof JudgeError && (err.status === 401 || err.status === 422)) throw err;

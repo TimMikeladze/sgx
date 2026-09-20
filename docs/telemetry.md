@@ -39,10 +39,11 @@ CREATE TABLE tool_calls (
   ts          INTEGER NOT NULL,   -- call start, epoch ms
   tool        TEXT NOT NULL,
   surface     TEXT NOT NULL,
+  client      TEXT NOT NULL,      -- the agent that made THIS call (docs/usage-breakdown.md)
   args        TEXT NOT NULL,      -- JSON, truncated to ARGS_MAX
   ms          REAL NOT NULL,
   ok          INTEGER NOT NULL,     -- 0 only when outcome is 'error'
-  outcome     TEXT NOT NULL,        -- 'ok' | 'finding' | 'error'
+  outcome     TEXT NOT NULL,        -- 'ok' | 'finding' | 'recovered' | 'error'
   error       TEXT NOT NULL,        -- the reason, from the tool's message or the command's stderr
   out_bytes   INTEGER NOT NULL,
   out_tokens  INTEGER NOT NULL,   -- estimate, ~4 chars/token
@@ -83,17 +84,24 @@ stay on the machine that made the call.
 `check` exits 1 because it found drift. `where` exits 1 because nothing matched. Neither is sgx
 failing, and counting them as errors made the screens read 32% errors on a healthy repository.
 
-Every call is recorded as one of three outcomes:
+Every call is recorded as one of four outcomes:
 
 | Outcome | CLI | MCP |
 | --- | --- | --- |
 | `ok` | exit 0 | the tool answered |
 | `finding` | exit 1 — ran fine, the answer is negative: drift found, nothing matched, no target resolved | — |
+| `recovered` | — | the tool failed and auto mode answered anyway (`docs/routing.md`) |
 | `error` | exit 2 or higher, or a thrown error: misuse, a missing precondition, a crash | `isError` |
 
 Only `error` counts towards the error rate. Findings get their own column, because a repository
 where `check` keeps finding drift is worth seeing and is not the same as one where `check` keeps
 crashing.
+
+`recovered` exists for the same reason, one level up. `improve`'s `failing` finding writes a line
+into `.sgx/instructions.md` telling every future session that a tool keeps failing — so a call that
+ended in an answer must never be counted as an error, or auto mode would teach agents to stop using
+the tools it just repaired. The original failure is still stored in `error` on the recovered row,
+which is what lets `improve` report *`show` was repaired 7×* without telling anyone to avoid it.
 
 The reason is recorded with the outcome. MCP tools return their message directly; the CLI has only
 an exit code, so `main()` captures what the command wrote to stderr and keeps its first line. That
@@ -113,6 +121,7 @@ is why the board no longer prints `4× check:` with nothing after the colon.
 | Transitions (`from` → `to`) | The shapes of use: `where` then `show`, `context` then `impact` |
 | Repeated arguments | The same question asked twice: a caching or instruction problem |
 | Per-hour buckets | Bursts against idle time; which sessions were heavy |
+| Calls per agent, repository, project | Which agent is actually using sgx, and where (docs/usage-breakdown.md) |
 
 ## Surfaces
 
@@ -121,11 +130,16 @@ is why the board no longer prints `4× check:` with nothing after the colon.
 - `sgx usage --trace` — the call-by-call timeline, newest first, one line each.
 - `sgx usage --sessions` — one line per session.
 - `sgx usage --clear` — drop every recorded row.
-- Flags: `--since 24h|7d|30m`, `--session <id>`, `--tool <name>`, `--surface mcp|cli`, `--limit`, `--json`.
+- `sgx usage --by agent|tool|surface|session|repo|project` — the same numbers, grouped. `repo` and
+  `project` merge across a scope: `--all`, `--project <p>`, `--workspace <w>`.
+- Flags: `--since 24h|7d|30m`, `--session <id>`, `--tool <name>`, `--agent <name>`,
+  `--surface mcp|cli`, `--limit`, `--json`.
 - Web UI `/usage` — the same numbers with a calls-over-time chart, a latency-against-tokens scatter,
   the tool table, transitions and a live trace. Polls every 5s.
 
 ## Not in scope
 
-Cross-repository rollups (each repository owns its own rows), sampling, and any remote export. If a
-workspace-wide view is wanted later, it federates the same way `sgx changes --all` does.
+Sampling and any remote export. Each repository still owns its rows: the cross-repository views
+(`--by repo`, `--by project`, and every other dimension under a wide scope) federate the way
+`sgx changes --all` does, merging per-repo answers rather than joining across SQLite files
+(docs/usage-breakdown.md).

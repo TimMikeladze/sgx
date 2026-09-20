@@ -3,3 +3,4 @@ plugins = ["bun-plugin-tailwind"]
 
 [test]
 timeout = 30000
+preload = ["./test/helpers/preload.ts"]

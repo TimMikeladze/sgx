@@ -5,6 +5,7 @@
  * when a source is unreachable (docs/remote-sources.md §Refresh).
  */
 import { relative } from "node:path";
+import { PULSE_FRAMES, withSpinner } from "../render/term.ts";
 import type { CliContext, Command } from "../cli.ts";
 import { documentCovers } from "../analysis/documents.ts";
 import type { Graph } from "../db/graph.ts";
@@ -123,7 +124,7 @@ export const sourceCommand: Command = {
             console.error(`sgx source add: '${spec.name}' is not a usable name; pass --as`);
             return 2;
           }
-          const result = await addSource(graph, spec);
+          const result = await withSpinner(`fetching ${spec.name}`, () => addSource(graph, spec));
           emit(result, renderSync([result]));
           return result.status === "failed" ? 1 : 0;
         }
@@ -144,12 +145,17 @@ export const sourceCommand: Command = {
             console.error("sgx source sync: --deadline takes seconds, or 90s, 5m, 1h");
             return 2;
           }
-          const rows = await syncAll(graph, {
-            name: flags.positional[1],
-            force: flags.bools.has("--force"),
-            stale: flags.bools.has("--stale"),
-            ...(deadline === undefined ? {} : { deadlineMs: deadline * 1000 }),
-          });
+          const rows = await withSpinner(
+            flags.positional[1] ? `syncing ${flags.positional[1]}` : "syncing remote sources",
+            () =>
+              syncAll(graph, {
+                name: flags.positional[1],
+                force: flags.bools.has("--force"),
+                stale: flags.bools.has("--stale"),
+                ...(deadline === undefined ? {} : { deadlineMs: deadline * 1000 }),
+              }),
+            { frames: PULSE_FRAMES },
+          );
           // `--quiet` is for hooks and cron: say nothing unless something changed or broke.
           if (flags.bools.has("--quiet") && !worthReporting(rows)) return 0;
           emit(rows, renderSync(rows));

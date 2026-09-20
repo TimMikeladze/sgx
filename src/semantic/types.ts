@@ -50,9 +50,18 @@ export interface JudgeResult {
   failed: { handle: string; reason: string }[];
 }
 
+export interface JudgeOptions {
+  /**
+   * Called as each judgement lands, before the pass is over. A pass over a large repository takes
+   * minutes; without this, nothing is on disk until the last request returns, so an interrupted run
+   * loses everything it paid for and `where` stays unusable throughout (docs/routing.md).
+   */
+  onJudgement?(judgement: Judgement): void;
+}
+
 /** A source of judgements: the live model, or recorded responses replayed from disk. */
 export interface Judge {
   readonly kind: "jev" | "fixture";
   readonly model: string;
-  judge(subjects: Subject[], vocabulary: Vocabulary): Promise<JudgeResult>;
+  judge(subjects: Subject[], vocabulary: Vocabulary, opts?: JudgeOptions): Promise<JudgeResult>;
 }

@@ -9,13 +9,19 @@ import { renderPullList, renderReview, reviewPull } from "../github/review.ts";
 import { listPulls } from "../github/store.ts";
 import { ensureSynced } from "../github/sync.ts";
 import { findSymbols } from "../index/search.ts";
-import { renderWhere, where } from "../semantic/query.ts";
+import { whereAnswer } from "../semantic/answer.ts";
+import { DEFAULT_WHERE_LIMIT } from "../semantic/query.ts";
 import { routeConcepts } from "../semantic/route.ts";
 import { findApiKey } from "../semantic/jev.ts";
+import { DEFAULT_ROUNDS, hunt } from "../loop/hunt.ts";
+import { huntSummary, renderHunt } from "../loop/render.ts";
+import { recordHunt } from "../loop/record.ts";
+import { detectProbeCommand, makeRunner } from "../loop/runner.ts";
 import { renderFlavors } from "../flavors/render.ts";
 import { listFlavors } from "../flavors/store.ts";
 import { renderFind } from "../render/find.ts";
-import { outline } from "../render/outline.ts";
+import { nearestPaths, outlineAll } from "../render/outline.ts";
+import { renderIndexStatus } from "../index/status.ts";
 import { addNote, renderNote } from "../watch/notes.ts";
 import { showSymbols } from "../watch/show.ts";
 import type { McpSession } from "./session.ts";
@@ -64,17 +70,25 @@ export const TOOLS: ToolDef[] = [
   }),
   tool({
     name: "outline",
-    description: "Skeleton of a file or directory: signatures with handles, bodies elided.",
-    shape: { path: z.string() },
-    async run(session, { path }) {
+    description: "Skeleton of one or more files or directories: signatures with handles, bodies elided. Pass every path you care about in one call.",
+    shape: { path: z.string().optional(), paths: z.array(z.string()).optional() },
+    async run(session, { path, paths }) {
       const { graph } = await session.ready();
-      const result = outline(graph, path);
-      return result ? { text: result.text } : fail(`nothing indexed at '${path}'`);
+      const targets = [...(paths ?? []), ...(path === undefined ? [] : [path])];
+      if (targets.length === 0) return fail("outline needs a path (or paths)");
+      const { text, missing } = outlineAll(graph, targets);
+      // A path that matched nothing is answered with the near misses: a bare failure sends the agent to `ls`.
+      const notes = missing.map((m) => {
+        const near = nearestPaths(graph, m);
+        return near.length === 0 ? `nothing indexed at '${m}'` : `nothing indexed at '${m}' — did you mean ${near.map((n) => `\`${n}\``).join(", ")}?`;
+      });
+      if (text === "") return fail(notes.join("\n"));
+      return { text: [text, ...notes].join("\n\n") };
     },
   }),
   tool({
     name: "show",
-    description: "Full source of symbols by handle. Bodies already sent this session come back as one-line references.",
+    description: "Full source by handle: a function, a class, or a section of a Markdown document. Bodies already sent this session come back as one-line references.",
     shape: { handles: z.array(z.string()).min(1), fresh: z.boolean().default(false) },
     async run(session, { handles, fresh }) {
       const { graph, ledger } = await session.ready();
@@ -94,13 +108,13 @@ export const TOOLS: ToolDef[] = [
   }),
   tool({
     name: "impact",
-    description: "What an edit affects: callers, tests and co-change partners of a symbol, file, or the working diff.",
+    description: "What an edit affects: callers, tests and co-change partners of a symbol or file. Without a target, the working diff.",
     shape: { target: z.string().optional(), diff: z.boolean().default(false), depth: z.number().int().min(1).max(6).default(DEFAULT_DEPTH) },
     async run(session, { target, diff, depth }) {
       const { graph } = await session.ready();
-      if (!diff && !target) return fail("impact needs a target (handle, path#name, name or file) or diff=true");
+      // No target means the working diff: the question an agent asking for blast radius almost always means.
       let targets;
-      if (diff) targets = await diffTargets(graph);
+      if (diff || !target) targets = await diffTargets(graph);
       else {
         const found = resolveTargets(graph, [target!]);
         if ("error" in found) return fail(found.error);
@@ -108,6 +122,24 @@ export const TOOLS: ToolDef[] = [
       }
       if (targets.length === 0) return { text: "no changed symbols" };
       return { text: renderImpact(impact(graph, targets, depth)) };
+    },
+  }),
+  tool({
+    name: "hunt",
+    // Naming the failing file or test inside `symptom` is what seeds it, so there is no seeds
+    // parameter to pay for on every turn.
+    description: "Find the code behind a symptom. Quote the failing test's name and paste the error.",
+    shape: { symptom: z.string(), rounds: z.number().int().min(0).max(12).default(DEFAULT_ROUNDS), dry_run: z.boolean().default(false) },
+    async run(session, { symptom, rounds, dry_run }) {
+      const { graph } = await session.ready();
+      const commands = detectProbeCommand(session.root);
+      const result = await hunt(graph, session.root, symptom, {
+        rounds,
+        dryRun: dry_run,
+        runner: commands && !dry_run ? makeRunner(session.root, commands) : null,
+      });
+      recordHunt(session.root, result);
+      return { text: renderHunt(result), structuredContent: huntSummary(result) };
     },
   }),
   tool({
@@ -142,13 +174,14 @@ export const TOOLS: ToolDef[] = [
   }),
   tool({
     name: "where",
-    description: "Symbols by concept, with calibrated confidence. Finds code whose names never say the word. route=true spends one model call on a question with no concept words.",
-    shape: { query: z.string(), limit: z.number().int().min(1).max(100).default(20), route: z.boolean().default(false) },
+    description: "Locate code by concept or by name — always answers, falling back to name search when the repository has no semantic layer. route=true spends one model call on a question with no concept words.",
+    shape: { query: z.string(), limit: z.number().int().min(1).max(100).default(DEFAULT_WHERE_LIMIT), route: z.boolean().default(false) },
     async run(session, { query, limit, route }) {
       const { graph } = await session.ready();
       const concepts = route && findApiKey() ? await routeConcepts(graph, query).catch(() => undefined) : undefined;
-      const r = where(graph, query, { limit, concepts });
-      return r.hits.length === 0 ? fail(renderWhere(r)) : { text: renderWhere(r) };
+      // Never a dead end: a question the concept index cannot answer falls through to name search.
+      const a = whereAnswer(graph, query, { limit, ...(concepts ? { concepts } : {}) });
+      return a.empty ? fail(a.text) : { text: a.text };
     },
   }),
   tool({
@@ -174,6 +207,15 @@ export const TOOLS: ToolDef[] = [
       if (number === undefined) return { text: renderPullList(listPulls(graph, { state })) };
       const review = reviewPull(graph, number);
       return review ? { text: renderReview(review) } : fail(`no pull request #${number}`);
+    },
+  }),
+  tool({
+    name: "status",
+    description: "What is indexed and how fresh it is: epoch, when it was built, counts, semantic coverage. With paths, per-file lines, symbols and what reading each file would cost.",
+    shape: { paths: z.array(z.string()).default([]) },
+    async run(session, { paths }) {
+      const { graph } = await session.ready();
+      return { text: renderIndexStatus(graph, paths) };
     },
   }),
   tool({

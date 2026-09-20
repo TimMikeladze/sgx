@@ -6,8 +6,19 @@ import { openGraph, type Graph } from "../db/graph.ts";
 import { createMcpServer } from "../mcp/server.ts";
 import { McpSession } from "../mcp/session.ts";
 import { copyFixture, type TempRepo } from "../../test/helpers/repo.ts";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { detectAgent } from "./agent.ts";
+import { federatedUsage } from "../workspace/federate.ts";
+import { addRepo, openRegistry } from "../workspace/registry.ts";
+import { openScope, resolveScope } from "../workspace/scope.ts";
 import { clearUsage, clipArgs, outcomeOfExit, pruneUsage, UsageRecorder, usageEnabled } from "./record.ts";
-import { bucketStep, parseWindow, renderSessions, renderTrace, renderUsage, sessions, trace, usageSummary } from "./usage.ts";
+import { bucketStep, parseWindow, renderGroups, renderSessions, renderTrace, renderUsage, sessions, trace, usageBy, usageSummary } from "./usage.ts";
+
+// The preload turns recording off so other suites never write into this repository's own graph;
+// these tests are about recording, and every one of them writes into a fixture.
+process.env.SGX_USAGE = "1";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -241,4 +252,74 @@ test("calls made before the graph is open are written once it is", async () => {
     // The held calls keep their own order and arrive before the one that opened the graph.
     expect(rows.map((x) => x.tool).reverse()).toEqual(["where", "show", "impact"]);
   });
+});
+
+test("detectAgent names the agent from its own environment, and SGX_CLIENT wins", () => {
+  expect(detectAgent({})).toEqual({ name: "shell", version: "" });
+  expect(detectAgent({ CLAUDECODE: "1", CLAUDE_CODE_VERSION: "2.1" })).toEqual({ name: "claude-code", version: "2.1" });
+  expect(detectAgent({ CODEX_HOME: "/x" }).name).toBe("codex");
+  expect(detectAgent({ FX_SESSION: "abc" }).name).toBe("fx");
+  // An agent sgx has never heard of can name itself, and the name is always a slug.
+  expect(detectAgent({ CLAUDECODE: "1", SGX_CLIENT: "My Agent" })).toEqual({ name: "my-agent", version: "" });
+  expect(detectAgent({ CODEX_HOME: "" }).name).toBe("shell");
+});
+
+test("CLI runs record the agent, and --by agent groups calls by it", async () => {
+  const repo = await copyFixture();
+  cleanups.push(() => repo.cleanup());
+  const out: string[] = [];
+  const run = async (env: Record<string, string>, ...args: string[]) => {
+    const saved = { ...process.env };
+    Object.assign(process.env, { SGX_SESSION: "test-session", ...env });
+    try {
+      await main(["--root", repo.root, ...args], (t) => out.push(t));
+    } finally {
+      for (const k of Object.keys(env)) delete process.env[k];
+      Object.assign(process.env, saved);
+    }
+  };
+  await run({ SGX_CLIENT: "claude-code" }, "index");
+  await run({ SGX_CLIENT: "claude-code" }, "find", "login");
+  await run({ SGX_CLIENT: "codex" }, "find", "login");
+
+  const rows = read(repo.root, (g) => usageBy(g, {}, "agent"));
+  expect(rows.map((r) => [r.key, r.calls])).toEqual([["claude-code", 2], ["codex", 1]]);
+  expect(rows[0]!.tools).toContain("find");
+  // The same rows filter down to one agent, on every view.
+  expect(read(repo.root, (g) => trace(g, { client: "codex" }, 10)).map((r) => r.tool)).toEqual(["find"]);
+  expect(renderGroups("agent", rows)).toContain("claude-code");
+});
+
+test("--by repo and --by project merge every repository in the scope", async () => {
+  const a = await copyFixture();
+  const b = await copyFixture();
+  cleanups.push(() => a.cleanup());
+  cleanups.push(() => b.cleanup());
+  const home = await mkdtemp(join(tmpdir(), "sgx-home-"));
+  cleanups.push(() => rm(home, { recursive: true, force: true }));
+  const reg = openRegistry(home);
+  cleanups.push(() => reg.close());
+
+  for (const r of [a, b]) {
+    const graph = openGraph(r.root);
+    try {
+      const rec = new UsageRecorder("s", "cli", { name: "claude-code", version: "" });
+      rec.record(graph, { tool: "find", ms: 5, out: "x" });
+    } finally {
+      graph.close();
+    }
+  }
+  addRepo(reg, { root: a.root, project: "alpha" });
+  addRepo(reg, { root: b.root, project: "beta" });
+
+  const scope = openScope(resolveScope(a.root, { all: true }, reg));
+  try {
+    expect(federatedUsage(scope, {}, "repo").map((r) => r.calls)).toEqual([1, 1]);
+    const projects = federatedUsage(scope, {}, "project");
+    expect(projects.map((r) => r.key).sort()).toEqual(["alpha", "beta"]);
+    // A dimension that is not the repository sums the same key across all of them.
+    expect(federatedUsage(scope, {}, "agent")).toMatchObject([{ key: "claude-code", calls: 2 }]);
+  } finally {
+    scope.close();
+  }
 });

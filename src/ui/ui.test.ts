@@ -9,6 +9,9 @@ import { addRepo, openRegistry, setActiveWorkspace } from "../workspace/registry
 import { sgxRepo } from "./cli.ts";
 import { startUiServer, type UiServer } from "./server.ts";
 
+// Telemetry is off for the suite (test/helpers/preload.ts); these tests are about it, so they turn it back on.
+process.env.SGX_USAGE = "1";
+
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   while (cleanups.length) await cleanups.pop()!();
