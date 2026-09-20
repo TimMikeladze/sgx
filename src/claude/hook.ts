@@ -6,6 +6,7 @@ import { openGraph, type Graph } from "../db/graph.ts";
 import { coverage } from "../semantic/store.ts";
 import { indexRepo } from "../index/indexer.ts";
 import { DEFAULT_MAP_BUDGET, repoMap } from "../render/map.ts";
+import { ROUTING_LINE } from "../mcp/instructions.ts";
 import { resetLedgers } from "../watch/ledger.ts";
 
 /**
@@ -20,14 +21,32 @@ interface HookInput {
   tool_input?: { file_path?: unknown; notebook_path?: unknown; path?: unknown };
 }
 
+/**
+ * Claude Code and Codex write the hook JSON and close stdin in one go, so the read ends at once. A
+ * caller that leaves stdin open — a shell pipeline, someone running the hook by hand — would otherwise
+ * block forever, so the wait is bounded and a stdin that never closes is treated as no input.
+ */
+const STDIN_WAIT_MS = 2_000;
+
 async function readInput(): Promise<HookInput> {
   if (process.stdin.isTTY) return {};
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const raw = (await Bun.stdin.text()).trim();
-    const parsed: unknown = raw ? JSON.parse(raw) : {};
+    const raw = await Promise.race([
+      Bun.stdin.text(),
+      new Promise<null>((done) => {
+        timer = setTimeout(() => done(null), STDIN_WAIT_MS);
+        timer.unref?.();
+      }),
+    ]);
+    if (raw === null) return {};
+    const text = raw.trim();
+    const parsed: unknown = text ? JSON.parse(text) : {};
     return parsed && typeof parsed === "object" ? (parsed as HookInput) : {};
   } catch {
     return {};
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -39,7 +58,8 @@ export async function sessionStart(root: string, input: HookInput): Promise<stri
     if (input.source === "compact") resetLedgers(graph);
     const map = repoMap(graph, { budget: DEFAULT_MAP_BUDGET });
     const errors = (await check(graph, { mode: "diff" })).findings.filter((f) => f.severity === "error");
-    const lines = [map.text];
+    // Clients that ignore the MCP server instructions still read this; the map alone does not redirect grep.
+    const lines = [ROUTING_LINE, "", map.text];
     if (errors.length > 0) lines.push("", `open errors (${errors.length}):`, ...errors.map(findingLine));
     const stale = staleNote(graph);
     if (stale) lines.push("", stale);

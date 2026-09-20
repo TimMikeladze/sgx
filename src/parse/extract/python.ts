@@ -1,5 +1,5 @@
 import type { Node } from "@vscode/tree-sitter-wasm";
-import type { ImportBinding } from "../types.ts";
+import { UNKNOWN_RECEIVER, type ImportBinding } from "../types.ts";
 import { Builder, kids, fieldKids, dottedName } from "./builder.ts";
 import type { Handlers } from "./handlers.ts";
 
@@ -95,7 +95,7 @@ function definition(b: Builder, node: Node, kind: "function" | "class"): void {
         const attr = c.childForFieldName("attribute");
         if (attr) {
           b.skip.add(attr.id);
-          b.addRef(c, b.text(attr), "extends", dotted(b, c.childForFieldName("object")));
+          b.addRef(c, b.text(attr), "extends", dotted(b, c.childForFieldName("object")) ?? UNKNOWN_RECEIVER);
         }
       }
     }
@@ -137,8 +137,23 @@ function handleImport(b: Builder, node: Node): void {
   b.addImport(node, { source: dottedText(b, mod), kind: "static", typeOnly: false, line, bindings });
 }
 
+/** `def f(b: Builder)` binds `b` to `Builder` for the resolver (docs/resolution-precision.md). */
+function bindParameters(b: Builder, fn: Node): void {
+  const params = fn.childForFieldName("parameters");
+  if (!params) return;
+  for (const p of kids(params)) {
+    if (p.type !== "typed_parameter" && p.type !== "typed_default_parameter") continue;
+    const type = p.childForFieldName("type");
+    const name = p.type === "typed_default_parameter" ? p.childForFieldName("name") : kids(p).find((c) => c.type === "identifier");
+    if (name && type) b.addLocal(fn, b.text(name), b.text(type));
+  }
+}
+
 export const pythonHandlers: Handlers = {
-  "def.function": (b, n) => definition(b, n, "function"),
+  "def.function": (b, n) => {
+    definition(b, n, "function");
+    bindParameters(b, n);
+  },
   "def.class": (b, n) => definition(b, n, "class"),
   "def.var": (b, n) => {
     b.enter(n);
@@ -148,6 +163,7 @@ export const pythonHandlers: Handlers = {
     const name = b.text(left);
     if (!/^_*[A-Z][A-Z0-9_]*$/.test(name) || (name.startsWith("__") && name.endsWith("__"))) return;
     const type = n.childForFieldName("type");
+    if (type) b.addLocal(n, name, b.text(type));
     b.addSymbol({ node: n, anchor: stmt, name, kind: "const", signature: `${name}${type ? `: ${b.text(type)}` : ""}`, exported: isPublic(name) });
   },
   import: (b, n) => handleImport(b, n),
@@ -157,7 +173,9 @@ export const pythonHandlers: Handlers = {
     if (fn.type === "identifier") b.addRef(n, b.text(fn), "call");
     else if (fn.type === "attribute") {
       const attr = fn.childForFieldName("attribute");
-      if (attr) b.addRef(n, b.text(attr), "call", dotted(b, fn.childForFieldName("object")));
+      // A receiver we cannot name is still a receiver: `make_person(n).greet()` is a method call,
+      // not a bare call to a module-level `greet` (docs/resolution-precision.md).
+      if (attr) b.addRef(n, b.text(attr), "call", dotted(b, fn.childForFieldName("object")) ?? UNKNOWN_RECEIVER);
     }
   },
   argref: (b, n) => {

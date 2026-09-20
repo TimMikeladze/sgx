@@ -1,3 +1,4 @@
+import { UNKNOWN_RECEIVER } from "../types.ts";
 import type { Node } from "@vscode/tree-sitter-wasm";
 import { Builder, cleanComment, commentsAbove, dottedName, kids } from "./builder.ts";
 import type { Handlers } from "./handlers.ts";
@@ -117,7 +118,8 @@ export const rustHandlers: Handlers = {
     if (fn.type === "identifier") b.addRef(n, b.text(fn), "call");
     else if (fn.type === "field_expression") {
       const field = fn.childForFieldName("field");
-      if (field) b.addRef(n, b.text(field), "call", dottedName(b, fn.childForFieldName("value"), "field_expression", "value", "field"));
+      // A receiver we cannot name is still a receiver (docs/resolution-precision.md).
+      if (field) b.addRef(n, b.text(field), "call", dottedName(b, fn.childForFieldName("value"), "field_expression", "value", "field") ?? UNKNOWN_RECEIVER);
     } else {
       const raw = b.text(fn);
       const i = raw.lastIndexOf("::");

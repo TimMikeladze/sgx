@@ -1,5 +1,5 @@
 import type { Node } from "@vscode/tree-sitter-wasm";
-import type { SymbolKind } from "../types.ts";
+import { UNKNOWN_RECEIVER, type SymbolKind } from "../types.ts";
 import { Builder, kids, fieldKids, cleanComment, commentsAbove, dottedName } from "./builder.ts";
 import type { Handlers } from "./handlers.ts";
 
@@ -147,7 +147,8 @@ export const goHandlers: Handlers = {
       if (!PREDECLARED.has(name)) b.addRef(n, name, "call");
     } else if (fn.type === "selector_expression") {
       const field = fn.childForFieldName("field");
-      if (field) b.addRef(n, b.text(field), "call", dotted(b, fn.childForFieldName("operand")));
+      // `pkg.New().Greet()`: an unnameable operand is still a receiver (docs/resolution-precision.md).
+      if (field) b.addRef(n, b.text(field), "call", dotted(b, fn.childForFieldName("operand")) ?? UNKNOWN_RECEIVER);
     }
   },
   qtype: (b, n) => {

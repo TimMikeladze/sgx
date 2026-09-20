@@ -68,20 +68,48 @@ export const PAGE: Page = {
   tagline: "Local · SQLite · CLI, MCP, hooks and a web UI",
 
   hero: {
-    headline: "Give an agent the map, not the repository.",
+    headline: "Stop paying context to find code.",
     note: "Bun 1.4+ and git. Indexing, analysis and the UI are entirely local. The GitHub sync is the only code that reaches the network, and SGX_OFFLINE=1 turns it off.",
     primary: { text: "Install and start", href: "#start" },
     secondary: { text: "Read the source", href: "repo" },
     block: terminal("sgx context login --budget 200"),
     checks: [
-      { label: "Packed to an estimated budget, and it says so", value: "~197/200 tok" },
-      { label: "Every symbol keeps a stable handle", value: "@twtp1" },
-      { label: "What did not fit is listed, not hidden", value: "not shown (12)" },
+      { label: "A budget you set, and it reports what it spent", value: "~197/200 tok" },
+      { label: "Handles outlive the edits that rot `file:line`", value: "@twtp1" },
+      { label: "What did not fit is named, with how to expand it", value: "not shown (12)" },
     ],
     caption: "Real output, captured in a temporary copy of test/fixtures/mini with git history.",
   },
 
   sections: [
+    {
+      kind: "cards",
+      id: "cost",
+      eyebrow: "The cost of finding",
+      title: "Most of a session is spent locating code, not changing it.",
+      lede: "An agent without an index greps, gets every mention back — definition, import, comment — and reads whole files to tell them apart. It pays for that again after every compaction. These three commands are the replacement, and each one prints what it cost.",
+      cards: [
+        {
+          eyebrow: "Locate",
+          title: "A symbol, not a list of files.",
+          block: terminal("sgx find login --limit 3"),
+          body: "One line per hit: kind, signature, path and line, and a handle to expand it later. `find` searches names, paths and docs, and boosts exact and prefix names before the limit applies.",
+        },
+        {
+          eyebrow: "Read",
+          title: "A skeleton that prices itself.",
+          block: terminal("sgx outline src/auth/store.ts"),
+          body: "The header carries the outline's estimate against the whole file, so the saving is on the page rather than in the pitch. Bodies collapse to `{ … 3 lines }`, each still addressable.",
+        },
+        {
+          eyebrow: "Expand",
+          title: "Only the symbol the task needs.",
+          block: terminal("sgx show validate --level 1"),
+          body: "`show --level` moves one symbol up the ladder — location, signature, docs and members, full source. The rest of the file never enters the context window.",
+        },
+      ],
+    },
+
     {
       kind: "steps",
       id: "how-it-works",
@@ -292,8 +320,8 @@ export const PAGE: Page = {
           body: "`sgx mcp` is a stdio server whose stdout carries only protocol messages. Fifteen tools, and `--schema-cost` measures what the tool list actually costs in the model's context before you pay for it.",
         },
         {
-          title: "Claude Code hooks",
-          body: "`SessionStart` emits the repo map at up to 1,500 estimated tokens plus open errors, and resets the ledger on a compaction. `PostToolUse` reindexes the written file and checks it against HEAD.",
+          title: "Agent hooks",
+          body: "`SessionStart` emits the repo map at up to 1,500 estimated tokens plus open errors, and resets the ledger on a compaction. `PostToolUse` reindexes the written file and checks it against HEAD. Claude Code and Codex share the contract; fx, which has no command hooks, gets the server through `.mcp.json` and an `AGENTS.md` block.",
         },
         {
           title: "Web UI",
@@ -335,8 +363,8 @@ export const PAGE: Page = {
     {
       kind: "measured",
       id: "speed",
-      eyebrow: "Speed",
-      title: "Fast enough to sit in the edit loop.",
+      eyebrow: "Measured",
+      title: "Fast enough for the edit loop, cheap enough to keep asking.",
       lede: "A deterministic corpus of 2,000 source files and 100,000 lines, TypeScript, Python and Go, with cross-file calls and 160 test files. `bun run bench --check` exits nonzero if any latency reaches twice its target.",
       block: snippet("cold index:", "bun run bench --check"),
       stats: [
@@ -344,9 +372,11 @@ export const PAGE: Page = {
         { label: "No-op refresh, p50", from: /^no-op refresh: ([\d.]+ ms)/m },
         { label: "Context pack at 4k, p50", from: /^context 4k: ([\d.]+ ms)/m },
         { label: "Post-edit hook, start to exit", from: /^post-edit hook process start → exit: ([\d.]+ ms)/m },
+        { label: "Outlines against full files, 2,000 files", from: /outlines \(entire corpus\): \d+ → \d+ bytes · saved \d+ bytes \(([\d.]+%)\)/ },
+        { label: "A replayed session ledger", from: /without vs with ledger: \d+ → \d+ bytes · saved \d+ bytes \(([\d.]+%)\)/ },
       ],
       footnote:
-        "Token counts are estimates at roughly four characters per token. On this corpus outlines save 89.0% of bytes and a replayed ledger saves 58.0%; the 4k context pack is 3.7% larger than naively reading the caller files, because it includes related context those files do not reach. CI records these numbers on a shared runner but does not gate on them — the targets are wall-clock on hardware we control.",
+        "Token counts are estimates at roughly four characters per token. The two savings above are bytes on this corpus; the third comparison is not a saving, and the page says so: the 4k context pack is 3.7% **larger** than naively reading the caller files, because it reaches related context those files do not. CI records these numbers on a shared runner but does not gate on them — the targets are wall-clock on hardware we control.",
     },
 
     {

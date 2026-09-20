@@ -1,5 +1,5 @@
 import type { Node } from "@vscode/tree-sitter-wasm";
-import type { ImportBinding, SymbolKind } from "../types.ts";
+import { UNKNOWN_RECEIVER, type ImportBinding, type SymbolKind } from "../types.ts";
 import { Builder, kids, fieldKids, cleanComment, collapse, commentsAbove, dottedName, unquote } from "./builder.ts";
 import type { Handlers } from "./handlers.ts";
 
@@ -113,7 +113,10 @@ function target(b: Builder, node: Node | null): { name: string; memberOf: string
     case "member_expression": {
       const prop = node.childForFieldName("property");
       if (!prop) return null;
-      return { name: b.text(prop), memberOf: dottedName(b, node.childForFieldName("object"), "member_expression", "object", "property"), leaf: prop };
+      // A receiver we cannot name (a call result, a non-null assertion, a parenthesised expression)
+      // is still a receiver: `f().pop()` must not look like a bare call to a local `pop`.
+      const object = dottedName(b, node.childForFieldName("object"), "member_expression", "object", "property");
+      return { name: b.text(prop), memberOf: object ?? UNKNOWN_RECEIVER, leaf: prop };
     }
     case "nested_type_identifier": {
       const name = node.childForFieldName("name");
@@ -317,6 +320,23 @@ function heritage(b: Builder, node: Node): void {
   }
 }
 
+/**
+ * Record each annotated parameter as a typed binding, so a `b.text(...)` inside the body can be
+ * resolved through `Builder` rather than guessed by name (docs/resolution-precision.md). The
+ * parameter list is walked directly; a destructured or untyped parameter binds nothing.
+ */
+function bindParameters(b: Builder, fn: Node): void {
+  const params = fn.childForFieldName("parameters") ?? fn.childForFieldName("parameter");
+  if (!params) return;
+  for (const p of kids(params)) {
+    if (p.type === "identifier") continue; // untyped `(x) => ...`
+    const pattern = p.childForFieldName("pattern") ?? p.childForFieldName("name");
+    const type = p.childForFieldName("type");
+    if (!pattern || !type || pattern.type !== "identifier") continue;
+    b.addLocal(fn, b.text(pattern), b.text(type));
+  }
+}
+
 function declare(b: Builder, node: Node, kind: SymbolKind, signature: (name: string) => string, extra?: (idx: number) => void): void {
   b.enter(node);
   if (!inScope(node)) return;
@@ -334,8 +354,8 @@ function declare(b: Builder, node: Node, kind: SymbolKind, signature: (name: str
 }
 
 export const ecmaHandlers: Handlers = {
-  "def.function": (b, n) => declare(b, n, "function", (name) => callableSig(b, name, n)),
-  "def.method": (b, n) => declare(b, n, "method", (name) => callableSig(b, name, n)),
+  "def.function": (b, n) => declare(b, n, "function", (name) => callableSig(b, name, n), () => bindParameters(b, n)),
+  "def.method": (b, n) => declare(b, n, "method", (name) => callableSig(b, name, n), () => bindParameters(b, n)),
   "def.class": (b, n) => declare(b, n, "class", () => headerSig(b, n), () => heritage(b, n)),
   "def.interface": (b, n) => declare(b, n, "interface", () => headerSig(b, n), () => heritage(b, n)),
   "def.enum": (b, n) => declare(b, n, "enum", () => headerSig(b, n)),
@@ -350,8 +370,18 @@ export const ecmaHandlers: Handlers = {
     b.enter(n);
     const nameNode = n.childForFieldName("name");
     const decl = n.parent;
-    if (!nameNode || nameNode.type !== "identifier" || !decl || !inScope(n)) return;
+    if (!nameNode || nameNode.type !== "identifier" || !decl) return;
     const value = n.childForFieldName("value");
+    // A binding is worth recording even when the variable never becomes a symbol - which is the
+    // common case, since a `const` inside a function body is not in scope for declaration.
+    // `const g: Graph = ...` and `const r = new Resolver(...)` both name the receiver's type.
+    const annotation = n.childForFieldName("type");
+    if (annotation) b.addLocal(n, b.text(nameNode), b.text(annotation));
+    else if (value?.type === "new_expression") {
+      const ctor = value.childForFieldName("constructor");
+      if (ctor) b.addLocal(n, b.text(nameNode), b.text(ctor));
+    }
+    if (!inScope(n)) return;
     const isFn = value !== null && FN_VALUE.has(value.type);
     const name = b.text(nameNode);
     const keyword = decl.firstChild ? b.text(decl.firstChild) : "const";

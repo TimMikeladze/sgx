@@ -9,6 +9,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "sgx": "bun src/cli.ts",
     "test": "bun test",
     "build": "bun run scripts/build.ts",
     "e2e": "bun run scripts/e2e.ts",

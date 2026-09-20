@@ -337,7 +337,7 @@ export function stronglyConnected(n: number, adj: number[][]): number[][] {
 }
 
 function checkCycles(graph: Graph, focus: Set<string>, everything: boolean, add: Add): void {
-  const files = graph.stmt<{ id: number; path: string }, []>("SELECT id, path FROM files ORDER BY path").all();
+  const files = graph.stmt<{ id: number; path: string }, []>("SELECT id, path FROM files WHERE source_id IS NULL ORDER BY path").all();
   const pos = new Map<number, number>(files.map((f, i) => [f.id, i]));
   const adj: number[][] = files.map(() => []);
   for (const e of graph.stmt<{ a: number; b: number }, []>(
@@ -418,7 +418,7 @@ function checkDead(graph: Graph, add: Add): void {
   const rows = graph.stmt<{ handle: string; qualname: string; path: string; start_line: number }, []>(
     `SELECT s.handle, s.qualname, f.path, s.start_line FROM symbols s JOIN files f ON f.id = s.file_id
      JOIN symbols m ON m.id = s.parent_id AND m.kind = 'module'
-     WHERE s.exported = 1 AND s.kind != 'module' AND f.is_test = 0 AND f.entry = 0
+     WHERE s.exported = 1 AND s.kind != 'module' AND f.is_test = 0 AND f.entry = 0 AND f.source_id IS NULL
        AND NOT EXISTS (SELECT 1 FROM edges e WHERE e.dst = s.id AND e.kind != 'documents')
      ORDER BY f.path, s.start_byte`,
   ).all();

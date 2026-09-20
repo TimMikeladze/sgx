@@ -1,9 +1,12 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { COMMANDS, VERSION, helpText, main } from "./cli.ts";
 
 const SPEC_COMMANDS = [
   "init", "index", "watch", "find", "outline", "show", "map", "flavors", "context", "impact",
-  "tests", "check", "docs", "hotspots", "changes", "note", "stats", "enrich", "where", "git", "github", "workspace",
+  "tests", "check", "docs", "source", "hotspots", "changes", "note", "stats", "enrich", "where", "git", "github", "workspace",
   "project", "repo", "mcp", "hook", "ui", "demo",
 ];
 
@@ -56,4 +59,16 @@ test("a command that defines --all keeps it; --all-repos always means the scope"
   } finally {
     console.error = orig;
   }
+});
+
+test("scripts/sgx runs the working tree from any directory", async () => {
+  const wrapper = join(import.meta.dir, "..", "scripts", "sgx");
+  // Executable, and `bun link`-free: what `scripts/sgx --version` prints is this checkout's version.
+  const version = Bun.spawnSync([wrapper, "--version"], { cwd: tmpdir() });
+  expect(version.exitCode).toBe(0);
+  expect(new TextDecoder().decode(version.stdout).trim()).toBe(VERSION);
+  // Run from elsewhere, it answers about elsewhere: no root is baked into the wrapper.
+  const help = Bun.spawnSync([wrapper, "--help"], { cwd: tmpdir() });
+  expect(new TextDecoder().decode(help.stdout)).toContain("usage: sgx");
+  expect(JSON.parse(readFileSync(join(import.meta.dir, "..", "package.json"), "utf8")).scripts.sgx).toBe("bun src/cli.ts");
 });

@@ -5,14 +5,16 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import pkg from "../../package.json" with { type: "json" };
 import type { Command } from "../cli.ts";
 import { estimateTokens, fmtInt } from "../render/tokens.ts";
+import { INSTRUCTIONS } from "./instructions.ts";
 import { McpSession } from "./session.ts";
 import { TOOLS } from "./tools.ts";
+import { remoteNotice } from "../sources/store.ts";
 
 const VERSION: string = pkg.version;
 
 /** An MCP server with the registered tools bound to `session`. Legacy text responses end with `· epoch N` (docs/spec.md §8). */
 export function createMcpServer(session: McpSession): McpServer {
-  const server = new McpServer({ name: "sgx", version: VERSION });
+  const server = new McpServer({ name: "sgx", version: VERSION }, { instructions: INSTRUCTIONS });
   for (const t of TOOLS) {
     server.registerTool(t.name, { description: t.description, inputSchema: t.shape }, async (args: unknown) => {
       try {
@@ -22,7 +24,10 @@ export function createMcpServer(session: McpSession): McpServer {
           content: [{ type: "text" as const, text: JSON.stringify(out.structuredContent) }],
         };
         const { graph } = await session.ready();
-        return { content: [{ type: "text" as const, text: `${out.text}\n· epoch ${graph.epoch()}` }], ...(out.isError ? { isError: true } : {}) };
+        // Mirrored remote content is announced before it is read, every time it appears.
+        const notice = remoteNotice(out.text);
+        const text = `${notice ? `${notice}\n\n` : ""}${out.text}\n· epoch ${graph.epoch()}`;
+        return { content: [{ type: "text" as const, text }], ...(out.isError ? { isError: true } : {}) };
       } catch (err) {
         return { content: [{ type: "text" as const, text: `error: ${err instanceof Error ? err.message : String(err)}` }], isError: true };
       }

@@ -388,7 +388,7 @@ header.site { position: sticky; top: 0; z-index: 30; background: rgba(255,255,25
 .badge.outline { background: var(--chip); color: var(--soft); }
 
 /* stats */
-.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .75rem; margin: 2.8rem 0 1rem; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: .75rem; margin: 2.8rem 0 1rem; }
 .stat { padding: .95rem 1rem; border: 1px solid var(--line); border-radius: .55rem; background: var(--paper); }
 .stat-v { display: block; font: 600 1.5rem/1.15 var(--sans); letter-spacing: -.03em; }
 .stat-l { display: block; margin-top: .3rem; color: var(--soft); font-size: .83rem; }

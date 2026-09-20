@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Run the working-tree sgx from anywhere, against the caller's directory.
+#
+#   scripts/sgx find login              # from this checkout
+#   /path/to/sgx/scripts/sgx source list  # from the repository you are testing against
+#
+# No build, no `bun link`, no banner: the source you just edited, this instant. `bun run sgx <args>`
+# does the same thing when the cwd is this checkout; this wrapper is what works outside it.
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+exec bun "$here/src/cli.ts" "$@"

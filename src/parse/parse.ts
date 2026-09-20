@@ -8,7 +8,7 @@ import { loadLanguage } from "./runtime.ts";
 import { MAX_PARSE_BYTES, type LangId, type ParseRequest, type ParseResult, type SkipReason } from "./types.ts";
 
 function empty(path: string, lang: LangId | null, skipped: SkipReason, extra: Partial<ParseResult> = {}): ParseResult {
-  return { path, lang, status: "skipped", skipped, size: 0, loc: 0, hash: "", symbols: [], refs: [], imports: [], exports: [], tests: [], entry: false, ...extra };
+  return { path, lang, status: "skipped", skipped, size: 0, loc: 0, hash: "", symbols: [], refs: [], imports: [], exports: [], tests: [], locals: [], entry: false, ...extra };
 }
 
 function countLines(s: string): number {
@@ -83,7 +83,7 @@ async function extract(path: string, lang: LangId, source: string, size: number,
     const result = ex.extractText(b, new TextContext(source));
     return enrichParseResult({
       path, lang, status: result.partial ? "partial" : "ok", size, loc, hash,
-      symbols: b.finish(), refs: b.refs, imports: b.imports, exports: b.exports, tests: b.tests, entry: b.entry,
+      symbols: b.finish(), refs: b.refs, imports: b.imports, exports: b.exports, tests: b.tests, locals: b.locals, entry: b.entry,
       doc: result.doc, docLinks: result.docLinks,
     }, source);
   }
@@ -114,6 +114,7 @@ async function extract(path: string, lang: LangId, source: string, size: number,
       imports: b.imports,
       exports: b.exports,
       tests: b.tests,
+      locals: b.locals,
       entry: b.entry,
     }, source);
   } finally {

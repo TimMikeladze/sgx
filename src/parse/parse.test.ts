@@ -372,7 +372,8 @@ describe("fixture: TSX, JS, Python, Go", () => {
     const svc = await fixture("py/app/service.py");
     expect(svc.imports).toEqual([{ source: ".models", kind: "static", typeOnly: false, line: 2, bindings: [{ imported: "Person", local: "Person" }] }]);
     expect(svc.entry).toBe(true);
-    expect(calls(svc, "greet_all")).toEqual(["greet", "make_person"]);
+    // `make_person(n).greet()`: receiver is a call result, recorded as unnameable, not dropped.
+    expect(calls(svc, "greet_all")).toEqual(["?.greet", "make_person"]);
     expect(svc.symbols.find((s) => s.name === "make_person")!.doc).toBe("Build a Person.");
     const t = await fixture("py/app/service_test.py");
     expect(t.tests).toEqual([{ kind: "test", name: "test_greet_all", line: 4, symbol: 1 }]);
@@ -393,7 +394,9 @@ describe("fixture: TSX, JS, Python, Go", () => {
     const main = await fixture("go/cmd/main.go");
     expect(main.imports.map((i) => [i.source, i.bindings[0]!.local])).toEqual([["fmt", "fmt"], ["example.com/mini/greeter", "greeter"]]);
     expect(main.entry).toBe(true);
-    expect(calls(main, "main")).toEqual(["fmt.Println", "Greet", "greeter.New"]);
+    // `greeter.New().Greet(...)`: the operand is a call, so the receiver is recorded as unnameable
+    // rather than dropped - a member call, not a bare one (docs/resolution-precision.md).
+    expect(calls(main, "main")).toEqual(["fmt.Println", "?.Greet", "greeter.New"]);
     const t = await fixture("go/greeter/greeter_test.go");
     expect(t.tests).toEqual([{ kind: "test", name: "TestGreet", line: 5, symbol: 1 }]);
   });

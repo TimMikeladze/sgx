@@ -6,6 +6,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { main } from "../cli.ts";
 import { fixtureWithHistory, GIT_ENV, type TempRepo } from "../../test/helpers/repo.ts";
 import { McpSession } from "./session.ts";
+import { INSTRUCTIONS } from "./instructions.ts";
 import { createMcpServer, renderSchemaCost, schemaCost } from "./server.ts";
 
 const TOOL_NAMES = ["changes", "check", "context", "docs", "find", "flavors", "git", "impact", "lookup_candidates", "lookup_materialize", "note", "outline", "pr", "show", "where"];
@@ -53,6 +54,9 @@ test("over stdio: initialize, tools/list returns the registered tools, tools/cal
   cleanups.push(() => repo.cleanup());
   const client = await connectStdio(repo);
   expect(client.getServerVersion()?.name).toBe("sgx");
+  // initialize carries the instructions the client puts in the agent's system prompt; without them the tools go unused.
+  expect(client.getInstructions()).toBe(INSTRUCTIONS);
+  for (const name of ["where", "outline", "show", "context", "impact"]) expect(client.getInstructions()).toContain(name);
 
   const { tools } = await client.listTools();
   expect(tools.map((t) => t.name).sort()).toEqual(TOOL_NAMES);

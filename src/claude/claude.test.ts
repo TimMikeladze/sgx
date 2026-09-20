@@ -6,8 +6,10 @@ import { join } from "node:path";
 import { GIT_ENV, fixtureWithHistory, type TempRepo } from "../../test/helpers/repo.ts";
 import { main } from "../cli.ts";
 import { openGraph } from "../db/graph.ts";
+import { ROUTING_LINE } from "../mcp/instructions.ts";
 import { initClaude } from "./init.ts";
 import { CODEX_EDIT_MATCHER, initCodex, mergeCodex } from "./codex.ts";
+import { FX_APPROVAL_NOTE, FX_END, FX_START, initFx, mergeAgents } from "./fx.ts";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -65,7 +67,8 @@ test("session-start hook prints the repo map and, on compact, resets the ledger"
   const r = await repo();
   const start = await runHook(r.root, "session-start", { hook_event_name: "SessionStart", source: "startup" });
   expect(start.code).toBe(0);
-  expect(start.stdout).toMatch(/^repo map · ~[\d,]+\/1,500 tok/);
+  // The routing line comes first: the map orients, but only this redirects grep to the tools.
+  expect(start.stdout).toMatch(new RegExp(`^${ROUTING_LINE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\n\nrepo map · ~[\\d,]+/1,500 tok`));
   expect(start.stdout).toContain("src/auth/ (3 files)");
   expect(start.stdout).toContain("fn login(user: User, opts: LoginOpts = {}): Session  login.ts:17");
   expect(start.stdout).not.toContain("open errors");
@@ -82,6 +85,22 @@ test("session-start hook prints the repo map and, on compact, resets the ledger"
   await runHook(r.root, "session-start", { source: "compact" });
   expect(count()).toBe(1);
 });
+
+test("session-start hook still finishes when the caller leaves stdin open", async () => {
+  const r = await repo();
+  // A shell pipeline or a hand-run hook holds stdin open with nothing to read; the bounded wait must
+  // give up and run with no input rather than hang the agent's session start.
+  const proc = Bun.spawn([process.execPath, CLI, "hook", "session-start"], {
+    cwd: r.root,
+    stdin: "pipe",
+    stdout: "pipe",
+    stderr: "pipe",
+    env: { ...process.env, ...GIT_ENV },
+  });
+  const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+  expect(code).toBe(0);
+  expect(stdout).toContain("repo map · ~");
+}, 20_000);
 
 test("session-start hook lists open error findings", async () => {
   const r = await repo();
@@ -257,4 +276,93 @@ test("mergeCodex detects an existing sgx hook however it was written", () => {
   const handWritten = '[mcp_servers.sgx]\ncommand="/bin/sgx"\nargs=["mcp"]\n\n[[hooks.SessionStart.hooks]]\ncommand = "/bin/sgx hook session-start"\n\n[[hooks.PostToolUse.hooks]]\ncommand = "/bin/sgx hook post-edit"\n';
   expect(mergeCodex(handWritten, self).changes).toEqual([]);
   expect(mergeCodex(handWritten, self).toml).toBe(handWritten);
+});
+
+test("init --fx writes the shared .mcp.json and an AGENTS.md block, and is idempotent", async () => {
+  const r = await repo();
+  // Project instructions fx already reads: the merge appends and must not disturb a line of them.
+  await writeFile(join(r.root, "AGENTS.md"), "# House rules\n\nRun the tests before pushing.\n");
+
+  const outputs: string[] = [];
+  expect(await main(["init", "--fx", "--root", r.root], (t) => outputs.push(t))).toBe(0);
+  expect(outputs[0]).toContain(".mcp.json: added mcpServers.sgx → ");
+  expect(outputs[0]).toContain("AGENTS.md: added the sgx block");
+  expect(outputs[0]).toContain(`note: ${FX_APPROVAL_NOTE}`);
+
+  // The MCP entry is exactly what --claude writes: fx accepts `mcpServers` as an alias of its own `mcp`.
+  const mcp = JSON.parse(await readFile(join(r.root, ".mcp.json"), "utf8"));
+  expect(mcp.mcpServers.sgx.type).toBe("stdio");
+  expect(mcp.mcpServers.sgx.command).toBe(process.execPath);
+  expect(mcp.mcpServers.sgx.args.at(-1)).toBe("mcp");
+
+  const agents = await readFile(join(r.root, "AGENTS.md"), "utf8");
+  expect(agents).toStartWith("# House rules\n\nRun the tests before pushing.\n");
+  expect(agents).toContain(FX_START);
+  expect(agents).toContain(ROUTING_LINE);
+  // fx has no command hooks, so the block names the two commands that replace them.
+  expect(agents).toContain(" map`");
+  expect(agents).toContain(" check --file <path>`");
+  expect(agents.trimEnd()).toEndWith(FX_END);
+
+  // Running it again adds nothing and rewrites nothing.
+  const again: string[] = [];
+  expect(await main(["init", "--fx", "--root", r.root], (t) => again.push(t))).toBe(0);
+  expect(again[0]).toContain(".mcp.json: unchanged (sgx already configured)");
+  expect(again[0]).toContain("AGENTS.md: unchanged (sgx already configured)");
+  expect(await readFile(join(r.root, "AGENTS.md"), "utf8")).toBe(agents);
+});
+
+test("init --claude --fx share one .mcp.json entry; --fx refuses to leave the repo", async () => {
+  const { symlink } = await import("node:fs/promises");
+  const r = await repo();
+  await main(["init", "--claude", "--fx", "--root", r.root], () => {});
+  const mcp = JSON.parse(await readFile(join(r.root, ".mcp.json"), "utf8"));
+  expect(Object.keys(mcp.mcpServers)).toEqual(["sgx"]);
+  expect(existsSync(join(r.root, ".claude", "settings.json"))).toBe(true);
+  expect(existsSync(join(r.root, "AGENTS.md"))).toBe(true);
+
+  const outside = await mkdtemp(join(tmpdir(), "sgx-outside-fx-"));
+  cleanups.push(() => rm(outside, { recursive: true, force: true }));
+  const r2 = await repo();
+  await symlink(join(outside, "AGENTS.md"), join(r2.root, "AGENTS.md"));
+  await expect(initFx(r2.root)).rejects.toThrow("symlink");
+  expect(existsSync(join(r2.root, ".mcp.json"))).toBe(false);
+  expect(await readdir(outside)).toEqual([]);
+});
+
+test("mergeAgents leaves a file that already tells the agent about sgx alone", () => {
+  const self = { command: "/bin/sgx", args: [] };
+  expect(mergeAgents("", self).changes).toHaveLength(1);
+  // Hand-written, differently worded, but already routing to sgx: left alone.
+  const handWritten = "# Agents\n\nStart with `sgx map`, then use the MCP tools.\n";
+  expect(mergeAgents(handWritten, self)).toEqual({ text: handWritten, changes: [] });
+  const marked = `${FX_START}\nmine\n${FX_END}\n`;
+  expect(mergeAgents(marked, self)).toEqual({ text: marked, changes: [] });
+});
+
+test("init --sync-sources adds the one hook that reaches the network, and only when asked", async () => {
+  const r = await repo();
+  // Without the flag: the wiring stays offline.
+  await main(["init", "--claude", "--codex", "--fx", "--root", r.root], () => {});
+  const settings = JSON.parse(await readFile(join(r.root, ".claude", "settings.json"), "utf8"));
+  expect(settings.hooks.SessionStart).toHaveLength(1);
+  expect(await readFile(join(r.root, ".codex", "config.toml"), "utf8")).not.toContain("source sync");
+  expect(await readFile(join(r.root, "AGENTS.md"), "utf8")).not.toContain("source sync");
+
+  const r2 = await repo();
+  const outputs: string[] = [];
+  expect(await main(["init", "--claude", "--codex", "--fx", "--sync-sources", "--root", r2.root], (t) => outputs.push(t))).toBe(0);
+  const settings2 = JSON.parse(await readFile(join(r2.root, ".claude", "settings.json"), "utf8"));
+  expect(settings2.hooks.SessionStart).toHaveLength(2);
+  const sync = settings2.hooks.SessionStart[1].hooks[0].command;
+  // Bounded and quiet: a session start must not wait on a slow host, or talk when nothing changed.
+  expect(sync).toContain("source sync --stale --quiet --deadline 10");
+  expect(await readFile(join(r2.root, ".codex", "config.toml"), "utf8")).toContain("source sync --stale --quiet --deadline 10");
+  expect(await readFile(join(r2.root, "AGENTS.md"), "utf8")).toContain("source sync --stale --quiet --deadline 10");
+
+  // Idempotent: a second run with the flag adds nothing.
+  const again: string[] = [];
+  await main(["init", "--claude", "--codex", "--fx", "--sync-sources", "--root", r2.root], (t) => again.push(t));
+  expect(again[0]).toContain(".claude/settings.json: unchanged");
+  expect(JSON.parse(await readFile(join(r2.root, ".claude", "settings.json"), "utf8")).hooks.SessionStart).toHaveLength(2);
 });

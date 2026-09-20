@@ -13,9 +13,9 @@
  * textual, which is why it looks for the table headers rather than for values.
  */
 import { existsSync } from "node:fs";
-import { lstat, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative } from "node:path";
-import { selfCommand } from "./init.ts";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { assertWithinRepo, selfCommand, SYNC_ARGS } from "./init.ts";
 
 /** The MCP server id and the hook events sgx installs, in the order they are appended. */
 export const CODEX_SERVER = "sgx";
@@ -40,7 +40,7 @@ export interface CodexBlocks {
  * The blocks missing from `toml`, and what they add. Existing sgx entries are left exactly as they
  * are, so running this twice changes nothing the second time.
  */
-export function mergeCodex(toml: string, self = selfCommand()): CodexBlocks {
+export function mergeCodex(toml: string, self = selfCommand(), opts: { syncSources?: boolean } = {}): CodexBlocks {
   const run = (...extra: string[]) => [self.command, ...self.args, ...extra];
   const blocks: string[] = [];
   const changes: string[] = [];
@@ -65,6 +65,14 @@ export function mergeCodex(toml: string, self = selfCommand()): CodexBlocks {
     changes.push(`added hooks.PostToolUse (${CODEX_EDIT_MATCHER}) → ${run("hook", "post-edit").join(" ")}`);
   }
 
+  // Opt-in, and the only wiring here that reaches the network (see `SYNC_ARGS`).
+  if (opts.syncSources && !/source sync --stale/.test(toml)) {
+    blocks.push(
+      ["[[hooks.SessionStart]]", 'matcher = "startup|resume"', "", "[[hooks.SessionStart.hooks]]", 'type = "command"', `command = ${tomlString(run(...SYNC_ARGS).join(" "))}`, 'statusMessage = "sgx sources"'].join("\n"),
+    );
+    changes.push(`added hooks.SessionStart → ${run(...SYNC_ARGS).join(" ")}`);
+  }
+
   if (blocks.length === 0) return { toml, changes };
   const head = toml.trim() === "" ? "# sgx — a live code knowledge graph. https://github.com/TimMikeladze/sgx\n" : `${toml.replace(/\s*$/, "")}\n\n`;
   return { toml: `${head}${blocks.join("\n\n")}\n`, changes };
@@ -76,30 +84,12 @@ export interface CodexInitResult {
 }
 
 /** Merge sgx into the repo's `.codex/config.toml`; never overwrites, never leaves the repo. */
-export async function initCodex(root: string): Promise<CodexInitResult[]> {
+export async function initCodex(root: string, opts: { syncSources?: boolean } = {}): Promise<CodexInitResult[]> {
   const configPath = join(root, ".codex", "config.toml");
   // Validate the destination, including existing parents and dangling links, before any write.
-  const canonicalRoot = await realpath(root);
-  for (const path of [dirname(configPath), configPath]) {
-    let info;
-    try {
-      info = await lstat(path);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
-      throw error;
-    }
-    let target: string;
-    try {
-      target = await realpath(path);
-    } catch (error) {
-      if (info.isSymbolicLink()) throw new Error(`${path}: dangling symlink; left untouched`);
-      throw error;
-    }
-    const rel = relative(canonicalRoot, target);
-    if (rel === ".." || rel.startsWith("../") || isAbsolute(rel)) throw new Error(`${path}: resolves outside the repo; left untouched`);
-  }
+  await assertWithinRepo(root, [dirname(configPath), configPath]);
   const existing = existsSync(configPath) ? await readFile(configPath, "utf8") : "";
-  const merged = mergeCodex(existing);
+  const merged = mergeCodex(existing, selfCommand(), opts);
   if (merged.changes.length > 0) {
     await mkdir(dirname(configPath), { recursive: true });
     await writeFile(configPath, merged.toml);

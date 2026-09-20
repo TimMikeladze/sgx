@@ -1,3 +1,5 @@
+export const UNKNOWN_RECEIVER = "?";
+
 /** Plain, worker-safe records produced by the parsers (docs/spec.md §2). */
 
 export type LangId = "typescript" | "tsx" | "javascript" | "python" | "go" | "rust" | "csharp" | "java" | "php" | "ruby" | "lua" | "racket" | "sql" | "json" | "yaml" | "markdown" | "html" | "css" | "graphql";
@@ -66,12 +68,28 @@ export interface RefRecord {
   /** Index of the enclosing symbol. */
   from: number;
   name: string;
-  /** Receiver text of `x.foo()` / `pkg.Type` when it is a plain dotted name, else null. */
+  /**
+   * Receiver text of `x.foo()` / `pkg.Type` when it is a plain dotted name, `UNKNOWN_RECEIVER`
+   * when a receiver exists but cannot be named, null when there is no receiver at all.
+   */
   memberOf: string | null;
   kind: RefKind;
   line: number;
   /** For `import` refs: the module specifier as written. */
   importSource: string | null;
+}
+
+/**
+ * A name bound to a declared type in some scope: `b: Builder`, `const g: Graph`, `x = new Thing()`.
+ * The resolver reads these to bind a member call's receiver before it falls back to name matching
+ * (docs/resolution-precision.md). Only the base type name is kept - generics, arrays, unions and
+ * optionals are stripped, and anything it cannot reduce to one name is not recorded.
+ */
+export interface BindingRecord {
+  /** Index of the scope symbol the binding is visible in. */
+  from: number;
+  name: string;
+  type: string;
 }
 
 export interface ImportBinding {
@@ -157,6 +175,8 @@ export interface ParseResult {
   imports: ImportRecord[];
   exports: ExportRecord[];
   tests: TestMarker[];
+  /** Names bound to a declared type, for receiver resolution. */
+  locals: BindingRecord[];
   /** Looks like a program entry point (`main()`, `__main__` guard, `import.meta.main`). */
   entry: boolean;
   /** Front matter, when the file has any. */

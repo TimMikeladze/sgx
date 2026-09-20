@@ -218,7 +218,8 @@ function timing(graph: Graph, docPath: string, covered: readonly string[], histo
   if (!history) return { docTs: 0, behind: -1, ahead: "" };
   const lastOf = graph.stmt<{ ts: number }, [string]>("SELECT COALESCE(max(c.author_ts), 0) AS ts FROM commit_files cf JOIN commits c ON c.sha = cf.sha WHERE cf.path = ?");
   const since = graph.stmt<{ n: number }, [string, number]>("SELECT count(*) AS n FROM commit_files cf JOIN commits c ON c.sha = cf.sha WHERE cf.path = ? AND c.author_ts > ?");
-  const docTs = lastOf.get(docPath)?.ts ?? 0;
+  // A mirrored source's fetch stands in for its last commit; it has none.
+  const docTs = sourceChangedTs(graph, docPath) || (lastOf.get(docPath)?.ts ?? 0);
   let behind = 0;
   let ahead = "";
   for (const path of covered) {
@@ -285,10 +286,24 @@ export function commitsSince(graph: Graph, path: string, since: number): number 
 }
 
 /** When `path` last moved in history; 0 when it never has. */
+/**
+ * When a mirrored source last changed, in the same seconds-since-epoch unit commits use. A remote
+ * document has no commits, so its fetch is what "the document last moved" means for it.
+ */
+export function sourceChangedTs(graph: Graph, path: string): number {
+  const row = graph
+    .stmt<{ ts: number }, [string]>("SELECT COALESCE(MAX(s.changed_ts, s.fetched_ts), 0) AS ts FROM files f JOIN sources s ON s.id = f.source_id WHERE f.path = ?")
+    .get(path);
+  return !row || row.ts === 0 ? 0 : Math.floor(row.ts / 1000);
+}
+
 export function lastCommitTs(graph: Graph, path: string): number {
-  return graph.stmt<{ ts: number }, [string]>(
-    "SELECT COALESCE(max(c.author_ts), 0) AS ts FROM commit_files cf JOIN commits c ON c.sha = cf.sha WHERE cf.path = ?",
-  ).get(path)?.ts ?? 0;
+  return (
+    sourceChangedTs(graph, path) ||
+    (graph.stmt<{ ts: number }, [string]>(
+      "SELECT COALESCE(max(c.author_ts), 0) AS ts FROM commit_files cf JOIN commits c ON c.sha = cf.sha WHERE cf.path = ?",
+    ).get(path)?.ts ?? 0)
+  );
 }
 
 // -- rendering ---------------------------------------------------------------------------------

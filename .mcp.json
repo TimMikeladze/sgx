@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "sgx": {
+      "type": "stdio",
+      "command": "/Users/tim/workspace/sgx/dist/sgx",
+      "args": [
+        "mcp"
+      ]
+    }
+  }
+}

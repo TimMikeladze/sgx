@@ -9,6 +9,8 @@ import { project } from "./process.ts";
 const README = readFileSync(join(project, "README.md"), "utf8");
 const OPTS: Options = { version: pkg.version, repo: "https://github.com/TimMikeladze/sgx" };
 const committed = (name: string) => readFileSync(join(project, "site", name), "utf8");
+/** The page without its code blocks: a `##` inside one is sample markdown, not unrendered syntax. */
+const prose = (html: string) => html.replace(/<pre[\s\S]*?<\/pre>/g, "");
 
 test("the README splits into a title, a hero and its sections", () => {
   const doc = parseDoc(README);
@@ -86,7 +88,7 @@ test("the landing page argues the case and hands the documentation on", () => {
   expect(html).toContain('<figure class="panel">');
   expect(html).toContain("<code>sgx context login --budget 200</code>");
   expect(html).toContain("522.45 ms");
-  expect(html).not.toMatch(/^#{1,4} /m);
+  expect(prose(html)).not.toMatch(/^#{1,4} /m);
 });
 
 test("the reference page carries every README section", () => {
@@ -101,8 +103,8 @@ test("the reference page carries every README section", () => {
   expect(html).toContain("<code>sgx find login --limit 3</code>");
   // Tables render as tables, not as pipes, and no markdown heading syntax survives.
   expect(html).toContain("<table>");
-  expect(html).not.toMatch(/^\| /m);
-  expect(html).not.toMatch(/^#{1,4} /m);
+  expect(prose(html)).not.toMatch(/^\| /m);
+  expect(prose(html)).not.toMatch(/^#{1,4} /m);
   // It links back to the page that sent the reader here.
   expect(html).toContain('href="index.html"');
 });

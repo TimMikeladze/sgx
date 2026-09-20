@@ -11,6 +11,7 @@ import { parseCommand } from "./parse/cli.ts";
 import { mapCommand, outlineCommand, showCommand } from "./render/cli.ts";
 import { findRoot } from "./root.ts";
 import { flavorsCommand } from "./flavors/cli.ts";
+import { sourceCommand } from "./sources/cli.ts";
 import { gitCommand } from "./git/cli.ts";
 import { githubCommand } from "./github/cli.ts";
 import { enrichCommand, whereCommand } from "./semantic/cli.ts";
@@ -63,6 +64,7 @@ export const COMMANDS: Record<string, Command> = {
   tests: testsCommand,
   check: checkCommand,
   docs: docsCommand,
+  source: sourceCommand,
   hotspots: hotspotsCommand,
   changes: changesCommand,
   note: noteCommand,

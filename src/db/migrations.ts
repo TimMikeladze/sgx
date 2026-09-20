@@ -475,6 +475,47 @@ CREATE INDEX edges_src ON edges(src, kind);
 CREATE INDEX edges_dst ON edges(dst, kind);
 `;
 
+
+const M11_SOURCES = `
+CREATE TABLE sources (
+  id            INTEGER PRIMARY KEY,
+  name          TEXT NOT NULL UNIQUE,
+  uri           TEXT NOT NULL,
+  kind          TEXT NOT NULL DEFAULT 'text',
+  trust         TEXT NOT NULL DEFAULT 'untrusted',
+  covers        TEXT NOT NULL DEFAULT '',
+  ttl_s         INTEGER,
+  etag          TEXT,
+  last_modified TEXT,
+  content_sha   TEXT,
+  bytes         INTEGER NOT NULL DEFAULT 0,
+  files         INTEGER NOT NULL DEFAULT 0,
+  fetched_ts    INTEGER NOT NULL DEFAULT 0,
+  changed_ts    INTEGER NOT NULL DEFAULT 0,
+  status        TEXT NOT NULL DEFAULT 'ok',
+  error         TEXT NOT NULL DEFAULT ''
+);
+
+ALTER TABLE files ADD COLUMN source_id INTEGER REFERENCES sources(id) ON DELETE CASCADE;
+CREATE INDEX files_source ON files(source_id);
+`;
+
+/**
+ * Names bound to a declared type, per scope: `b: Builder` inside `extractCsharp`. The resolver
+ * binds a member call's receiver through these before falling back to name matching
+ * (docs/resolution-precision.md). Replaced wholesale with the file, like symbols and refs.
+ */
+const M12_LOCALS = `
+CREATE TABLE locals (
+  file_id   INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+  scope_id  INTEGER REFERENCES symbols(id) ON DELETE CASCADE,
+  name      TEXT NOT NULL,
+  type_name TEXT NOT NULL
+);
+CREATE INDEX locals_scope ON locals(scope_id, name);
+CREATE INDEX locals_file ON locals(file_id);
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { id: 1, name: "init", sql: M1_INIT },
   { id: 2, name: "imports-exports", sql: M2_IMPORTS },
@@ -486,6 +527,8 @@ export const MIGRATIONS: readonly Migration[] = [
   { id: 8, name: "semantic", sql: M8_SEMANTIC },
   { id: 9, name: "edge-judgements", sql: M9_EDGE_JUDGEMENTS },
   { id: 10, name: "documents", sql: M10_DOCUMENTS },
+  { id: 11, name: "sources", sql: M11_SOURCES },
+  { id: 12, name: "locals", sql: M12_LOCALS },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.id;

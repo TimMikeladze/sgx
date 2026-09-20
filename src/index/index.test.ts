@@ -229,6 +229,76 @@ test("tsconfig paths, ambiguous names, and re-resolution when symbols appear and
   expect(edgesFrom(graph, "src/user.ts", "later", "calls")).toEqual([]);
 });
 
+test("name matches do not cross languages, claim built-ins, or ignore the receiver's file", async () => {
+  const { repo, graph } = await history();
+  // Same bait as the real repo: a YAML key, a JSON field and a CSS selector whose names collide
+  // with ordinary TypeScript members (docs/resolution-precision.md).
+  await repo.write(".github/workflows/ci.yml", "on:\n  push:\n    branches: [main]\n");
+  await repo.write("config.json", '{ "checks": { "test": true }, "body": 1 }\n');
+  await repo.write("styles.css", "body { color: red; }\n");
+  await repo.write(
+    "src/scan.ts",
+    "export function scan(source: string): string[] {\n" +
+      "  const items: string[] = [];\n" +
+      "  for (const c of source) { if (/a/.test(c)) items.push(c); }\n" +
+      "  const body = items.join('');\n" +
+      "  return [body];\n" +
+      "}\n",
+  );
+  await indexRepo(graph);
+
+  // A: nothing in a TypeScript file may resolve into yaml, json or css.
+  const crossed = graph.db.query<{ n: number }, []>(
+    `SELECT count(*) AS n FROM edges e
+     JOIN symbols ss ON ss.id = e.src JOIN files sf ON sf.id = ss.file_id
+     JOIN symbols ds ON ds.id = e.dst JOIN files df ON df.id = ds.file_id
+     WHERE e.kind IN ('calls', 'references') AND sf.lang IN ('typescript', 'tsx')
+       AND df.lang IN ('yaml', 'json', 'css', 'markdown')`,
+  ).get()!.n;
+  expect(crossed).toBe(0);
+
+  // C: `.test()` and `.push()` on unbound receivers claim nothing at all.
+  expect(edgesFrom(graph, "src/scan.ts", "scan", "calls")).toEqual([]);
+
+  // B: a bound receiver prefers its own file. `store` comes from store.ts, so `store.set`
+  // stays on SessionStore.set even once another file offers a `set`.
+  await repo.write("src/other.ts", "export class Other { set(x: number) { return x; } }\n");
+  await indexRepo(graph);
+  expect(edgesFrom(graph, "src/auth/login.ts", "login", "calls")).toContain("calls>src/auth/store.ts#SessionStore.set=0.5");
+
+  // The fallback itself still works: an unbound receiver with a non-built-in name resolves.
+  await repo.write("src/draw.ts", "export function draw(x: { render(): number }) { return x.render(); }\n");
+  await repo.write("src/r1.ts", "export class A { render() { return 1; } }\n");
+  await indexRepo(graph);
+  expect(edgesFrom(graph, "src/draw.ts", "draw", "calls")).toEqual(["calls>src/r1.ts#A.render=0.5"]);
+});
+
+test("a receiver's declared type resolves the member, and an external one resolves nothing", async () => {
+  const { repo, graph } = await history();
+  await repo.write("src/box.ts", "export class Box {\n  parse(s: string) { return s; }\n  query(s: string) { return s; }\n  text() { return 'x'; }\n}\n");
+  await repo.write(
+    "src/use.ts",
+    "import { Box } from './box.ts';\n" +
+      "export function viaParam(box: Box) { return box.text(); }\n" +
+      "export function viaNew() { const b = new Box(); return b.text(); }\n" +
+      "export function viaGlobal(s: string) { return JSON.parse(s); }\n" +
+      "export function viaExternal(r: Response) { return r.text(); }\n" +
+      "export function viaChain(box: Box) { return box.inner.query('x'); }\n",
+  );
+  await indexRepo(graph);
+
+  // The annotation says what the receiver is, so the member resolves like a same-scope one.
+  expect(edgesFrom(graph, "src/use.ts", "viaParam", "calls")).toEqual(["calls>src/box.ts#Box.text=0.9"]);
+  // `new Box()` names the type just as well as an annotation does.
+  expect(edgesFrom(graph, "src/use.ts", "viaNew", "calls")).toContain("calls>src/box.ts#Box.text=0.9");
+  // A language global owns its own members: `JSON.parse` is never `Box.parse`.
+  expect(edgesFrom(graph, "src/use.ts", "viaGlobal", "calls")).toEqual([]);
+  // `Response` is not a node in the graph, so `.text()` cannot be one of ours either.
+  expect(edgesFrom(graph, "src/use.ts", "viaExternal", "calls")).toEqual([]);
+  // A dotted receiver whose root is typed: the member belongs to that type, not to the repo.
+  expect(edgesFrom(graph, "src/use.ts", "viaChain", "calls")).toEqual([]);
+});
+
 test("Rust crate modules and use bindings resolve across files", async () => {
   const repo = await makeTempRepo("sgx-rust-");
   const graph = openGraph(repo.root);

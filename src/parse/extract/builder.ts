@@ -1,5 +1,6 @@
 import type { Node } from "@vscode/tree-sitter-wasm";
 import type {
+  BindingRecord,
   ExportRecord,
   ImportRecord,
   RefKind,
@@ -66,12 +67,32 @@ export function collapse(s: string, max = 300): string {
 }
 
 /** Accumulates one file's extraction. Captures must arrive in document order. */
+/**
+ * The single base name of a type annotation, or null when there is not one: `Builder` from
+ * `Builder`, `b: Builder`, `Builder<T>`, `Builder | undefined`, `readonly Builder[]`, `Promise<T>`
+ * from `Promise<Graph>`. A union of two real types, a literal and an inline object all give null -
+ * the point is to bind receivers we are sure about, not to guess.
+ */
+export function baseTypeName(annotation: string): string | null {
+  let t = annotation.trim().replace(/^[:=]\s*/, "").trim();
+  t = t.replace(/^(readonly|new)\s+/, "").trim();
+  // Drop nullish union members, then require what is left to be one type.
+  const parts = t.split("|").map((x) => x.trim()).filter((x) => x !== "" && x !== "null" && x !== "undefined");
+  if (parts.length !== 1) return null;
+  t = parts[0]!.replace(/\[\]$/, "").replace(/[?!]$/, "").trim();
+  const generic = t.indexOf("<");
+  if (generic > 0) t = t.slice(0, generic).trim();
+  const name = t.slice(t.lastIndexOf(".") + 1).trim();
+  return /^[A-Za-z_$][\w$]*$/.test(name) ? name : null;
+}
+
 export class Builder {
   readonly symbols: SymbolRecord[] = [];
   readonly refs: RefRecord[] = [];
   readonly imports: ImportRecord[] = [];
   readonly exports: ExportRecord[] = [];
   readonly tests: TestMarker[] = [];
+  readonly locals: BindingRecord[] = [];
   /** Node ids already reported as another kind of ref (heritage, qualified types). */
   readonly skip = new Set<number>();
   entry = false;
@@ -181,6 +202,16 @@ export class Builder {
     if (this.seen.has(key)) return;
     this.seen.add(key);
     this.refs.push({ from, name, memberOf, kind, line, importSource });
+  }
+
+  /**
+   * Record `name` as holding a value of type `type` inside the scope enclosing `node`. The type is
+   * reduced to a single base name; callers pass the annotation text and `baseTypeName` strips it.
+   */
+  addLocal(node: SourceSpan, name: string, type: string | null | undefined): void {
+    if (!name || !type) return;
+    const base = baseTypeName(type);
+    if (base) this.locals.push({ from: this.enter(node), name, type: base });
   }
 
   addImport(node: SourceSpan, rec: ImportRecord): void {

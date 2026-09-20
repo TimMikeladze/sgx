@@ -5,25 +5,43 @@ import { indexRepo } from "../index/indexer.ts";
 import { lookupSymbol } from "../index/handles.ts";
 import { changeBatch, renderChange } from "./feed.ts";
 import { addNote, listNotes, removeNote, renderNote } from "./notes.ts";
-import { startWatcher } from "./watcher.ts";
+import { DEFAULT_SYNC_EVERY_MS, startWatcher } from "./watcher.ts";
+import { parseTtl } from "../sources/store.ts";
+import { renderSync } from "../sources/cli.ts";
 import { federatedChanges } from "../workspace/federate.ts";
 import { renderFederatedChanges } from "../workspace/render.ts";
 
 export const watchCommand: Command = {
-  summary: "keep the graph current while files change",
+  summary: "keep the graph current while files change (--sync-sources refreshes due sources)",
   owner: "T6",
   async run(ctx) {
+    const flags = parseFlags(ctx.args, ["--sync-every"]);
+    const syncSources = flags.bools.has("--sync-sources");
+    const everyText = flags.values.get("--sync-every");
+    const every = everyText === undefined ? DEFAULT_SYNC_EVERY_MS : (parseTtl(everyText) ?? 0) * 1000;
+    if (every <= 0) {
+      console.error("sgx watch: --sync-every takes 90s, 15m, 12h, 7d or 2w");
+      return 2;
+    }
+    if (everyText !== undefined && !syncSources) {
+      console.error("sgx watch: --sync-every needs --sync-sources");
+      return 2;
+    }
     const graph = openGraph(ctx.root);
     const initial = await indexRepo(graph);
     // Register the filesystem hooks and the subscriber *before* announcing readiness. Anything
     // watching this output — a test, a script, an editor — writes the moment it sees `ready`, and
     // an edit landing between the two is an edit the watcher never sees.
-    const watcher = startWatcher(graph);
+    const watcher = startWatcher(graph, {
+      ...(syncSources ? { syncSources, syncEveryMs: every } : {}),
+      onSourceSync: (results) => ctx.out(ctx.json ? JSON.stringify({ event: "sources", results }) : renderSync(results)),
+    });
     watcher.feed.subscribe((e) => {
       if (ctx.json) ctx.out(JSON.stringify({ event: "epoch", ...e }));
       else ctx.out([`epoch ${e.epoch} · ${e.changed} file${e.changed === 1 ? "" : "s"} changed`, ...e.changes.map(renderChange), ...(e.omitted ? [`… ${e.omitted} older changes omitted; use sgx changes --since ${e.epoch - 1} --limit ${e.changes.length + e.omitted}`] : [])].join("\n"));
     });
-    ctx.out(ctx.json ? JSON.stringify({ event: "ready", ...initial }) : `watching ${ctx.root} · ${renderIndexResult(initial)}`);
+    const note = syncSources ? ` · syncing due sources every ${everyText ?? "15m"}` : "";
+    ctx.out(ctx.json ? JSON.stringify({ event: "ready", syncSources, ...initial }) : `watching ${ctx.root} · ${renderIndexResult(initial)}${note}`);
     await new Promise<void>((resolve) => {
       process.once("SIGINT", resolve);
       process.once("SIGTERM", resolve);

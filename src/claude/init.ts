@@ -6,8 +6,9 @@ import { openGraph } from "../db/graph.ts";
 import { indexRepo } from "../index/indexer.ts";
 import { parseFlags, renderIndexResult } from "../index/cli.ts";
 import { initCodex, type CodexInitResult } from "./codex.ts";
+import { initFx, type FxInit } from "./fx.ts";
 
-type Json = Record<string, unknown>;
+export type Json = Record<string, unknown>;
 
 /** How to run this sgx again: the compiled binary itself, or bun plus this checkout's entry when run from source. */
 export function selfCommand(): { command: string; args: string[] } {
@@ -21,7 +22,7 @@ const shellQuote = (s: string): string => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${
 const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** Parsed JSON object of an existing file, `{}` when absent; throws with the file named when it is not an object. */
-async function readJson(path: string, label: string): Promise<Json> {
+export async function readJson(path: string, label: string): Promise<Json> {
   if (!existsSync(path)) return {};
   const text = await readFile(path, "utf8");
   if (text.trim() === "") return {};
@@ -35,7 +36,7 @@ async function readJson(path: string, label: string): Promise<Json> {
   return value;
 }
 
-async function writeJson(path: string, value: Json): Promise<void> {
+export async function writeJson(path: string, value: Json): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, `${JSON.stringify(value, null, 2)}\n`);
 }
@@ -53,44 +54,55 @@ interface HookSpec {
   event: string;
   matcher?: string;
   sub: string;
+  /** The command's arguments; `hook <sub>` unless given. */
+  args?: string[];
+  /** Installed only when `sgx init --sync-sources` asks for it. */
+  optional?: boolean;
 }
+
+/**
+ * `source sync --stale --quiet --deadline 10` is the one hook that reaches the network, which is
+ * why it is opt-in and bounded: ten seconds, only sources past their TTL, and silent unless
+ * something changed or failed. Everything else here is offline by construction.
+ */
+export const SYNC_ARGS = ["source", "sync", "--stale", "--quiet", "--deadline", "10"];
 
 const HOOKS: HookSpec[] = [
   { event: "SessionStart", sub: "session-start" },
   { event: "PostToolUse", matcher: "Edit|Write|MultiEdit", sub: "post-edit" },
+  { event: "SessionStart", sub: "source-sync", args: SYNC_ARGS, optional: true },
 ];
 
 const commandsOf = (entry: unknown): string[] =>
   isObject(entry) && Array.isArray(entry.hooks) ? entry.hooks.flatMap((h) => (isObject(h) && typeof h.command === "string" ? [h.command] : [])) : [];
 
 /** Add the two hooks to `.claude/settings.json` data. A hook already running `sgx hook <sub>` is left alone. */
-export function mergeSettings(config: Json, self = selfCommand()): string[] {
+export function mergeSettings(config: Json, self = selfCommand(), opts: { syncSources?: boolean } = {}): string[] {
   const hooks = config.hooks ?? (config.hooks = {});
   if (!isObject(hooks)) throw new Error(".claude/settings.json: hooks is not an object; left untouched");
   const changes: string[] = [];
   for (const spec of HOOKS) {
+    if (spec.optional && !opts.syncSources) continue;
     const list = hooks[spec.event] ?? (hooks[spec.event] = []);
     if (!Array.isArray(list)) throw new Error(`.claude/settings.json: hooks.${spec.event} is not an array; left untouched`);
-    if (list.some((e) => commandsOf(e).some((c) => new RegExp(`\\bhook ${spec.sub}\\b`).test(c) && /sgx|cli\.ts/.test(c)))) continue;
-    const command = [self.command, ...self.args, "hook", spec.sub].map(shellQuote).join(" ");
+    const args = spec.args ?? ["hook", spec.sub];
+    const marker = spec.args ? "source sync --stale" : `hook ${spec.sub}`;
+    if (list.some((e) => commandsOf(e).some((c) => c.includes(marker) && /sgx|cli\.ts/.test(c)))) continue;
+    const command = [self.command, ...self.args, ...args].map(shellQuote).join(" ");
     list.push({ ...(spec.matcher ? { matcher: spec.matcher } : {}), hooks: [{ type: "command", command }] });
     changes.push(`added hooks.${spec.event}${spec.matcher ? ` (${spec.matcher})` : ""} → ${command}`);
   }
   return changes;
 }
 
-export interface ClaudeInitResult {
-  file: string;
-  changes: string[];
-}
-
-/** Merge sgx into the repo's `.mcp.json` and `.claude/settings.json`; never overwrites, never leaves the repo. */
-export async function initClaude(root: string): Promise<ClaudeInitResult[]> {
-  const mcpPath = join(root, ".mcp.json");
-  const settingsPath = join(root, ".claude", "settings.json");
-  // Validate both destinations, including existing parents and dangling links, before any write.
+/**
+ * Fail unless every path is inside `root` once symlinks are resolved: a missing path is fine, a
+ * dangling link or one pointing out of the repo is not. Called before the first write, so a
+ * rejected destination leaves every file untouched.
+ */
+export async function assertWithinRepo(root: string, paths: string[]): Promise<void> {
   const canonicalRoot = await realpath(root);
-  for (const path of [mcpPath, dirname(settingsPath), settingsPath]) {
+  for (const path of paths) {
     let info;
     try { info = await lstat(path); }
     catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") continue; throw error; }
@@ -100,19 +112,32 @@ export async function initClaude(root: string): Promise<ClaudeInitResult[]> {
     const rel = relative(canonicalRoot, target);
     if (rel === ".." || rel.startsWith("../") || isAbsolute(rel)) throw new Error(`${path}: resolves outside the repo; left untouched`);
   }
+}
+
+export interface ClaudeInitResult {
+  file: string;
+  changes: string[];
+}
+
+/** Merge sgx into the repo's `.mcp.json` and `.claude/settings.json`; never overwrites, never leaves the repo. */
+export async function initClaude(root: string, opts: { syncSources?: boolean } = {}): Promise<ClaudeInitResult[]> {
+  const mcpPath = join(root, ".mcp.json");
+  const settingsPath = join(root, ".claude", "settings.json");
+  // Validate both destinations, including existing parents and dangling links, before any write.
+  await assertWithinRepo(root, [mcpPath, dirname(settingsPath), settingsPath]);
   // Parse both before writing either, so a bad file aborts with nothing changed.
   const mcp = await readJson(mcpPath, ".mcp.json");
   const settings = await readJson(settingsPath, ".claude/settings.json");
   const results = [
     { file: ".mcp.json", path: mcpPath, data: mcp, changes: mergeMcp(mcp) },
-    { file: ".claude/settings.json", path: settingsPath, data: settings, changes: mergeSettings(settings) },
+    { file: ".claude/settings.json", path: settingsPath, data: settings, changes: mergeSettings(settings, selfCommand(), opts) },
   ];
   for (const r of results) if (r.changes.length > 0) await writeJson(r.path, r.data);
   return results.map(({ file, changes }) => ({ file, changes }));
 }
 
 export const initCommand: Command = {
-  summary: "create .sgx/, run the first index (--claude, --codex wire the agent)",
+  summary: "create .sgx/, run the first index (--claude, --codex, --fx; --sync-sources adds source refresh)",
   owner: "T7",
   async run(ctx) {
     const flags = parseFlags(ctx.args);
@@ -125,22 +150,26 @@ export const initCommand: Command = {
     }
     let claude: ClaudeInitResult[] | undefined;
     let codex: CodexInitResult[] | undefined;
+    let fx: FxInit | undefined;
     try {
-      if (flags.bools.has("--claude")) claude = await initClaude(ctx.root);
-      if (flags.bools.has("--codex")) codex = await initCodex(ctx.root);
+      const wiring = { syncSources: flags.bools.has("--sync-sources") };
+      if (flags.bools.has("--claude")) claude = await initClaude(ctx.root, wiring);
+      if (flags.bools.has("--codex")) codex = await initCodex(ctx.root, wiring);
+      if (flags.bools.has("--fx")) fx = await initFx(ctx.root, wiring);
     } catch (err) {
       console.error(`sgx init: ${err instanceof Error ? err.message : err}`);
       return 1;
     }
     if (ctx.json) {
-      ctx.out(JSON.stringify({ root: ctx.root, index: indexed, ...(claude ? { claude } : {}), ...(codex ? { codex } : {}) }));
+      ctx.out(JSON.stringify({ root: ctx.root, index: indexed, ...(claude ? { claude } : {}), ...(codex ? { codex } : {}), ...(fx ? { fx } : {}) }));
       return 0;
     }
     const lines = [`initialised .sgx/ in ${ctx.root} · ${renderIndexResult(indexed)}`];
-    for (const r of [...(claude ?? []), ...(codex ?? [])]) {
+    for (const r of [...(claude ?? []), ...(codex ?? []), ...(fx?.files ?? [])]) {
       if (r.changes.length === 0) lines.push(`${r.file}: unchanged (sgx already configured)`);
       else for (const c of r.changes) lines.push(`${r.file}: ${c}`);
     }
+    if (fx) lines.push(`note: ${fx.note}`);
     ctx.out(lines.join("\n"));
     return 0;
   },

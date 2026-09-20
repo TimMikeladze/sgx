@@ -9,7 +9,7 @@ function fixture(path: string, source: string): ParseResult {
     startLine: 1, endLine: source.split("\n").length, startByte: 0, endByte: Buffer.byteLength(source),
     signature: "", doc: "", exported: false, complexity: 1, sigHash: "", bodyHash: Bun.hash(source).toString(36),
   };
-  return { path, lang: path.endsWith(".py") ? "python" : "tsx", status: "ok", size: Buffer.byteLength(source), loc: source.split("\n").length, hash: Bun.hash(source).toString(36), symbols: [module], refs: [], imports: [], exports: [], tests: [], entry: false };
+  return { path, lang: path.endsWith(".py") ? "python" : "tsx", status: "ok", size: Buffer.byteLength(source), loc: source.split("\n").length, hash: Bun.hash(source).toString(36), symbols: [module], refs: [], imports: [], exports: [], tests: [], locals: [], entry: false };
 }
 
 const generated = (path: string, source = "export default function Page() {}") => enrichParseResult(fixture(path, source), source).symbols.slice(1).map((s) => [s.kind, s.name, s.signature]);

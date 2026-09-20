@@ -71,6 +71,10 @@ Tables (columns may grow; these are the contract):
 - `refs(id, file_id, from_symbol_id, name, member_of, kind, line, import_source)`:
   every unresolved reference as written (call, reference, import, extends,
   implements). Kept so edges can be re-resolved when a new symbol appears.
+- `locals(file_id, scope_id, name, type_name)`: a name bound to a declared type
+  in a scope, read from parameter and variable annotations and `new X()`. The
+  resolver binds a member call's receiver through these (rule 2b); code with no
+  annotations records nothing and falls back to the name-match rules.
 - `edges(src, dst, kind, confidence, line)` with kinds `calls`, `references`,
   `imports`, `extends`, `implements`, `tests`. Indexed on `(src, kind)` and
   `(dst, kind)`.
@@ -164,9 +168,23 @@ Tables (columns may grow; these are the contract):
      `paths`/`baseUrl`; Python: package-relative and repo-absolute modules;
      Go: `go.mod` module prefix → package directory);
   2. same-file or same-class definition [0.9];
+  2b. the receiver's declared type, read from the annotation in the source
+     (`locals`), then its member [0.9] — and when that type is not a node in
+     the graph (`Response`, a package's class) the ref resolves to nothing
+     rather than falling through;
   3. unique name match in the repo [0.5];
   4. ambiguous name match, one edge per candidate up to 5 [0.2].
   Member calls (`x.foo()`) with an unknown receiver use rules 3–4 on `foo`.
+  A member ref whose receiver cannot be named (`f().pop()`) records `"?"` rather
+  than no receiver, so the two stay distinguishable. Rules 3–4 are then gated
+  (`docs/resolution-precision.md`): no crossing languages, so a TypeScript `body`
+  never links to a CSS `body`; a built-in method name on an unbound receiver
+  (`items.push`, `re.test`) claims nothing; a bound receiver prefers its own
+  file; a local declared inside a function is not a candidate from another file;
+  a property read on an unbound receiver resolves at 0.2, not 0.5; a bare
+  identifier never resolves to a class member; and a receiver rooted at a
+  language global (`JSON.parse`, `Bun.file`) or at a dotted chain whose root is
+  typed claims nothing.
   Unresolvable refs stay in `refs` with no edge. External packages are not
   nodes in v0.1.
 - **Incremental:** when a file changes, its symbols, refs and outgoing edges
@@ -340,6 +358,12 @@ src/auth/login.ts · 212 lines · outline ~240 tok (full ~1.9k)
 with short descriptions, because tool schemas are paid on every turn;
 `sgx mcp --schema-cost` prints their total size in bytes and ~tokens.
 
+`initialize` carries `instructions` (`src/mcp/instructions.ts`): one line per
+tool naming the habit it replaces (grep, opening a file to see what is in it,
+reading around a symbol, exploring file by file). Paid once per session, and the
+reason the tools get used at all — an agent offered them without routing falls
+back to grep and whole-file reads.
+
 | tool | input | returns |
 | --- | --- | --- |
 | `find` | `query`, `limit=20` | L1 lines with handles |
@@ -363,8 +387,10 @@ cleared when a `ledger_resets` row newer than the session's entries appears.
 
 ### 9. Agent integration (`src/claude/`)
 
-- `sgx hook session-start` (SessionStart, all sources): prints the repo map
-  at ≤ 1,500 tokens (est.) plus open `error` findings. On source `compact` it
+- `sgx hook session-start` (SessionStart, all sources): prints the routing line
+  (the first line of the MCP instructions, for clients that drop server
+  instructions), then the repo map at ≤ 1,500 tokens (est.) plus open `error`
+  findings. On source `compact` it
   also writes a `ledger_resets` row, because compaction dropped what the
   ledger thinks the agent holds.
 - `sgx hook post-edit` (PostToolUse, matcher `Edit|Write|MultiEdit` for Claude
@@ -375,7 +401,12 @@ cleared when a `ledger_resets` row newer than the session's entries appears.
   Prints nothing when clean. Must finish in < 150 ms on a 2k-file repo. The path
   is read from `tool_input.file_path`, `notebook_path` or `path`, covering both
   agents' edit tools.
-- `sgx init [--claude] [--codex]`: creates `.sgx/`, runs the first index. With
+- `sgx source list|add|show|sync|rm`: remote sources (§15). `add <uri>
+  [--as <name>] [--covers <globs>] [--ttl <7d>]` fetches once and writes the
+  manifest; `sync [name] [--force] [--stale] [--deadline <s>] [--quiet]`
+  reconciles with the manifest and refetches; `rm <name>` drops the rows, the
+  mirror and the manifest entry.
+- `sgx init [--claude] [--codex] [--fx] [--sync-sources]`: creates `.sgx/`, runs the first index. With
   `--claude`, merges (never overwrites) a `sgx` server into `.mcp.json` and
   the two hooks into `.claude/settings.json`, using the absolute path of the
   running binary, and prints exactly what it changed. With `--codex`, the same
@@ -384,7 +415,14 @@ cleared when a `ledger_resets` row newer than the session's entries appears.
   shares Claude Code's hook contract — same stdin JSON, same
   `hookSpecificOutput` — so one hook implementation serves both. TOML is merged
   by appending missing blocks, never reformatted, and detection is textual, so a
-  hand-written entry running `sgx hook <sub>` is recognised and left alone.
+  hand-written entry running `sgx hook <sub>` is recognised and left alone. With
+  `--fx`, merges the same `sgx` server into `.mcp.json` — fx reads the workspace
+  file and accepts `mcpServers` as an alias of its own `mcp` map — and appends a
+  marked block to `AGENTS.md`. fx has no command hooks (its lifecycle hooks are
+  in-process handlers registered through libfx), so the block carries the routing
+  line and asks the agent to run `sgx map` and `sgx check --file <path>` itself,
+  and `init` prints a note that fx leaves workspace servers pending until they are
+  approved once with `/mcp`. See `docs/fx.md`.
 
 ### 10. Web UI (`src/ui/`)
 
@@ -441,7 +479,7 @@ embedded assets in the compiled binary). Port: `--port`, else `$PORT`, else
 ### 11. CLI (`src/cli.ts`)
 
 `sgx <command> [--root <dir>] [--json]`: `init`, `index`, `watch`, `find`,
-`outline`, `show`, `map`, `flavors`, `context`, `impact`, `tests`, `check`, `docs`, `hotspots`,
+`outline`, `show`, `map`, `flavors`, `context`, `impact`, `tests`, `check`, `docs`, `source`, `hotspots`,
 `changes`, `note`, `stats`, `enrich`, `where`, `git`, `github`, `workspace`,
 `project`, `repo`, `mcp`, `hook`, `ui`, `demo`. `--root` defaults to
 the nearest ancestor with `.git`, else the cwd. `sgx demo` indexes the
@@ -590,6 +628,44 @@ screen, and concept seeds in the context packer. All of them read SQLite only.
 says when concepts have gone stale.
 Assignments below 0.35 confidence are stored but not shown, a question matching no
 concept says so rather than guessing, and an unenriched repository says that too.
+
+### 15. Remote sources (`src/sources/`)
+
+A source is an external thing the repository depends on: `sgx source add <uri>`
+fetches it into `.sgx/sources/<name>/`, and the ordinary indexer runs over those
+paths, so mirrored content gets symbols, handles, FTS and `documents` edges like
+any file. `docs/remote-sources.md` is the design; the invariants are:
+
+- **`files.source_id` marks mirrored rows, and worktree reconciliation ignores
+  them.** The walker skips `.sgx/`, so a full or forced index never sees a
+  mirrored file and must never conclude it was deleted. Only the sync that owns
+  the source, which lists its paths, can remove one.
+- **Network only in `sgx source add|sync`.** `check`, `context`, `find`, the MCP
+  server and the hooks read the mirror. A failed sync keeps the previous
+  snapshot, records the reason, and leaves the graph answering.
+- **Refresh is opt-in, and bounded.** A TTL marks a source due; it schedules
+  nothing. `sgx source sync --stale` fetches due sources, `--deadline <s>` bounds
+  the whole run (a source whose turn never came is `skipped`), and `--quiet`
+  prints nothing unless something changed or failed. Two installers of that
+  command, both off by default: `sgx watch --sync-sources [--sync-every <dur>]`
+  (15 minutes, 60-second deadline per tick) and `sgx init --sync-sources`, which
+  adds one `SessionStart` hook running
+  `sgx source sync --stale --quiet --deadline 10` to `.claude/settings.json`,
+  `.codex/config.toml` and, since fx has no command hooks, the `AGENTS.md` block.
+- **`.sgx/sources.toml` is the source of truth** and is committed; `sgx source
+  sync` reconciles the graph with it before fetching, so adding or removing a
+  source in a pull request is enough. `.sgx/.gitignore` keeps the manifest and
+  ignores the mirror and the graph.
+- **The manifest's `covers:` becomes `doc_meta`**, so a vendor reference governs
+  code exactly as `docs/auth.md` does, and `stale-doc` fires when the code moves
+  on. A mirrored file has no commits, so its fetch time stands in for the
+  "document last moved" timestamp.
+- **Trust.** Fetches send no identifying headers; redirects are pinned to the
+  original host; bodies are capped at 2 MB and directories at 500 files; HTML and
+  `git+` URIs are refused by name rather than half-supported. MCP results
+  carrying mirrored text are prefixed with a notice naming the sources, and
+  `context` excludes remote content unless `--remote`, where it may take at most
+  25% of the budget.
 
 ## Performance targets
 

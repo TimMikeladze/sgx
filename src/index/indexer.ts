@@ -16,6 +16,7 @@ import { compileMatchers, loadConfig } from "./config.ts";
 import { listFiles } from "./files.ts";
 import { freshHandle } from "./handles.ts";
 import { Resolver } from "./resolve.ts";
+import { isSourcePath } from "../sources/store.ts";
 
 export interface IndexOptions {
   /** Only consider these repo-relative paths (hooks and watchers); default is the whole file set. */
@@ -132,7 +133,7 @@ function syntheticResult(path: string, size: number, loc: number, hash: string):
     sigHash: "",
     bodyHash: hash,
   };
-  return { path, lang: null, status: "ok", size, loc, hash, symbols: [module], refs: [], imports: [], exports: [], tests: [], entry: false };
+  return { path, lang: null, status: "ok", size, loc, hash, symbols: [module], refs: [], imports: [], exports: [], tests: [], locals: [], entry: false };
 }
 
 /** `qualname \0 kind \0 overload-index` per symbol, indexes counted in source order. */
@@ -182,8 +183,10 @@ export async function indexRepo(graph: Graph, opts: IndexOptions = {}): Promise<
         })();
 
   const requested = opts.files?.map((p) => p.replaceAll("\\", "/").replace(/^\.\//, ""));
+  // Mirrored source files live under `.sgx/`, which the walker skips: only an explicit request
+  // (`sgx source sync`) reaches them, and only then do they enter the graph.
   const listed = partial
-    ? requested!.filter((p) => !p.split("/").some((s) => SKIP_SEGMENTS.has(s)) && matchers.included(p))
+    ? requested!.filter((p) => isSourcePath(p) || (!p.split("/").some((s) => SKIP_SEGMENTS.has(s)) && matchers.included(p)))
     : await listFiles(root, cfg);
 
   const existing = new Map<string, FileRow>();
@@ -232,9 +235,11 @@ export async function indexRepo(graph: Graph, opts: IndexOptions = {}): Promise<
     }
     work.push(w);
   }
+  // A worktree pass never removes a mirrored source row: it did not walk `.sgx/`, so not seeing
+  // one means nothing. Only the sync that owns the source, which lists its paths, can remove it.
   const removedPaths = partial
     ? requested!.filter((p) => existing.has(p) && !seen.has(p))
-    : [...existing.keys()].filter((p) => !seen.has(p));
+    : [...existing.keys()].filter((p) => !seen.has(p) && !isSourcePath(p));
 
   // ---- parse -----------------------------------------------------------------------------------
   const tParse = performance.now();
@@ -403,6 +408,7 @@ function applyBatch(graph: Graph, b: Batch): void {
        complexity = ?, sig_hash = ?, body_hash = ?, epoch = ? WHERE id = ?`,
   );
   const insRef = graph.stmt("INSERT INTO refs (file_id, from_symbol_id, name, member_of, kind, line, import_source) VALUES (?, ?, ?, ?, ?, ?, ?)");
+  const insLocal = graph.stmt("INSERT INTO locals (file_id, scope_id, name, type_name) VALUES (?, ?, ?, ?)");
   const insImport = graph.stmt("INSERT INTO imports (file_id, source, imported, local, kind, type_only, line) VALUES (?, ?, ?, ?, ?, ?, ?)");
   const insExport = graph.stmt("INSERT INTO exports (file_id, exported, local, line) VALUES (?, ?, ?, ?)");
   const delDocMeta = graph.stmt("DELETE FROM doc_meta WHERE file_id = ?");
@@ -505,9 +511,11 @@ function applyBatch(graph: Graph, b: Batch): void {
       if (before !== after) surface.add(fileId);
     }
     graph.stmt("DELETE FROM refs WHERE file_id = ?").run(fileId);
+    graph.stmt("DELETE FROM locals WHERE file_id = ?").run(fileId);
     graph.stmt("DELETE FROM imports WHERE file_id = ?").run(fileId);
     graph.stmt("DELETE FROM exports WHERE file_id = ?").run(fileId);
     for (const ref of r.refs) insRef.run(fileId, ids[ref.from] ?? ids[0]!, ref.name, ref.memberOf, ref.kind, ref.line, ref.importSource);
+    for (const l of r.locals) insLocal.run(fileId, ids[l.from] ?? ids[0]!, l.name, l.type);
     for (const i of newImports) insImport.run(fileId, i.source, i.imported, i.local, i.kind, i.typeOnly ? 1 : 0, i.line);
     for (const e of r.exports) insExport.run(fileId, e.exported, e.local, e.line);
   }

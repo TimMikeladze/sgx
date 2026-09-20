@@ -1,4 +1,4 @@
-import { rm } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -102,6 +102,32 @@ try {
   assert(covering.covering[0]?.path === "docs/auth.md", "docs did not report what documents a file");
   assert(JSON.parse(await run(["impact", login.handle, "--json"])).documents[0]?.path === "docs/auth.md", "impact missing documented by");
   pass("documents, SQL schema and the blast radius that includes prose");
+
+  // Remote sources: mirrored outside the worktree, indexed like code, and never reconciled away.
+  const vendor = join(repo.root, "..", `sgx-e2e-vendor-${process.pid}`);
+  await mkdir(vendor, { recursive: true });
+  try {
+    await writeFile(join(vendor, "webhooks.md"), "# Webhooks\n\n## charge.succeeded\n\nFires when a charge completes.\n");
+    const added = JSON.parse(await run(["source", "add", vendor, "--as", "vendor", "--covers", "src/auth/**", "--ttl", "7d", "--json"]));
+    assert(added.status === "fetched" && added.files === 1, `source add did not fetch: ${JSON.stringify(added)}`);
+    const found = JSON.parse(await run(["find", "charge.succeeded", "--json"]));
+    assert(found[0]?.path === ".sgx/sources/vendor/webhooks.md", `mirrored source not searchable: ${JSON.stringify(found)}`);
+    await run(["index", "--force"]);
+    const listed = JSON.parse(await run(["source", "list", "--json"]));
+    assert(listed.length === 1 && listed[0].files === 1, `a forced index disturbed the source: ${JSON.stringify(listed)}`);
+    const unchanged = JSON.parse(await run(["source", "sync", "--json"]));
+    assert(unchanged[0]?.status === "unchanged", `re-sync should be a no-op: ${JSON.stringify(unchanged)}`);
+    // A TTL marks a source due; it schedules nothing. `--stale --quiet` is what a hook installs.
+    const notDue = await run(["source", "sync", "--stale", "--quiet"]);
+    assert(notDue.trim() === "", `--quiet should say nothing when nothing is due: ${notDue}`);
+    const bounded = JSON.parse(await run(["source", "sync", "--stale", "--deadline", "10", "--json"]));
+    assert(Array.isArray(bounded), "sync --deadline did not return results");
+    await run(["source", "rm", "vendor"]);
+    assert(JSON.parse(await run(["source", "list", "--json"])).length === 0, "source rm left rows behind");
+    pass("remote source mirrored, indexed, left alone by a forced index, and removed");
+  } finally {
+    await rm(vendor, { recursive: true, force: true });
+  }
 
   const path = "src/auth/login.ts";
   const original = await Bun.file(join(repo.root, path)).text();

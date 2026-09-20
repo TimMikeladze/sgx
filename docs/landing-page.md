@@ -12,6 +12,12 @@ sgx was for.
 
 The redesign keeps the source-of-truth rule and adds a composition.
 
+The page now opens on the argument rather than the architecture. The hero says what
+an agent stops paying for, and the first section after it — *the cost of finding* —
+puts `find`, `outline` and `show --level` side by side as the replacement for
+grepping and reading whole files. The benchmark section carries the savings figures
+next to the latencies, including the one comparison that is not a saving.
+
 ## The rule
 
 **Authored copy may be written in the generator. Examples may not.**
@@ -48,13 +54,15 @@ Components, in the order the page uses them:
 | Component | Used for |
 | --- | --- |
 | Hero | Headline, lede, two buttons, and a code panel of real output on the right |
+| Cards (the cost of finding) | `find`, `outline`, `show --level`: the three commands that replace reading files to locate code |
 | Steps | Index once, ask, guard the edit — three cards, each with its command |
 | Split | Prose on the left, one terminal panel on the right |
-| Cards | Three terminal panels in a row, each captioned with eyebrow, title, prose |
+| Cards (edit-time checks) | Three terminal panels in a row, each captioned with eyebrow, title, prose |
 | Split (documents) | What a document governs, beside `sgx docs --stale` and the finding it feeds |
 | Annotated | A terminal panel beside numbered notes that read it line by line |
 | Tiles | The language grid, a lettered tile and a `DEEP`/`OUTLINE` badge per entry |
 | Columns | Three counted lists: what holds, what is a judgement, what is not in v0.1 |
+| Measured | Six figures read out of the benchmark block by regex, above the block itself |
 | Table | The MCP tool surface and the benchmark, as tables |
 | Questions | An accordion of short answers, each stating where it is enforced |
 | Start | Install and the full gate, as two shell panels |

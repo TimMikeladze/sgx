@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>sgx reference — The documentation, unabridged</title>
-<meta name="description" content="A live code knowledge graph for coding agents and the people working beside them. Index a repository once, then ask for symbols, compact outlines, budgeted context, callers, tests ">
+<meta name="description" content="A live code knowledge graph that lets an agent ask in symbols instead of reading files: a location, a signature, an outline, a blast radius, a context pack sized to a budget you se">
 <meta property="og:title" content="sgx reference — The documentation, unabridged">
-<meta property="og:description" content="A live code knowledge graph for coding agents and the people working beside them. Index a repository once, then ask for symbols, compact outlines, budgeted context, callers, tests ">
+<meta property="og:description" content="A live code knowledge graph that lets an agent ask in symbols instead of reading files: a location, a signature, an outline, a blast radius, a context pack sized to a budget you se">
 <meta property="og:type" content="website">
 <meta name="theme-color" content="#ffffff">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0d0f'/%3E%3Cg fill='none' stroke='%23fff' stroke-width='2'%3E%3Ccircle cx='10' cy='10' r='3'/%3E%3Ccircle cx='22' cy='16' r='3'/%3E%3Ccircle cx='10' cy='23' r='3'/%3E%3Cpath d='M13 11.6 19 14.4M13 21.4 19 18.6'/%3E%3C/g%3E%3C/svg%3E">
@@ -149,7 +149,7 @@ header.site { position: sticky; top: 0; z-index: 30; background: rgba(255,255,25
 .badge.outline { background: var(--chip); color: var(--soft); }
 
 /* stats */
-.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .75rem; margin: 2.8rem 0 1rem; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: .75rem; margin: 2.8rem 0 1rem; }
 .stat { padding: .95rem 1rem; border: 1px solid var(--line); border-radius: .55rem; background: var(--paper); }
 .stat-v { display: block; font: 600 1.5rem/1.15 var(--sans); letter-spacing: -.03em; }
 .stat-l { display: block; margin-top: .3rem; color: var(--soft); font-size: .83rem; }
@@ -252,10 +252,11 @@ footer.site .built { margin-left: auto; font: .77rem/1.5 var(--mono); }
         <a href="#workspaces-projects-and-repositories">Workspaces, projects and repositories</a>
         <a href="#language-support">Language support</a>
         <a href="#documents">Documents</a>
+        <a href="#remote-sources">Remote sources</a>
         <a href="#ecosystem-flavors">Ecosystem flavors</a>
         <a href="#mcp-agent-tools-and-schema-cost">MCP: agent tools and schema cost</a>
         <a href="#structured-lookup-for-jev-loops">Structured lookup for Jev loops</a>
-        <a href="#claude-code-and-codex-hooks">Claude Code and Codex hooks</a>
+        <a href="#claude-code-codex-and-fx">Claude Code, Codex and fx</a>
         <a href="#web-ui-ui-and-demo">Web UI: ui and demo</a>
         <a href="#end-to-end-checks-and-benchmark">End-to-end checks and benchmark</a>
         <a href="#landing-page">Landing page</a>
@@ -269,14 +270,23 @@ bun link                      # registers sgx -&gt; src/cli.ts; requires this ch
 cd /path/to/your/repository
 sgx init --claude              # index and merge repository-local Claude Code configuration
 sgx init --codex               # the same, for Codex (.codex/config.toml)
+sgx init --fx                  # the same, for fx (.mcp.json and AGENTS.md)
 sgx find login
-sgx ui</code></pre></figure><p>Use the absolute path to <code>dist/sgx</code> instead of <code>sgx</code> to run the compiled binary.
+sgx source add https://docs.example.com/api.md --covers 'src/api/**'
+sgx ui</code></pre></figure><p>While working on sgx itself, run the working tree directly — no build, no
+<code>bun link</code>, and the source you just edited:</p>
+<figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>bun run --silent sgx find login   # from this checkout (`--silent` drops bun's banner)
+./scripts/sgx find login          # the same
+cd /other/repo &amp;&amp; /path/to/sgx/scripts/sgx source list   # against another repository</code></pre></figure><p><code>scripts/sgx</code> execs <code>bun &lt;checkout&gt;/src/cli.ts &quot;$@&quot;</code> and changes nothing else, so
+<code>--root</code> still defaults to the caller&#39;s repository.</p>
+<p>Use the absolute path to <code>dist/sgx</code> instead of <code>sgx</code> to run the compiled binary.
 The package name is <code>sgx.sh</code>; the executable is <code>sgx</code>. This private package is
 installed from source, not from a published registry release. <code>init</code> creates
 <code>.sgx/graph.db</code> and <code>.sgx/.gitignore</code>; it does not edit your root <code>.gitignore</code>.
-<code>--claude</code> and <code>--codex</code> keep existing MCP servers and hooks, adding only missing
-sgx entries. Both reject configuration paths that resolve outside the repository,
-and either may be passed on its own or both together.</p>
+<code>--claude</code>, <code>--codex</code> and <code>--fx</code> keep existing MCP servers, hooks and
+instructions, adding only missing sgx entries. All three reject configuration
+paths that resolve outside the repository, and any of them may be passed on its
+own or together.</p>
 </div></section>
 <section class="doc-section" id="cli-reference"><h2>CLI reference</h2><div class="prose"><p>All commands accept <code>--root &lt;dir&gt;</code> and <code>--json</code>. The default root is the nearest
 ancestor containing <code>.git</code>, otherwise the working directory. Scope flags
@@ -675,6 +685,79 @@ reason, and <code>/api/symbol/:handle</code> and <code>/api/file</code> carry <c
 be current while its git timestamp is old. The finding says what it saw — which
 document, which file, how many commits — and lets the reader judge.</p>
 </div></section>
+<section class="doc-section" id="remote-sources"><h2>Remote sources</h2><div class="prose"><p>A repository depends on things that are not in it: a vendor&#39;s API reference, a
+runbook, a sibling checkout you read constantly. <code>sgx source</code> fetches those into
+<code>.sgx/sources/&lt;name&gt;/</code>, indexes them with the ordinary pipeline, and gives them
+the same treatment documents get — symbols, handles, search, <code>covers:</code> and
+staleness. The design, and what it deliberately refuses, is in
+<a href="docs/remote-sources.md">docs/remote-sources.md</a>.</p>
+<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx source add ../vendor-docs --as vendor --covers 'src/billing/**' --ttl 7d</code><span class="p-tag">2 commands</span></figcaption><pre class="p-body"><code>vendor: fetched · 1 file · 131 B
+
+<span class="t-prompt">$ </span>sgx source list
+1 source
+
+vendor  ../vendor-docs
+  1 file · 131 B · synced 0s ago · trusted · ttl 1w
+  covers src/billing/**</code></pre></figure><p>Once it is in, a mirrored page is ordinary graph content:</p>
+<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx find charge --limit 5</code><span class="p-tag">2 commands</span></figcaption><pre class="p-body"><code><span class="t-handle">@qdsrj</span> fn      chargeCustomer(id: string, cents: number)   src/billing/charge.ts:1
+<span class="t-handle">@y5mzv</span> section ## charge.failed                            .sgx/sources/vendor/webhooks.md:7
+<span class="t-handle">@3kekz</span> section ## charge.succeeded                         .sgx/sources/vendor/webhooks.md:3
+
+<span class="t-prompt">$ </span>sgx source show vendor
+vendor · ../vendor-docs
+trusted · text · ttl 1w · synced 3m ago · changed 3m ago
+1 file · 131 B
+
+  .sgx/sources/vendor/webhooks.md · 9 lines
+
+covers src/billing/charge.ts</code></pre></figure><p>The last line is the point of the feature. The manifest&#39;s <code>covers:</code> becomes a
+<code>documents</code> edge, so the vendor&#39;s reference governs billing code exactly as
+<code>docs/auth.md</code> would: when the code moves on and the reference does not, it is
+reported by <code>sgx docs --stale</code> and warned about by <code>sgx check</code> as a <code>stale-doc</code>
+finding, naming the mirrored page and how many commits it is behind. A mirrored
+file has no commits of its own, so its last fetch stands in for the timestamp.</p>
+<h4 class="sub" id="what-it-fetches">What it fetches</h4><div class="table-wrap"><table><thead><tr><th>URI</th><th>What happens</th></tr></thead><tbody><tr><td>a path, or <code>file://…</code></td><td>a file, or a directory of text files, is mirrored (<code>.md</code>, <code>.txt</code>, <code>.sql</code>, <code>.graphql</code>, <code>.json</code>, <code>.yaml</code>, <code>.toml</code>, <code>.csv</code>, …)</td></tr><tr><td><code>https://…</code> serving Markdown or plain text</td><td>the body is mirrored, with <code>ETag</code>/<code>Last-Modified</code> for the next sync</td></tr><tr><td><code>https://…</code> serving HTML</td><td>refused, naming tier 2 as the change that would support it</td></tr><tr><td><code>git+https://…</code></td><td>refused, naming tier 4</td></tr></tbody></table></div><p><code>sgx source add|sync</code> are the only commands in sgx that touch the network.
+<code>check</code>, <code>context</code>, <code>find</code>, the MCP server and the hooks all read the mirror, so a
+source that is unreachable today still answers, and a flaky CDN can never block
+an edit-time guard. A failed sync keeps the previous snapshot and records why.</p>
+<h4 class="sub" id="refreshing-on-purpose">Refreshing, on purpose</h4><p><code>--ttl</code> is not a scheduler. It marks a source <code>due</code> in <code>sgx source list</code>, and
+<code>sgx source sync --stale</code> fetches those and nothing else — an unchanged page is a
+conditional request answered <code>304</code>, so a due source that has not moved costs one
+round trip and no re-index. Three ways to run it, none of them on by default:</p>
+<figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>sgx source sync --stale                        # by hand, or from cron / CI
+sgx watch --sync-sources [--sync-every 15m]    # while the watcher is already running
+sgx init --claude --sync-sources               # a SessionStart hook, for Claude Code, Codex or fx</code></pre></figure><p><code>--sync-sources</code> on <code>init</code> installs exactly one extra hook:
+<code>sgx source sync --stale --quiet --deadline 10</code>. Bounded and silent by
+construction — ten seconds for the whole run, whatever it does not reach is
+reported as <code>skipped</code> and waits for next time, and it prints nothing unless
+something actually changed or failed. The watcher&#39;s timer is the same shape: a
+check every 15 minutes, a 60-second deadline per tick, and no output when nothing
+was due. Without the flag, none of sgx&#39;s wiring ever reaches the network.</p>
+<h4 class="sub" id="the-manifest-and-what-is-committed">The manifest, and what is committed</h4><p><code>.sgx/sources.toml</code> is written by <code>sgx source add</code> and is meant to be committed —
+it is how a team shares sources. <code>.sgx/.gitignore</code> is rewritten to keep it and
+ignore everything else, so the mirror and the graph stay out of git. <code>sgx source sync</code> reconciles the graph with the manifest first: a source someone added in a
+pull request is fetched, and one they removed is dropped.</p>
+<figure class="panel"><figcaption class="p-bar"><code>toml</code></figcaption><pre class="p-body"><code>[[source]]
+name = &quot;vendor&quot;
+uri = &quot;../vendor-docs&quot;
+covers = [&quot;src/billing/**&quot;]
+ttl = &quot;1w&quot;</code></pre></figure><h4 class="sub" id="trust">Trust</h4><p>Mirrored text is the one input to sgx that a third party writes, and it is treated
+that way:</p>
+<ul>
+<li><strong>Data, never instructions.</strong> Any MCP result containing mirrored content is
+prefixed with a notice naming the sources it came from and saying exactly that.
+Nothing fetched is ever executed, and no JavaScript is run to fetch it.</li>
+<li><strong><code>context</code> leaves it out by default.</strong> <code>--remote</code> opts in, and even then remote
+text may take at most 25% of the budget, so a documentation page cannot evict
+the function you are editing.</li>
+<li><strong>Nothing identifying goes out.</strong> The request carries <code>User-Agent: sgx</code> and
+conditional-request headers. No repository name, no user, no token, no cookie.</li>
+<li><strong>Bounded.</strong> 2 MB per body, 500 files per directory, at most 3 redirects, and a
+redirect that leaves the original host is refused rather than followed.</li>
+<li>The worktree pass never reaches the network, and never deletes a mirrored file:
+<code>files.source_id</code> marks them, and only the sync that owns a source removes one.</li>
+</ul>
+</div></section>
 <section class="doc-section" id="ecosystem-flavors"><h2>Ecosystem flavors</h2><div class="prose"><p>sgx detects package-scoped framework and ecosystem flavors independently of
 language parsing: React, Next.js, Vite, Svelte, SvelteKit, FastAPI, GraphQL,
 and HTMX. A package can have several flavors at once, and monorepo packages
@@ -693,7 +776,15 @@ stdout contains only protocol messages. Any MCP client can use:</p>
   &quot;mcpServers&quot;: {
     &quot;sgx&quot;: {&quot;command&quot;: &quot;/absolute/path/to/dist/sgx&quot;, &quot;args&quot;: [&quot;mcp&quot;, &quot;--root&quot;, &quot;/path/to/repo&quot;]}
   }
-}</code></pre></figure><p>The original eight text tools are preserved. Framework flavors add one text tool,
+}</code></pre></figure><p>On <code>initialize</code> the server sends <strong>instructions</strong> (<code>src/mcp/instructions.ts</code>),
+which the client puts in the agent&#39;s system prompt. They route one habit per
+tool — <code>where</code>/<code>find</code> instead of grep, <code>outline</code> instead of opening a file to see
+what is in it, <code>show</code> instead of reading around a symbol, <code>context</code> instead of
+exploring file by file, <code>impact</code> before editing a shared symbol, <code>check</code> after
+editing — because an agent that is merely offered the tools keeps reaching for
+grep and whole-file reads, which it always has. The same first line is prepended
+to the SessionStart hook output, for clients that ignore server instructions.</p>
+<p>The original eight text tools are preserved. Framework flavors add one text tool,
 Jev adds two structured lookup tools, git/GitHub add two, the semantic layer adds
 <code>where</code> and documents add <code>docs</code>, for <strong>15 current tools</strong>:</p>
 <div class="table-wrap"><table><thead><tr><th>Tool</th><th>Inputs</th><th>Result</th></tr></thead><tbody><tr><td><code>find</code></td><td><code>query</code>, <code>limit=20</code> (1–200)</td><td>L1 symbol lines</td></tr><tr><td><code>outline</code></td><td><code>path</code></td><td>File/directory skeleton</td></tr><tr><td><code>show</code></td><td><code>handles[]</code>, <code>fresh=false</code></td><td>L3 source with session deduplication</td></tr><tr><td><code>context</code></td><td><code>task</code>, <code>budget=4000</code> (200–50000), <code>working_set=false</code></td><td>Packed text, estimates and dropped handles</td></tr><tr><td><code>impact</code></td><td><code>target</code> or <code>diff=true</code>, <code>depth=3</code> (1–6)</td><td>Callers, tests and co-change</td></tr><tr><td><code>changes</code></td><td>none</td><td>Feed since this session&#39;s last call</td></tr><tr><td><code>check</code></td><td><code>scope=&quot;diff&quot;</code>, <code>&quot;all&quot;</code>, or a path</td><td>Guard findings</td></tr><tr><td><code>docs</code></td><td><code>target?</code>, <code>stale=false</code></td><td>Which documents cover which code, or what has fallen behind</td></tr><tr><td><code>note</code></td><td><code>handle</code>, <code>text</code></td><td>Stored anchored note</td></tr><tr><td><code>flavors</code></td><td><code>evidence=false</code></td><td>Ecosystems by package</td></tr><tr><td><code>where</code></td><td><code>query</code>, <code>limit=20</code>, <code>route=false</code></td><td>Symbols by concept with calibrated confidence; <code>route</code> spends one model call</td></tr><tr><td><code>git</code></td><td><code>what=&quot;status&quot;</code>, <code>&quot;log&quot;</code> or <code>&quot;owners&quot;</code>, <code>path</code>, <code>limit=20</code></td><td>Working tree, commit log, or a file&#39;s authors</td></tr><tr><td><code>pr</code></td><td><code>number?</code>, <code>state=&quot;open&quot;</code></td><td>Pull request list, or one with its changed symbols, callers, tests and downstream repositories</td></tr><tr><td><code>lookup_candidates</code></td><td><code>query</code>, <code>kind</code>, <code>limit</code>, <code>budget</code>, <code>expand</code></td><td>Structured versioned candidates and provenance</td></tr><tr><td><code>lookup_materialize</code></td><td><code>expected</code>, <code>handle</code>, <code>budget</code></td><td>Source for the selected snapshot, or stale result</td></tr></tbody></table></div><p><code>sgx mcp --schema-cost</code> measures the actual SDK <code>tools/list</code> response. JSON
@@ -739,13 +830,14 @@ Candidate evidence budgets include serialized candidate metadata; output
 budgets apply to rendered source text. Cold indexing and freshness scans
 still cost time: this interface does not promise constant-time search.</p>
 </div></section>
-<section class="doc-section" id="claude-code-and-codex-hooks"><h2>Claude Code and Codex hooks</h2><div class="prose"><p><code>sgx init --claude</code> merges <code>.mcp.json</code> and <code>.claude/settings.json</code> in the
+<section class="doc-section" id="claude-code-codex-and-fx"><h2>Claude Code, Codex and fx</h2><div class="prose"><p><code>sgx init --claude</code> merges <code>.mcp.json</code> and <code>.claude/settings.json</code> in the
 indexed repository, using the absolute running binary path (or Bun plus the
 source entry). Existing entries survive; running it again is idempotent. No
 home-directory Claude configuration is written.</p>
 <ul>
 <li><code>sgx hook session-start</code> is installed for <code>SessionStart</code> from every source.
-It emits the repo map at ≤1,500 estimated tokens plus open errors. On
+It emits the routing line, then the repo map at ≤1,500 estimated tokens plus
+open errors. On
 <code>source: &quot;compact&quot;</code>, it resets the ledger because the previous bodies were
 removed from the model&#39;s context.</li>
 <li><code>sgx hook post-edit</code> is installed for <code>PostToolUse</code> with matcher
@@ -753,8 +845,14 @@ removed from the model&#39;s context.</li>
 checks it against HEAD, and prints nothing when clean. Paths outside the
 indexed repository are ignored.</li>
 </ul>
+<p>Both read stdin the way the agents write it: the JSON arrives and stdin closes.
+A caller that leaves stdin open instead — a shell pipeline, or running the hook by
+hand — is waited on for two seconds and then treated as sending no input, so a
+hook never hangs the turn it was meant to inform.</p>
 <p>First lines of the session-start output:</p>
-<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx hook session-start</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>repo map · ~363/1,500 tok · 25 files · 25 symbols · epoch 2
+<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx hook session-start</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>sgx indexes this repo — prefer its MCP tools (where, find, outline, show, context, impact) over grep, find and whole-file reads.
+
+repo map · ~363/1,500 tok · 25 files · 25 symbols · epoch 2
 
 entry: go/cmd/main.go · py/app/service.py · src/cli.ts</code></pre></figure><p>After the signature edit above, post-edit received
 <code>{&quot;tool_name&quot;:&quot;Edit&quot;,&quot;tool_input&quot;:{&quot;file_path&quot;:&quot;&lt;fixture&gt;/src/auth/login.ts&quot;}}</code>
@@ -785,7 +883,37 @@ matcher = &quot;apply_patch|Edit|Write|MultiEdit&quot;
 [[hooks.PostToolUse.hooks]]
 type = &quot;command&quot;
 command = &quot;/path/to/dist/sgx hook post-edit&quot;
-statusMessage = &quot;sgx check&quot;</code></pre></figure><p>Any other MCP client works from the generic form above; without hooks you get the
+statusMessage = &quot;sgx check&quot;</code></pre></figure><h4 class="sub" id="fx">fx</h4><p><code>sgx init --fx</code> wires <a href="https://fx.sh">fx</a> 0.0.7 or newer, which reads the repository&#39;s own
+<code>.mcp.json</code> — the same file <code>--claude</code> writes, under the same <code>mcpServers</code> key,
+which fx takes as an alias of its canonical <code>mcp</code> map. So the tools need no second
+entry: <code>sgx init --claude --fx</code> writes one server and both agents use it.</p>
+<p>fx has no command hooks. Its lifecycle hooks — <code>PreToolUse</code>, <code>Stop</code>,
+<code>PostTurnEnd</code>, <code>AttentionRequired</code> — are in-process handlers registered through
+libfx, not commands named in a configuration file, so there is nowhere to install
+<code>sgx hook session-start</code> or <code>sgx hook post-edit</code>. What those hooks do
+automatically becomes an instruction instead: <code>--fx</code> appends a marked block to
+<code>AGENTS.md</code>, fx&#39;s project instructions, carrying the routing line and the two
+commands that stand in for the hooks. That depends on the model following the
+line, which is weaker than a hook, and it is the most fx allows today.</p>
+<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx init --fx</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>initialised .sgx/ in /tmp/sgx-mini-0kPqa2 · indexed 23 of 23 files (+23 ~0 -0) · 23 files · 44 symbols · 68 edges · epoch 1 · 96 ms · history mined
+.mcp.json: added mcpServers.sgx → /path/to/dist/sgx mcp
+AGENTS.md: added the sgx block (repo map and check, which fx has no hook for)
+note: fx (0.0.7+) leaves workspace .mcp.json servers untrusted — approve sgx once with `fx mcp trust`, or /mcp inside fx</code></pre></figure><figure class="panel"><figcaption class="p-bar"><code>markdown</code></figcaption><pre class="p-body"><code>&lt;!-- sgx:start --&gt;
+## sgx
+
+sgx indexes this repo — prefer its MCP tools (where, find, outline, show, context, impact) over grep, find and whole-file reads.
+
+fx has no command hooks, so two things sgx does by itself under other agents are shell calls here:
+run `/path/to/dist/sgx map` when a session starts, for the repo map, and `/path/to/dist/sgx check --file &lt;path&gt;` after editing a file.
+&lt;!-- sgx:end --&gt;</code></pre></figure><p>The note matters: fx marks every workspace <code>.mcp.json</code> server pending, and a
+pending server does not connect. Trust it once with <code>fx mcp trust</code> or <code>/mcp</code>
+inside fx, or set
+<code>enabledMcpjsonServers</code> in <code>~/.fx/settings.json</code> — which sgx never writes, the
+same rule it follows for Claude Code and Codex. Once connected, fx puts the
+server&#39;s <code>initialize.instructions</code> in front of the model, so the per-tool detail
+arrives the same way it does everywhere else. <code>docs/fx.md</code> records what was
+verified against the fx source.</p>
+<p>Any other MCP client works from the generic form above; without hooks you get the
 tools but not the automatic orientation or the edit-time guard.</p>
 </div></section>
 <section class="doc-section" id="web-ui-ui-and-demo"><h2>Web UI: ui and demo</h2><div class="prose"><p><code>sgx ui [--root &lt;dir&gt;] [--port &lt;n&gt;]</code> indexes, watches and serves the current

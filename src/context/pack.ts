@@ -5,6 +5,7 @@ import { estimateTokens, fmtInt, plural } from "../render/tokens.ts";
 import { dedupeBody, type Dedup, type SessionLedger } from "../watch/ledger.ts";
 import { getCsr, pageRank } from "./csr.ts";
 import { findSeeds, personalization } from "./seeds.ts";
+import { isSourcePath } from "../sources/store.ts";
 
 export interface ContextOptions {
   /** An already validated source snapshot for code lookup. */
@@ -24,6 +25,12 @@ export interface ContextOptions {
   ledger?: SessionLedger;
   /** Bypass the ledger: send every body in full (they are still recorded). */
   fresh?: boolean;
+  /**
+   * Also consider mirrored remote sources (docs/remote-sources.md). Off by default: remote text is
+   * third-party data, and a documentation page must not evict the function being edited. When on,
+   * it may take at most `REMOTE_SHARE` of the budget.
+   */
+  remote?: boolean;
 }
 
 export interface ContextSymbol {
@@ -69,6 +76,8 @@ const SEED_BONUS = 2;
 const FLOOR = 0.02;
 /** Depth-first phase: at most this many of the best seeds, and the share of the budget their sources may take. */
 const PRIMARY_MAX = 8;
+/** Share of the budget mirrored remote sources may take when `remote` is on (docs/remote-sources.md). */
+const REMOTE_SHARE = 0.25;
 const FIRST_SEED_SHARE = 0.9;
 const SEEDS_SHARE = 0.8;
 const CONTAINERS = new Set(["class", "interface", "struct", "enum"]);
@@ -210,6 +219,7 @@ export function packContext(graph: Graph, task: string, opts: ContextOptions = {
       // A task word landing on a config key is a coincidence, not a request: "symbol search ranking"
       // matches `symbol` in a .json file. Only a key the caller named by handle or path survives.
       if (skipBackground && background(sym) && !seeds.explicit.has(sym.id)) return;
+      if (!opts.remote && isSourcePath(sym.path) && !seeds.explicit.has(sym.id)) return;
       const primary = seed && (seeds.weights.get(sym.id) ?? 0) >= 0.5 * maxSeedWeight;
       out.push({ sym, node, score: rank[node]! / top, seed, primary, maxLevel: seed ? 3 : rankPos < topTenth ? 3 : 2, level: -1, dead: false, texts: [] });
     });
@@ -252,6 +262,7 @@ export function packContext(graph: Graph, task: string, opts: ContextOptions = {
     const filesPlaced = new Set<string>();
     let used = 0;
     let l0Chars = 0;
+    let remoteChars = 0;
     /** Members shown inside their parent's outline (L2) or source (L3) need no line of their own. */
     const subsumed = (c: Cand, level: number) => {
       return coveredBy(csr.parent[c.node]! >= 0 ? byNode.get(csr.parent[c.node]!) : undefined, c, level);
@@ -265,9 +276,15 @@ export function packContext(graph: Graph, task: string, opts: ContextOptions = {
       if (c.level === 0) l0Chars -= chars(textOf(c, 0));
       if (level === 0) l0Chars += chars(textOf(c, 0));
       used += cost;
+      if (isSourcePath(c.sym.path)) remoteChars += cost;
       c.level = level;
       filesPlaced.add(c.sym.path);
     };
+    /**
+     * Third-party text may take at most its share of the budget, however well it ranks: a
+     * documentation page that outranks the function being edited is still not the answer.
+     */
+    const overRemoteShare = (c: Cand, cost: number) => isSourcePath(c.sym.path) && remoteChars + cost > REMOTE_SHARE * avail;
 
     // Depth first: the best seeds go straight to their source (L3), as long as they fit the depth share of
     // the budget; the best of all may take most of it. A seed too big for that is shown at its best level that fits.
@@ -282,7 +299,7 @@ export function packContext(graph: Graph, task: string, opts: ContextOptions = {
       for (let level = c.maxLevel; level >= 1; level--) {
         const cost = costTo(c, level as Level);
         if (used + cost > avail) starved = true;
-        if (used + cost > allow || used + cost > avail) continue;
+        if (used + cost > allow || used + cost > avail || overRemoteShare(c, cost)) continue;
         // A container's source is mostly members it can show one by one: keep it to its outline when it is big.
         if (level === 3 && CONTAINERS.has(c.sym.kind) && cost > CONTAINER_SHARE * avail) continue;
         place(c, level as Level, cost);
@@ -310,7 +327,7 @@ export function packContext(graph: Graph, task: string, opts: ContextOptions = {
         continue;
       }
       const cost = costTo(c, next);
-      if (used + cost > avail || (next === 0 && l0Chars + chars(textOf(c, 0)) > L0_SHARE * limit)) {
+      if (used + cost > avail || overRemoteShare(c, cost) || (next === 0 && l0Chars + chars(textOf(c, 0)) > L0_SHARE * limit)) {
         c.dead = true;
         continue;
       }

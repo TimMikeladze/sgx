@@ -6,7 +6,7 @@ import { DEFAULT_BUDGET, packContext } from "./pack.ts";
 import { federatedContext } from "../workspace/federate.ts";
 
 export const contextCommand: Command = {
-  summary: "pack task-relevant context into a token budget",
+  summary: "pack task-relevant context into a token budget (--remote adds sources)",
   owner: "T4",
   run(ctx) {
     const flags = parseFlags(ctx.args, ["--budget", "--session"]);
@@ -25,6 +25,7 @@ export const contextCommand: Command = {
       const result = packContext(graph, task, {
         budget,
         workingSet: flags.bools.has("--working-set"),
+        remote: flags.bools.has("--remote"),
         ...(session ? { ledger: new SessionLedger(graph, session), fresh: flags.bools.has("--fresh") } : {}),
       });
       ctx.out(ctx.json ? JSON.stringify(result) : result.text);
