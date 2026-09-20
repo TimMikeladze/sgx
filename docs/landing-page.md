@@ -68,12 +68,22 @@ Components, in the order the page uses them:
 | Start | Install and the full gate, as two shell panels |
 
 The reference page reuses the same header, footer and stylesheet, so moving
-between the two changes only what is between them. The footer ends with the
-project's links as icons — site, X, GitHub, LinkedIn. Which links those are, and
-where they point, is content in `PAGE.social`; the SVG for each `icon` name lives
-in the renderer, because it is markup. The GitHub entry uses `href: "repo"`, so it
-follows the repository the site was built from rather than repeating the URL. Each
-link's accessible name is its label, carried in a visually hidden span.
+between the two changes only what is between them.
+
+One authored list in `PAGE.social` drives both ends of the page: each entry is a
+label, an href, an icon name — or `"text"` — and `where` it appears. The header
+always carries X and GitHub as icons and never hides them at small widths; the
+footer carries those plus LinkedIn, and the site's own domain as a text link,
+because a domain is not a brand mark. The GitHub entry uses `href: "repo"`, so it
+follows the repository the site was built from. Each icon link's accessible name is
+its label in a visually hidden span, and the SVG is `aria-hidden`.
+
+Icons come in two sets and are never mixed. `GLYPHS` is one stroked set on a 24
+grid at 1.7 weight: every section eyebrow and card eyebrow opens with one, as do
+the buttons. `BRAND` holds the real marks (simple-icons, CC0), solid and filled
+with `currentColor` so they inherit the row's colour rather than rendering black.
+Which icon a thing uses is content, named by `IconName`, so an unknown name fails
+the build; the SVG itself is markup and lives in the renderer.
 
 ## Files
 

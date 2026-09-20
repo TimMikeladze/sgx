@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { marked } from "marked";
 import pkg from "../package.json" with { type: "json" };
 import { project } from "./process.ts";
-import { PAGE, type Note, type Page, type Ref, type Section, type Social, type Stat } from "./site-content.ts";
+import { PAGE, type IconName, type Note, type Page, type Ref, type Section, type Social, type Stat } from "./site-content.ts";
 
 export interface DocSection {
   /** The `##` heading text. */
@@ -160,8 +160,8 @@ const notes = (items: Note[], cls = "notes"): string =>
 /** Section copy is markdown so it can carry `code` and emphasis; it is never block markdown. */
 const inline = (text: string): string => marked.parseInline(text) as string;
 
-const head = (eyebrow: string, title: string, lede?: string): string =>
-  `<p class="eyebrow">${escape(eyebrow)}</p><h2>${inline(title)}</h2>${lede ? `<p class="lede">${inline(lede)}</p>` : ""}`;
+const head = (eyebrow: string, icon: IconName, title: string, lede?: string): string =>
+  `<p class="eyebrow">${glyph(icon)}<span>${escape(eyebrow)}</span></p><h2>${inline(title)}</h2>${lede ? `<p class="lede">${inline(lede)}</p>` : ""}`;
 
 function renderSection(section: Section, blocks: Block[], index: number, opts: Options): string {
   const band = index % 2 === 1 ? " band" : "";
@@ -172,7 +172,7 @@ function renderSection(section: Section, blocks: Block[], index: number, opts: O
 
   switch (section.kind) {
     case "steps":
-      return `${open}${head(section.eyebrow, section.title, section.lede)}
+      return `${open}${head(section.eyebrow, section.icon, section.title, section.lede)}
 <ol class="steps">${section.steps
         .map((step, i) => {
           resolve({ command: step.command }, blocks);
@@ -181,23 +181,23 @@ function renderSection(section: Section, blocks: Block[], index: number, opts: O
         .join("")}</ol>${close}`;
 
     case "split":
-      return `${open}${head(section.eyebrow, section.title, section.lede)}
+      return `${open}${head(section.eyebrow, section.icon, section.title, section.lede)}
 <div class="split">${notes(section.notes)}${panels(section.panels, section.caption)}</div>${close}`;
 
     case "cards":
-      return `${open}${head(section.eyebrow, section.title, section.lede)}
+      return `${open}${head(section.eyebrow, section.icon, section.title, section.lede)}
 <div class="cards">${section.cards
-        .map((c) => `<div class="card">${panel(resolve(c.block, blocks))}<p class="eyebrow small">${escape(c.eyebrow)}</p><h3>${inline(c.title)}</h3><p>${inline(c.body)}</p></div>`)
+        .map((c) => `<div class="card">${panel(resolve(c.block, blocks))}<p class="eyebrow small">${glyph(c.icon, 14)}<span>${escape(c.eyebrow)}</span></p><h3>${inline(c.title)}</h3><p>${inline(c.body)}</p></div>`)
         .join("")}</div>${close}`;
 
     case "annotated":
-      return `${open}${head(section.eyebrow, section.title, section.lede)}
+      return `${open}${head(section.eyebrow, section.icon, section.title, section.lede)}
 <div class="split wide-left">${panel(resolve(section.block, blocks))}<ol class="annots">${section.notes
         .map((n) => `<li><span class="annot-n">${section.notes.indexOf(n) + 1}</span><div><strong>${inline(n.title)}</strong> ${inline(n.body)}</div></li>`)
         .join("")}</ol></div>${close}`;
 
     case "tiles":
-      return `${open}${head(section.eyebrow, section.title, section.lede)}
+      return `${open}${head(section.eyebrow, section.icon, section.title, section.lede)}
 <div class="tiles">${section.tiles
         .map(
           (t, i) =>
@@ -207,13 +207,13 @@ function renderSection(section: Section, blocks: Block[], index: number, opts: O
 
     case "measured": {
       const block = resolve(section.block, blocks);
-      return `${open}${head(section.eyebrow, section.title, section.lede)}
+      return `${open}${head(section.eyebrow, section.icon, section.title, section.lede)}
 <div class="stats">${section.stats.map((s) => `<div class="stat"><span class="stat-v">${escape(figure(block, s))}</span><span class="stat-l">${escape(s.label)}</span></div>`).join("")}</div>
 ${panel(block, "", section.block.label)}<p class="footnote">${inline(section.footnote)}</p>${close}`;
     }
 
     case "columns":
-      return `${open}${head(section.eyebrow, section.title, section.lede)}
+      return `${open}${head(section.eyebrow, section.icon, section.title, section.lede)}
 <div class="columns">${section.columns
         .map(
           (c) =>
@@ -222,13 +222,13 @@ ${panel(block, "", section.block.label)}<p class="footnote">${inline(section.foo
         .join("")}</div><p class="more"><a href="${escape(link(section.link.href, opts))}">${inline(section.link.text)}</a></p>${close}`;
 
     case "questions":
-      return `${open}${head(section.eyebrow, section.title)}
+      return `${open}${head(section.eyebrow, section.icon, section.title)}
 <div class="qa">${section.questions
         .map((q) => `<details class="q"><summary><span>${inline(q.title)}</span><span class="q-mark" aria-hidden="true"></span></summary><p>${inline(q.body)}</p></details>`)
         .join("")}</div>${close}`;
 
     case "start":
-      return `${open}${head(section.eyebrow, section.title, section.lede)}
+      return `${open}${head(section.eyebrow, section.icon, section.title, section.lede)}
 <div class="split">${notes(section.notes)}${panels(section.panels)}</div>${close}`;
   }
 }
@@ -287,41 +287,58 @@ h1, h2, h3 { letter-spacing: -.028em; text-wrap: balance; }
 
 /* header */
 header.site { position: sticky; top: 0; z-index: 30; background: rgba(255,255,255,.88); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
-.nav { display: flex; align-items: center; gap: 1.1rem; min-height: 4rem; }
+.nav { display: flex; align-items: center; gap: .9rem; min-height: 3.5rem; }
 .brand { display: inline-flex; align-items: center; gap: .5rem; text-decoration: none; color: var(--ink); font: 600 1.06rem/1 var(--sans); }
 .brand .mark { display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: .4rem; background: var(--ink); color: #fff; font: 600 .9rem/1 var(--sans); }
 .pill { border-radius: 99px; background: var(--blue-soft); color: var(--blue); font: 600 .68rem/1 var(--mono); letter-spacing: .04em; padding: .3rem .45rem; }
-.nav-links { display: flex; align-items: center; gap: 1.15rem; margin-inline: auto; font-size: .91rem; }
-.nav-links a { color: var(--body); text-decoration: none; }
-.nav-links a:hover { color: var(--ink); }
-.nav-end { display: flex; align-items: center; gap: .9rem; font-size: .91rem; }
-.nav-end a:not(.button) { color: var(--body); text-decoration: none; }
-.nav-end a:not(.button):hover { color: var(--ink); }
+.nav-links { display: flex; align-items: center; gap: .15rem; margin-inline: auto; font-size: .88rem; }
+.nav-links a { padding: .34rem .55rem; border-radius: .4rem; color: var(--body); text-decoration: none; }
+.nav-links a:hover { color: var(--ink); background: var(--line-soft); }
+.nav-end { display: flex; align-items: center; gap: .45rem; font-size: .88rem; }
+.nav-end a:not(.button) { padding: .34rem .5rem; border-radius: .4rem; color: var(--body); text-decoration: none; }
+.nav-end a:not(.button):hover { color: var(--ink); background: var(--line-soft); }
 
-.button { display: inline-flex; align-items: center; justify-content: center; padding: .62rem 1.05rem; border-radius: .45rem; border: 1px solid var(--ink); background: var(--ink); color: #fff; font: 500 .92rem/1.15 var(--sans); text-decoration: none; white-space: nowrap; }
-.button:hover { background: #24282c; color: #fff; }
-.button.ghost { background: var(--paper); border-color: var(--line); color: var(--ink); }
-.button.ghost:hover { border-color: var(--soft); background: var(--paper); }
+.button {
+  display: inline-flex; align-items: center; justify-content: center; gap: .45rem;
+  padding: .58rem 1rem; border-radius: .5rem; border: 1px solid #000;
+  background: linear-gradient(180deg, #23282d 0%, var(--ink) 58%, #05070a 100%);
+  color: #fff; font: 550 .92rem/1.15 var(--sans); letter-spacing: -.005em; text-decoration: none; white-space: nowrap;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.16), 0 1px 1px rgba(11,13,15,.16), 0 4px 12px -4px rgba(11,13,15,.45);
+  transition: transform .14s ease, box-shadow .14s ease, background .14s ease, border-color .14s ease;
+}
+.button:hover { color: #fff; transform: translateY(-1px); box-shadow: inset 0 1px 0 rgba(255,255,255,.2), 0 2px 3px rgba(11,13,15,.18), 0 10px 22px -8px rgba(11,13,15,.5); }
+.button:active { transform: translateY(0); box-shadow: inset 0 1px 2px rgba(0,0,0,.45); }
+.button .glyph { opacity: .78; }
+.button.small { padding: .44rem .78rem; font-size: .86rem; border-radius: .45rem; }
+.button.ghost {
+  background: var(--paper); border-color: var(--line); color: var(--ink);
+  box-shadow: 0 1px 1px rgba(11,13,15,.04), 0 4px 10px -6px rgba(11,13,15,.2);
+}
+.button.ghost:hover { color: var(--ink); border-color: #cfd5db; background: #fcfdfd; box-shadow: 0 2px 3px rgba(11,13,15,.06), 0 10px 20px -10px rgba(11,13,15,.28); }
+.button.ghost .glyph { opacity: .55; }
 
 /* sections */
-.section { padding-block: clamp(3.6rem, 7vw, 6.2rem); scroll-margin-top: 4.5rem; }
+.section { padding-block: clamp(2.9rem, 5.2vw, 4.6rem); scroll-margin-top: 4rem; }
 .section.band { background: var(--band); border-block: 1px solid var(--line); }
 .section + .section:not(.band) { border-top: 1px solid var(--line); }
-.eyebrow { margin: 0 0 1rem; color: var(--blue); font: 600 .72rem/1.2 var(--mono); letter-spacing: .11em; text-transform: uppercase; }
-.eyebrow.small { margin: 1.4rem 0 .5rem; }
-.section h2 { margin: 0; font: 700 clamp(1.85rem, 4vw, 2.65rem)/1.1 var(--sans); max-width: 22ch; }
-.lede { margin: 1.1rem 0 0; max-width: 68ch; color: var(--body); font-size: 1.04rem; text-wrap: pretty; }
+.eyebrow { display: inline-flex; align-items: center; gap: .42rem; margin: 0 0 .72rem; color: var(--blue); font: 600 .71rem/1.2 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+.eyebrow.small { margin: 1.1rem 0 .42rem; gap: .36rem; }
+.glyph { flex: none; opacity: .92; }
+.section h2 { margin: 0; font: 700 clamp(1.7rem, 3.2vw, 2.25rem)/1.12 var(--sans); max-width: 24ch; }
+.lede { margin: .85rem 0 0; max-width: 70ch; color: var(--body); font-size: 1rem; text-wrap: pretty; }
 .caption { margin: .75rem 0 0; color: var(--soft); font: .78rem/1.5 var(--mono); text-wrap: pretty; }
-.footnote { margin: 1.6rem 0 0; max-width: 78ch; color: var(--soft); font-size: .88rem; text-wrap: pretty; }
-.more { margin: 2.4rem 0 0; }
+.footnote { margin: 1.3rem 0 0; max-width: 78ch; color: var(--soft); font-size: .88rem; text-wrap: pretty; }
+.more { margin: 1.9rem 0 0; }
 
 /* hero */
-.hero { padding-block: clamp(3rem, 6vw, 5.5rem) clamp(3.5rem, 7vw, 6rem); }
+.hero { padding-block: clamp(2.6rem, 4.4vw, 4rem) clamp(3rem, 5.4vw, 4.8rem); }
 .hero-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); gap: clamp(2rem, 5vw, 4rem); align-items: center; }
-.hero h1 { margin: 0; font: 700 clamp(2.4rem, 5.4vw, 3.6rem)/1.06 var(--sans); letter-spacing: -.035em; max-width: 14ch; }
-.hero .lede { margin-top: 1.5rem; font-size: 1.1rem; }
-.cta { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 2rem; }
-.hero-note { margin: 1.5rem 0 0; max-width: 56ch; color: var(--soft); font-size: .87rem; text-wrap: pretty; }
+.hero h1 { margin: 0; font: 700 clamp(2.2rem, 4.5vw, 3.1rem)/1.07 var(--sans); letter-spacing: -.035em; max-width: 15ch; }
+.hero .lede { margin-top: 1.1rem; font-size: 1.06rem; }
+.cta { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: 1.6rem; }
+/* The hero panel scrolls rather than setting the height of the whole first screen. */
+.hero .p-body { max-height: 30rem; overflow: auto; }
+.hero-note { margin: 1.15rem 0 0; max-width: 56ch; color: var(--soft); font-size: .87rem; text-wrap: pretty; }
 
 /* code panel */
 .panel { margin: 0; border: 1px solid var(--line); border-radius: .6rem; background: var(--paper); overflow: hidden; }
@@ -388,7 +405,7 @@ header.site { position: sticky; top: 0; z-index: 30; background: rgba(255,255,25
 .badge.outline { background: var(--chip); color: var(--soft); }
 
 /* stats */
-.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: .75rem; margin: 2.8rem 0 1rem; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: .65rem; margin: 2.1rem 0 .9rem; }
 .stat { padding: .95rem 1rem; border: 1px solid var(--line); border-radius: .55rem; background: var(--paper); }
 .stat-v { display: block; font: 600 1.5rem/1.15 var(--sans); letter-spacing: -.03em; }
 .stat-l { display: block; margin-top: .3rem; color: var(--soft); font-size: .83rem; }
@@ -442,9 +459,11 @@ tr:last-child td { border-bottom: 0; }
 footer.site { border-top: 1px solid var(--line); padding-block: 2.4rem 3.2rem; color: var(--soft); font-size: .87rem; }
 footer.site .row { display: flex; flex-wrap: wrap; align-items: baseline; gap: .8rem 1.5rem; }
 footer.site .built { margin-left: auto; font: .77rem/1.5 var(--mono); }
-footer.site .social { display: flex; align-items: center; gap: .15rem; }
-footer.site .social a { display: inline-flex; padding: .4rem; border-radius: 8px; color: var(--soft); text-decoration: none; }
-footer.site .social a:hover { color: var(--ink); background: var(--line-soft); }
+.icon-links { display: flex; align-items: center; gap: .1rem; }
+.icon-links a { display: inline-flex; padding: .38rem; border-radius: .4rem; color: var(--soft); text-decoration: none; }
+.icon-links a:hover { color: var(--ink); background: var(--line-soft); }
+.nav-end .icon-links { margin-right: .2rem; }
+footer.site .icon-links { margin-left: .2rem; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 @media (max-width: 1000px) {
@@ -464,7 +483,7 @@ footer.site .social a:hover { color: var(--ink); background: var(--line-soft); }
   .toc { columns: 1; }
   .p-body { font-size: .72rem; }
 }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .button { transition: none; } .button:hover, .button:active { transform: none; } }
 `;
 
 /** The reference page's filename; the landing page links to it and it links back. */
@@ -511,25 +530,68 @@ ${body}
  * footer shows, and where they point, is content. Paths are the brands' own marks (simple-icons, CC0);
  * the globe is drawn here.
  */
-const ICONS: Record<Social["icon"], string> = {
-  globe: `<circle cx="12" cy="12" r="9.25" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M2.75 12h18.5M12 2.75c2.4 2.5 3.75 5.8 3.75 9.25S14.4 18.75 12 21.25c-2.4-2.5-3.75-5.8-3.75-9.25S9.6 5.25 12 2.75Z" fill="none" stroke="currentColor" stroke-width="1.7"/>`,
+const BRAND: Record<Exclude<Social["icon"], "text">, string> = {
   x: `<path d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"/>`,
   github: `<path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/>`,
   linkedin: `<path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286ZM5.337 7.433a2.062 2.062 0 1 1 0-4.124 2.062 2.062 0 0 1 0 4.124Zm1.782 13.019H3.555V9h3.564v11.452ZM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.225 0Z"/>`,
 };
 
-/** The footer's icon links: the label is the accessible name, never visible text. */
-const socialLinks = (items: Social[], opts: Options): string =>
-  `<span class="social">${items
+/**
+ * The page's own glyphs: one stroked path set, drawn on a 24 grid at 1.7 weight so they sit at the
+ * same optical weight as the type beside them. Section and card eyebrows name one of these.
+ */
+const GLYPHS: Record<IconName, string> = {
+  search: `<circle cx="11" cy="11" r="6.6"/><path d="m16.2 16.2 4.3 4.3"/>`,
+  file: `<path d="M13 2.8H6.6v18.4h10.8V7.2Z"/><path d="M13 2.8v4.4h4.4"/><path d="M9.4 12.6h5.2M9.4 16.4h5.2"/>`,
+  expand: `<path d="M14.4 3.2h6.4v6.4M9.6 20.8H3.2v-6.4M20.8 3.2l-7.2 7.2M3.2 20.8l7.2-7.2"/>`,
+  layers: `<path d="m12 2.9 9 4.4-9 4.4-9-4.4Z"/><path d="m3 12 9 4.4 9-4.4M3 16.6 12 21l9-4.4"/>`,
+  gauge: `<path d="M3.4 17.4a9 9 0 1 1 17.2 0"/><path d="m12 17 4.2-5.4"/><circle cx="12" cy="17.8" r="1.1"/>`,
+  shield: `<path d="M12 2.8 19.6 5.6v5.8c0 4.7-3.2 7.9-7.6 9.6-4.4-1.7-7.6-4.9-7.6-9.6V5.6Z"/><path d="m8.9 11.9 2.2 2.2 4-4.2"/>`,
+  radius: `<circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="5.6"/><circle cx="12" cy="12" r="9.2"/>`,
+  spark: `<path d="m11 3.4 1.7 4.4 4.4 1.7-4.4 1.7L11 15.6 9.3 11.2 4.9 9.5l4.4-1.7Z"/><path d="m17.6 14.6.9 2.2 2.2.9-2.2.9-.9 2.2-.9-2.2-2.2-.9 2.2-.9Z"/>`,
+  code: `<path d="M8.6 8 4.2 12l4.4 4M15.4 8l4.4 4-4.4 4M13.6 4.6l-3.2 14.8"/>`,
+  grid: `<path d="M4 4.4h6v6H4zM14 4.4h6v6h-6zM4 13.6h6v6H4zM14 13.6h6v6h-6z"/>`,
+  folders: `<path d="M3.2 7.6h5.3l2 2.6h10.3v9.6H3.2Z"/><path d="M3.2 7.6V4.8h4.4l2 2.8"/>`,
+  bolt: `<path d="M13.4 2.6 5.2 13.4h5.6l-.2 8 8.2-10.8h-5.6Z"/>`,
+  scale: `<path d="M12 3.4v17.2M7 20.6h10M5 8.4l7-2.4 7 2.4"/><path d="M5 8.4 2.6 14h4.8ZM19 8.4 16.6 14h4.8Z"/>`,
+  help: `<circle cx="12" cy="12" r="9.2"/><path d="M9.5 9.4a2.6 2.6 0 1 1 3.3 3.2c-.6.2-1 .8-1 1.5v.3"/><circle cx="11.8" cy="17.2" r="1" fill="currentColor" stroke="none"/>`,
+  terminal: `<path d="M3.2 5.2h17.6v13.6H3.2Z"/><path d="m7 10 2.6 2L7 14M12.8 15h4.2"/>`,
+  repeat: `<path d="M4 11.2a8 8 0 0 1 13.4-5.4l2.6 2.4"/><path d="M20 12.8a8 8 0 0 1-13.4 5.4L4 15.8"/><path d="M20.4 3.6v4.6h-4.6M3.6 20.4v-4.6h4.6"/>`,
+  signature: `<path d="M3.6 17.4c3.2 0 3.6-9.6 6.4-9.6 2 0 1.2 7.2 3.2 7.2 1.4 0 1.8-3.4 3.4-3.4 1.2 0 1.4 2 3.8 2"/><path d="M3.6 20.6h16.8"/>`,
+  "pull-request": `<circle cx="6.4" cy="5.6" r="2.6"/><circle cx="6.4" cy="18.4" r="2.6"/><circle cx="17.6" cy="18.4" r="2.6"/><path d="M6.4 8.2v7.6M17.6 15.8V9.6l-3.4-3.4h-2.8"/><path d="m13.4 3.8-2 2.4 2 2.4"/>`,
+};
+
+/** A stroked glyph at the size its context wants. Decorative: the text beside it carries the name. */
+const glyph = (name: IconName, size = 15): string =>
+  `<svg class="glyph" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${GLYPHS[name]}</svg>`;
+
+/** Icon links for the header and the footer: the label is the accessible name, never visible text. */
+const iconLinks = (items: Social[], opts: Options, cls: string): string =>
+  `<span class="${cls}">${items
     .map(
       (i) =>
         `<a href="${escape(link(i.href, opts))}" title="${escape(i.label)}"><span class="sr-only">${escape(i.label)}</span>` +
-        `<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true" focusable="false">${ICONS[i.icon]}</svg></a>`,
+        `<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true" focusable="false">${BRAND[i.icon as Exclude<Social["icon"], "text">]}</svg></a>`,
     )
     .join("")}</span>`;
 
 function chrome(doc: Doc, opts: Options, links: { text: string; href: string }[], home: string) {
-  const social = socialLinks((opts.page ?? PAGE).social, opts);
+  const all = (opts.page ?? PAGE).social;
+  const headerIcons = iconLinks(
+    all.filter((s) => s.where.includes("header") && s.icon !== "text"),
+    opts,
+    "icon-links",
+  );
+  const footerIcons = iconLinks(
+    all.filter((s) => s.where.includes("footer") && s.icon !== "text"),
+    opts,
+    "icon-links",
+  );
+  // A domain is not a brand mark, so it reads as a link rather than a glyph.
+  const footerText = all
+    .filter((s) => s.where.includes("footer") && s.icon === "text")
+    .map((s) => `<a href="${escape(link(s.href, opts))}">${escape(s.label)}</a>`)
+    .join("");
   return {
     header: `<header class="site">
   <div class="shell nav">
@@ -538,19 +600,19 @@ function chrome(doc: Doc, opts: Options, links: { text: string; href: string }[]
       ${links.map((l) => `<a href="${escape(link(l.href, opts))}">${escape(l.text)}</a>`).join("\n      ")}
     </nav>
     <div class="nav-end">
-      <a href="${escape(REFERENCE)}">Reference</a>
-      <a class="hide-sm" href="${escape(opts.repo)}">GitHub</a>
-      <a class="button" href="${escape(home)}#start">Install</a>
+      <a class="hide-sm" href="${escape(REFERENCE)}">Reference</a>
+      ${headerIcons}
+      <a class="button small" href="${escape(home)}#start">${glyph("terminal", 14)}<span>Install</span></a>
     </div>
   </div>
 </header>`,
     footer: `<footer class="site">
   <div class="shell row">
     <span>${escape(doc.title)} v${escape(opts.version)}</span>
-    <a href="${escape(opts.repo)}">GitHub</a>
     <a href="${escape(REFERENCE)}">Reference</a>
+    ${footerText}
     <span class="built">Generated from README.md · every command shown was run</span>
-    ${social}
+    ${footerIcons}
   </div>
 </footer>`,
   };
@@ -584,8 +646,8 @@ export function renderPage(doc: Doc, opts: Options): string {
         <h1>${inline(hero.headline)}</h1>
         <p class="lede">${inline(lede(doc))}</p>
         <div class="cta">
-          <a class="button" href="${escape(link(hero.primary.href, opts))}">${escape(hero.primary.text)}</a>
-          <a class="button ghost" href="${escape(link(hero.secondary.href, opts))}">${escape(hero.secondary.text)}</a>
+          <a class="button" href="${escape(link(hero.primary.href, opts))}">${glyph(hero.primary.icon, 15)}<span>${escape(hero.primary.text)}</span></a>
+          <a class="button ghost" href="${escape(link(hero.secondary.href, opts))}">${glyph(hero.secondary.icon, 15)}<span>${escape(hero.secondary.text)}</span></a>
         </div>
         <p class="hero-note">${inline(hero.note)}</p>
       </div>
@@ -622,7 +684,7 @@ export function renderReference(doc: Doc, opts: Options): string {
 <main id="main">
   <div class="section">
     <div class="shell">
-      ${head(content.reference.eyebrow, content.reference.title, content.reference.lede)}
+      ${head(content.reference.eyebrow, content.reference.icon, content.reference.title, content.reference.lede)}
       <div class="docs">
         <nav class="toc" aria-label="Contents">
         <p>Contents</p>

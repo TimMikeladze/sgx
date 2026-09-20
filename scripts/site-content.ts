@@ -8,6 +8,12 @@
  * example breaks the build instead of leaving the page stale. See `docs/landing-page.md`.
  */
 
+/** Every glyph the page can draw. The SVG for each lives in the renderer, because it is markup. */
+export type IconName =
+  | "search" | "file" | "expand" | "layers" | "gauge" | "shield" | "radius" | "spark"
+  | "code" | "grid" | "folders" | "bolt" | "scale" | "help" | "terminal" | "repeat"
+  | "signature" | "pull-request";
+
 /** A fenced block in the README, found by a `$` command line inside it. */
 export const terminal = (command: string): Ref => ({ command });
 /**
@@ -38,23 +44,29 @@ export interface Tile {
 }
 
 export type Section =
-  | { kind: "steps"; id: string; eyebrow: string; title: string; lede: string; steps: (Note & { command: string })[] }
-  | { kind: "split"; id: string; eyebrow: string; title: string; lede: string; notes: Note[]; panels: Ref[]; caption?: string }
-  | { kind: "cards"; id: string; eyebrow: string; title: string; lede: string; cards: (Note & { eyebrow: string; block: Ref })[] }
-  | { kind: "annotated"; id: string; eyebrow: string; title: string; lede: string; block: Ref; notes: Note[] }
-  | { kind: "tiles"; id: string; eyebrow: string; title: string; lede: string; tiles: Tile[]; footnote: string }
-  | { kind: "measured"; id: string; eyebrow: string; title: string; lede: string; block: Ref; stats: Stat[]; footnote: string }
-  | { kind: "columns"; id: string; eyebrow: string; title: string; lede: string; columns: { heading: string; items: string[] }[]; link: { text: string; href: string } }
-  | { kind: "questions"; id: string; eyebrow: string; title: string; questions: Note[] }
-  | { kind: "start"; id: string; eyebrow: string; title: string; lede: string; panels: Ref[]; notes: Note[] };
+  | { kind: "steps"; id: string; eyebrow: string; icon: IconName; title: string; lede: string; steps: (Note & { command: string })[] }
+  | { kind: "split"; id: string; eyebrow: string; icon: IconName; title: string; lede: string; notes: Note[]; panels: Ref[]; caption?: string }
+  | { kind: "cards"; id: string; eyebrow: string; icon: IconName; title: string; lede: string; cards: (Note & { eyebrow: string; icon: IconName; block: Ref })[] }
+  | { kind: "annotated"; id: string; eyebrow: string; icon: IconName; title: string; lede: string; block: Ref; notes: Note[] }
+  | { kind: "tiles"; id: string; eyebrow: string; icon: IconName; title: string; lede: string; tiles: Tile[]; footnote: string }
+  | { kind: "measured"; id: string; eyebrow: string; icon: IconName; title: string; lede: string; block: Ref; stats: Stat[]; footnote: string }
+  | { kind: "columns"; id: string; eyebrow: string; icon: IconName; title: string; lede: string; columns: { heading: string; items: string[] }[]; link: { text: string; href: string } }
+  | { kind: "questions"; id: string; eyebrow: string; icon: IconName; title: string; questions: Note[] }
+  | { kind: "start"; id: string; eyebrow: string; icon: IconName; title: string; lede: string; panels: Ref[]; notes: Note[] };
 
-/** A footer link rendered as an icon. `icon` names one of the renderer's inline SVGs. */
+/**
+ * A project link in the header, the footer, or both. `icon` names one of the renderer's inline
+ * SVGs; `"text"` renders the label as an ordinary link instead, which is how the site's own address
+ * appears — a domain is not a brand mark, so it is never drawn as one.
+ */
 export interface Social {
-  /** The accessible name: it is the link's only text. */
+  /** The accessible name. For an icon it is the link's only text; for `"text"` it is the link. */
   label: string;
   /** A URL, or `repo` for the repository this site was built from. */
   href: string;
-  icon: "globe" | "x" | "github" | "linkedin";
+  icon: "x" | "github" | "linkedin" | "text";
+  /** Where the link appears. Header links are icons and are never hidden at small widths. */
+  where: ("header" | "footer")[];
 }
 
 export interface Page {
@@ -64,32 +76,32 @@ export interface Page {
   hero: {
     headline: string;
     note: string;
-    primary: { text: string; href: string };
-    secondary: { text: string; href: string };
+    primary: { text: string; href: string; icon: IconName };
+    secondary: { text: string; href: string; icon: IconName };
     block: Ref;
     checks: { label: string; value: string }[];
     caption: string;
   };
   sections: Section[];
   /** The reference page's own heading: the README, rendered on a page of its own. */
-  reference: { eyebrow: string; title: string; lede: string };
+  reference: { eyebrow: string; icon: IconName; title: string; lede: string };
 }
 
 export const PAGE: Page = {
   tagline: "Local · SQLite · CLI, MCP, hooks and a web UI",
 
   social: [
-    { label: "linesofcode.dev", href: "https://linesofcode.dev", icon: "globe" },
-    { label: "linesofcode on X", href: "https://x.com/linesofcode", icon: "x" },
-    { label: "TimMikeladze/sgx on GitHub", href: "repo", icon: "github" },
-    { label: "tim-mikeladze on LinkedIn", href: "https://www.linkedin.com/in/tim-mikeladze", icon: "linkedin" },
+    { label: "linesofcode.dev", href: "https://linesofcode.dev", icon: "text", where: ["footer"] },
+    { label: "linesofcode on X", href: "https://x.com/linesofcode", icon: "x", where: ["header", "footer"] },
+    { label: "TimMikeladze/sgx on GitHub", href: "repo", icon: "github", where: ["header", "footer"] },
+    { label: "tim-mikeladze on LinkedIn", href: "https://www.linkedin.com/in/tim-mikeladze", icon: "linkedin", where: ["footer"] },
   ],
 
   hero: {
     headline: "Stop paying context to find code.",
     note: "Bun 1.4+ and git. Indexing, analysis and the UI are entirely local. The GitHub sync is the only code that reaches the network, and SGX_OFFLINE=1 turns it off.",
-    primary: { text: "Install and start", href: "#start" },
-    secondary: { text: "Read the source", href: "repo" },
+    primary: { text: "Install and start", href: "#start", icon: "terminal" },
+    secondary: { text: "Read the source", href: "repo", icon: "code" },
     block: terminal("sgx context login --budget 200"),
     checks: [
       { label: "A budget you set, and it reports what it spent", value: "~197/200 tok" },
@@ -104,23 +116,27 @@ export const PAGE: Page = {
       kind: "cards",
       id: "cost",
       eyebrow: "The cost of finding",
+      icon: "search",
       title: "Most of a session is spent locating code, not changing it.",
       lede: "An agent without an index greps, gets every mention back — definition, import, comment — and reads whole files to tell them apart. It pays for that again after every compaction. These three commands are the replacement, and each one prints what it cost.",
       cards: [
         {
           eyebrow: "Locate",
+          icon: "search",
           title: "A symbol, not a list of files.",
           block: terminal("sgx find login --limit 3"),
           body: "One line per hit: kind, signature, path and line, and a handle to expand it later. `find` searches names, paths and docs, and boosts exact and prefix names before the limit applies.",
         },
         {
           eyebrow: "Read",
+          icon: "file",
           title: "A skeleton that prices itself.",
           block: terminal("sgx outline src/auth/store.ts"),
           body: "The header carries the outline's estimate against the whole file, so the saving is on the page rather than in the pitch. Bodies collapse to `{ … 3 lines }`, each still addressable.",
         },
         {
           eyebrow: "Expand",
+          icon: "expand",
           title: "Only the symbol the task needs.",
           block: terminal("sgx show validate --level 1"),
           body: "`show --level` moves one symbol up the ladder — location, signature, docs and members, full source. The rest of the file never enters the context window.",
@@ -132,6 +148,7 @@ export const PAGE: Page = {
       kind: "steps",
       id: "how-it-works",
       eyebrow: "How it works",
+      icon: "layers",
       title: "Index once. Then ask in symbols, not files.",
       lede: "One pass builds a SQLite graph of symbols, edges, git history and notes. Everything after it — the CLI, the MCP server, the Claude Code hooks and the web UI — reads that one graph.",
       steps: [
@@ -157,6 +174,7 @@ export const PAGE: Page = {
       kind: "split",
       id: "context",
       eyebrow: "Context",
+      icon: "gauge",
       title: "A token budget, not a pile of files.",
       lede: "The expensive part of an agent is not finding code, it is sending too much of it. `context` takes a task and a budget and returns the code worth paying for, in a form that is stable enough to cache.",
       notes: [
@@ -185,23 +203,27 @@ export const PAGE: Page = {
       kind: "cards",
       id: "guards",
       eyebrow: "Edit-time checks",
+      icon: "shield",
       title: "It tells you before the tests do.",
       lede: "Three findings an agent cannot see from the file it is editing. All three are real output, and all three are what the `PostToolUse` hook prints when it is not silent.",
       cards: [
         {
           eyebrow: "Cycles",
+          icon: "repeat",
           title: "An import cycle you did not mean to add.",
           block: terminal("sgx check --all"),
           body: "`check` exits 1 for errors and 0 for warnings, so it drops into a pre-commit hook. Architecture rules and the test globs live in a repository-local `sgx.json`.",
         },
         {
           eyebrow: "Signatures",
+          icon: "signature",
           title: "A signature that moved under its callers.",
           block: terminal("sgx changes --since 2"),
           body: "`changes` prints committed symbol changes since an epoch, old signature to new. An agent resuming after a compaction reads what happened while it was away.",
         },
         {
           eyebrow: "In flight",
+          icon: "pull-request",
           title: "A file someone else has already changed.",
           block: snippet("open-pr"),
           body: "The warning reads the pull request cache, never the network, so it costs the post-edit hook nothing. `sgx github review <n>` prints the same findings scoped to one pull request.",
@@ -213,6 +235,7 @@ export const PAGE: Page = {
       kind: "split",
       id: "documents",
       eyebrow: "Documents",
+      icon: "file",
       title: "The prose goes stale silently. Now it does not.",
       lede: "A repository is not only code. A document declares what it governs in its front matter, the graph carries an edge from it to every file it covers, and `check` reports the ones your change has left behind — in the same hook that reads the code.",
       notes: [
@@ -241,6 +264,7 @@ export const PAGE: Page = {
       kind: "annotated",
       id: "impact",
       eyebrow: "Blast radius",
+      icon: "radius",
       title: "Read a change as its consequences.",
       lede: "`impact` combines three kinds of evidence for one target or a whole working diff, and labels which is which rather than merging them into a single confident answer.",
       block: terminal("sgx impact login --depth 1"),
@@ -268,6 +292,7 @@ export const PAGE: Page = {
       kind: "split",
       id: "semantics",
       eyebrow: "Semantics",
+      icon: "spark",
       title: "Find the code whose names never say it.",
       lede: "The graph is syntactic, so `sgx find auth` misses `SessionStore` and `validateCredentials`. `sgx enrich` judges every eligible symbol into a concept — one request per symbol, three questions each, every answer carrying the model's own confidence.",
       notes: [
@@ -296,6 +321,7 @@ export const PAGE: Page = {
       kind: "tiles",
       id: "languages",
       eyebrow: "Languages",
+      icon: "code",
       title: "Deep where it can be, structural everywhere else.",
       lede: "Nine languages get full symbol extraction with call, import and test edges. Nine more get a compact structural outline, and their local imports, document links, resources and schema references still become edges where the target resolves.",
       tiles: [
@@ -326,6 +352,7 @@ export const PAGE: Page = {
       kind: "split",
       id: "surfaces",
       eyebrow: "Surfaces",
+      icon: "grid",
       title: "One graph, four ways in.",
       lede: "The same answers reach a person and an agent. Nothing is a wrapper around the CLI: every surface opens the graph directly.",
       notes: [
@@ -354,6 +381,7 @@ export const PAGE: Page = {
       kind: "split",
       id: "workspace",
       eyebrow: "Workspace",
+      icon: "folders",
       title: "Ask one repository, or everything you work on.",
       lede: "Repositories group into projects and projects into workspaces. Each repository still keeps its own graph and still works entirely on its own — the registry above them is one SQLite file holding no symbols. Delete it and nothing breaks.",
       notes: [
@@ -382,6 +410,7 @@ export const PAGE: Page = {
       kind: "measured",
       id: "speed",
       eyebrow: "Measured",
+      icon: "bolt",
       title: "Fast enough for the edit loop, cheap enough to keep asking.",
       lede: "A deterministic corpus of 2,000 source files and 100,000 lines, TypeScript, Python and Go, with cross-file calls and 160 test files. `bun run bench --check` exits nonzero if any latency reaches twice its target.",
       block: snippet("cold index:", "bun run bench --check"),
@@ -401,6 +430,7 @@ export const PAGE: Page = {
       kind: "columns",
       id: "trust",
       eyebrow: "Boundaries",
+      icon: "scale",
       title: "What holds, what is a judgement, what is not here.",
       lede: "Two things leave the machine and nothing else does: the GitHub sync, and `sgx enrich` with `where --route`. Both are explicit, both stop at `SGX_OFFLINE=1`, and both replay from recorded files in the test suite. The columns below are the same list the boundaries section keeps.",
       columns: [
@@ -448,6 +478,7 @@ export const PAGE: Page = {
       kind: "questions",
       id: "questions",
       eyebrow: "Questions",
+      icon: "help",
       title: "Before you index anything.",
       questions: [
         {
@@ -485,6 +516,7 @@ export const PAGE: Page = {
       kind: "start",
       id: "start",
       eyebrow: "Start",
+      icon: "terminal",
       title: "Install it, index something, ask it a question.",
       lede: "From a checkout. The package is private and installed from source, so there is no registry release to pull.",
       panels: [snippet("bun link", "Install from a checkout"), snippet("bun run eval:context --min-recall", "Run the whole gate")],
@@ -503,6 +535,7 @@ export const PAGE: Page = {
 
   reference: {
     eyebrow: "Reference",
+    icon: "file",
     title: "The documentation, unabridged.",
     lede: "The landing page argues a case. This is the README itself — every command, every flag and every captured run, in the order the repository keeps them.",
   },

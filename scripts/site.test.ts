@@ -91,17 +91,39 @@ test("the landing page argues the case and hands the documentation on", () => {
   expect(prose(html)).not.toMatch(/^#{1,4} /m);
 });
 
-test("both pages carry the same footer social links", () => {
+test("both pages carry the project's links, as icons or as text", () => {
   const doc = parseDoc(README);
   for (const html of [renderPage(doc, OPTS), renderReference(doc, OPTS)]) {
     for (const item of PAGE.social) {
       const href = item.href === "repo" ? OPTS.repo : item.href;
-      expect(html).toContain(`href="${href}" title="${item.label}"`);
+      if (item.icon === "text") {
+        // A domain is a link, never a glyph.
+        expect(html).toContain(`<a href="${href}">${item.label}</a>`);
+        expect(html).not.toContain(`href="${href}" title="${item.label}"`);
+      } else {
+        // Icons are decorative; the accessible name is the label, and it is the link's only text.
+        expect(html).toContain(`href="${href}" title="${item.label}"`);
+      }
     }
-    // Icons are decorative; the accessible name is the label, and it is the link's only text.
-    expect(html).toContain('<span class="sr-only">linesofcode.dev</span>');
-    expect(html.match(/<span class="social">/g)).toHaveLength(1);
+    // One icon row in the header and one in the footer, and the header's are never hidden.
+    expect(html.match(/<span class="icon-links">/g)).toHaveLength(2);
+    const header = html.slice(0, html.indexOf("</header>"));
+    for (const item of PAGE.social.filter((s) => s.where.includes("header"))) {
+      const href = item.href === "repo" ? OPTS.repo : item.href;
+      expect(header).toContain(`href="${href}"`);
+    }
+    expect(header).not.toContain('class="hide-sm icon-links"');
   }
+});
+
+test("every section eyebrow carries its glyph", () => {
+  const doc = parseDoc(README);
+  const html = renderPage(doc, OPTS);
+  // Every eyebrow opens with a glyph — one per section, one per card.
+  const cards = PAGE.sections.filter((s) => s.kind === "cards").reduce((n, s) => n + (s.kind === "cards" ? s.cards.length : 0), 0);
+  expect(html.match(/<p class="eyebrow[^"]*"><svg class="glyph"/g)).toHaveLength(PAGE.sections.length + cards);
+  // The buttons carry one too.
+  expect(html).toContain(`<a class="button" href="#start"><svg class="glyph"`);
 });
 
 test("the reference page carries every README section", () => {
