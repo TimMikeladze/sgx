@@ -838,8 +838,15 @@ bun run typecheck
 bun test
 bun run build
 bun run e2e
+bun run eval:context --min-recall 0.75
 bun run bench --check
 ```
+
+`.github/workflows/ci.yml` runs all of these on every push except the benchmark
+*gate*: the targets are wall-clock on an M-series Mac, and a shared runner measured
+the post-edit hook at 416 ms against 140 ms locally. CI records the numbers so a
+catastrophic regression is visible in the log; `--check` stays the gate on hardware
+we control.
 
 Real run, 2026-09-20; machine, runtime and all measurements below are copied
 from `bun run bench --check`:
