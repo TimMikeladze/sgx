@@ -34,12 +34,20 @@ export class FixtureJudge implements Judge {
   readonly kind = "fixture" as const;
   readonly model: string;
   private readonly byHandle: Map<string, Judgement>;
+  /** Recorded edge verdicts keyed `src\0dst\0kind`, for the precision pass. */
+  readonly recorded: Map<string, number>;
 
   constructor(file: string) {
-    const raw = JSON.parse(readFileSync(file, "utf8")) as { model?: string; judgements?: unknown[] };
+    const raw = JSON.parse(readFileSync(file, "utf8")) as { model?: string; judgements?: unknown[]; edges?: unknown[] };
     const judgements = (Array.isArray(raw.judgements) ? raw.judgements : []).map(toJudgement).filter((j): j is Judgement => j !== null);
     this.model = str(raw.model, "fixture");
     this.byHandle = new Map(judgements.map((j) => [j.handle, j]));
+    this.recorded = new Map(
+      (Array.isArray(raw.edges) ? raw.edges : []).map((e) => {
+        const o = (typeof e === "object" && e !== null ? e : {}) as Record<string, unknown>;
+        return [`${str(o.srcHandle)}\0${str(o.dstHandle)}\0${str(o.kind)}`, num(o.verdict)] as const;
+      }),
+    );
   }
 
   async judge(subjects: Subject[], vocabulary: Vocabulary): Promise<JudgeResult> {

@@ -13,6 +13,38 @@ import type { Judge, Subject, Vocabulary } from "./types.ts";
 
 export const isOffline = (): boolean => process.env.SGX_OFFLINE === "1";
 
+/**
+ * Input tokens per symbol, measured over a real run: 2,311,847 tokens for 1,694 symbols against a
+ * 40-concept vocabulary. The vocabulary is most of a request, so the estimate scales with it.
+ */
+const TOKENS_PER_SYMBOL_BASE = 900;
+const TOKENS_PER_CONCEPT = 12;
+/** TypeSafe's published input price, $42 per billion tokens. */
+export const USD_PER_INPUT_TOKEN = 42 / 1_000_000_000;
+
+export interface CostEstimate {
+  symbols: number;
+  concepts: number;
+  inputTokens: number;
+  usd: number;
+  /** Wall-clock seconds at the given concurrency, from a measured ~250 ms per request. */
+  seconds: number;
+}
+
+/** What a pass would cost before it runs. Estimates, and printed as estimates. */
+export function estimateCost(graph: Graph, opts: { force?: boolean; limit?: number; concurrency?: number } = {}): CostEstimate {
+  const concepts = buildVocabulary(graph).concepts.size;
+  const pending = graph
+    .stmt<{ n: number }, []>(
+      `SELECT count(*) AS n FROM symbols s JOIN files f ON f.id = s.file_id LEFT JOIN enrich_state e ON e.symbol_id = s.id
+       WHERE ${ELIGIBLE_WHERE} ${opts.force ? "" : "AND (e.body_hash IS NULL OR e.body_hash != s.body_hash)"}`,
+    )
+    .get()!.n;
+  const symbols = opts.limit !== undefined ? Math.min(pending, opts.limit) : pending;
+  const inputTokens = symbols * (TOKENS_PER_SYMBOL_BASE + concepts * TOKENS_PER_CONCEPT);
+  return { symbols, concepts, inputTokens, usd: inputTokens * USD_PER_INPUT_TOKEN, seconds: (symbols * 0.25) / Math.max(1, opts.concurrency ?? 8) };
+}
+
 interface Candidate extends Subject {
   id: number;
   bodyHash: string;

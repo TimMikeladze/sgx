@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Empty, ErrorNote, FileLink, HandlePill, Meter, Panel, Val, tableClasses as t } from "@/components/bits";
 import { Badge } from "@/components/ui/badge";
@@ -16,6 +16,8 @@ const RISK = ["trivial", "moderate", "dangerous"];
  */
 export function ConceptsPage() {
   const list = useQuery({ queryKey: ["concepts"], queryFn: api.concepts });
+  const queryClient = useQueryClient();
+  const run = useMutation({ mutationFn: api.enrich, onSuccess: () => queryClient.invalidateQueries() });
   const [selected, setSelected] = useState<string | null>(null);
   const [ask, setAsk] = useState("");
   const [question, setQuestion] = useState("");
@@ -32,14 +34,23 @@ export function ConceptsPage() {
       <Panel
         title="Concepts"
         sub={c ? `${fmt(c.judged)} of ${fmt(c.eligible)} symbols judged${c.stale ? ` · ${c.stale} stale` : ""}` : undefined}
-        meta={c?.model ? <><Val>{rows.length}</Val> in use · {c.model}</> : undefined}
+        meta={
+          <>
+            {c?.model && <span><Val>{rows.length}</Val> in use · {c.model}</span>}
+            {list.data && list.data.estimate.symbols > 0 && (
+              <button type="button" onClick={() => run.mutate()} disabled={run.isPending} className="rounded-md border border-line px-2 py-[2px] text-[11.5px] text-mut hover:bg-hov">
+                {run.isPending ? "Judging…" : `Enrich ${list.data.estimate.symbols} symbols (~$${list.data.estimate.usd.toFixed(2)})`}
+              </button>
+            )}
+          </>
+        }
       >
         {list.isPending ? (
           <Empty>Loading concepts…</Empty>
         ) : list.error ? (
           <ErrorNote error={list.error} />
         ) : rows.length === 0 ? (
-          <Empty>No semantic layer yet. Run `sgx enrich` to judge this repository's symbols into concepts.</Empty>
+          <Empty>No semantic layer yet. Use the button above, or run `sgx enrich`, to judge this repository's symbols into concepts.</Empty>
         ) : (
           <div className="flex flex-wrap gap-1.5 p-3">
             {rows.map((r) => (
@@ -80,6 +91,7 @@ export function ConceptsPage() {
           <Input value={ask} onChange={(e) => setAsk(e.target.value)} aria-label="Concept question" placeholder="how do we retry failed calls" className="flex-1" />
           <button type="submit" className="rounded-md border border-line px-3 py-1 text-[12px] text-mut hover:bg-hov">Ask</button>
         </form>
+        {run.error && <div role="alert" className="border-t border-line2 px-3 py-2 text-[11.5px] text-bad">{(run.error as Error).message}</div>}
         {question && asked.data && (
           <div className="flex flex-wrap gap-2 border-t border-line2 px-3 py-2 text-[11.5px] text-mut">
             {asked.data.concepts.length === 0 ? <span>No concept matches those words.</span> : asked.data.concepts.map((m) => <Badge key={m.concept}>{m.concept} · {m.symbols}</Badge>)}

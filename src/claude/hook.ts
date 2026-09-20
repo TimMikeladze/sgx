@@ -2,7 +2,8 @@ import { realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { check, renderCheck, type Finding } from "../analysis/check.ts";
 import type { Command } from "../cli.ts";
-import { openGraph } from "../db/graph.ts";
+import { openGraph, type Graph } from "../db/graph.ts";
+import { coverage } from "../semantic/store.ts";
 import { indexRepo } from "../index/indexer.ts";
 import { DEFAULT_MAP_BUDGET, repoMap } from "../render/map.ts";
 import { resetLedgers } from "../watch/ledger.ts";
@@ -36,6 +37,8 @@ export async function sessionStart(root: string, input: HookInput): Promise<stri
     const errors = (await check(graph, { mode: "diff" })).findings.filter((f) => f.severity === "error");
     const lines = [map.text];
     if (errors.length > 0) lines.push("", `open errors (${errors.length}):`, ...errors.map(findingLine));
+    const stale = staleNote(graph);
+    if (stale) lines.push("", stale);
     return lines.join("\n");
   } finally {
     graph.close();
@@ -43,6 +46,14 @@ export async function sessionStart(root: string, input: HookInput): Promise<stri
 }
 
 const findingLine = (f: Finding): string => `error ${f.rule} ${f.line === null ? f.path : `${f.path}:${f.line}`} ${f.message}`;
+
+/** Concepts drift as code is edited, and nothing re-judges automatically. Say so once per session. */
+function staleNote(graph: Graph): string {
+  const c = coverage(graph);
+  if (c.judged === 0) return c.eligible > 0 ? `semantic layer: not built (${c.eligible.toLocaleString("en-US")} symbols) — \`sgx enrich\`` : "";
+  if (c.stale === 0) return "";
+  return `semantic layer: ${c.stale.toLocaleString("en-US")} of ${(c.judged + c.stale).toLocaleString("en-US")} symbols are stale — \`sgx enrich\``;
+}
 
 /** Symlinks resolved (macOS temp dirs live behind one), tolerating a file that no longer exists. */
 function real(path: string): string {

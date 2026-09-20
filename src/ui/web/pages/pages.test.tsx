@@ -13,7 +13,7 @@ import { listIssues, listPulls, readRepo } from "../../../github/store.ts";
 import { syncGithub } from "../../../github/sync.ts";
 import { gitOverview, listAuthors, listCommits } from "../../../git/query.ts";
 import { indexRepo } from "../../../index/indexer.ts";
-import { enrich } from "../../../semantic/enrich.ts";
+import { enrich, estimateCost } from "../../../semantic/enrich.ts";
 import { coverage, listConcepts, symbolsOfConcept } from "../../../semantic/store.ts";
 import { workspaceOverview } from "../../../workspace/federate.ts";
 import { MEMORY_REGISTRY, openRegistry } from "../../../workspace/registry.ts";
@@ -87,7 +87,7 @@ beforeAll(async () => {
   client.setQueryData(["overview"], await repoOverview(graph));
   copyFileSync(join(import.meta.dir, "..", "..", "..", "..", "test", "fixtures", "semantic", "mini.json"), join(repo.root, SGX_DIR, "semantic.json"));
   await enrich(graph, { now: 1_700_000_000_000 });
-  client.setQueryData(["concepts"], { concepts: listConcepts(graph, { used: true }), coverage: coverage(graph) });
+  client.setQueryData(["concepts"], { concepts: listConcepts(graph, { used: true }), coverage: coverage(graph), estimate: estimateCost(graph, { limit: 300 }) });
   client.setQueryData(["concept", "auth"], { concept: "auth", symbols: symbolsOfConcept(graph, "auth") });
   client.setQueryData(["repos"], {
     workspace: "acme",

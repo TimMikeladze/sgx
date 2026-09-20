@@ -1,5 +1,5 @@
 import type { Graph } from "../db/graph.ts";
-import { git, gitHead } from "../git/git.ts";
+import { git, gitHeadFast } from "../git/git.ts";
 
 export interface ChangedFile {
   path: string;
@@ -43,21 +43,24 @@ export function parseDiff(text: string): ChangedFile[] {
  */
 export async function workingChanges(root: string): Promise<ChangedFile[]> {
   const byPath = new Map<string, ChangedFile>();
-  const hasHead = (await gitHead(root)) !== undefined;
-  if (hasHead) {
-    const d = await git(root, ["-c", "core.quotepath=false", "diff", "HEAD", "-U0", "--no-renames", "--no-color", "--no-ext-diff"]);
-    if (d.code === 0) for (const f of parseDiff(d.stdout)) byPath.set(f.path, f);
-    // Binary files carry no hunks; `--name-status` catches them (and mode-only changes).
-    const ns = await git(root, ["-c", "core.quotepath=false", "diff", "HEAD", "--name-status", "--no-renames", "-z"]);
-    if (ns.code === 0) {
-      const parts = ns.stdout.split("\0");
-      for (let i = 0; i + 1 < parts.length; i += 2) {
-        const path = parts[i + 1]!;
-        if (path && !byPath.has(path)) byPath.set(path, { path, status: parts[i] === "A" ? "added" : parts[i] === "D" ? "deleted" : "modified", hunks: [] });
-      }
+  // HEAD comes from the filesystem, and the three git commands are independent of each other, so
+  // they run together. Sequentially this cost four subprocess spawns — ~53 ms — on the post-edit
+  // hook's critical path, and on every `check`, `impact --diff` and `tests --diff`.
+  const hasHead = (await gitHeadFast(root)) !== undefined;
+  const [d, ns, un] = await Promise.all([
+    hasHead ? git(root, ["-c", "core.quotepath=false", "diff", "HEAD", "-U0", "--no-renames", "--no-color", "--no-ext-diff"]) : null,
+    hasHead ? git(root, ["-c", "core.quotepath=false", "diff", "HEAD", "--name-status", "--no-renames", "-z"]) : null,
+    git(root, ["ls-files", hasHead ? "-o" : "-co", "--exclude-standard", "-z"]),
+  ]);
+  if (d?.code === 0) for (const f of parseDiff(d.stdout)) byPath.set(f.path, f);
+  // Binary files carry no hunks; `--name-status` catches them (and mode-only changes).
+  if (ns?.code === 0) {
+    const parts = ns.stdout.split("\0");
+    for (let i = 0; i + 1 < parts.length; i += 2) {
+      const path = parts[i + 1]!;
+      if (path && !byPath.has(path)) byPath.set(path, { path, status: parts[i] === "A" ? "added" : parts[i] === "D" ? "deleted" : "modified", hunks: [] });
     }
   }
-  const un = await git(root, ["ls-files", hasHead ? "-o" : "-co", "--exclude-standard", "-z"]);
   if (un.code === 0) {
     for (const path of un.stdout.split("\0").filter(Boolean)) if (!byPath.has(path)) byPath.set(path, { path, status: "added", hunks: [WHOLE_FILE] });
   }

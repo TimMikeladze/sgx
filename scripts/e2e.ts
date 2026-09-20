@@ -63,7 +63,20 @@ try {
   assert(found.hits.every((h: { confidence: number }) => h.confidence >= 0.35), "where returned low-confidence hits");
   const enrichStatus = JSON.parse(await run(["enrich", "--status", "--json"]));
   assert(enrichStatus.judged > 10 && enrichStatus.stale === 0, "enrich --status wrong");
-  pass("enrich, vocabulary and concept lookup");
+  const estimate = JSON.parse(await run(["enrich", "--estimate", "--force", "--json"]));
+  assert(estimate.inputTokens > 0 && estimate.usd >= 0, "enrich --estimate produced nothing");
+  pass("enrich, vocabulary, cost estimate and concept lookup");
+
+  const testsBefore = (await run(["tests", login.handle, "--no-refresh"])).split("\n").filter(Boolean).length;
+  const edges = JSON.parse(await run(["enrich", "--edges", "--json"]));
+  assert(edges.verdicts > 0 && edges.applied.dropped > 0, `precision pass changed nothing: ${JSON.stringify(edges)}`);
+  const precision = JSON.parse(await run(["enrich", "--precision", "--json"]));
+  assert(precision.judged === edges.verdicts && precision.droppable === edges.applied.dropped, "enrich --precision disagrees with the pass");
+  // Verdicts are keyed by handle, so re-indexing must not resurrect a dropped edge.
+  await run(["index", "--force"]);
+  const testsAfter = (await run(["tests", login.handle, "--no-refresh"])).split("\n").filter(Boolean).length;
+  assert(testsAfter <= testsBefore, "the precision pass added test files rather than removing them");
+  pass("edge precision pass survives re-indexing");
 
   const synced = JSON.parse(await run(["github", "sync", "--json"]));
   assert(synced.pulls > 0 && synced.provider === "fixture", "github sync produced nothing");

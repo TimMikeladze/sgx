@@ -10,6 +10,7 @@ import { indexRepo, type IndexResult } from "../index/indexer.ts";
 import { findSymbols, type FindHit } from "../index/search.ts";
 import { graphStats, type GraphStats } from "../index/stats.ts";
 import { changesSince, type ChangeRow } from "../watch/feed.ts";
+import { conceptNeighbours, type ConceptNeighbour } from "./concepts.ts";
 import { consumersOf, listLinks, listProjects, type LinkRow } from "./registry.ts";
 import type { OpenRepo, OpenScope } from "./scope.ts";
 
@@ -175,6 +176,8 @@ export interface WorkspaceOverview {
   projects: { slug: string; name: string; repos: number }[];
   repos: WorkspaceRepoSummary[];
   links: LinkRow[];
+  /** Concepts two or more repositories share — the relatedness no import records. */
+  shared: ConceptNeighbour[];
   totals: FederatedStats["totals"];
   languages: FederatedStats["languages"];
 }
@@ -216,6 +219,7 @@ export function workspaceOverview(scope: OpenScope): WorkspaceOverview {
     projects,
     repos,
     links: wsRow ? listLinks(scope.registry, { workspaceId: wsRow.id }) : [],
+    shared: conceptNeighbours(scope),
     totals: stats.totals,
     languages: stats.languages,
   };

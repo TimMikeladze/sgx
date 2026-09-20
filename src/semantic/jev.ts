@@ -54,7 +54,7 @@ export interface JevOptions {
   backoffMs?: number;
 }
 
-interface Answer {
+export interface Answer {
   choice?: string;
   probabilities?: Record<string, number>;
   confidence?: number;
@@ -63,7 +63,7 @@ interface Answer {
 }
 
 /** Run `task` over `items` with at most `limit` in flight, preserving order. */
-async function pool<T, R>(items: T[], limit: number, task: (item: T) => Promise<R>): Promise<R[]> {
+export async function pool<T, R>(items: T[], limit: number, task: (item: T) => Promise<R>): Promise<R[]> {
   const out = new Array<R>(items.length);
   let next = 0;
   const workers = Array.from({ length: Math.min(Math.max(1, limit), items.length) }, async () => {
@@ -103,6 +103,16 @@ export class JevJudge implements Judge {
         risk: { type: "score", instructions: "How risky is changing this code for the rest of the system?", criteria: RISK_LEVELS },
       },
     });
+  }
+
+  /** One System One request with arbitrary questions; `judge` and the edge pass both go through it. */
+  async ask(state: unknown, questions: Record<string, unknown>): Promise<{ answers: Record<string, Answer>; model: string }> {
+    return this.request(JSON.stringify({ model: this.model, state, questions }));
+  }
+
+  /** What the transport has spent so far. */
+  get spent(): JudgeUsage {
+    return { ...this.usage };
   }
 
   private async request(body: string): Promise<{ answers: Record<string, Answer>; model: string }> {

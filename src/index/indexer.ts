@@ -1,9 +1,10 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { Graph } from "../db/graph.ts";
-import { gitHead } from "../git/git.ts";
+import { gitHeadFast } from "../git/git.ts";
 import { mineHistory, storeHistory, type GitHistory } from "../git/mine.ts";
 import { readRefs, storeRefs, type Refs } from "../git/refs.ts";
+import { applyEdgeJudgements } from "../semantic/edges.ts";
 import { listFlavors, refreshFlavors } from "../flavors/store.ts";
 import { linkFrameworkRoutes } from "../flavors/routes.ts";
 import { detectLanguage } from "../parse/lang.ts";
@@ -167,7 +168,7 @@ export async function indexRepo(graph: Graph, opts: IndexOptions = {}): Promise<
       ? Promise.resolve(null)
       : (async () => {
           try {
-            const head = await gitHead(root);
+            const head = await gitHeadFast(root);
             if (!head) return null;
             const moved = head !== graph.getMeta("git_head");
             const noRefs = graph.stmt<{ n: number }, []>("SELECT count(*) AS n FROM branches").get()!.n === 0;
@@ -585,6 +586,9 @@ function applyBatch(graph: Graph, b: Batch): void {
   // -- tests edges
   refreshTestEdges(graph, everything ? null : { files: changedFileIds, touched });
   linkFrameworkRoutes(graph, everything ? undefined : changedFileIds);
+  // Resolution rebuilds edges from scratch, so the precision pass's verdicts are re-applied — but
+  // only when an edge actually changed. The join costs ~6 ms, which is real money on a no-op refresh.
+  if (everything || changedFileIds.size > 0) applyEdgeJudgements(graph);
 
   // -- change feed, epoch
   if (b.feed) {

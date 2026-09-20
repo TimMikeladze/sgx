@@ -1,4 +1,6 @@
 /** Argument-array git helper. Never builds a shell string. */
+import { readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 
 export interface GitResult {
   code: number;
@@ -60,6 +62,30 @@ export async function gitToplevel(cwd: string): Promise<string | undefined> {
 export async function gitHead(cwd: string): Promise<string | undefined> {
   const r = await git(cwd, ["rev-parse", "--verify", "-q", "HEAD"]);
   return r.code === 0 ? r.stdout.trim() : undefined;
+}
+
+const SHA = /^[0-9a-f]{40}$/;
+
+/**
+ * HEAD's sha by reading `.git`, falling back to `git rev-parse` when the layout is not the simple
+ * one (a worktree's `.git` file, a packed ref, a sha that does not look like one). Every index run
+ * asks for HEAD, and a subprocess spawn costs ~13 ms against ~0.05 ms for two file reads — which is
+ * a third of the incremental-index budget spent on a question the filesystem can answer.
+ */
+export async function gitHeadFast(cwd: string): Promise<string | undefined> {
+  try {
+    const dir = join(cwd, ".git");
+    if (!statSync(dir).isDirectory()) return gitHead(cwd);
+    const head = readFileSync(join(dir, "HEAD"), "utf8").trim();
+    if (SHA.test(head)) return head; // detached
+    const ref = head.startsWith("ref: ") ? head.slice(5).trim() : "";
+    if (!ref) return gitHead(cwd);
+    const sha = readFileSync(join(dir, ref), "utf8").trim();
+    return SHA.test(sha) ? sha : gitHead(cwd);
+  } catch {
+    // No `.git`, no commits yet, or a packed ref: let git answer.
+    return gitHead(cwd);
+  }
 }
 
 /** Tracked and untracked-but-not-ignored files, NUL-split, repo-relative. */

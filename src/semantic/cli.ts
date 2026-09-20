@@ -1,17 +1,34 @@
 import type { CliContext, Command } from "../cli.ts";
 import { parseFlags, withFreshGraph } from "../index/cli.ts";
-import { enrich, hasApiKey, resolveJudge } from "./enrich.ts";
+import { enrich, estimateCost, hasApiKey, isOffline, resolveJudge } from "./enrich.ts";
+import { edgePrecision, enrichEdges, type EdgeSource } from "./edges.ts";
 import { JudgeError } from "./jev.ts";
 import { renderConcepts, renderWhere, where } from "./query.ts";
 import { routeConcepts } from "./route.ts";
 import { coverage, listConcepts } from "./store.ts";
 import { buildVocabulary, renderVocabulary } from "./taxonomy.ts";
+import { conceptNeighbours, federatedWhere, renderConceptNeighbours, renderFederatedWhere } from "../workspace/concepts.ts";
 
 const n = (x: number) => x.toLocaleString("en-US");
 
 export const enrichCommand: Command = {
-  summary: "judge symbols into concepts (the only command that calls a model)",
+  summary: "judge symbols into concepts, and edges for precision (--edges, --precision)",
   owner: "T18",
+  async federated(ctx, scope) {
+    // Enrichment is per repository by construction: each one judges its own symbols against its own
+    // vocabulary. Running them in series keeps the model's concurrency where it was set.
+    let failed = 0;
+    for (const repo of scope.repos) {
+      try {
+        const r = await enrich(repo.graph, {});
+        ctx.out(ctx.json ? JSON.stringify({ repo: repo.slug, ...r }) : `${repo.slug.padEnd(20)} ${r.model} · judged ${n(r.judged)} of ${n(r.sent)} · ${r.concepts} concepts in use`);
+      } catch (err) {
+        failed++;
+        console.error(`sgx enrich: ${repo.slug}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    return failed > 0 ? 1 : 0;
+  },
   run(ctx: CliContext) {
     const flags = parseFlags(ctx.args, ["--limit", "--concurrency"]);
     const number = (name: string): number | undefined | "error" => {
@@ -47,7 +64,40 @@ export const enrichCommand: Command = {
         ctx.out(ctx.json ? JSON.stringify({ concepts: rows }) : renderConcepts(rows));
         return 0;
       }
+      if (flags.bools.has("--estimate") || flags.bools.has("--dry-run")) {
+        const e = estimateCost(graph, { force: flags.bools.has("--force"), limit, concurrency });
+        ctx.out(
+          ctx.json
+            ? JSON.stringify(e)
+            : e.symbols === 0
+              ? "nothing to enrich — every eligible symbol is judged at its current body hash"
+              : `~${n(e.symbols)} symbols × ${e.concepts} concepts ≈ ${n(e.inputTokens)} input tokens ≈ $${e.usd.toFixed(2)} and ~${Math.ceil(e.seconds)}s (estimates)`,
+        );
+        return 0;
+      }
+      if (flags.bools.has("--precision")) {
+        const p = edgePrecision(graph);
+        ctx.out(
+          ctx.json
+            ? JSON.stringify(p)
+            : `${n(p.ambiguousEdges)} ambiguous edges in ${n(p.ambiguousGroups)} call sites · ${n(p.testEdges)} tests edges · ${n(p.judged)} judged (${n(p.confirmed)} confirmed, ${n(p.rejected)} rejected, ${n(p.droppable)} tests edges dropped)`,
+        );
+        return 0;
+      }
       const judge = resolveJudge(graph, concurrency);
+      if (flags.bools.has("--edges")) {
+        if (judge.kind === "jev" && (!hasApiKey() || isOffline())) {
+          console.error("sgx enrich --edges: needs a TypeSafe API key, or recorded verdicts in .sgx/semantic.json");
+          return 1;
+        }
+        const r = await enrichEdges(graph, judge as unknown as EdgeSource, { limit });
+        ctx.out(
+          ctx.json
+            ? JSON.stringify(r)
+            : `${r.model} · ${n(r.groups)} ambiguous call sites · ${n(r.testEdges)} unjudged tests edges · ${n(r.verdicts)} verdicts · ${n(r.applied.adjusted)} edges adjusted, ${n(r.applied.dropped)} dropped · ${Math.round(r.ms)} ms`,
+        );
+        return 0;
+      }
       if (judge.kind === "jev" && !hasApiKey()) {
         console.error("sgx enrich: no TypeSafe API key ($SGX_TYPESAFE_API_KEY or $TYPESAFE_API_KEY), and no recorded judgements in .sgx/semantic.json");
         return 1;
@@ -112,5 +162,22 @@ export const whereCommand: Command = {
       ctx.out(ctx.json ? JSON.stringify(r) : renderWhere(r));
       return r.hits.length === 0 ? 1 : 0;
     });
+  },
+  federated(ctx, scope) {
+    const flags = parseFlags(ctx.args, ["--limit", "--min"]);
+    const query = flags.positional.join(" ");
+    if (!query) {
+      console.error("sgx where: needs a concept or question");
+      return 2;
+    }
+    if (flags.bools.has("--shared")) {
+      const rows = conceptNeighbours(scope);
+      ctx.out(ctx.json ? JSON.stringify({ workspace: scope.workspace, shared: rows }) : renderConceptNeighbours(rows));
+      return 0;
+    }
+    const limit = flags.values.has("--limit") ? Number(flags.values.get("--limit")) : undefined;
+    const r = federatedWhere(scope, query, { limit, min: flags.values.has("--min") ? Number(flags.values.get("--min")) : undefined });
+    ctx.out(ctx.json ? JSON.stringify(r) : renderFederatedWhere(r));
+    return r.hits.length === 0 ? 1 : 0;
   },
 };

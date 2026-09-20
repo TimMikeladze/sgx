@@ -540,8 +540,25 @@ stopped being eligible are pruned. The one exception is `sgx where --route`
 (and the MCP `where` tool's `route`), which spends a single call to map a question
 with no concept words onto a concept; it is never on by default.
 
+**Precision pass.** `sgx enrich --edges` asks about the edges the graph already
+admits it is unsure of: a name that resolved to several candidates (a `choice`
+over them, so one is confirmed at 0.85 and the rest keep a trace rather than
+vanishing), and `tests` edges, which are three-hop reachability and generously
+wrong (a `noul` per candidate, twelve questions per request; below 0.3 the edge is
+dropped). Verdicts are stored by handle in `edge_judgements`, so they survive
+re-indexing and are re-applied after every pass. `sgx enrich --precision` reports
+how much of the graph is still guessing.
+
+**Across a workspace.** Each repository judges its own symbols against its own
+vocabulary, so `sgx where --all` answers from every repository and
+`sgx where --all --shared` lists the concepts two or more of them share — the
+relatedness no import records. Repositories with no semantic layer are named, not
+silently skipped.
+
 **Queries.** `sgx where`, `sgx find --concept`, MCP `where`, the `/concepts`
 screen, and concept seeds in the context packer. All of them read SQLite only.
+`sgx enrich --estimate` prices a pass before it runs, and the SessionStart hook
+says when concepts have gone stale.
 Assignments below 0.35 confidence are stored but not shown, a question matching no
 concept says so rather than guessing, and an unenriched repository says that too.
 

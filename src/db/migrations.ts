@@ -419,6 +419,24 @@ CREATE TABLE enrich_state (
 CREATE INDEX enrich_state_handle ON enrich_state(handle);
 `;
 
+/**
+ * Verdicts on individual edges, keyed by handle so they survive re-indexing. Resolution guesses when
+ * a name is ambiguous (up to five candidates at 0.2) and `tests` edges are three-hop reachability;
+ * this is where a judge's answer about a specific edge is kept and re-applied after every index.
+ */
+const M9_EDGE_JUDGEMENTS = `
+CREATE TABLE edge_judgements (
+  src_handle TEXT NOT NULL,
+  dst_handle TEXT NOT NULL,
+  kind       TEXT NOT NULL,
+  verdict    REAL NOT NULL DEFAULT 0,
+  model      TEXT NOT NULL DEFAULT '',
+  judged_ts  INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (src_handle, dst_handle, kind)
+) WITHOUT ROWID;
+CREATE INDEX edge_judgements_src ON edge_judgements(src_handle);
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { id: 1, name: "init", sql: M1_INIT },
   { id: 2, name: "imports-exports", sql: M2_IMPORTS },
@@ -428,6 +446,7 @@ export const MIGRATIONS: readonly Migration[] = [
   { id: 6, name: "git", sql: M6_GIT },
   { id: 7, name: "github", sql: M7_GITHUB },
   { id: 8, name: "semantic", sql: M8_SEMANTIC },
+  { id: 9, name: "edge-judgements", sql: M9_EDGE_JUDGEMENTS },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.id;

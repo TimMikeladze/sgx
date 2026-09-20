@@ -14,11 +14,13 @@ import type { PullReview } from "../../../github/review.ts";
 import type { PullSummary, StoredRepo } from "../../../github/store.ts";
 import type { GhIssue } from "../../../github/types.ts";
 import type { WhereResult } from "../../../semantic/query.ts";
+import type { CostEstimate, EnrichResult } from "../../../semantic/enrich.ts";
 import type { ConceptHit, ConceptRow, EnrichCoverage } from "../../../semantic/store.ts";
+import type { FederatedWhere, WorkspaceConcept } from "../../../workspace/concepts.ts";
 import type { WorkspaceOverview } from "../../../workspace/federate.ts";
 import { currentRepo } from "./repo";
 
-export type { ConceptHit, ConceptRow, EnrichCoverage, WhereResult };
+export type { ConceptHit, ConceptRow, CostEstimate, EnrichCoverage, EnrichResult, FederatedWhere, WhereResult, WorkspaceConcept };
 export type { AuthorRow, CheckResult, CommitDetail, CommitRow, ContextResult, FeedResult, FileDetail, FindHit, FlowEdge, FlowLens, FlowNode, FlowView, GhIssue, GitOverview, GraphEdgeKind, GraphNode, GraphStats, GraphView, Hotspot, ImpactResult, ModuleMatrix, NoteRecord, Overview, OwnerRow, PullReview, PullSummary, StoredRepo, SymbolDetail, WorkspaceOverview };
 export type { FeedEvent } from "../../api.ts";
 
@@ -78,9 +80,12 @@ export const api = {
   githubSync: () => request<{ slug: string; provider: string; pulls: number; open: number; issues: number }>("github/sync", undefined, { method: "POST" }),
   pull: (number: number) => request<PullReview>(`github/pr/${number}`),
   pullsTouching: (path: string) => request<{ path: string; pulls: PullSummary[] }>("github/touching", { path }),
-  concepts: () => request<{ concepts: ConceptRow[]; coverage: EnrichCoverage }>("concepts"),
+  concepts: () => request<{ concepts: ConceptRow[]; coverage: EnrichCoverage; estimate: CostEstimate }>("concepts"),
+  enrich: () => request<EnrichResult>("enrich", undefined, { method: "POST" }),
   concept: (name: string, limit = 100) => request<{ concept: string; symbols: ConceptHit[] }>("concept", { name, limit }),
   where: (q: string, limit = 30) => request<WhereResult & { text: string }>("where", { q, limit }),
+  workspaceWhere: (q: string, limit = 30) => request<FederatedWhere>("workspace/where", { q, limit }),
+  workspaceConcepts: () => request<{ workspace: string; concepts: WorkspaceConcept[] }>("workspace/concepts"),
   stats: () => request<GraphStats>("stats"),
   overview: () => request<Overview>("overview"),
   feed: (limit = 400) => request<FeedResult>("feed", { limit }),

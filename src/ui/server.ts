@@ -7,6 +7,7 @@ import type { Graph } from "../db/graph.ts";
 import { commitDetail, gitOverview, listAuthors, listCommits, fileOwners } from "../git/query.ts";
 import { reviewPull } from "../github/review.ts";
 import { listIssues, listPulls, pullsTouching, readRepo } from "../github/store.ts";
+import { enrich, estimateCost } from "../semantic/enrich.ts";
 import { renderWhere, where } from "../semantic/query.ts";
 import { coverage, listConcepts, symbolsOfConcept } from "../semantic/store.ts";
 import { ensureSynced, syncGithub } from "../github/sync.ts";
@@ -15,6 +16,7 @@ import { graphStats } from "../index/stats.ts";
 import { changesSince } from "../watch/feed.ts";
 import { addNote, listNotes, removeNote } from "../watch/notes.ts";
 import { startWatcher, type Watcher } from "../watch/watcher.ts";
+import { federatedWhere, workspaceConcepts } from "../workspace/concepts.ts";
 import { workspaceOverview } from "../workspace/federate.ts";
 import { consumersOf } from "../workspace/registry.ts";
 import { openScope, resolveScope, type OpenRepo, type OpenScope, type ScopeSelector } from "../workspace/scope.ts";
@@ -119,6 +121,14 @@ export function apiHandler(server: ServerScope): (req: Request) => Promise<Respo
         if (!Number.isInteger(id) || !removeNote(graph, id)) throw new ApiError(404, "no such note");
         return json({ removed: id });
       }
+      if (req.method === "POST" && route === "enrich") {
+        try {
+          // Bounded by default: a screen button must not start an unbounded paid pass.
+          return json(await enrich(graph, { limit: num(q.get("limit"), 300, 1, 5000) }));
+        } catch (err) {
+          throw new ApiError(502, err instanceof Error ? err.message : "enrichment failed");
+        }
+      }
       if (req.method === "POST" && route === "github/sync") {
         try {
           return json(await syncGithub(graph));
@@ -130,6 +140,10 @@ export function apiHandler(server: ServerScope): (req: Request) => Promise<Respo
       if (route === "stats") return json(graphStats(graph));
       if (route === "overview") return json(await overview(graph));
       if (route === "workspace") return json(workspaceOverview(server.scope));
+      if (route === "workspace/where") {
+        return json(federatedWhere(server.scope, q.get("q") ?? "", { limit: num(q.get("limit"), 30, 1, 200) }));
+      }
+      if (route === "workspace/concepts") return json({ workspace: server.workspace, concepts: workspaceConcepts(server.scope) });
       if (route === "git") return json(await gitOverview(graph, { recent: num(q.get("recent"), 25, 1, 200) }));
       if (route === "git/commits") return json({ commits: listCommits(graph, { limit: num(q.get("limit"), 50, 1, 500), path: q.get("path") ?? undefined, author: q.get("author") ?? undefined }) });
       if (route === "git/authors") return json({ authors: listAuthors(graph, num(q.get("limit"), 50, 1, 500)) });
@@ -167,7 +181,7 @@ export function apiHandler(server: ServerScope): (req: Request) => Promise<Respo
         if (!path) throw new ApiError(400, "needs ?path=");
         return json({ path, pulls: readRepo(graph) === null ? [] : pullsTouching(graph, path) });
       }
-      if (route === "concepts") return json({ concepts: listConcepts(graph, { used: q.get("used") !== "0" }), coverage: coverage(graph) });
+      if (route === "concepts") return json({ concepts: listConcepts(graph, { used: q.get("used") !== "0" }), coverage: coverage(graph), estimate: estimateCost(graph, { limit: 300 }) });
       if (route === "concept") {
         const name = q.get("name") ?? "";
         if (!name) throw new ApiError(400, "needs ?name=");

@@ -62,6 +62,10 @@ export function renderWorkspace(o: WorkspaceOverview): string {
       if (r.packages.length > 0) lines.push(`  ${" ".repeat(20)} publishes ${r.packages.slice(0, 4).join(", ")}${r.packages.length > 4 ? ` +${r.packages.length - 4}` : ""}`);
     }
   }
+  if (o.shared.length > 0) {
+    lines.push("", "shared concepts");
+    for (const c of o.shared.slice(0, 8)) lines.push(`  ${c.concept.padEnd(16)} ${String(c.symbols).padStart(5)} symbols  ${c.repos.join(", ")}`);
+  }
   if (o.links.length > 0) {
     lines.push("", "cross-repo imports");
     for (const l of o.links) lines.push(`  ${l.fromRepo} → ${l.toRepo}  ${l.package}  ${l.count} file${l.count === 1 ? "" : "s"}`);

@@ -2,9 +2,12 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openGraph } from "../db/graph.ts";
+import { writeFileSync } from "node:fs";
+import { openGraph, SGX_DIR } from "../db/graph.ts";
+import { enrich } from "../semantic/enrich.ts";
 import { indexRepo } from "../index/indexer.ts";
 import { makeTempRepo, type TempRepo } from "../../test/helpers/repo.ts";
+import { conceptNeighbours, federatedWhere, workspaceConcepts } from "./concepts.ts";
 import { federatedContext, federatedFind, federatedImpact, federatedStats, workspaceOverview } from "./federate.ts";
 import { matchesPackage, refreshLinks } from "./links.ts";
 import { addRepo, consumersOf, findRepo, listLinks, listRepos, openRegistry, removeRepo, setActiveWorkspace, type Registry } from "./registry.ts";
@@ -165,4 +168,63 @@ test("scan finds git checkouts and does not descend into one", async () => {
   expect(found).toEqual([ui.root]);
   expect(scanRepos(parent, 2)).toEqual([]);
   expect(scanRepos(app.root, 0)).toEqual([app.root]);
+});
+
+test("concepts merge across a workspace, and a question is answered from every repository", async () => {
+  const { ui, app } = await twoRepos();
+  const ws = setActiveWorkspace(reg, "acme");
+  addRepo(reg, { root: ui.root, project: "platform", slug: "ui" });
+  addRepo(reg, { root: app.root, project: "platform", slug: "app" });
+  refreshLinks(reg, ws.id);
+
+  // Both repositories are judged against their own vocabularies; `auth` is shared, `ui` is not.
+  for (const [root, handleConcepts] of [
+    [ui.root, [{ concept: "auth", confidence: 0.9 }, { concept: "rendering", confidence: 0.1 }]],
+    [app.root, [{ concept: "auth", confidence: 0.8 }]],
+  ] as const) {
+    const graph = openGraph(root);
+    const handles = graph.db.query<{ handle: string }, []>("SELECT handle FROM symbols WHERE kind != 'module'").all();
+    writeFileSync(
+      join(root, SGX_DIR, "semantic.json"),
+      JSON.stringify({ model: "jev-1.13.0", judgements: handles.map((h) => ({ handle: h.handle, concepts: handleConcepts, api: 0.9, risk: 1 })) }),
+    );
+    await enrich(graph, { now: 1_700_000_000_000 });
+    graph.close();
+  }
+
+  const scope = openScope(resolveScope(ui.root, { all: true }, openRegistry(home)));
+  try {
+    const merged = workspaceConcepts(scope);
+    const auth = merged.find((c) => c.concept === "auth")!;
+    expect(auth.repos.map((r) => r.repo).sort()).toEqual(["app", "ui"]);
+    expect(auth.shared).toBe(true);
+    expect(auth.symbols).toBe(auth.repos.reduce((n, r) => n + r.symbols, 0));
+
+    // Sharing a concept is relatedness no import records.
+    expect(conceptNeighbours(scope).map((c) => c.concept)).toContain("auth");
+
+    const answered = federatedWhere(scope, "authentication sessions credentials");
+    expect(answered.concepts.map((c) => c.concept)).toContain("auth");
+    expect(new Set(answered.hits.map((h) => h.repo))).toEqual(new Set(["app", "ui"]));
+    expect(answered.unenriched).toEqual([]);
+
+    expect(workspaceOverview(scope).shared.some((c) => c.concept === "auth")).toBe(true);
+  } finally {
+    scope.close();
+  }
+});
+
+test("a repository with no semantic layer is named rather than silently skipped", async () => {
+  const { ui, app } = await twoRepos();
+  setActiveWorkspace(reg, "acme");
+  addRepo(reg, { root: ui.root, project: "platform", slug: "ui" });
+  addRepo(reg, { root: app.root, project: "platform", slug: "app" });
+  const scope = openScope(resolveScope(ui.root, { all: true }, openRegistry(home)));
+  try {
+    const r = federatedWhere(scope, "authentication");
+    expect(r.unenriched.sort()).toEqual(["app", "ui"]);
+    expect(r.hits).toEqual([]);
+  } finally {
+    scope.close();
+  }
 });

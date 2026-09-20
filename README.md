@@ -463,6 +463,33 @@ stops both. Recorded judgements in `.sgx/semantic.json` replace the model entire
 and are how the test suite and `bun run e2e` run — regenerate them with
 `bun run scripts/record-semantic.ts`.
 
+**Precision, not just recall.** `sgx enrich --edges` asks about the edges the
+graph already admits it is guessing at. On this repository that is 1,366 ambiguous
+edges across 513 call sites and 4,673 `tests` edges — the latter being three-hop
+reachability, which is generous. In a sample of 25, 18 `tests` edges were rejected
+and the rejections were right: `src/github/api.test.ts` does not exercise
+`findToken` or `Sources.get`, and the edges it kept (`ApiProvider.fetch`,
+`ApiProvider.page`) are the ones it really does. Verdicts are stored by handle, so
+they survive re-indexing. `sgx enrich --precision` shows how much is still a guess.
+
+```text
+$ sgx enrich --precision
+1,325 ambiguous edges in 494 call sites · 4,655 tests edges · 92 judged (25 confirmed, 42 rejected, 18 tests edges dropped)
+```
+
+**Across a workspace.** `sgx where --all` answers from every repository, and
+`sgx where --all --shared` lists the concepts two or more of them share — two
+repositories both doing auth are related whether or not one imports the other,
+which is the thing package-name links cannot see.
+
+**Before you spend anything.** `sgx enrich --estimate` prices a pass first, and
+the `/concepts` screen's button carries the same number.
+
+```text
+$ sgx enrich --estimate
+~1,245 symbols × 40 concepts ≈ 1,718,100 input tokens ≈ $0.07 and ~39s (estimates)
+```
+
 **What it is worth, measured.** `bun run eval:context --no-semantic` packs context
 without concept seeds. On this repository the semantic layer moves overall recall
 from 68% to 70% and flips one case outright: "caching computed results so they are
@@ -821,30 +848,39 @@ from `bun run bench --check`:
 machine: Tims-MacBook-Pro-2.local · Apple M5 Pro · darwin/arm64 · Bun 1.4.2
 corpus: 2,000 source files · 100,000 lines · TS 1,600 / Python 200 / Go 200 · 160 TS test files · cross-file calls and classes
 timings: core library over one graph handle; cold includes parsing, inserts, resolution and git; hook includes binary startup; no warmup samples discarded
-cold index: 831.08 ms · target 4000 ms · check < 8000 ms PASS
+cold index: 522.45 ms · target 4000 ms · check < 8000 ms PASS
 graph: 2001 files · 5200 symbols · 5500 edges
-no-op refresh: 60.24 ms p50 (n=21) · target 150 ms · check < 300 ms PASS
-one-file edit → committed epoch: 39.59 ms p50 (n=21) · target 25 ms · check < 50 ms PASS
-find: 0.25 ms p50 (n=21) · target 5 ms · check < 10 ms PASS
-outline: 0.07 ms p50 (n=21) · target 5 ms · check < 10 ms PASS
-show: 0.05 ms p50 (n=21) · target 5 ms · check < 10 ms PASS
-impact depth 3: 0.13 ms p50 (n=21) · target 20 ms · check < 40 ms PASS
-context 4k: 2.24 ms p50 (n=21) · target 60 ms · check < 120 ms PASS
+no-op refresh: 40.64 ms p50 (n=21) · target 150 ms · check < 300 ms PASS
+one-file edit → committed epoch: 28.20 ms p50 (n=21) · target 25 ms · check < 50 ms PASS
+find: 0.16 ms p50 (n=21) · target 5 ms · check < 10 ms PASS
+outline: 0.05 ms p50 (n=21) · target 5 ms · check < 10 ms PASS
+show: 0.03 ms p50 (n=21) · target 5 ms · check < 10 ms PASS
+impact depth 3: 0.10 ms p50 (n=21) · target 20 ms · check < 40 ms PASS
+context 4k: 1.66 ms p50 (n=21) · target 60 ms · check < 120 ms PASS
 full files vs outlines (entire corpus): 3637333 → 398650 bytes · saved 3238683 bytes (89.0%) · estimated tokens 910381 → 97890 (~4 chars/token)
 naive target + callers vs context (20 targets, depth 3, 4k budget): 145331 → 150653 bytes · saved -5322 bytes (-3.7%) · estimated tokens 36337 → 37393 (~4 chars/token)
 30-call show replay (10 targets, one body edit), without vs with ledger: 18933 → 7945 bytes · saved 10988 bytes (58.0%) · estimated tokens 4749 → 1988 (~4 chars/token)
-post-edit hook process start → exit: 235.69 ms p50 (n=9) · target 150 ms · check < 300 ms PASS
+post-edit hook process start → exit: 140.20 ms p50 (n=9) · target 150 ms · check < 300 ms PASS
 ```
+
+Two of these were over their nominal targets for a long time, and profiling found
+one cause rather than many. `workingChanges` — what `check`, `impact --diff`,
+`tests --diff` and the post-edit hook all start with — ran four git subprocesses
+in series at roughly 13 ms each. HEAD now comes from reading `.git` instead of
+spawning `git rev-parse`, and the three remaining commands are independent, so
+they run together: 53 ms to 13 ms, and `check --file` from 68 ms to 26 ms. The
+post-edit hook went from 243 ms to 140 ms and is now inside its 150 ms target.
+
+The one-file edit is 28 ms against a 25 ms target, down from 43 ms. What is left
+is almost entirely one `git ls-files` spawn on the full-refresh path; the watcher,
+which passes the changed paths directly, skips it and indexes in about 3 ms.
 
 Token counts are estimates (~4 characters/token). On this synthetic corpus,
 outlines save 89.0% of bytes and the replayed ledger saves 58.0%. The 4k context
 pack is 3.7% larger than the naive caller-file read: it includes additional
-related context, so savings are not guaranteed. Incremental and post-edit-hook
-latencies pass the 2× acceptance gate but exceed nominal targets on this run.
-Cold indexing now also writes the commit log and per-file line counts: on this
-corpus (one commit of 2,000 files) that is 707 ms → 831 ms, measured against the
-previous revision on the same machine in the same session. Every other timing is
-unchanged within run-to-run variance.
+related context, so savings are not guaranteed. Cold indexing also writes the
+commit log and per-file line counts now, which this corpus (one commit of 2,000
+files) absorbs without leaving its target.
 
 ## Boundaries and spec reconciliation
 

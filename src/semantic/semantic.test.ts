@@ -5,6 +5,7 @@ import { openGraph, SGX_DIR, type Graph } from "../db/graph.ts";
 import { packContext } from "../context/pack.ts";
 import { indexRepo } from "../index/indexer.ts";
 import { fixtureWithHistory, type TempRepo } from "../../test/helpers/repo.ts";
+import { CONFIRMED, edgePrecision, enrichEdges, judgeAmbiguous, unjudgedTestEdges, type EdgeSource } from "./edges.ts";
 import { enrich, pendingSubjects } from "./enrich.ts";
 import { FixtureJudge, fixtureJudge } from "./fixture.ts";
 import { JevJudge, toJudgement, type FetchLike } from "./jev.ts";
@@ -204,5 +205,56 @@ test("judgements for symbols that stopped being eligible are pruned", async () =
   expect(pruned).toBe(before);
   expect(graph.db.query<{ n: number }, []>("SELECT count(*) AS n FROM symbol_concepts").get()!.n).toBe(0);
   expect(graph.db.query<{ n: number }, []>("SELECT count(*) AS n FROM enrich_state").get()!.n).toBe(0);
+  graph.close();
+});
+
+test("the precision pass drops tests edges a judge rejects and re-applies after re-indexing", async () => {
+  const { graph } = await enriched();
+  const before = graph.db.query<{ n: number }, []>("SELECT count(*) AS n FROM edges WHERE kind = 'tests'").get()!.n;
+  expect(before).toBeGreaterThan(0);
+  expect(unjudgedTestEdges(graph).length).toBeGreaterThan(0);
+
+  const r = await enrichEdges(graph, fixtureJudge(graph.root)! as unknown as EdgeSource, { now: 1_700_000_000_000 });
+  expect(r.verdicts).toBeGreaterThan(0);
+  expect(r.applied.dropped).toBeGreaterThan(0);
+  const after = graph.db.query<{ n: number }, []>("SELECT count(*) AS n FROM edges WHERE kind = 'tests'").get()!.n;
+  expect(after).toBe(before - r.applied.dropped);
+
+  // Verdicts are keyed by handle, so re-indexing rebuilds the edges and the pass re-applies.
+  await indexRepo(graph, { force: true });
+  expect(graph.db.query<{ n: number }, []>("SELECT count(*) AS n FROM edges WHERE kind = 'tests'").get()!.n).toBe(after);
+  expect(edgePrecision(graph).droppable).toBe(r.applied.dropped);
+  graph.close();
+});
+
+test("an ambiguous call site is resolved to one candidate, and the rest keep a trace", async () => {
+  const { graph } = await enriched();
+  // The mini fixture has no ambiguity of its own, so the groups are built by hand from real symbols.
+  const rows = graph.db
+    .query<{ handle: string; qualname: string; path: string; line: number; kind: string }, []>(
+      "SELECT s.handle, s.qualname, f.path, s.start_line AS line, s.kind FROM symbols s JOIN files f ON f.id = s.file_id WHERE s.kind != 'module' ORDER BY s.handle LIMIT 3",
+    )
+    .all();
+  const [src, a, b] = rows;
+  const group = {
+    srcHandle: src!.handle,
+    srcQualname: src!.qualname,
+    srcPath: src!.path,
+    line: 1,
+    kind: "calls",
+    name: "handle",
+    candidates: [a!, b!].map((c) => ({ handle: c.handle, qualname: c.qualname, path: c.path, line: c.line, kind: c.kind })),
+  };
+  const asker = {
+    ask: async () => ({
+      answers: { target: { choice: a!.handle, confidence: 0.91, probabilities: { [a!.handle]: 0.91, [b!.handle]: 0.09 } } },
+      model: "jev-1.13.0",
+    }),
+  };
+  const verdicts = await judgeAmbiguous(graph, asker, [group]);
+  expect(verdicts).toHaveLength(2);
+  expect(verdicts.find((v) => v.dstHandle === a!.handle)!.verdict).toBeGreaterThanOrEqual(CONFIRMED);
+  // The rejected candidate is lowered, not deleted: sgx never claims a call graph is complete.
+  expect(verdicts.find((v) => v.dstHandle === b!.handle)!.verdict).toBeLessThan(CONFIRMED);
   graph.close();
 });
