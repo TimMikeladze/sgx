@@ -1,0 +1,36 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.2"
+      - run: bun install --frozen-lockfile
+
+      - name: typecheck
+        run: bun run typecheck
+
+      - name: test
+        run: bun test
+
+      # The end-to-end run drives the compiled binary. It sets its own SGX_HOME and SGX_OFFLINE,
+      # so it never touches a registry or the network; GitHub and semantic data come from the
+      # recorded fixtures in test/fixtures/.
+      - name: end to end
+        run: bun run e2e
+
+      # The context packer is the product. A silent recall regression is the failure that matters
+      # most and the one a type checker cannot see.
+      - name: context eval
+        run: bun run eval:context --min-recall 0.75
+
+      - name: benchmark gate
+        run: bun run bench --check
