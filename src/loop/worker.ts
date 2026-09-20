@@ -16,6 +16,13 @@ export type Tier = "light" | "standard" | "deep";
 
 export const TIER_EFFORT: Record<Tier, string> = { light: "low", standard: "medium", deep: "high" };
 
+/**
+ * Providers that advertise no effort levels at all. jev refuses an exact effort rather than
+ * approximating it — fx's adapter throws `fx v0.0.10 does not support exact effort selection` —
+ * so a tier reaches them as the tier alone, and the model is the only dial.
+ */
+export const NO_EFFORT = new Set(["fx"]);
+
 export interface WorkRequest {
   /** What to do, in full: the symptom, the target, what failed last time. */
   brief: string;
@@ -33,6 +40,11 @@ export interface WorkRequest {
 export interface WorkResult {
   summary: string;
   changed: string[];
+  /**
+   * True when the provider reported that the run may have edited files before it failed. jev's
+   * workspace rule: never fall back to another provider after edits may have begun.
+   */
+  mutated?: boolean;
   status: "done" | "blocked" | "needs-input";
   provider: string | null;
   model: string | null;
@@ -74,7 +86,11 @@ export async function runWorker(req: WorkRequest): Promise<WorkResult> {
     prompt: req.brief,
     schema: WORK_SCHEMA as unknown as JSONValue,
     directory: req.directory,
-    target: spine.targetSpec({ provider: req.provider ?? null, model: req.model ?? null, effort: TIER_EFFORT[req.tier] }),
+    target: spine.targetSpec({
+      provider: req.provider ?? null,
+      model: req.model ?? null,
+      effort: req.provider && NO_EFFORT.has(req.provider) ? null : TIER_EFFORT[req.tier],
+    }),
     limits: { timeout_seconds: req.timeout ?? 900, ...(req.budgetUsd ? { max_budget_usd: req.budgetUsd } : {}) },
     metadata: { system: SYSTEM },
   });

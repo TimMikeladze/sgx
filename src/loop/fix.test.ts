@@ -182,6 +182,14 @@ test("the same attempt at the same commit never pays a worker twice", async () =
   expect(second.attempts[0]?.summary).toBe("changed the constant");
 });
 
+test("a provider with no effort levels is not sent one", async () => {
+  const { NO_EFFORT, TIER_EFFORT } = await import("./worker.ts");
+  // jev's fx adapter refuses an exact effort rather than approximating it, so the tier reaches it
+  // as the tier alone. Sending one would fail the run before the worker started.
+  expect(NO_EFFORT.has("fx")).toBe(true);
+  expect(TIER_EFFORT.deep).toBe("high");
+});
+
 test("the brief carries the code, the coverage and the blast radius", () => {
   const brief = briefFor({
     symptom: "it returns 41",
