@@ -1,5 +1,6 @@
 import { stronglyConnected } from "../analysis/check.ts";
 import type { Graph } from "../db/graph.ts";
+import { lookupSymbol } from "../index/handles.ts";
 import { ApiError, fileImportRows, moduleOf, type GraphEdgeKind } from "./api.ts";
 
 export type FlowLens = "architecture" | "feature";
@@ -181,8 +182,155 @@ function architecture(graph: Graph, opts: FlowOptions): FlowView {
   };
 }
 
+const ENTRY_KINDS = ["route", "page", "middleware", "operation"] as const;
+
+interface SymRow {
+  id: number;
+  handle: string;
+  name: string;
+  kind: string;
+  signature: string;
+  path: string;
+  line: number;
+  file_id: number;
+  degree: number;
+}
+
+const SYM_COLUMNS = `s.id, s.handle, s.name, s.kind, s.signature, f.path, s.start_line AS line, s.file_id,
+  (SELECT count(*) FROM edges d WHERE d.kind IN ('calls','references') AND (d.src = s.id OR d.dst = s.id)) AS degree`;
+
+/**
+ * Entry points, per the spec's two rules: framework symbols when the repository
+ * has any, otherwise source roots — exported callables that call something and
+ * that no other file reaches.
+ */
+function entryPoints(graph: Graph, limit: number): SymRow[] {
+  const framework = graph
+    .stmt<SymRow, [string, number]>(
+      `SELECT ${SYM_COLUMNS} FROM symbols s JOIN files f ON f.id = s.file_id
+       WHERE s.kind IN (SELECT value FROM json_each(?1))
+       ORDER BY degree DESC, f.path, s.handle LIMIT ?2`,
+    )
+    .all(JSON.stringify(ENTRY_KINDS), limit);
+  if (framework.length > 0) return framework;
+  // A source root calls something (so it tops a real chain) and nothing in
+  // another file reaches it. A module-scope self-invocation, as `main` gets
+  // from `if (import.meta.main)`, still counts as a root.
+  return graph
+    .stmt<SymRow & { outbound: number }, [number]>(
+      `SELECT ${SYM_COLUMNS},
+         (SELECT count(*) FROM edges o WHERE o.src = s.id AND o.kind = 'calls') AS outbound
+       FROM symbols s JOIN files f ON f.id = s.file_id
+       WHERE s.exported = 1 AND s.kind IN ('function', 'method', 'class')
+         AND EXISTS (SELECT 1 FROM edges o WHERE o.src = s.id AND o.kind = 'calls')
+         AND NOT EXISTS (
+           SELECT 1 FROM edges e JOIN symbols src ON src.id = e.src
+           WHERE e.dst = s.id AND e.kind IN ('calls', 'references') AND src.file_id != s.file_id)
+       ORDER BY outbound DESC, f.path, s.handle LIMIT ?1`,
+    )
+    .all(limit);
+}
+
+function feature(graph: Graph, opts: FlowOptions): FlowView {
+  const depth = clamp(opts.depth, DEFAULT_DEPTH, 1, 6);
+  const limit = clamp(opts.limit, DEFAULT_LIMIT, 1, 500);
+
+  let seed: string | null = null;
+  let roots: SymRow[];
+  if (opts.seed?.trim()) {
+    const ref = opts.seed.trim();
+    const found = lookupSymbol(graph, ref);
+    if ("none" in found) throw new ApiError(404, `no symbol matches '${ref}'`);
+    if ("candidates" in found) throw new ApiError(409, `'${ref}' is ambiguous: ${found.candidates.map((c) => c.handle).join(", ")}`);
+    seed = found.symbol.handle;
+    roots = graph
+      .stmt<SymRow, [string]>(`SELECT ${SYM_COLUMNS} FROM symbols s JOIN files f ON f.id = s.file_id WHERE s.handle = ?1`)
+      .all(seed);
+  } else {
+    roots = entryPoints(graph, Math.min(limit, 12));
+  }
+
+  const byId = new Map<number, SymRow>();
+  const stage = new Map<number, number>();
+  const entries = new Set<number>();
+  const edges: FlowEdge[] = [];
+  let truncated = false;
+
+  for (const root of roots) {
+    byId.set(root.id, root);
+    stage.set(root.id, 0);
+    entries.add(root.id);
+  }
+
+  const declares = graph.stmt<SymRow, [number, string, string]>(
+    `SELECT ${SYM_COLUMNS} FROM symbols s JOIN files f ON f.id = s.file_id
+     WHERE s.file_id = ?1 AND s.handle != ?2 AND s.parent_id IS NULL
+       AND s.kind NOT IN (SELECT value FROM json_each(?3))
+     ORDER BY s.start_line, s.handle`,
+  );
+  const callees = graph.stmt<SymRow & { confidence: number }, [number]>(
+    `SELECT ${SYM_COLUMNS}, max(e.confidence) AS confidence FROM edges e
+     JOIN symbols s ON s.id = e.dst JOIN files f ON f.id = s.file_id
+     WHERE e.src = ?1 AND e.kind = 'calls' GROUP BY s.id ORDER BY f.path, s.start_line, s.handle`,
+  );
+
+  const push = (source: SymRow, target: SymRow, kind: FlowEdge["kind"], confidence: number, nextStage: number) => {
+    const id = `sym:${source.handle}->sym:${target.handle}:${kind}`;
+    if (!edges.some((edge) => edge.id === id)) {
+      edges.push({ id, source: `sym:${source.handle}`, target: `sym:${target.handle}`, kind, count: 1, confidence, flags: [] });
+    }
+    if (stage.has(target.id)) return false;
+    if (byId.size >= limit) {
+      truncated = true;
+      return false;
+    }
+    byId.set(target.id, target);
+    stage.set(target.id, nextStage);
+    return true;
+  };
+
+  let frontier = [...roots];
+  for (let level = 0; level < depth && frontier.length > 0; level++) {
+    const next: SymRow[] = [];
+    for (const node of frontier) {
+      // Framework symbols span their whole file and carry no calls edges, so
+      // bridge them into the real top-level symbols declared alongside them.
+      const bridged = (ENTRY_KINDS as readonly string[]).includes(node.kind) ? declares.all(node.file_id, node.handle, JSON.stringify(ENTRY_KINDS)) : [];
+      for (const target of bridged) if (push(node, target, "declares", 1, level + 1)) next.push(target);
+      for (const target of callees.all(node.id)) if (push(node, target, "calls", target.confidence, level + 1)) next.push(target);
+    }
+    frontier = next;
+  }
+
+  const present = new Set([...byId.values()].map((row) => `sym:${row.handle}`));
+  const nodes: FlowNode[] = [...byId.values()].map((row) => ({
+    id: `sym:${row.handle}`,
+    kind: "symbol",
+    symbolKind: row.kind,
+    label: row.name,
+    sub: row.signature || `${row.path}:${row.line}`,
+    handle: row.handle,
+    path: row.path,
+    line: row.line,
+    stage: stage.get(row.id)!,
+    metrics: { degree: row.degree },
+    flags: entries.has(row.id) ? ["entry"] : [],
+  }));
+
+  return {
+    epoch: graph.epoch(),
+    lens: "feature",
+    seed,
+    truncated,
+    nodes: sortNodes(nodes),
+    edges: sortEdges(edges.filter((edge) => present.has(edge.source) && present.has(edge.target))),
+    layout: { direction: "RIGHT", grouped: false },
+  };
+}
+
 /** A lens-shaped projection of the graph for the /flow screen. */
 export function flowView(graph: Graph, opts: FlowOptions): FlowView {
   if (opts.lens === "architecture") return architecture(graph, opts);
+  if (opts.lens === "feature") return feature(graph, opts);
   throw new ApiError(400, `unknown lens '${opts.lens}'`);
 }

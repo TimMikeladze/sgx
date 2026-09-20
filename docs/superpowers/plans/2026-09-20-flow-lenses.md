@@ -515,7 +515,8 @@ const SYM_COLUMNS = `s.id, s.handle, s.name, s.kind, s.signature, f.path, s.star
 
 /**
  * Entry points, per the spec's two rules: framework symbols when the repository
- * has any, otherwise source roots — exported symbols nothing calls or references.
+ * has any, otherwise source roots — exported callables that call something and
+ * that no other file reaches.
  */
 function entryPoints(graph: Graph, limit: number): SymRow[] {
   const framework = graph
@@ -526,12 +527,20 @@ function entryPoints(graph: Graph, limit: number): SymRow[] {
     )
     .all(JSON.stringify(ENTRY_KINDS), limit);
   if (framework.length > 0) return framework;
+  // A source root calls something (so it tops a real chain) and nothing in
+  // another file reaches it. A module-scope self-invocation, as `main` gets
+  // from `if (import.meta.main)`, still counts as a root.
   return graph
-    .stmt<SymRow, [number]>(
-      `SELECT ${SYM_COLUMNS} FROM symbols s JOIN files f ON f.id = s.file_id
-       WHERE s.exported = 1 AND s.kind NOT IN ('module', 'key', 'section')
-         AND NOT EXISTS (SELECT 1 FROM edges e WHERE e.dst = s.id AND e.kind IN ('calls','references'))
-       ORDER BY degree DESC, f.path, s.handle LIMIT ?1`,
+    .stmt<SymRow & { outbound: number }, [number]>(
+      `SELECT ${SYM_COLUMNS},
+         (SELECT count(*) FROM edges o WHERE o.src = s.id AND o.kind = 'calls') AS outbound
+       FROM symbols s JOIN files f ON f.id = s.file_id
+       WHERE s.exported = 1 AND s.kind IN ('function', 'method', 'class')
+         AND EXISTS (SELECT 1 FROM edges o WHERE o.src = s.id AND o.kind = 'calls')
+         AND NOT EXISTS (
+           SELECT 1 FROM edges e JOIN symbols src ON src.id = e.src
+           WHERE e.dst = s.id AND e.kind IN ('calls', 'references') AND src.file_id != s.file_id)
+       ORDER BY outbound DESC, f.path, s.handle LIMIT ?1`,
     )
     .all(limit);
 }

@@ -44,8 +44,16 @@ an empty feature flow lens if entry points meant framework symbols only. So
 
 1. Symbols of kind `route`, `page`, `middleware` or `operation`, when the
    repository has any.
-2. Otherwise **source roots** — exported symbols with no inbound `calls` or
-   `references` edge, excluding `module` symbols, ranked by outgoing degree.
+2. Otherwise **source roots** — exported functions, methods or classes that
+   call something (so they top a real chain) and that nothing in *another file*
+   reaches, ranked by outgoing call count.
+
+   The cross-file qualifier matters: a CLI entry like `main` is invoked at
+   module scope in its own file by `if (import.meta.main)`, so a naive "no
+   inbound edges" rule would discard the very symbol the lens exists to show,
+   while admitting leaf constants and interfaces that call nothing. Requiring an
+   outgoing call and ignoring same-file invocation keeps `main` and drops both
+   the noise and symbols like `login` that other files plainly reach.
 
 The lens is then meaningful on any repository. Entry points carry the `entry`
 flag whichever rule produced them, and `symbolKind` records what they actually
