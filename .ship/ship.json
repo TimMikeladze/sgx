@@ -16,7 +16,8 @@
     "Safety: spawn git with argument arrays, never a shell string. The UI binds 127.0.0.1 only; paths from requests resolve inside the root (no traversal); note text renders as text, never HTML. `sgx init --claude` merges into the repo's .mcp.json and .claude/settings.json and never overwrites; nothing ever writes outside the indexed repo (no ~/.claude, no global config).",
     "Never start long-running processes (sgx ui, watch, mcp, bun --hot) outside tests, e2e and bench; the orchestrator's smoke checks start `bun run demo` themselves. Never commit, push, publish or deploy; the orchestrator commits.",
     "Keep README.md current with what exists: quick start (bun install, bun run build, `sgx init --claude`), every command with output samples copied from real runs, the MCP tools, the hooks, the UI, bench numbers from a real run, and what's not in v0.1.",
-    "Your final summary reports what this task delivered. Work that belongs to another task is named with that task's id (\"the UI is T9's\"), not listed as left undone; don't list checks you weren't asked to run."
+    "Your final summary reports what this task delivered. Work that belongs to another task is named with that task's id (\"the UI is T9's\"), not listed as left undone; don't list checks you weren't asked to run.",
+    "Completion pass: preserve the newer language/flavor support, structured Jev lookup tools, and Cosmos graph. Audit actual source rather than assuming historical task summaries are current. Finish every remaining product placeholder and missing page behavior required by docs/spec.md; document actual supported languages and current MCP tools. T12 supplies modules/hotspots/context; T13 supplies benchmark and complete e2e; T14 audits all screens and closes remaining gaps. Do not undo later work."
   ],
   "checks": {
     "typecheck": {
@@ -151,25 +152,87 @@
   },
   "max_attempts": 6,
   "max_parallel": 3,
-  "models": {
-    "plan": "opus",
-    "review": "sonnet"
-  },
   "tiers": {
     "light": {
-      "model": "sonnet",
       "effort": "low",
-      "budget": 1.5
+      "budget": 1.5,
+      "provider": "auto",
+      "prefer": [
+        "codex"
+      ]
     },
     "standard": {
-      "model": "sonnet",
       "effort": "medium",
-      "budget": 3
+      "budget": 3,
+      "provider": "auto",
+      "prefer": [
+        "codex"
+      ]
     },
     "deep": {
-      "model": "opus",
       "effort": "high",
-      "budget": 6
+      "budget": 6,
+      "provider": "auto",
+      "prefer": [
+        "codex"
+      ]
+    }
+  },
+  "agents": {
+    "plan": {
+      "provider": "auto",
+      "prefer": [
+        "codex"
+      ],
+      "effort": "high"
+    },
+    "worker": {
+      "provider": "auto",
+      "prefer": [
+        "codex"
+      ],
+      "effort": "high"
+    },
+    "review": {
+      "provider": "auto",
+      "prefer": [
+        "codex"
+      ],
+      "effort": "high"
+    },
+    "visual-review": {
+      "provider": "auto",
+      "prefer": [
+        "codex"
+      ],
+      "effort": "high"
+    },
+    "design-system": {
+      "provider": "auto",
+      "prefer": [
+        "codex"
+      ],
+      "effort": "high"
+    },
+    "owner": {
+      "provider": "auto",
+      "prefer": [
+        "codex"
+      ],
+      "effort": "high"
+    },
+    "retro": {
+      "provider": "auto",
+      "prefer": [
+        "codex"
+      ],
+      "effort": "high"
+    },
+    "policy": {
+      "provider": "auto",
+      "prefer": [
+        "typesafe"
+      ]
     }
   }
 }

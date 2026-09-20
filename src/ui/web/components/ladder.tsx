@@ -39,7 +39,7 @@ export function Ladder({ levels, labels, selected, onSelect }: { levels: LadderL
             role="tab"
             aria-selected={on}
             onClick={() => onSelect(l.level)}
-            className={cn("relative border-r border-line px-3.5 pb-3 pt-2.5 text-left last:border-r-0 hover:bg-hov max-[760px]:px-2 max-[760px]:pb-2.5", on && "border-b-2 border-b-acc bg-accbg hover:bg-accbg")}
+            className={cn("relative border-r border-line px-3.5 pb-3 pt-2.5 text-left last:border-r-0 hover:bg-hov max-[760px]:px-2 max-[760px]:pb-2.5", on && "border-b border-b-acc bg-accbg hover:bg-accbg")}
           >
             <Kbd className="absolute right-2.5 top-2.5 max-[760px]:hidden">{l.level + 1}</Kbd>
             <span className="flex items-baseline gap-1.5">

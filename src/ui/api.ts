@@ -602,7 +602,7 @@ export function fileDetail(graph: Graph, path: string): FileDetail {
 export interface ModuleMatrix {
   modules: { name: string; files: number }[];
   /** Import count from module `from` (row) to module `to` (column). */
-  cells: { from: string; to: string; count: number; cycle: boolean }[];
+  cells: { from: string; to: string; count: number; cycle: boolean; edges: { from: string; to: string; count: number }[] }[];
   cycles: string[][];
 }
 
@@ -628,18 +628,23 @@ export function modules(graph: Graph): ModuleMatrix {
       `SELECT sf.path AS a, df.path AS b, count(*) AS n FROM edges e
        JOIN symbols s ON s.id = e.src JOIN files sf ON sf.id = s.file_id
        JOIN symbols d ON d.id = e.dst JOIN files df ON df.id = d.file_id
-       WHERE e.kind = 'imports' AND sf.id != df.id GROUP BY sf.id, df.id`,
+       WHERE e.kind = 'imports' AND sf.id != df.id GROUP BY sf.id, df.id ORDER BY sf.path, df.path`,
     )
     .all();
   const cellMap = new Map<string, number>();
+  const cellEdges = new Map<string, { from: string; to: string; count: number }[]>();
   for (const e of edges) {
     const from = moduleOf(e.a);
     const to = moduleOf(e.b);
-    if (from !== to) cellMap.set(`${from}\0${to}`, (cellMap.get(`${from}\0${to}`) ?? 0) + e.n);
+    const key = `${from}\0${to}`;
+    cellMap.set(key, (cellMap.get(key) ?? 0) + e.n);
+    const list = cellEdges.get(key) ?? [];
+    list.push({ from: e.a, to: e.b, count: e.n });
+    cellEdges.set(key, list);
   }
   const pairs = [...cellMap].map(([key, count]) => {
     const [from, to] = key.split("\0") as [string, string];
-    return { from, to, count };
+    return { from, to, count, edges: cellEdges.get(key)! };
   });
   const adj: number[][] = names.map(() => []);
   for (const p of pairs) adj[index.get(p.from)!]!.push(index.get(p.to)!);
@@ -649,7 +654,7 @@ export function modules(graph: Graph): ModuleMatrix {
     .sort((x, y) => (x[0]! < y[0]! ? -1 : 1));
   const cycleOf = new Map<string, number>();
   cycles.forEach((c, i) => c.forEach((m) => cycleOf.set(m, i)));
-  const cells = pairs.map((p) => ({ ...p, cycle: cycleOf.has(p.from) && cycleOf.get(p.from) === cycleOf.get(p.to) }));
+  const cells = pairs.map((p) => ({ ...p, cycle: p.from !== p.to && cycleOf.has(p.from) && cycleOf.get(p.from) === cycleOf.get(p.to) }));
   cells.sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : a.to < b.to ? -1 : a.to > b.to ? 1 : 0));
   return { modules: names.map((name) => ({ name, files: counts.get(name)! })), cells, cycles };
 }

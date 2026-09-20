@@ -20,6 +20,12 @@
   --info: light-dark(#3a86c8, #6cb0ea);
   --hov: light-dark(#efeeeb, #16181c);
   --on-acc: light-dark(#ffffff, #0c0d0f);
+  /* Categorical chart colors stay within the single indigo accent and neutral palette. */
+  --chart-category-2: light-dark(#8189dc, #666fc2);
+  --chart-category-3: light-dark(#6b6d72, #b7bac2);
+  --chart-category-4: light-dark(#b0b5ed, #4b528e);
+  --chart-category-5: light-dark(#353c8b, #c3c8ff);
+  --chart-category-6: light-dark(#a3a3a0, #737570);
   --sans: Inter, -apple-system, "Segoe UI", system-ui, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
 }
@@ -108,3 +114,44 @@
 .live-ring {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent);
 }
+
+.analysis-page { display: flex; min-width: 0; flex-direction: column; gap: 14px; padding: 16px 20px 32px; }
+.analysis-summary { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 20px; border-top: 1px solid var(--line); background: var(--bg); padding: 10px 12px; font-size: 11.5px; color: var(--mut); overflow-wrap: anywhere; }
+.dependency-matrix { border-collapse: collapse; width: 100%; font: 12px var(--mono); font-variant-numeric: tabular-nums; }
+.dependency-matrix th, .dependency-matrix td { border-bottom: 1px solid var(--line2); padding: 5px 6px; text-align: center; white-space: nowrap; }
+.dependency-matrix th { color: var(--mut); font-weight: 500; font-size: 11px; }
+.dependency-matrix th:first-child { position: sticky; left: 0; background: var(--panel); text-align: left; padding-left: 12px; z-index: 1; }
+.dependency-matrix tr:hover { background: var(--hov); }
+.matrix-count { min-width: 32px; min-height: 28px; border-radius: 4px; background: var(--accbg); color: var(--acc); cursor: pointer; }
+.matrix-cycle { color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, var(--panel)); }
+.matrix-count[aria-pressed="true"] { outline: 1px solid var(--acc); outline-offset: 1px; }
+.hotspots-chart {
+  padding: 0 12px 12px; min-width: 0; overflow-x: auto; font-family: var(--mono); font-variant-numeric: tabular-nums;
+  --ts-chart-tooltip-shadow: none;
+  --ts-chart-tooltip-active-row-shadow: none;
+  --ts-chart-tooltip-background: var(--panel);
+  --ts-chart-tooltip-color: var(--tx);
+  --ts-chart-tooltip-border: 1px solid var(--line);
+  --ts-chart-tooltip-border-radius: 6px;
+  --ts-chart-tooltip-font: 400 11px/1.45 var(--mono);
+}
+.hotspots-plot { min-width: 640px; }
+.hotspots-chart .ts-chart-tooltip span { box-shadow: none !important; }
+.hotspots-chart svg text { font-family: var(--mono); }
+@media (max-width: 760px) {
+  .analysis-page { padding: 12px; }
+  .analysis-summary { grid-template-columns: 1fr; }
+  .hotspots-chart { padding: 0 4px 8px; }
+}
+
+/* Data spans also apply outside Tailwind utility composition. */
+.data-mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+/* Whole 32px import rows keep text clear of the scroll boundary. */
+.import-list { max-height: 256px; }
+.language-marker { background: var(--acc); opacity: 1; }
+.language-marker-1 { background: var(--chart-category-3); }
+.language-marker-2 { background: var(--chart-category-5); }
+.language-marker-3 { background: var(--chart-category-2); }
+.language-marker-4 { background: var(--chart-category-6); }
+.language-marker-5 { background: var(--chart-category-4); border: 1px solid var(--acc); }

@@ -94,6 +94,11 @@ test("the API answers for search, symbol, file, modules, hotspots, context, over
   const ctx = await get(ui, "/api/context?task=login%20flow&budget=1500");
   expect(ctx.status).toBe(200);
   expect(ctx.body.tokens).toBeLessThanOrEqual(1500);
+  expect(ctx.body.tokens).toBe(Math.ceil(ctx.body.text.length / 4));
+  const compact = await get(ui, "/api/context?task=login%20flow&budget=200");
+  expect(compact.status).toBe(200);
+  expect(compact.body.budget).toBe(200);
+  expect(Math.ceil(compact.body.text.length / 4)).toBeLessThanOrEqual(200);
   expect((await get(ui, "/api/context?task=")).status).toBe(400);
 
   const ov = await get(ui, "/api/overview");

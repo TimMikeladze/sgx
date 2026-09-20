@@ -90,7 +90,7 @@ function GraphSummary() {
     ["Symbols", fmt(s.symbols)],
     ["Edges", fmt(s.edges)],
     ["Tests linked", `${data.testsLinked.linked}/${data.testsLinked.total}`],
-    ["Bodies skipped", `≈${compact(data.ledger.tokens)} tok (est.)`],
+    ["Bodies skipped", `~${compact(data.ledger.tokens)} tok`],
   ];
   return (
     <div className="mt-4 max-[760px]:hidden">
@@ -98,8 +98,8 @@ function GraphSummary() {
       <dl className="flex flex-col gap-1 px-2 text-[11.5px] text-mut">
         {rows.map(([k, v]) => (
           <div key={k} className="flex items-baseline justify-between gap-2">
-            <dt>{k}</dt>
-            <dd className="font-mono text-[12px] tabular-nums text-tx">{v}</dd>
+            <dt className="whitespace-nowrap">{k}</dt>
+            <dd title={k === "Bodies skipped" ? "Estimated tokens in unchanged bodies not re-sent" : undefined} className="whitespace-nowrap font-mono text-[11px] tabular-nums text-tx">{v}</dd>
           </div>
         ))}
       </dl>

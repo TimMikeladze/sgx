@@ -29,6 +29,7 @@
     "(from T7's review) The MCP `check` tool treats a path scope as `{mode:'diff', file}`, matching `check --file`. It does not validate that the path is inside the repo or indexed, so a mistyped path returns 'check ok' rather than an error. This is minor."
   ],
   "spent": 22.623707200000002,
+  "subscription_calls": 8,
   "tasks": {
     "T1": {
       "attempts": 1,
@@ -85,33 +86,43 @@
       "worktree": null
     },
     "T12": {
-      "attempts": 6,
+      "attempts": 3,
       "branch": "ship/T12-1",
-      "carry": null,
+      "carry": {
+        "kind": "merge",
+        "ref": "ship/T12-kept"
+      },
       "cost": 1.4264942,
-      "failures": 1,
-      "kept": "ship/T12-kept",
+      "effective_effort": "high",
+      "failures": 2,
+      "kept": null,
       "last_failure": [
-        "Check `visual` failed:\njev-taste: claude failed (success): You've hit your weekly limit · resets Sep 20 at 11am (America/Los_Angeles)"
+        "Check `visual` failed:\n[blocking] visual-0.png and visual-1.png; active navigation icons across all four build screenshots: Accents are visibly brighter and more violet than the specified muted indigo, especially handles, sparklines, active icons and the selected L2 underline. Overview error text also uses a much brighter red than the prescribed palette.\n[blocking] visual-1.png — Outline table, Lines column: The Outline table's line ranges use proportional text and are left-aligned instead of the required monospace, tabular, right-aligned numeric treatment.\n[minor] visual-1.png — fidelity ladder, rendered outline heading and Outline panel subtitle: The selected L2 outline shows 123 tokens, while both the rendered outline and its table subtitle report approximately 110. The different totals are not explained.\n[minor] visual-0.png — right end of the Languages stacked bar: The smallest stacked-bar segments collapse into a dense cluster of thin stripes, making their colors and boundaries difficult to distinguish.\n[minor] visual-2.png — lower-left portion of the Hotspots scatterplot: Many bubbles overlap heavily at one and two commits, obscuring individual marks and the bubble sizes used to communicate fan-in."
       ],
       "last_signature": [
-        "visual:jev-taste: claude failed (success): You've hit your weekly limit · resets Sep 20 at 11am (America/Los_Angeles)"
+        "visual"
       ],
+      "model": null,
       "notes": [],
+      "provider": "codex",
       "recipe_tried": false,
-      "status": "failed",
-      "summary": "the worker crashed: jev-taste: claude failed (success): You've hit your weekly limit · resets Sep 20 at 11am (America/Los_Angeles)",
+      "requested_effort": "high",
+      "status": "retry",
+      "summary": "Completed T12’s module matrix, accessible hotspots chart, and budgeted context playground. Fixed import-row clipping, numeric typography, overview density, and improved hotspot separation and filtering. Updated README. Typecheck, build, and all 206 tests pass; watcher tests required running outside the filesystem sandbox.",
       "tier": "standard",
       "worktree": null
     },
     "T13": {
       "attempts": 0,
+      "carry": null,
       "cost": 0,
       "failures": 0,
+      "kept": null,
       "last_failure": [],
       "notes": [],
       "rebuild": true,
-      "status": "blocked",
+      "recipe_tried": false,
+      "status": "pending",
       "worktree": null
     },
     "T14": {
@@ -123,7 +134,7 @@
       "last_failure": [],
       "notes": [],
       "recipe_tried": false,
-      "status": "blocked",
+      "status": "pending",
       "worktree": null
     },
     "T15": {

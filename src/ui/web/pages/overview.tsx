@@ -15,7 +15,7 @@ function delta(n: number | undefined): { text: string; tone: "ok" | "bad" | unde
   return { text: `${n > 0 ? "+" : n < 0 ? "−" : "±"}${fmt(Math.abs(n))} today`, tone: n > 0 ? "ok" : n < 0 ? "bad" : undefined };
 }
 
-function Tile({ label, value, unit, note, tone, change, spark }: { label: string; value: string; unit?: string; note?: string; tone?: "warn" | "bad" | "ok"; change?: { text: string; tone: "ok" | "bad" | undefined }; spark?: number[] }) {
+function Tile({ label, value, unit, note, tone, change, spark }: { label: string; value: string; unit?: string; note?: React.ReactNode; tone?: "warn" | "bad" | "ok"; change?: { text: string; tone: "ok" | "bad" | undefined }; spark?: number[] }) {
   return (
     <div className="border-b border-r border-line px-3 pb-[9px] pt-[11px] [&:nth-child(4n)]:border-r-0 [&:nth-last-child(-n+4)]:border-b-0 max-[760px]:[&:nth-child(2n)]:border-r-0 max-[760px]:[&:nth-child(4n)]:border-r max-[760px]:[&:nth-last-child(-n+4)]:border-b max-[760px]:[&:nth-last-child(-n+2)]:border-b-0">
       <div className="text-[11.5px] text-mut">{label}</div>
@@ -42,13 +42,13 @@ function Stats({ o }: { o: Overview }) {
   return (
     <Panel
       title="Repository"
-      sub={`graph at epoch ${s.epoch}${li ? ` · indexed ${ago(li.ts)} ago` : ""}`}
+      sub={<>graph at epoch <span className="data-mono">{s.epoch}</span>{li && <> · indexed <span className="data-mono">{ago(li.ts)}</span> ago</>}</>}
       meta={<span className="font-mono">bun:sqlite · {bytes(o.dbBytes)}</span>}
     >
       <div className="grid grid-cols-4 max-[760px]:grid-cols-2">
         <Tile label="Files" value={fmt(s.files)} note={`${fmt(s.loc)} lines`} change={delta(today?.files)} spark={pts.map((p) => p.files)} />
         <Tile label="Symbols" value={fmt(s.symbols)} note={`${fmt(s.refs)} refs`} change={delta(today?.symbols)} spark={pts.map((p) => p.symbols)} />
-        <Tile label="Edges" value={fmt(s.edges)} change={delta(today?.edges)} spark={pts.map((p) => p.edges)} note={`${compact(kind("calls"))} calls · ${compact(kind("imports"))} imports`} />
+        <Tile label="Edges" value={fmt(s.edges)} change={delta(today?.edges)} spark={pts.map((p) => p.edges)} note={<span className="flex flex-wrap gap-x-1"><span className="whitespace-nowrap">{compact(kind("calls"))} calls</span><span className="whitespace-nowrap">· {compact(kind("imports"))} imports</span></span>} />
         <Tile
           label="Tests linked"
           value={fmt(o.testsLinked.linked)}
@@ -122,20 +122,27 @@ function Activity({ o }: { o: Overview }) {
 /** Language names as the mockup writes them; anything else shows as reported. */
 const languageName = (lang: string): string => lang === "other" ? "Other" : languageMeta(lang)?.label ?? lang;
 
-/** One accent hue, stepped down in opacity (the palette reserves the other hues for meaning). */
-const LANG_SHADES = ["opacity-100", "opacity-75", "opacity-55", "opacity-40", "opacity-30", "opacity-20"];
-const shade = (i: number) => LANG_SHADES[Math.min(i, LANG_SHADES.length - 1)]!;
+/** Indigo and neutral categorical tokens retain contrast at small sizes. */
+const shade = (i: number) => `language-marker language-marker-${i % 6}`;
 
 function Languages({ o }: { o: Overview }) {
+  const [expanded, setExpanded] = useState(false);
   const langs = o.stats.languages;
+  const visible = expanded ? langs : langs.slice(0, 5);
   const total = Math.max(1, langs.reduce((n, l) => n + l.loc, 0));
+  // Keep small categories in the table, but combine their slivers in the bar.
+  const major = langs.filter((l) => l.loc / total >= 0.03);
+  const minor = langs.filter((l) => l.loc / total < 0.03);
+  const minorLines = minor.reduce((sum, l) => sum + l.loc, 0);
   return (
     <Panel title="Languages" sub="by lines">
       <div className="m-3 flex h-2.5 gap-px overflow-hidden rounded-[2px]" role="img" aria-label="Lines by language">
-        {langs.map((l, i) => (
-          <i key={l.lang} title={`${languageName(l.lang)}: ${fmt(l.loc)} lines`} className={cn("block min-w-[2px] bg-acc", shade(i))} style={{ flex: `${l.loc / total} 1 0` }} />
+        {major.map((l) => (
+          <i key={l.lang} title={`${languageName(l.lang)}: ${fmt(l.loc)} lines`} className={cn("block", shade(langs.indexOf(l)))} style={{ flex: `${l.loc / total} 1 0` }} />
         ))}
+        {minorLines > 0 && <i title={`Other languages: ${minor.map((l) => `${languageName(l.lang)} (${fmt(l.loc)} lines)`).join(", ")}`} className="block bg-mut" style={{ flex: `${minorLines / total} 1 0` }} />}
       </div>
+      {minorLines > 0 && <p className="px-3 pb-2 text-[11px] text-mut">Languages under <span className="data-mono">3%</span> share are grouped in the bar; individual counts appear below.</p>}
       <table className={t.table}>
         <thead>
           <tr>
@@ -146,7 +153,7 @@ function Languages({ o }: { o: Overview }) {
           </tr>
         </thead>
         <tbody>
-          {langs.map((l, i) => (
+          {visible.map((l, i) => (
             <tr key={l.lang} className="group/row hover:bg-hov">
               <td className={t.td}>
                 <span className="inline-flex items-center gap-1.5">
@@ -161,6 +168,7 @@ function Languages({ o }: { o: Overview }) {
           ))}
         </tbody>
       </table>
+      {langs.length > 5 && <button type="button" className="w-full border-t border-line px-3 py-1.5 text-left text-[11.5px] text-mut hover:bg-hov" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? "Show fewer languages" : <>Show all <span className="data-mono">{langs.length}</span> languages</>}</button>}
     </Panel>
   );
 }
@@ -201,7 +209,7 @@ function Fidelity({ o }: { o: Overview }) {
   return (
     <Panel
       title="Tokens per symbol by fidelity"
-      sub={`mean over ${fmt(f.sampled)} of ${fmt(f.symbols)} symbols · estimates (bytes ÷ 4)`}
+      sub={<>mean over <span className="data-mono">{fmt(f.sampled)}</span> of <span className="data-mono">{fmt(f.symbols)}</span> symbols · estimates (bytes ÷ <span className="data-mono">4</span>)</>}
       meta={<span className="font-mono text-ok">L1 is {f.l1SavingPct}% smaller than L3</span>}
     >
       <table className={t.table}>
@@ -248,7 +256,7 @@ function Findings({ o }: { o: Overview }) {
                   <span className="font-mono text-[12px] text-tx">{f.rule}</span>
                   {f.handle && <HandlePill handle={f.handle} />}
                 </div>
-                <div className="truncate text-[11.5px] text-mut" title={f.message}>{f.handle ? f.message.replace(`${f.handle} `, "") : f.message}</div>
+                <div className="truncate data-mono text-[11.5px] text-mut" title={f.message}>{f.handle ? f.message.replace(`${f.handle} `, "") : f.message}</div>
               </div>
             </li>
           ))}
@@ -375,7 +383,7 @@ function ChangeFeed({ o }: { o: Overview }) {
             onClick={() => setFilter(f.id)}
             className={cn("rounded-[10px] border border-line px-2 py-px text-mut", filter === f.id && "border-transparent bg-accbg text-acc")}
           >
-            {f.label}{events.length > 0 && ` ${events.filter(f.match).length}`}
+            {f.label}{events.length > 0 && <span className="data-mono"> {events.filter(f.match).length}</span>}
           </button>
         ))}
       </div>
@@ -385,7 +393,7 @@ function ChangeFeed({ o }: { o: Overview }) {
         <b className="font-mono text-[12px] font-medium text-tx">{fmt(l.refs)} references · {bytes(l.bytes)}</b>
         <b className="text-right font-mono text-[12px] font-medium text-tx">≈ {compact(l.tokens)} tok saved (est.)</b>
       </div>
-      <div className="flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto">
         {feed.isError ? (
           <ErrorNote error={feed.error} />
         ) : shown.length === 0 ? (
@@ -413,7 +421,7 @@ function ChangeFeed({ o }: { o: Overview }) {
       </div>
       <div className="flex justify-between border-t border-line px-3.5 py-2 text-[11.5px] text-dim">
         <span>
-          Showing {Math.min(FEED_ROWS, shown.length)} of {shown.length} · SSE
+          {Math.min(FEED_ROWS, shown.length)} of {shown.length} loaded · scroll for more · SSE
         </span>
         <span className="font-mono">{live.connected ? "live" : "offline"}</span>
       </div>

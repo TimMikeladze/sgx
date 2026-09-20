@@ -14,7 +14,7 @@ function LinkRows({ rows, arrow }: { rows: FileDetail["imports"]; arrow: string 
   return (
     <ul>
       {rows.map((r) => (
-        <li key={r.path} className="flex items-center gap-2 border-b border-line2 px-3.5 py-1.5 last:border-b-0">
+        <li key={r.path} className="flex h-8 items-center gap-2 border-b border-line2 px-3.5 last:border-b-0">
           <span aria-hidden className="font-mono text-[12px] text-dim">{arrow}</span>
           <span className="min-w-0 flex-1">
             <FileLink path={r.path} />
@@ -49,6 +49,7 @@ function FileBody({ f }: { f: FileDetail }) {
           <Panel title="Fidelity ladder · file" meta={<span className="flex items-center gap-1.5"><Dot tone="ok" />token counts are estimates</span>}>
             <Ladder levels={f.ladder} labels={FILE_LEVELS} selected={level} onSelect={setLevel} />
             <LadderNote levels={f.ladder} selected={level} />
+            {level === 2 && <p className="border-b border-line px-3.5 py-2 text-[11.5px] text-mut">L2 includes the heading. The outline body below is <span className="data-mono">~{fmt(f.outlineTokens)}</span> tokens (est.).</p>}
             <OutlineStrip symbols={f.symbols} />
             <div className="border-b border-line px-3.5 pb-2.5 pt-2 font-mono text-[11px] text-mut">each block is a symbol, width = lines · click to open</div>
             <CodeBlock text={f.ladder[level]!.text} numberFrom={level === 3 ? 1 : undefined} />
@@ -61,18 +62,18 @@ function FileBody({ f }: { f: FileDetail }) {
                 <table className={tableClasses.table}>
                   <thead>
                     <tr>
-                      <th className={tableClasses.th}>lines</th>
-                      <th className={tableClasses.th}>kind</th>
-                      <th className={tableClasses.th}>handle</th>
-                      <th className={tableClasses.th}>symbol</th>
-                      <th className={`${tableClasses.th} text-right`}>callers</th>
-                      <th className={`${tableClasses.th} text-right`}>tok (est.)</th>
+                      <th className={cn(tableClasses.th, "text-right")}>Lines</th>
+                      <th className={tableClasses.th}>Kind</th>
+                      <th className={tableClasses.th}>Handle</th>
+                      <th className={tableClasses.th}>Symbol</th>
+                      <th className={`${tableClasses.th} text-right`}>Callers</th>
+                      <th className={`${tableClasses.th} text-right`}>Tokens (est.)</th>
                     </tr>
                   </thead>
                   <tbody>
                     {f.symbols.map((s) => (
                       <tr key={s.handle} className="group/row hover:bg-hov">
-                        <td className={cn(tableClasses.td, "font-mono text-[12px] tabular-nums text-mut")}>
+                        <td className={cn(tableClasses.td, tableClasses.num, "data-mono text-mut")}>
                           {s.startLine}–{s.endLine}
                         </td>
                         <td className={cn(tableClasses.td, "font-mono text-[12px] text-mut")}>{s.kind}</td>
@@ -98,10 +99,10 @@ function FileBody({ f }: { f: FileDetail }) {
         <div className="flex min-w-0 flex-col gap-4">
           <Panel title="Imports · imported by" meta={<span className="font-mono">{f.imports.length} / {f.importedBy.length}</span>}>
             {f.imports.length + f.importedBy.length === 0 ? <Empty>No import edges.</Empty> : (
-              <>
+              <div className="import-list overflow-y-auto" tabIndex={0} role="region" aria-label="Imports and importers">
                 <LinkRows rows={f.imports} arrow="→" />
                 <LinkRows rows={f.importedBy} arrow="←" />
-              </>
+              </div>
             )}
           </Panel>
           <Panel title="Tests" meta={<span className="font-mono">{f.tests.length} files</span>}>

@@ -117,8 +117,15 @@ repository (`bun run demo`). The compiled binary embeds the app; from source, `b
   SSE epoch event (`/api/events`).
 - `/graph` is an interactive Cosmos.gl symbol graph. Filter relationship kinds, choose depth and symbol limits,
   focus a symbol by handle/name/path, and open the selected symbol or source file. Its URL preserves the view.
-- `/search?q=` instant symbol search. Symbol and file details are also available; modules, hotspots and context
-  remain compact previews.
+- `/search?q=` instant symbol search. Symbol and file details are also available.
+- `/modules` shows a directory dependency matrix: rows import columns, cycle edges are highlighted,
+  and selecting a count reveals the contributing file pairs with links to their outlines.
+- `/hotspots` plots 90-day churn against complexity for the top 100 non-test files, with square-root
+  fan-in bubble sizing, a labelled square-root complexity axis, directory colors, and a ranked table.
+  Nearby bubbles spread horizontally by up to 0.32 commits to reduce overlap; tooltips and the table retain
+  exact values. Filter by directory or commit count; select a bubble or file to open its outline.
+- `/context` accepts a task and a budget of 200–64,000 estimated tokens, displays the exact packed
+  agent-facing text, and links the highest-ranked dropped candidates. Estimates use ~4 characters/token.
 - JSON API under `/api/*` (`stats`, `overview`, `feed`, `changes`, `search`, `symbol/:handle`, `file?path=`,
   `graph`, `modules`, `hotspots`, `context`, `impact`, `check`, `notes`). Paths that leave the repository are rejected.
 

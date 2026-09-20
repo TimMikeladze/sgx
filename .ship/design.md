@@ -74,3 +74,12 @@ New/unread highlight: accent mixed 6% into transparent. Header glass: bg 92% wit
 - Keep density: 11–13px text, and 24px is the largest size.
 - Estimated values must be labelled as estimates.
 - Extend new patterns (such as a tab bar) with the same language: --side or --panel surface, 1px --line divider, 13px/500 --mut labels, --tx plus --acc icon for the active item, --hov pressed state, and one item per top-level screen.
+
+## Completion-pass browser measurements (2026-09-19)
+
+Direct Chrome computed-style inspection of the compiled app at `/file/src/cli.ts`
+confirmed accent links and the selected ladder use `rgb(79, 91, 213)` (`#4f5bd5`),
+exactly the prescribed light accent. The Lines cells use `"JetBrains Mono",
+ui-monospace, "SF Mono", Menlo, monospace`. Screenshot rescaling alone is not
+evidence that these verified colors or fonts differ. Continue checking alignment,
+clipping, contrast, layout and readability; preserve the canonical palette above.
