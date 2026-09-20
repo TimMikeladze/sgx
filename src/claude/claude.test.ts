@@ -7,6 +7,7 @@ import { GIT_ENV, fixtureWithHistory, type TempRepo } from "../../test/helpers/r
 import { main } from "../cli.ts";
 import { openGraph } from "../db/graph.ts";
 import { initClaude } from "./init.ts";
+import { CODEX_EDIT_MATCHER, initCodex, mergeCodex } from "./codex.ts";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -202,4 +203,58 @@ test("init --claude rejects config symlinks outside the repo before either write
   await symlink(join(outside, "missing.json"), join(r.root, ".mcp.json"));
   await expect(initClaude(r.root)).rejects.toThrow("symlink");
   expect(await readdir(outside)).toEqual([]);
+});
+
+test("init --codex writes project-scoped TOML, keeps what is there, and is idempotent", async () => {
+  const r = await repo();
+  // A config Codex already has: the merge appends blocks and must not disturb a line of it.
+  await mkdir(join(r.root, ".codex"), { recursive: true });
+  await writeFile(join(r.root, ".codex", "config.toml"), '# mine\nmodel = "gpt-5"\n\n[mcp_servers.other]\ncommand = "other-server"\n');
+
+  const outputs: string[] = [];
+  expect(await main(["init", "--codex", "--root", r.root], (t) => outputs.push(t))).toBe(0);
+  expect(outputs[0]).toContain(".codex/config.toml: added mcp_servers.sgx → ");
+  expect(outputs[0]).toContain(".codex/config.toml: added hooks.SessionStart → ");
+  expect(outputs[0]).toContain(`.codex/config.toml: added hooks.PostToolUse (${CODEX_EDIT_MATCHER}) → `);
+
+  const text = await readFile(join(r.root, ".codex", "config.toml"), "utf8");
+  const toml = Bun.TOML.parse(text) as Record<string, any>;
+  expect(toml.model).toBe("gpt-5"); // untouched
+  expect(toml.mcp_servers.other.command).toBe("other-server");
+  expect(toml.mcp_servers.sgx.args).toContain("mcp");
+  // Codex's edit tool is `apply_patch`; Claude's names ride along so one repo serves both agents.
+  expect(toml.hooks.PostToolUse[0].matcher).toBe(CODEX_EDIT_MATCHER);
+  expect(toml.hooks.PostToolUse[0].hooks[0].command).toContain("hook post-edit");
+  expect(toml.hooks.SessionStart[0].hooks[0].command).toContain("hook session-start");
+
+  // Running it again adds nothing and rewrites nothing.
+  const again: string[] = [];
+  expect(await main(["init", "--codex", "--root", r.root], (t) => again.push(t))).toBe(0);
+  expect(again[0]).toContain(".codex/config.toml: unchanged (sgx already configured)");
+  expect(await readFile(join(r.root, ".codex", "config.toml"), "utf8")).toBe(text);
+});
+
+test("init --codex on a bare repo writes a whole file, and refuses to leave the repo", async () => {
+  const { symlink } = await import("node:fs/promises");
+  const r = await repo();
+  await initCodex(r.root);
+  const toml = Bun.TOML.parse(await readFile(join(r.root, ".codex", "config.toml"), "utf8")) as Record<string, any>;
+  expect(toml.mcp_servers.sgx.startup_timeout_sec).toBe(30);
+
+  const outside = await mkdtemp(join(tmpdir(), "sgx-outside-codex-"));
+  cleanups.push(() => rm(outside, { recursive: true, force: true }));
+  const r2 = await repo();
+  await symlink(outside, join(r2.root, ".codex"));
+  await expect(initCodex(r2.root)).rejects.toThrow("outside");
+  expect(await readdir(outside)).toEqual([]);
+});
+
+test("mergeCodex detects an existing sgx hook however it was written", () => {
+  const self = { command: "/bin/sgx", args: [] };
+  const fresh = mergeCodex("", self);
+  expect(fresh.changes).toHaveLength(3);
+  // Hand-written, differently formatted, but running the same thing: left alone.
+  const handWritten = '[mcp_servers.sgx]\ncommand="/bin/sgx"\nargs=["mcp"]\n\n[[hooks.SessionStart.hooks]]\ncommand = "/bin/sgx hook session-start"\n\n[[hooks.PostToolUse.hooks]]\ncommand = "/bin/sgx hook post-edit"\n';
+  expect(mergeCodex(handWritten, self).changes).toEqual([]);
+  expect(mergeCodex(handWritten, self).toml).toBe(handWritten);
 });

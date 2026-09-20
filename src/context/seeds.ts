@@ -244,8 +244,9 @@ export function findSeeds(graph: Graph, task: string, opts: { workingSet?: boole
  */
 function conceptSeeds(graph: Graph, task: string): { id: number; confidence: number }[] {
   const out: { id: number; confidence: number }[] = [];
-  // Only a concept the task really points at: its own name, not one word brushing its description.
-  for (const match of matchConcepts(graph, task, 1).filter((m) => m.via === "name" || m.score >= 2)) {
+  // Only a concept the task really points at, which is what a strong match means: its own name, or
+  // enough of the description to be evidence rather than one word brushing it.
+  for (const match of matchConcepts(graph, task, 1).filter((m) => m.strength === "strong")) {
     for (const hit of symbolsOfConcept(graph, match.concept, { limit: CONCEPT_SEEDS })) {
       const row = graph.stmt<{ id: number }, [string]>("SELECT id FROM symbols WHERE handle = ?").get(hit.handle);
       if (row) out.push({ id: row.id, confidence: hit.confidence });

@@ -5,6 +5,7 @@ import type { Command } from "../cli.ts";
 import { openGraph } from "../db/graph.ts";
 import { indexRepo } from "../index/indexer.ts";
 import { parseFlags, renderIndexResult } from "../index/cli.ts";
+import { initCodex, type CodexInitResult } from "./codex.ts";
 
 type Json = Record<string, unknown>;
 
@@ -111,7 +112,7 @@ export async function initClaude(root: string): Promise<ClaudeInitResult[]> {
 }
 
 export const initCommand: Command = {
-  summary: "create .sgx/, run the first index (--claude wires Claude Code)",
+  summary: "create .sgx/, run the first index (--claude, --codex wire the agent)",
   owner: "T7",
   async run(ctx) {
     const flags = parseFlags(ctx.args);
@@ -123,20 +124,20 @@ export const initCommand: Command = {
       graph.close();
     }
     let claude: ClaudeInitResult[] | undefined;
-    if (flags.bools.has("--claude")) {
-      try {
-        claude = await initClaude(ctx.root);
-      } catch (err) {
-        console.error(`sgx init: ${err instanceof Error ? err.message : err}`);
-        return 1;
-      }
+    let codex: CodexInitResult[] | undefined;
+    try {
+      if (flags.bools.has("--claude")) claude = await initClaude(ctx.root);
+      if (flags.bools.has("--codex")) codex = await initCodex(ctx.root);
+    } catch (err) {
+      console.error(`sgx init: ${err instanceof Error ? err.message : err}`);
+      return 1;
     }
     if (ctx.json) {
-      ctx.out(JSON.stringify({ root: ctx.root, index: indexed, ...(claude ? { claude } : {}) }));
+      ctx.out(JSON.stringify({ root: ctx.root, index: indexed, ...(claude ? { claude } : {}), ...(codex ? { codex } : {}) }));
       return 0;
     }
     const lines = [`initialised .sgx/ in ${ctx.root} · ${renderIndexResult(indexed)}`];
-    for (const r of claude ?? []) {
+    for (const r of [...(claude ?? []), ...(codex ?? [])]) {
       if (r.changes.length === 0) lines.push(`${r.file}: unchanged (sgx already configured)`);
       else for (const c of r.changes) lines.push(`${r.file}: ${c}`);
     }

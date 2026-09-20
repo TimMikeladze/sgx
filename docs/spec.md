@@ -8,7 +8,7 @@ since I last looked* — in the fewest tokens that still carry the answer. The
 same graph drives a local web UI for people.
 
 One Bun package. `bun:sqlite` store. Tree-sitter (WASM) parsing. A CLI, an MCP
-server, Claude Code hooks and a web UI, all over one core library.
+server, Claude Code and Codex hooks and a web UI, all over one core library.
 
 ## What is new here
 
@@ -260,6 +260,12 @@ src/auth/login.ts · 212 lines · outline ~240 tok (full ~1.9k)
    scoring at least 30% of the best are seeds (at most 20). Multi-term matches
    therefore beat single substring hits, and one generic word alone
    never seeds an L3.
+   *Background symbols:* a `key` symbol in a `json` or `yaml` file is structure,
+   not behaviour, and a task word landing on one ("symbol search ranking" matching
+   `symbol` in a config file) is a coincidence. Such symbols are dropped from the
+   candidate pool unless named explicitly by handle or path — and kept when the
+   filter would otherwise leave the pool empty, because a config key beats an
+   empty pack. They stay indexed: `find` and `docs` want them.
 2. **Rank:** personalized PageRank (damping 0.85, ≤ 20 iterations, stop at
    Δ < 1e-6) over an in-memory CSR adjacency built once per epoch
    (`Int32Array`/`Float32Array`) from `edges` × confidence. Kind weights:
@@ -355,21 +361,30 @@ this session at the same `body_hash` renders as
 the ledger is keyed by server process (one per Claude Code session) and is
 cleared when a `ledger_resets` row newer than the session's entries appears.
 
-### 9. Claude Code integration (`src/claude/`)
+### 9. Agent integration (`src/claude/`)
 
 - `sgx hook session-start` (SessionStart, all sources): prints the repo map
   at ≤ 1,500 tokens (est.) plus open `error` findings. On source `compact` it
   also writes a `ledger_resets` row, because compaction dropped what the
   ledger thinks the agent holds.
-- `sgx hook post-edit` (PostToolUse, matcher `Edit|Write|MultiEdit`): reads
+- `sgx hook post-edit` (PostToolUse, matcher `Edit|Write|MultiEdit` for Claude
+  Code, `apply_patch|Edit|Write|MultiEdit` for Codex): reads
   the hook JSON from stdin, re-indexes the edited file, runs
   `check --file <path>`, and when there are findings prints
   `{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "<findings>"}}`.
-  Prints nothing when clean. Must finish in < 150 ms on a 2k-file repo.
-- `sgx init [--claude]`: creates `.sgx/`, runs the first index. With
+  Prints nothing when clean. Must finish in < 150 ms on a 2k-file repo. The path
+  is read from `tool_input.file_path`, `notebook_path` or `path`, covering both
+  agents' edit tools.
+- `sgx init [--claude] [--codex]`: creates `.sgx/`, runs the first index. With
   `--claude`, merges (never overwrites) a `sgx` server into `.mcp.json` and
   the two hooks into `.claude/settings.json`, using the absolute path of the
-  running binary, and prints exactly what it changed.
+  running binary, and prints exactly what it changed. With `--codex`, the same
+  into the project-scoped `.codex/config.toml` (`[mcp_servers.sgx]` and
+  `[[hooks.*]]`); no home-directory configuration is written for either. Codex
+  shares Claude Code's hook contract — same stdin JSON, same
+  `hookSpecificOutput` — so one hook implementation serves both. TOML is merged
+  by appending missing blocks, never reformatted, and detection is textual, so a
+  hand-written entry running `sgx hook <sub>` is recognised and left alone.
 
 ### 10. Web UI (`src/ui/`)
 
@@ -538,7 +553,21 @@ network call and are how the tests run. Enrichment is incremental by body hash, 
 only symbols whose bodies changed are re-sent, and judgements for symbols that
 stopped being eligible are pruned. The one exception is `sgx where --route`
 (and the MCP `where` tool's `route`), which spends a single call to map a question
-with no concept words onto a concept; it is never on by default.
+with no concept words onto a concept; it is never on by default. The vocabulary it
+sends carries an explicit "none of these" option: a `choice` question always picks
+something, so without one the model must name a concept for a question about none
+of them. When that option outranks every real concept, routing returns nothing.
+
+**Two confidences.** A symbol line's percentage is the judge's confidence that the
+*symbol* belongs to the concept; whether the *question* is about that concept is a
+separate, uncalibrated lexical score. They are never merged. Every description word
+unique to one concept scores the same, so the score cannot separate a good detail
+match from a stray one — `sessions` and `session ledger resending bodies` both reach
+`auth` at exactly 1.5. What separates them is coverage: a match is `strong` when it
+hits the concept's own name, matches more than one word, or covers at least half the
+question's topic words, and `weak` otherwise. Weak matches are still answered, but
+labelled with the word count and pointed at `--route`; a routed match is never weak.
+Concept seeds in the packer take strong matches only.
 
 **Precision pass.** `sgx enrich --edges` asks about the edges the graph already
 admits it is unsure of: a name that resolved to several candidates (a `choice`

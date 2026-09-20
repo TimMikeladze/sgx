@@ -10,7 +10,7 @@ import { enrich, pendingSubjects } from "./enrich.ts";
 import { FixtureJudge, fixtureJudge } from "./fixture.ts";
 import { JevJudge, toJudgement, type FetchLike } from "./jev.ts";
 import { matchConcepts, renderWhere, where } from "./query.ts";
-import { routeConcepts, storedVocabulary } from "./route.ts";
+import { NO_CONCEPT, routeConcepts, storedVocabulary } from "./route.ts";
 import { conceptsOfSymbol, coverage, listConcepts, pruneIneligible, symbolsOfConcept } from "./store.ts";
 import { buildVocabulary, repoConcepts } from "./taxonomy.ts";
 import type { Vocabulary } from "./types.ts";
@@ -190,6 +190,56 @@ test("a vague question matches no concept lexically, and routing answers it with
 
   const answered = where(graph, vague, { concepts: routed });
   expect(answered.hits.some((h) => h.path === "src/auth/login.ts")).toBe(true);
+  graph.close();
+});
+
+test("one description word inside a longer question is a weak match, and says so", async () => {
+  const { graph } = await enriched();
+
+  // "sessions" is the whole question and reaches auth through its description: all of what was
+  // asked landed on one concept, so the match stands on its own.
+  const whole = matchConcepts(graph, "sessions");
+  expect(whole[0]?.concept).toBe("auth");
+  expect(whole[0]?.strength).toBe("strong");
+  expect(renderWhere(where(graph, "sessions"))).not.toContain("weak match");
+
+  // The same word inside a question about something else scores identically — every unique
+  // description word is worth 1.5 — so only coverage separates them. It must not read as a verdict.
+  const brush = matchConcepts(graph, "session ledger resending bodies");
+  expect(brush[0]?.concept).toBe("auth");
+  expect(brush[0]?.score).toBe(whole[0]!.score);
+  expect(brush[0]?.strength).toBe("weak");
+  expect(brush[0]?.words).toBe(1);
+  expect(brush[0]?.of).toBe(4);
+
+  const text = renderWhere(where(graph, "session ledger resending bodies"));
+  expect(text).toContain("weak match: 1 of 4 question words");
+  expect(text).toContain("--route");
+  graph.close();
+});
+
+test("routing can abstain: the model preferring none-of-these answers nothing", async () => {
+  const { graph } = await enriched();
+  let sent = "";
+  const answer = (probabilities: Record<string, number>) => async (_url: string, init: RequestInit) => {
+    sent = String(init.body);
+    const choice = Object.entries(probabilities).sort((a, b) => b[1] - a[1])[0]![0];
+    return new Response(JSON.stringify({ model: "jev-1.13.0", answers: { concept: { choice, confidence: 0.6, probabilities }, api: { noul: 0 }, risk: { score: 0 } } }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+
+  // The abstention option is offered to the model, or a `choice` question must name something.
+  const abstained = await routeConcepts(graph, "what is the weather", { apiKey: "k", fetch: answer({ [NO_CONCEPT]: 0.8, auth: 0.2 }) });
+  expect(sent).toContain(NO_CONCEPT);
+  expect(abstained).toEqual([]);
+
+  // A real concept beating it is still an answer, and a routed answer is never the weak kind.
+  const routed = await routeConcepts(graph, "who is the caller", { apiKey: "k", fetch: answer({ auth: 0.7, [NO_CONCEPT]: 0.3 }) });
+  expect(routed.map((c) => c.concept)).toEqual(["auth"]);
+  expect(routed[0]?.strength).toBe("strong");
+  expect(routed[0]?.via).toBe("model");
   graph.close();
 });
 

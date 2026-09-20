@@ -332,6 +332,18 @@
           "symbol": "renderFind",
           "level": 1
         }
+      ],
+      "avoid": [
+        {
+          "symbol": "symbol",
+          "path": ".taste/taste.json",
+          "level": 0
+        },
+        {
+          "symbol": "references",
+          "path": ".taste/taste.json",
+          "level": 0
+        }
       ]
     },
     {

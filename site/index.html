@@ -250,7 +250,7 @@ footer.site .built { margin-left: auto; font: .77rem/1.5 var(--mono); }
       <div>
         <p class="eyebrow">Local · SQLite · CLI, MCP, hooks and a web UI</p>
         <h1>Give an agent the map, not the repository.</h1>
-        <p class="lede">A live code knowledge graph for coding agents and the people working beside them. Index a repository once, then ask for symbols, compact outlines, budgeted context, callers, tests and edit-time checks. A CLI, MCP server, Claude Code hooks and a local web UI share one SQLite graph. Indexing, analysis and the UI are entirely local — the UI uses loopback HTTP and SSE — and the only code that reaches the network is the GitHub sync, which you can turn off.</p>
+        <p class="lede">A live code knowledge graph for coding agents and the people working beside them. Index a repository once, then ask for symbols, compact outlines, budgeted context, callers, tests and edit-time checks. A CLI, MCP server, Claude Code and Codex hooks and a local web UI share one SQLite graph. Indexing, analysis and the UI are entirely local — the UI uses loopback HTTP and SSE — and the only code that reaches the network is the GitHub sync, which you can turn off.</p>
         <div class="cta">
           <a class="button" href="#start">Install and start</a>
           <a class="button ghost" href="https://github.com/TimMikeladze/sgx">Read the source</a>
@@ -396,6 +396,7 @@ bun run build                 # standalone binary: dist/sgx, with WASM, workers 
 bun link                      # registers sgx -&gt; src/cli.ts; requires this checkout and Bun
 cd /path/to/your/repository
 sgx init --claude              # index and merge repository-local Claude Code configuration
+sgx init --codex               # the same, for Codex (.codex/config.toml)
 sgx find login
 sgx ui</code></pre></figure><figure class="panel"><figcaption class="p-bar"><code>Run the whole gate</code><span class="p-tag">sh</span></figcaption><pre class="p-body"><code>bun run typecheck
 bun test

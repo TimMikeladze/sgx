@@ -255,7 +255,7 @@ footer.site .built { margin-left: auto; font: .77rem/1.5 var(--mono); }
         <a href="#ecosystem-flavors">Ecosystem flavors</a>
         <a href="#mcp-agent-tools-and-schema-cost">MCP: agent tools and schema cost</a>
         <a href="#structured-lookup-for-jev-loops">Structured lookup for Jev loops</a>
-        <a href="#claude-code-hooks">Claude Code hooks</a>
+        <a href="#claude-code-and-codex-hooks">Claude Code and Codex hooks</a>
         <a href="#web-ui-ui-and-demo">Web UI: ui and demo</a>
         <a href="#end-to-end-checks-and-benchmark">End-to-end checks and benchmark</a>
         <a href="#landing-page">Landing page</a>
@@ -268,13 +268,15 @@ bun run build                 # standalone binary: dist/sgx, with WASM, workers 
 bun link                      # registers sgx -&gt; src/cli.ts; requires this checkout and Bun
 cd /path/to/your/repository
 sgx init --claude              # index and merge repository-local Claude Code configuration
+sgx init --codex               # the same, for Codex (.codex/config.toml)
 sgx find login
 sgx ui</code></pre></figure><p>Use the absolute path to <code>dist/sgx</code> instead of <code>sgx</code> to run the compiled binary.
 The package name is <code>sgx.sh</code>; the executable is <code>sgx</code>. This private package is
 installed from source, not from a published registry release. <code>init</code> creates
 <code>.sgx/graph.db</code> and <code>.sgx/.gitignore</code>; it does not edit your root <code>.gitignore</code>.
-<code>--claude</code> keeps existing MCP servers and hooks, adding only missing sgx entries.
-It rejects configuration paths that resolve outside the repository.</p>
+<code>--claude</code> and <code>--codex</code> keep existing MCP servers and hooks, adding only missing
+sgx entries. Both reject configuration paths that resolve outside the repository,
+and either may be passed on its own or both together.</p>
 </div></section>
 <section class="doc-section" id="cli-reference"><h2>CLI reference</h2><div class="prose"><p>All commands accept <code>--root &lt;dir&gt;</code> and <code>--json</code>. The default root is the nearest
 ancestor containing <code>.git</code>, otherwise the working directory. Scope flags
@@ -288,7 +290,7 @@ copy of <code>test/fixtures/mini</code> with git history. Paths, ports and timin
 actual run&#39;s values; handles remain stable across body edits. Where described as
 an excerpt, lines were omitted without rewriting the shown output. All <code>~</code> token
 counts are estimates at roughly four characters per token.</p>
-<h4 class="sub" id="init-index-watch-stats">init, index, watch, stats</h4><p><code>init [--claude]</code> creates the graph and runs its first index:</p>
+<h4 class="sub" id="init-index-watch-stats">init, index, watch, stats</h4><p><code>init [--claude] [--codex]</code> creates the graph and runs its first index:</p>
 <figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx init --claude</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>initialised .sgx/ in /var/folders/k3/bvwcdygn053bktwwbzm9c8vc0000gn/T/sgx-mini-HIiPLr · indexed 23 of 23 files (+23 ~0 -0) · 23 files · 44 symbols · 68 edges · epoch 1 · 66 ms · history mined
 .mcp.json: added mcpServers.sgx → /Users/tim/workspace/sgx/dist/sgx mcp
 .claude/settings.json: added hooks.SessionStart → /Users/tim/workspace/sgx/dist/sgx hook session-start
@@ -329,7 +331,11 @@ go/greeter/ (1 file)
 code into an estimated token budget. Explicit handles, paths, identifier terms
 and optionally the git working set seed personalized PageRank. The strongest
 seeds receive source before remaining space goes to neighbours. Generic/common
-terms carry less weight. Symbols are grouped by path and line; the footer lists
+terms carry less weight. JSON and YAML keys are background: a task word landing on
+a config key is a coincidence, not a request, so the packer skips them unless the
+caller names one by handle or path — and still falls back to them when a question
+about configuration has nothing else to answer with. They stay indexed either way,
+because <code>find</code> and <code>docs</code> want them. Symbols are grouped by path and line; the footer lists
 what was dropped. Output is deterministic for the same graph, sources and ledger.
 <code>bun run eval:context</code> runs the relevance evaluation set.</p>
 <figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx context login --budget 200</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>context · ~197/200 tok · 7 symbols in 3 files · epoch 2
@@ -494,7 +500,24 @@ question that matches nothing says so rather than guessing:</p>
 auth (7) · 3 symbols
 <span class="t-handle">@fzx1a</span> 100% auth           fromGhCli     src/github/token.ts:18
 <span class="t-handle">@7nxv1</span> 100% auth           requireToken  src/github/token.ts:35
-<span class="t-handle">@8hrb7</span>  98% auth           TokenSource   src/github/token.ts:9</code></pre></figure><p><strong>Key</strong>: <code>$SGX_TYPESAFE_API_KEY</code> or <code>$TYPESAFE_API_KEY</code>. <strong>Network</strong>: <code>sgx enrich</code>
+<span class="t-handle">@8hrb7</span>  98% auth           TokenSource   src/github/token.ts:9</code></pre></figure><p><strong>Two confidences, never merged.</strong> The percentage on a symbol line is the judge&#39;s
+confidence that the <em>symbol</em> belongs to the concept. Whether the <em>question</em> is
+about that concept is a separate thing, and it is the one to read first, so it
+goes in the header. Every description word unique to one concept scores the same,
+which means the score alone cannot tell a good detail match from a bad one:
+<code>sessions</code> and <code>session ledger resending bodies</code> both reach <code>auth</code> with exactly
+1.5. What separates them is how much of the question the match explains, so a
+lone word inside a longer question is reported as weak rather than rendered like
+a verdict:</p>
+<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx where &quot;session ledger resending bodies&quot;</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>auth (7) · 7 symbols
+weak match: 1 of 4 question words reached 'auth' — `--route` asks the model instead
+<span class="t-handle">@fzx1a</span> 100% auth           fromGhCli      src/github/token.ts:18</code></pre></figure><p>Lexical matching genuinely cannot decide that case, and <code>--route</code> is what can.
+A routed answer is never weak: the model judged the whole question, and its
+<code>choice</code> probability is calibrated. Routing is also allowed to answer <em>nothing</em> —
+the vocabulary it is given carries an explicit &quot;none of these&quot; option, because a
+<code>choice</code> question always picks something, and without somewhere to put &quot;the
+repository has no concept for this&quot; the model is forced to name one anyway.</p>
+<p><strong>Key</strong>: <code>$SGX_TYPESAFE_API_KEY</code> or <code>$TYPESAFE_API_KEY</code>. <strong>Network</strong>: <code>sgx enrich</code>
 and <code>sgx where --route</code> are the only commands that reach the model; <code>SGX_OFFLINE=1</code>
 stops both. Recorded judgements in <code>.sgx/semantic.json</code> replace the model entirely
 and are how the test suite and <code>bun run e2e</code> run — regenerate them with
@@ -716,7 +739,7 @@ Candidate evidence budgets include serialized candidate metadata; output
 budgets apply to rendered source text. Cold indexing and freshness scans
 still cost time: this interface does not promise constant-time search.</p>
 </div></section>
-<section class="doc-section" id="claude-code-hooks"><h2>Claude Code hooks</h2><div class="prose"><p><code>sgx init --claude</code> merges <code>.mcp.json</code> and <code>.claude/settings.json</code> in the
+<section class="doc-section" id="claude-code-and-codex-hooks"><h2>Claude Code and Codex hooks</h2><div class="prose"><p><code>sgx init --claude</code> merges <code>.mcp.json</code> and <code>.claude/settings.json</code> in the
 indexed repository, using the absolute running binary path (or Bun plus the
 source entry). Existing entries survive; running it again is idempotent. No
 home-directory Claude configuration is written.</p>
@@ -736,7 +759,35 @@ indexed repository are ignored.</li>
 entry: go/cmd/main.go · py/app/service.py · src/cli.ts</code></pre></figure><p>After the signature edit above, post-edit received
 <code>{&quot;tool_name&quot;:&quot;Edit&quot;,&quot;tool_input&quot;:{&quot;file_path&quot;:&quot;&lt;fixture&gt;/src/auth/login.ts&quot;}}</code>
 on stdin and produced this real response:</p>
-<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx hook post-edit</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>{&quot;hookSpecificOutput&quot;:{&quot;hookEventName&quot;:&quot;PostToolUse&quot;,&quot;additionalContext&quot;:&quot;sgx check src/auth/login.ts\nwarn signature-changed src/auth/login.ts:17 <span class="t-handle">@twtp1</span> login: signature changed (was login(user: User, opts: LoginOpts = {}): Session; now login(user: User, opts: LoginOpts = {}, required: boolean): Session); 2 call sites in unchanged files: src/cli.ts:5, tests/login.ts:4\n0 errors · 1 warning · 0 info&quot;}}</code></pre></figure></div></section>
+<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx hook post-edit</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>{&quot;hookSpecificOutput&quot;:{&quot;hookEventName&quot;:&quot;PostToolUse&quot;,&quot;additionalContext&quot;:&quot;sgx check src/auth/login.ts\nwarn signature-changed src/auth/login.ts:17 <span class="t-handle">@twtp1</span> login: signature changed (was login(user: User, opts: LoginOpts = {}): Session; now login(user: User, opts: LoginOpts = {}, required: boolean): Session); 2 call sites in unchanged files: src/cli.ts:5, tests/login.ts:4\n0 errors · 1 warning · 0 info&quot;}}</code></pre></figure><h4 class="sub" id="codex">Codex</h4><p><code>sgx init --codex</code> writes the same wiring to <code>.codex/config.toml</code>, the
+project-scoped configuration Codex reads after <code>~/.codex/config.toml</code> — which sgx
+never touches. Codex uses the same hook contract as Claude Code: the same stdin
+JSON, the same <code>hookSpecificOutput.additionalContext</code> on stdout. One hook
+implementation serves both, so Codex gets the orientation and the edit-time guard,
+not only the tools.</p>
+<p>Three things differ, and the installer handles all three: the file is TOML, MCP
+servers live under <code>[mcp_servers.&lt;id&gt;]</code>, and Codex&#39;s edit tool is <code>apply_patch</code>,
+so the <code>PostToolUse</code> matcher names it alongside Claude&#39;s <code>Edit|Write|MultiEdit</code>.
+Merging appends the missing blocks rather than reformatting the file, so comments
+and ordering survive; an entry already running <code>sgx hook &lt;sub&gt;</code> is left alone
+however it was written.</p>
+<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx init --codex</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>initialised .sgx/ in /tmp/sgx-mini-0kPqa2 · indexed 23 of 23 files (+23 ~0 -0) · 23 files · 44 symbols · 68 edges · epoch 1 · 98 ms · history mined
+.codex/config.toml: added mcp_servers.sgx → /path/to/dist/sgx mcp
+.codex/config.toml: added hooks.SessionStart → /path/to/dist/sgx hook session-start
+.codex/config.toml: added hooks.PostToolUse (apply_patch|Edit|Write|MultiEdit) → /path/to/dist/sgx hook post-edit</code></pre></figure><figure class="panel"><figcaption class="p-bar"><code>toml</code></figcaption><pre class="p-body"><code>[mcp_servers.sgx]
+command = &quot;/path/to/dist/sgx&quot;
+args = [&quot;mcp&quot;]
+startup_timeout_sec = 30
+
+[[hooks.PostToolUse]]
+matcher = &quot;apply_patch|Edit|Write|MultiEdit&quot;
+
+[[hooks.PostToolUse.hooks]]
+type = &quot;command&quot;
+command = &quot;/path/to/dist/sgx hook post-edit&quot;
+statusMessage = &quot;sgx check&quot;</code></pre></figure><p>Any other MCP client works from the generic form above; without hooks you get the
+tools but not the automatic orientation or the edit-time guard.</p>
+</div></section>
 <section class="doc-section" id="web-ui-ui-and-demo"><h2>Web UI: ui and demo</h2><div class="prose"><p><code>sgx ui [--root &lt;dir&gt;] [--port &lt;n&gt;]</code> indexes, watches and serves the current
 repository; with a scope flag (<code>--all</code>, <code>--project</code>, <code>--workspace</code>) it indexes,
 watches and serves every repository in that scope behind one switcher. Port precedence is <code>--port</code>, then <code>$PORT</code>, then 4817, with fallback

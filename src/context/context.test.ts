@@ -176,6 +176,28 @@ test("with no seeds the pack falls back to global rank; an empty match still yie
   expect(tiny.tokens).toBeLessThanOrEqual(3);
 });
 
+test("config keys are background: the packer skips them unless the task names one", () => {
+  const isKey = (path: string) => path.endsWith(".json") || path.endsWith(".yml");
+
+  // "login" is code, and `package.json`'s `scripts`/`dependencies` keys must not crowd it out: a
+  // JSON key is structure, not behaviour.
+  const loose = packContext(graph, "login scripts and dependencies", { budget: 1500 });
+  expect(loose.symbols.length).toBeGreaterThan(0);
+  expect(loose.symbols.some((s) => isKey(s.path))).toBe(false);
+  expect(loose.symbols.some((s) => s.path === "src/auth/login.ts")).toBe(true);
+
+  // Demotion, not a ban: a question with nothing but keys to answer it still gets them.
+  const onlyKeys = packContext(graph, "compilerOptions paths", { budget: 600 });
+  expect(onlyKeys.symbols.some((s) => isKey(s.path))).toBe(true);
+
+  // Naming one by handle is a request, and a request is always honoured.
+  const handle = graph.db
+    .query<{ handle: string }, []>("SELECT s.handle FROM symbols s JOIN files f ON f.id = s.file_id WHERE f.path = 'package.json' AND s.qualname = 'scripts'")
+    .get()!.handle;
+  const named = packContext(graph, "scripts", { budget: 1500, seeds: [handle] });
+  expect(named.symbols.some((s) => s.handle === handle)).toBe(true);
+});
+
 test("sgx context: text and --json, --budget validation, --working-set", async () => {
   const out: string[] = [];
   expect(await main(["context", "fix login retries", "--budget", "200", "--root", repo.root], (t) => out.push(t))).toBe(0);

@@ -54,7 +54,14 @@ export const DEFAULT_BUDGET = 4000;
 const POOL = 150;
 const DROPPED_LISTED = 10;
 const HEADER_RESERVE = 90;
-/** Score value of reaching each level (index = level + 1; unplaced = 0). */
+/**
+ * Score value of reaching each level (index = level + 1; unplaced = 0).
+ *
+ * The even steps look wrong — reaching L3 gains the same 0.2 as naming one more symbol at L0, while
+ * costing a whole body — but steepening the last step was measured and lost a point of recall
+ * (`bun run eval:context`, 54/68 → 53/68). Depth for the symbol the task named trades against the
+ * signatures of its neighbours, and the neighbours are a third of what the cases ask for.
+ */
 const VALUE = [0, 0.2, 0.5, 0.8, 1];
 /** Explicit seeds are worth more than their rank alone says: they are what the task named. */
 const SEED_BONUS = 2;
@@ -66,8 +73,20 @@ const FIRST_SEED_SHARE = 0.9;
 const SEEDS_SHARE = 0.8;
 const CONTAINERS = new Set(["class", "interface", "struct", "enum"]);
 const CONTAINER_SHARE = 0.4;
-/** L0 lines (a name and a line number) take at most this share of the budget. */
+/**
+ * L0 lines (a name and a line number) take at most this share of the budget. Tightening it to 0.05
+ * changed no case in the eval set: the cap is a guard that does not bind in practice, not a knob.
+ */
 const L0_SHARE = 0.25;
+/**
+ * Config keys are structure, not behaviour. A JSON or YAML key ranks like any other symbol, so
+ * `.github/workflows/ci.yml @rfb8v push:` lands in packs about code it has nothing to do with;
+ * a quarter of this repository's symbols are such keys. They stay indexed and findable — `find` and
+ * `docs` want them — but the packer only spends on one the task named.
+ */
+const DATA_KINDS = new Set(["key"]);
+const DATA_LANGS = new Set(["json", "yaml"]);
+const background = (sym: Sym) => DATA_KINDS.has(sym.kind) && DATA_LANGS.has(sym.lang);
 
 interface Cand {
   sym: Sym;
@@ -182,14 +201,24 @@ export function packContext(graph: Graph, task: string, opts: ContextOptions = {
   const bySymId = new Map(syms.map((s) => [s.id, s]));
   const maxSeedWeight = Math.max(0, ...seeds.weights.values());
   const topTenth = Math.ceil(nodes.length * 0.1);
-  const cands: Cand[] = [];
-  nodes.forEach((node, rankPos) => {
-    const sym = bySymId.get(csr.ids[node]!);
-    if (!sym) return;
-    const seed = seedNodes.has(node);
-    const primary = seed && (seeds.weights.get(sym.id) ?? 0) >= 0.5 * maxSeedWeight;
-    cands.push({ sym, node, score: rank[node]! / top, seed, primary, maxLevel: seed ? 3 : rankPos < topTenth ? 3 : 2, level: -1, dead: false, texts: [] });
-  });
+  const collect = (skipBackground: boolean): Cand[] => {
+    const out: Cand[] = [];
+    nodes.forEach((node, rankPos) => {
+      const sym = bySymId.get(csr.ids[node]!);
+      if (!sym) return;
+      const seed = seedNodes.has(node);
+      // A task word landing on a config key is a coincidence, not a request: "symbol search ranking"
+      // matches `symbol` in a .json file. Only a key the caller named by handle or path survives.
+      if (skipBackground && background(sym) && !seeds.explicit.has(sym.id)) return;
+      const primary = seed && (seeds.weights.get(sym.id) ?? 0) >= 0.5 * maxSeedWeight;
+      out.push({ sym, node, score: rank[node]! / top, seed, primary, maxLevel: seed ? 3 : rankPos < topTenth ? 3 : 2, level: -1, dead: false, texts: [] });
+    });
+    return out;
+  };
+  // A question genuinely about configuration has nothing but keys to answer with, and a config key
+  // beats an empty pack: demoting them is a preference for code, not a ban on data.
+  const withoutData = collect(true);
+  const cands = withoutData.length > 0 ? withoutData : collect(false);
   const byNode = new Map(cands.map((c) => [c.node, c]));
   const primaries = cands
     .filter((c) => c.primary)

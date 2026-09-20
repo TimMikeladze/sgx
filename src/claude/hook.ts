@@ -8,12 +8,16 @@ import { indexRepo } from "../index/indexer.ts";
 import { DEFAULT_MAP_BUDGET, repoMap } from "../render/map.ts";
 import { resetLedgers } from "../watch/ledger.ts";
 
-/** The JSON Claude Code pipes to a hook on stdin; every field is optional because hooks must never fail on shape. */
+/**
+ * The JSON a hook receives on stdin; every field is optional because hooks must never fail on shape.
+ * Claude Code and Codex share this contract (`tool_name`, `tool_input`, and `hookSpecificOutput` on
+ * the way back), so one implementation serves both — they differ only in which key holds the path.
+ */
 interface HookInput {
   source?: string;
   cwd?: string;
   tool_name?: string;
-  tool_input?: { file_path?: unknown; notebook_path?: unknown };
+  tool_input?: { file_path?: unknown; notebook_path?: unknown; path?: unknown };
 }
 
 async function readInput(): Promise<HookInput> {
@@ -73,7 +77,7 @@ function real(path: string): string {
  * (`""` when clean, or when the edit is outside the repo). Once indexed, only the given file is touched: no directory walk, no git mining.
  */
 export async function postEdit(root: string, input: HookInput): Promise<string> {
-  const raw = input.tool_input?.file_path ?? input.tool_input?.notebook_path;
+  const raw = input.tool_input?.file_path ?? input.tool_input?.notebook_path ?? input.tool_input?.path;
   if (typeof raw !== "string" || raw === "") return "";
   const rel = relative(real(root), real(isAbsolute(raw) ? raw : resolve(root, raw))).replaceAll("\\", "/");
   if (rel === "" || rel.startsWith("../") || rel === "..") return "";

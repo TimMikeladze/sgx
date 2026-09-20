@@ -2,8 +2,8 @@
 
 A live code knowledge graph for coding agents and the people working beside them.
 Index a repository once, then ask for symbols, compact outlines, budgeted context,
-callers, tests and edit-time checks. A CLI, MCP server, Claude Code hooks and a
-local web UI share one SQLite graph. Indexing, analysis and the UI are entirely
+callers, tests and edit-time checks. A CLI, MCP server, Claude Code and Codex
+hooks and a local web UI share one SQLite graph. Indexing, analysis and the UI are entirely
 local — the UI uses loopback HTTP and SSE — and the only code that reaches the
 network is the GitHub sync, which you can turn off.
 
@@ -32,6 +32,7 @@ bun run build                 # standalone binary: dist/sgx, with WASM, workers 
 bun link                      # registers sgx -> src/cli.ts; requires this checkout and Bun
 cd /path/to/your/repository
 sgx init --claude              # index and merge repository-local Claude Code configuration
+sgx init --codex               # the same, for Codex (.codex/config.toml)
 sgx find login
 sgx ui
 ```
@@ -40,8 +41,9 @@ Use the absolute path to `dist/sgx` instead of `sgx` to run the compiled binary.
 The package name is `sgx.sh`; the executable is `sgx`. This private package is
 installed from source, not from a published registry release. `init` creates
 `.sgx/graph.db` and `.sgx/.gitignore`; it does not edit your root `.gitignore`.
-`--claude` keeps existing MCP servers and hooks, adding only missing sgx entries.
-It rejects configuration paths that resolve outside the repository.
+`--claude` and `--codex` keep existing MCP servers and hooks, adding only missing
+sgx entries. Both reject configuration paths that resolve outside the repository,
+and either may be passed on its own or both together.
 
 ## CLI reference
 
@@ -61,7 +63,7 @@ counts are estimates at roughly four characters per token.
 
 ### init, index, watch, stats
 
-`init [--claude]` creates the graph and runs its first index:
+`init [--claude] [--codex]` creates the graph and runs its first index:
 
 ```text
 $ sgx init --claude
@@ -157,7 +159,11 @@ no flavors detected
 code into an estimated token budget. Explicit handles, paths, identifier terms
 and optionally the git working set seed personalized PageRank. The strongest
 seeds receive source before remaining space goes to neighbours. Generic/common
-terms carry less weight. Symbols are grouped by path and line; the footer lists
+terms carry less weight. JSON and YAML keys are background: a task word landing on
+a config key is a coincidence, not a request, so the packer skips them unless the
+caller names one by handle or path — and still falls back to them when a question
+about configuration has nothing else to answer with. They stay indexed either way,
+because `find` and `docs` want them. Symbols are grouped by path and line; the footer lists
 what was dropped. Output is deterministic for the same graph, sources and ledger.
 `bun run eval:context` runs the relevance evaluation set.
 
@@ -464,6 +470,30 @@ auth (7) · 3 symbols
 @7nxv1 100% auth           requireToken  src/github/token.ts:35
 @8hrb7  98% auth           TokenSource   src/github/token.ts:9
 ```
+
+**Two confidences, never merged.** The percentage on a symbol line is the judge's
+confidence that the *symbol* belongs to the concept. Whether the *question* is
+about that concept is a separate thing, and it is the one to read first, so it
+goes in the header. Every description word unique to one concept scores the same,
+which means the score alone cannot tell a good detail match from a bad one:
+`sessions` and `session ledger resending bodies` both reach `auth` with exactly
+1.5. What separates them is how much of the question the match explains, so a
+lone word inside a longer question is reported as weak rather than rendered like
+a verdict:
+
+```text
+$ sgx where "session ledger resending bodies"
+auth (7) · 7 symbols
+weak match: 1 of 4 question words reached 'auth' — `--route` asks the model instead
+@fzx1a 100% auth           fromGhCli      src/github/token.ts:18
+```
+
+Lexical matching genuinely cannot decide that case, and `--route` is what can.
+A routed answer is never weak: the model judged the whole question, and its
+`choice` probability is calibrated. Routing is also allowed to answer *nothing* —
+the vocabulary it is given carries an explicit "none of these" option, because a
+`choice` question always picks something, and without somewhere to put "the
+repository has no concept for this" the model is forced to name one anyway.
 
 **Key**: `$SGX_TYPESAFE_API_KEY` or `$TYPESAFE_API_KEY`. **Network**: `sgx enrich`
 and `sgx where --route` are the only commands that reach the model; `SGX_OFFLINE=1`
@@ -832,7 +862,7 @@ Candidate evidence budgets include serialized candidate metadata; output
 budgets apply to rendered source text. Cold indexing and freshness scans
 still cost time: this interface does not promise constant-time search.
 
-## Claude Code hooks
+## Claude Code and Codex hooks
 
 `sgx init --claude` merges `.mcp.json` and `.claude/settings.json` in the
 indexed repository, using the absolute running binary path (or Bun plus the
@@ -865,6 +895,48 @@ on stdin and produced this real response:
 $ sgx hook post-edit
 {"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"sgx check src/auth/login.ts\nwarn signature-changed src/auth/login.ts:17 @twtp1 login: signature changed (was login(user: User, opts: LoginOpts = {}): Session; now login(user: User, opts: LoginOpts = {}, required: boolean): Session); 2 call sites in unchanged files: src/cli.ts:5, tests/login.ts:4\n0 errors · 1 warning · 0 info"}}
 ```
+
+### Codex
+
+`sgx init --codex` writes the same wiring to `.codex/config.toml`, the
+project-scoped configuration Codex reads after `~/.codex/config.toml` — which sgx
+never touches. Codex uses the same hook contract as Claude Code: the same stdin
+JSON, the same `hookSpecificOutput.additionalContext` on stdout. One hook
+implementation serves both, so Codex gets the orientation and the edit-time guard,
+not only the tools.
+
+Three things differ, and the installer handles all three: the file is TOML, MCP
+servers live under `[mcp_servers.<id>]`, and Codex's edit tool is `apply_patch`,
+so the `PostToolUse` matcher names it alongside Claude's `Edit|Write|MultiEdit`.
+Merging appends the missing blocks rather than reformatting the file, so comments
+and ordering survive; an entry already running `sgx hook <sub>` is left alone
+however it was written.
+
+```text
+$ sgx init --codex
+initialised .sgx/ in /tmp/sgx-mini-0kPqa2 · indexed 23 of 23 files (+23 ~0 -0) · 23 files · 44 symbols · 68 edges · epoch 1 · 98 ms · history mined
+.codex/config.toml: added mcp_servers.sgx → /path/to/dist/sgx mcp
+.codex/config.toml: added hooks.SessionStart → /path/to/dist/sgx hook session-start
+.codex/config.toml: added hooks.PostToolUse (apply_patch|Edit|Write|MultiEdit) → /path/to/dist/sgx hook post-edit
+```
+
+```toml
+[mcp_servers.sgx]
+command = "/path/to/dist/sgx"
+args = ["mcp"]
+startup_timeout_sec = 30
+
+[[hooks.PostToolUse]]
+matcher = "apply_patch|Edit|Write|MultiEdit"
+
+[[hooks.PostToolUse.hooks]]
+type = "command"
+command = "/path/to/dist/sgx hook post-edit"
+statusMessage = "sgx check"
+```
+
+Any other MCP client works from the generic form above; without hooks you get the
+tools but not the automatic orientation or the edit-time guard.
 
 ## Web UI: ui and demo
 
