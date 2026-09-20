@@ -48,8 +48,19 @@ export type Section =
   | { kind: "questions"; id: string; eyebrow: string; title: string; questions: Note[] }
   | { kind: "start"; id: string; eyebrow: string; title: string; lede: string; panels: Ref[]; notes: Note[] };
 
+/** A footer link rendered as an icon. `icon` names one of the renderer's inline SVGs. */
+export interface Social {
+  /** The accessible name: it is the link's only text. */
+  label: string;
+  /** A URL, or `repo` for the repository this site was built from. */
+  href: string;
+  icon: "globe" | "x" | "github" | "linkedin";
+}
+
 export interface Page {
   tagline: string;
+  /** Footer icon links. Authored here; the SVG for each `icon` lives in the renderer. */
+  social: Social[];
   hero: {
     headline: string;
     note: string;
@@ -66,6 +77,13 @@ export interface Page {
 
 export const PAGE: Page = {
   tagline: "Local · SQLite · CLI, MCP, hooks and a web UI",
+
+  social: [
+    { label: "linesofcode.dev", href: "https://linesofcode.dev", icon: "globe" },
+    { label: "linesofcode on X", href: "https://x.com/linesofcode", icon: "x" },
+    { label: "TimMikeladze/sgx on GitHub", href: "repo", icon: "github" },
+    { label: "tim-mikeladze on LinkedIn", href: "https://www.linkedin.com/in/tim-mikeladze", icon: "linkedin" },
+  ],
 
   hero: {
     headline: "Stop paying context to find code.",

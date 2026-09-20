@@ -68,7 +68,12 @@ Components, in the order the page uses them:
 | Start | Install and the full gate, as two shell panels |
 
 The reference page reuses the same header, footer and stylesheet, so moving
-between the two changes only what is between them.
+between the two changes only what is between them. The footer ends with the
+project's links as icons — site, X, GitHub, LinkedIn. Which links those are, and
+where they point, is content in `PAGE.social`; the SVG for each `icon` name lives
+in the renderer, because it is markup. The GitHub entry uses `href: "repo"`, so it
+follows the repository the site was built from rather than repeating the URL. Each
+link's accessible name is its label, carried in a visually hidden span.
 
 ## Files
 

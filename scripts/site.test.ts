@@ -91,6 +91,19 @@ test("the landing page argues the case and hands the documentation on", () => {
   expect(prose(html)).not.toMatch(/^#{1,4} /m);
 });
 
+test("both pages carry the same footer social links", () => {
+  const doc = parseDoc(README);
+  for (const html of [renderPage(doc, OPTS), renderReference(doc, OPTS)]) {
+    for (const item of PAGE.social) {
+      const href = item.href === "repo" ? OPTS.repo : item.href;
+      expect(html).toContain(`href="${href}" title="${item.label}"`);
+    }
+    // Icons are decorative; the accessible name is the label, and it is the link's only text.
+    expect(html).toContain('<span class="sr-only">linesofcode.dev</span>');
+    expect(html.match(/<span class="social">/g)).toHaveLength(1);
+  }
+});
+
 test("the reference page carries every README section", () => {
   const doc = parseDoc(README);
   const html = renderReference(doc, OPTS);
