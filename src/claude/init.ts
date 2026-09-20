@@ -8,6 +8,7 @@ import { parseFlags, renderIndexResult } from "../index/cli.ts";
 import { initCodex, type CodexInitResult } from "./codex.ts";
 import { initFx, type FxInit } from "./fx.ts";
 import { initGlobal, type GlobalInitResult } from "./global.ts";
+import { initOpencode, type OpencodeInitResult } from "./opencode.ts";
 
 export type Json = Record<string, unknown>;
 
@@ -138,7 +139,7 @@ export async function initClaude(root: string, opts: { syncSources?: boolean } =
 }
 
 export const initCommand: Command = {
-  summary: "create .sgx/, run the first index (--claude, --codex, --fx, --global; --sync-sources adds source refresh)",
+  summary: "create .sgx/, run the first index (--claude, --codex, --fx, --opencode, --global; --sync-sources adds source refresh)",
   owner: "T7",
   async run(ctx) {
     const flags = parseFlags(ctx.args);
@@ -152,28 +153,36 @@ export const initCommand: Command = {
     let claude: ClaudeInitResult[] | undefined;
     let codex: CodexInitResult[] | undefined;
     let fx: FxInit | undefined;
+    let opencode: OpencodeInitResult[] | undefined;
     let global: GlobalInitResult[] | undefined;
     try {
       const wiring = { syncSources: flags.bools.has("--sync-sources") };
       // `--global` writes the agent's own configuration instead of this repository's; the agent
-      // flags then say which agents, and none of them means all three.
+      // flags then say which agents, and none of them means all four.
       if (flags.bools.has("--global")) {
-        global = await initGlobal({ ...wiring, claude: flags.bools.has("--claude"), codex: flags.bools.has("--codex"), fx: flags.bools.has("--fx") });
+        global = await initGlobal({
+          ...wiring,
+          claude: flags.bools.has("--claude"),
+          codex: flags.bools.has("--codex"),
+          fx: flags.bools.has("--fx"),
+          opencode: flags.bools.has("--opencode"),
+        });
       } else {
         if (flags.bools.has("--claude")) claude = await initClaude(ctx.root, wiring);
         if (flags.bools.has("--codex")) codex = await initCodex(ctx.root, wiring);
         if (flags.bools.has("--fx")) fx = await initFx(ctx.root, wiring);
+        if (flags.bools.has("--opencode")) opencode = await initOpencode(ctx.root, wiring);
       }
     } catch (err) {
       console.error(`sgx init: ${err instanceof Error ? err.message : err}`);
       return 1;
     }
     if (ctx.json) {
-      ctx.out(JSON.stringify({ root: ctx.root, index: indexed, ...(claude ? { claude } : {}), ...(codex ? { codex } : {}), ...(fx ? { fx } : {}), ...(global ? { global } : {}) }));
+      ctx.out(JSON.stringify({ root: ctx.root, index: indexed, ...(claude ? { claude } : {}), ...(codex ? { codex } : {}), ...(fx ? { fx } : {}), ...(opencode ? { opencode } : {}), ...(global ? { global } : {}) }));
       return 0;
     }
     const lines = [`initialised .sgx/ in ${ctx.root} · ${renderIndexResult(indexed)}`];
-    for (const r of [...(claude ?? []), ...(codex ?? []), ...(fx?.files ?? []), ...(global ?? [])]) {
+    for (const r of [...(claude ?? []), ...(codex ?? []), ...(fx?.files ?? []), ...(opencode ?? []), ...(global ?? [])]) {
       if (r.changes.length === 0) lines.push(`${r.file}: unchanged (sgx already configured)`);
       else for (const c of r.changes) lines.push(`${r.file}: ${c}`);
     }

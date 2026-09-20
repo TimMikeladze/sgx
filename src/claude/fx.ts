@@ -16,7 +16,9 @@
  *    Project `.mcp.json` arrived in fx 0.0.7; older builds read only `~/.fx/mcp.json`.
  *
  * `AGENTS.md` is merged the way Codex's TOML is: appended, never reformatted, and detected by its
- * markers, so a block someone has edited by hand keeps every word of it.
+ * markers, so a block someone has edited by hand keeps every word of it. The block is shared with
+ * `--opencode` (opencode.ts), whose agent reads the same file natively and has the same missing
+ * hook.
  */
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
@@ -35,9 +37,11 @@ export const FX_APPROVAL_NOTE = "fx (0.0.7+) leaves workspace .mcp.json servers 
 
 /**
  * The block for `AGENTS.md`: the routing line the MCP server would send on connect, plus the two
- * commands that stand in for the hooks fx cannot run.
+ * commands that stand in for the hooks fx and opencode cannot run. The block names no agent's
+ * setup beyond that, because every agent that reads `AGENTS.md` — fx, opencode, Codex — is being
+ * told the same two commands.
  */
-export function fxAgentsBlock(self = selfCommand(), opts: { syncSources?: boolean } = {}): string {
+export function agentsBlock(self = selfCommand(), opts: { syncSources?: boolean } = {}): string {
   const run = (...extra: string[]) => [self.command, ...self.args, ...extra].map(shellQuote).join(" ");
   return [
     FX_START,
@@ -45,7 +49,7 @@ export function fxAgentsBlock(self = selfCommand(), opts: { syncSources?: boolea
     "",
     ROUTING_LINE,
     "",
-    "fx has no command hooks, so two things sgx does by itself under other agents are shell calls here:",
+    "fx and opencode have no command hooks, so two things sgx does by itself under other agents are shell calls here:",
     `run \`${run("map")}\` when a session starts, for the repo map, and \`${run("check", "--file")} <path>\` after editing a file.`,
     ...(opts.syncSources
       ? ["", `This repository tracks remote sources: run \`${run(...SYNC_ARGS)}\` at the start of a session too. It fetches only what is past its refresh interval, gives up after ten seconds, and prints nothing when there is nothing to say.`]
@@ -64,8 +68,8 @@ export function mergeAgents(text: string, self = selfCommand(), opts: { syncSour
   if (text.includes(FX_START) || /\bsgx (map|check|hook)\b/.test(text)) return { text, changes: [] };
   const head = text.trim() === "" ? "" : `${text.replace(/\s*$/, "")}\n\n`;
   return {
-    text: `${head}${fxAgentsBlock(self, opts)}\n`,
-    changes: ["added the sgx block (repo map and check, which fx has no hook for)"],
+    text: `${head}${agentsBlock(self, opts)}\n`,
+    changes: ["added the sgx block (repo map and check, which fx and opencode have no hook for)"],
   };
 }
 

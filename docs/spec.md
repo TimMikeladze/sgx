@@ -406,17 +406,18 @@ cleared when a `ledger_resets` row newer than the session's entries appears.
   manifest; `sync [name] [--force] [--stale] [--deadline <s>] [--quiet]`
   reconciles with the manifest and refetches; `rm <name>` drops the rows, the
   mirror and the manifest entry.
-- `sgx init [--claude] [--codex] [--fx] [--global] [--sync-sources]`: creates `.sgx/`, runs the first index. With
+- `sgx init [--claude] [--codex] [--fx] [--opencode] [--global] [--sync-sources]`: creates `.sgx/`, runs the first index. With
   `--claude`, merges (never overwrites) a `sgx` server into `.mcp.json` and
   the two hooks into `.claude/settings.json`, using the absolute path of the
   running binary, and prints exactly what it changed. With `--codex`, the same
   into the project-scoped `.codex/config.toml` (`[mcp_servers.sgx]` and
   `[[hooks.*]]`). With `--global`, the same wiring goes to the agent's own
   configuration under `$HOME` (`~/.claude.json`, `~/.claude/settings.json`,
-  `~/.codex/config.toml`, `~/.fx/mcp.json`, `~/.fx/AGENTS.md`) rather than to a
-  repository, and its hooks carry `--git-only` so they stay silent outside a git
-  repository; without `--global` no home-directory configuration is written. Codex
-  shares Claude Code's hook contract — same stdin JSON, same
+  `~/.codex/config.toml`, `~/.fx/mcp.json`, `~/.fx/AGENTS.md`,
+  `~/.config/opencode/opencode.json`, `~/.config/opencode/AGENTS.md`) rather
+  than to a repository, and its hooks carry `--git-only` so they stay silent
+  outside a git repository; without `--global` no home-directory configuration
+  is written. Codex shares Claude Code's hook contract — same stdin JSON, same
   `hookSpecificOutput` — so one hook implementation serves both. TOML is merged
   by appending missing blocks, never reformatted, and detection is textual, so a
   hand-written entry running `sgx hook <sub>` is recognised and left alone. With
@@ -426,7 +427,12 @@ cleared when a `ledger_resets` row newer than the session's entries appears.
   in-process handlers registered through libfx), so the block carries the routing
   line and asks the agent to run `sgx map` and `sgx check --file <path>` itself,
   and `init` prints a note that fx leaves workspace servers pending until they are
-  approved once with `/mcp`. See `docs/fx.md`.
+  approved once with `/mcp`. See `docs/fx.md`. With `--opencode`, adds
+  `mcp.sgx` (`type: "local"`, one argv `command` array) to the repository's
+  `opencode.json` and appends the same shared `AGENTS.md` block — opencode reads
+  the file natively and has no config-file hooks either (its lifecycle hooks are
+  in-process plugin handlers), so it shares fx's arrangement with no approval
+  note. See `docs/opencode.md`.
 
 ### 10. Web UI (`src/ui/`)
 
@@ -681,7 +687,8 @@ any file. `docs/remote-sources.md` is the design; the invariants are:
   (15 minutes, 60-second deadline per tick) and `sgx init --sync-sources`, which
   adds one `SessionStart` hook running
   `sgx source sync --stale --quiet --deadline 10` to `.claude/settings.json`,
-  `.codex/config.toml` and, since fx has no command hooks, the `AGENTS.md` block.
+  `.codex/config.toml` and, since fx and opencode have no command hooks, the
+  `AGENTS.md` block.
 - **`.sgx/sources.toml` is the source of truth** and is committed; `sgx source
   sync` reconciles the graph with it before fetching, so adding or removing a
   source in a pull request is enough. `.sgx/.gitignore` keeps the manifest and

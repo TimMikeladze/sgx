@@ -1,13 +1,14 @@
 /**
- * `sgx init --global`: the same wiring as `--claude`, `--codex` and `--fx`, written once to the
- * agent's own configuration under `$HOME` instead of to a repository. Every repository the agent is
- * opened in then has the sgx tools and the two hooks, with no per-repo `sgx init`.
+ * `sgx init --global`: the same wiring as `--claude`, `--codex`, `--fx` and `--opencode`, written
+ * once to the agent's own configuration under `$HOME` instead of to a repository. Every repository
+ * the agent is opened in then has the sgx tools and the two hooks, with no per-repo `sgx init`.
  *
  * Three things differ from the repo-local installers:
  *
  * 1. The destinations are user-scoped: Claude Code reads MCP servers for every project from
  *    `~/.claude.json` (`mcpServers`) and hooks from `~/.claude/settings.json`; Codex reads
- *    `~/.codex/config.toml`; fx reads `~/.fx/mcp.json` and `~/.fx/AGENTS.md`.
+ *    `~/.codex/config.toml`; fx reads `~/.fx/mcp.json` and `~/.fx/AGENTS.md`; opencode reads
+ *    `~/.config/opencode/opencode.json` and `~/.config/opencode/AGENTS.md`.
  * 2. `assertWithinRepo` cannot apply — there is no repo — so the guard is that every path is inside
  *    the home directory, checked before the first write.
  * 3. The hooks carry `--git-only`, because a global hook fires wherever an agent is started,
@@ -20,6 +21,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { mergeCodex } from "./codex.ts";
 import { mergeAgents } from "./fx.ts";
 import { mergeMcp, mergeSettings, readJson, selfCommand, writeJson, type Json } from "./init.ts";
+import { mergeOpencode } from "./opencode.ts";
 
 export interface GlobalInitResult {
   file: string;
@@ -30,6 +32,7 @@ export interface GlobalTargets {
   claude?: boolean;
   codex?: boolean;
   fx?: boolean;
+  opencode?: boolean;
 }
 
 export interface GlobalOptions extends GlobalTargets {
@@ -54,14 +57,14 @@ async function writeText(path: string, text: string): Promise<void> {
 }
 
 /**
- * Merge sgx into the agent configuration under `$HOME`. No flag means all three agents. Nothing is
+ * Merge sgx into the agent configuration under `$HOME`. No flag means all four agents. Nothing is
  * written until every destination has been validated and parsed, so a malformed file leaves the
  * rest untouched.
  */
 export async function initGlobal(opts: GlobalOptions = {}): Promise<GlobalInitResult[]> {
   const home = opts.home ?? homedir();
-  const all = !opts.claude && !opts.codex && !opts.fx;
-  const want = { claude: all || !!opts.claude, codex: all || !!opts.codex, fx: all || !!opts.fx };
+  const all = !opts.claude && !opts.codex && !opts.fx && !opts.opencode;
+  const want = { claude: all || !!opts.claude, codex: all || !!opts.codex, fx: all || !!opts.fx, opencode: all || !!opts.opencode };
   const self = selfCommand();
   const wiring = { syncSources: opts.syncSources, gitOnly: true };
 
@@ -71,11 +74,14 @@ export async function initGlobal(opts: GlobalOptions = {}): Promise<GlobalInitRe
     codex: join(home, ".codex", "config.toml"),
     fxMcp: join(home, ".fx", "mcp.json"),
     fxAgents: join(home, ".fx", "AGENTS.md"),
+    opencodeMcp: join(home, ".config", "opencode", "opencode.json"),
+    opencodeAgents: join(home, ".config", "opencode", "AGENTS.md"),
   };
   for (const [key, path] of Object.entries(paths)) {
     if (!want.claude && key.startsWith("claude")) continue;
     if (!want.codex && key === "codex") continue;
     if (!want.fx && key.startsWith("fx")) continue;
+    if (!want.opencode && key.startsWith("opencode")) continue;
     assertWithinHome(home, path);
   }
 
@@ -104,6 +110,12 @@ export async function initGlobal(opts: GlobalOptions = {}): Promise<GlobalInitRe
     const merged = mergeAgents(await readText(paths.fxAgents), self, { syncSources: opts.syncSources });
     if (merged.changes.length > 0) writes.push({ path: paths.fxAgents, write: () => writeText(paths.fxAgents, merged.text) });
     results.push({ file: label(paths.fxAgents), changes: merged.changes });
+  }
+  if (want.opencode) {
+    await jsonMerge(paths.opencodeMcp, (data) => mergeOpencode(data, self));
+    const merged = mergeAgents(await readText(paths.opencodeAgents), self, { syncSources: opts.syncSources });
+    if (merged.changes.length > 0) writes.push({ path: paths.opencodeAgents, write: () => writeText(paths.opencodeAgents, merged.text) });
+    results.push({ file: label(paths.opencodeAgents), changes: merged.changes });
   }
 
   for (const w of writes) await w.write();

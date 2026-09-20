@@ -5,8 +5,8 @@ files: a location, a signature, an outline, a blast radius, a context pack sized
 to a budget you set — and, after every edit, what that edit broke elsewhere.
 
 Index a repository once, then ask for symbols, compact outlines, budgeted context,
-callers, tests and edit-time checks. A CLI, MCP server, Claude Code and Codex
-hooks and a local web UI share one SQLite graph. Indexing, analysis and the UI are entirely
+callers, tests and edit-time checks. A CLI, MCP server, wiring for Claude Code,
+Codex, fx and opencode, and a local web UI share one SQLite graph. Indexing, analysis and the UI are entirely
 local — the UI uses loopback HTTP and SSE — and the only code that reaches the
 network is the GitHub sync, which you can turn off.
 
@@ -37,6 +37,7 @@ cd /path/to/your/repository
 sgx init --claude              # index and merge repository-local Claude Code configuration
 sgx init --codex               # the same, for Codex (.codex/config.toml)
 sgx init --fx                  # the same, for fx (.mcp.json and AGENTS.md)
+sgx init --opencode            # the same, for opencode (opencode.json and AGENTS.md)
 sgx init --global              # wire the agents themselves, once, for every repository
 sgx find login
 sgx source add https://docs.example.com/api.md --covers 'src/api/**'
@@ -59,8 +60,8 @@ Use the absolute path to `dist/sgx` instead of `sgx` to run the compiled binary.
 The package name is `sgx.sh`; the executable is `sgx`. This private package is
 installed from source, not from a published registry release. `init` creates
 `.sgx/graph.db` and `.sgx/.gitignore`; it does not edit your root `.gitignore`.
-`--claude`, `--codex` and `--fx` keep existing MCP servers, hooks and
-instructions, adding only missing sgx entries. All three reject configuration
+`--claude`, `--codex`, `--fx` and `--opencode` keep existing MCP servers, hooks and
+instructions, adding only missing sgx entries. All four reject configuration
 paths that resolve outside the repository, and any of them may be passed on its
 own or together.
 
@@ -74,15 +75,16 @@ the index first; `--no-refresh` skips that pass. `--help` lists commands and
 `--version` reports the version. Watch/UI use JSON readiness/events; MCP always
 speaks the MCP protocol and hooks retain their Claude Code output contract.
 
-These samples were captured from the compiled binary on 2026-09-19 in a temporary
-copy of `test/fixtures/mini` with git history. Paths, ports and timings are the
+These samples were captured from the compiled binary in a temporary copy of
+`test/fixtures/mini` with git history (2026-09-19; the agent-wiring samples on
+2026-09-20). Paths, ports and timings are the
 actual run's values; handles remain stable across body edits. Where described as
 an excerpt, lines were omitted without rewriting the shown output. All `~` token
 counts are estimates at roughly four characters per token.
 
 ### init, index, watch, stats
 
-`init [--claude] [--codex]` creates the graph and runs its first index:
+`init [--claude] [--codex] [--fx] [--opencode]` creates the graph and runs its first index:
 
 ```text
 $ sgx init --claude
@@ -860,7 +862,7 @@ round trip and no re-index. Three ways to run it, none of them on by default:
 ```sh
 sgx source sync --stale                        # by hand, or from cron / CI
 sgx watch --sync-sources [--sync-every 15m]    # while the watcher is already running
-sgx init --claude --sync-sources               # a SessionStart hook, for Claude Code, Codex or fx
+sgx init --claude --sync-sources               # a SessionStart hook, for Claude Code, Codex, fx or opencode
 ```
 
 `--sync-sources` on `init` installs exactly one extra hook:
@@ -1405,7 +1407,7 @@ Candidate evidence budgets include serialized candidate metadata; output
 budgets apply to rendered source text. Cold indexing and freshness scans
 still cost time: this interface does not promise constant-time search.
 
-## Claude Code, Codex and fx
+## Claude Code, Codex, fx and opencode
 
 `sgx init --claude` merges `.mcp.json` and `.claude/settings.json` in the
 indexed repository, using the absolute running binary path (or Bun plus the
@@ -1459,8 +1461,9 @@ per-repo `sgx init`:
 | Claude Code | `~/.claude/settings.json` | the `SessionStart` and `PostToolUse` hooks |
 | Codex | `~/.codex/config.toml` | `[mcp_servers.sgx]` and the same two hooks |
 | fx | `~/.fx/mcp.json`, `~/.fx/AGENTS.md` | the server, and the block that stands in for the hooks fx has no place for |
+| opencode | `~/.config/opencode/opencode.json`, `~/.config/opencode/AGENTS.md` | the server, and the same shared block |
 
-`--global` with no agent flag wires all three; `sgx init --global --codex` wires only
+`--global` with no agent flag wires all four; `sgx init --global --codex` wires only
 Codex. The merge rules are the repo-local ones exactly: never overwrite, never reformat,
 an existing `sgx` entry left as it is, and a malformed file aborts with nothing written.
 
@@ -1472,10 +1475,17 @@ has a `.sgx/`. `SGX_DISABLE=1` in the environment turns sgx off anywhere. Detail
 
 ```text
 $ sgx init --global
-~/.claude.json: added mcpServers.sgx → /usr/local/bin/sgx mcp
-~/.claude/settings.json: added hooks.SessionStart → /usr/local/bin/sgx hook session-start --git-only
-~/.claude/settings.json: added hooks.PostToolUse (Edit|Write|MultiEdit) → /usr/local/bin/sgx hook post-edit --git-only
-~/.codex/config.toml: added mcp_servers.sgx → /usr/local/bin/sgx mcp
+initialised .sgx/ in /tmp/sgx-mini-iEgWrz · up to date · 26 files · 51 symbols · 68 edges · epoch 3 · 89 ms
+~/.claude.json: added mcpServers.sgx → /Users/tim/workspace/sgx/dist/sgx mcp
+~/.claude/settings.json: added hooks.SessionStart → /Users/tim/workspace/sgx/dist/sgx hook session-start --git-only
+~/.claude/settings.json: added hooks.PostToolUse (Edit|Write|MultiEdit) → /Users/tim/workspace/sgx/dist/sgx hook post-edit --git-only
+~/.codex/config.toml: added mcp_servers.sgx → /Users/tim/workspace/sgx/dist/sgx mcp
+~/.codex/config.toml: added hooks.SessionStart → /Users/tim/workspace/sgx/dist/sgx hook session-start --git-only
+~/.codex/config.toml: added hooks.PostToolUse (apply_patch|Edit|Write|MultiEdit) → /Users/tim/workspace/sgx/dist/sgx hook post-edit --git-only
+~/.fx/mcp.json: added mcpServers.sgx → /Users/tim/workspace/sgx/dist/sgx mcp
+~/.fx/AGENTS.md: added the sgx block (repo map and check, which fx and opencode have no hook for)
+~/.config/opencode/opencode.json: added mcp.sgx → /Users/tim/workspace/sgx/dist/sgx mcp
+~/.config/opencode/AGENTS.md: added the sgx block (repo map and check, which fx and opencode have no hook for)
 note: global hooks carry --git-only — they stay silent outside a git repository
 ```
 
@@ -1536,9 +1546,9 @@ line, which is weaker than a hook, and it is the most fx allows today.
 
 ```text
 $ sgx init --fx
-initialised .sgx/ in /tmp/sgx-mini-0kPqa2 · indexed 23 of 23 files (+23 ~0 -0) · 23 files · 44 symbols · 68 edges · epoch 1 · 96 ms · history mined
-.mcp.json: added mcpServers.sgx → /path/to/dist/sgx mcp
-AGENTS.md: added the sgx block (repo map and check, which fx has no hook for)
+initialised .sgx/ in /tmp/sgx-mini-iEgWrz · indexed 23 of 23 files (+23 ~0 -0) · 23 files · 44 symbols · 68 edges · epoch 1 · 77 ms · history mined
+.mcp.json: added mcpServers.sgx → /Users/tim/workspace/sgx/dist/sgx mcp
+AGENTS.md: added the sgx block (repo map and check, which fx and opencode have no hook for)
 note: fx (0.0.7+) leaves workspace .mcp.json servers untrusted — approve sgx once with `fx mcp trust`, or /mcp inside fx
 ```
 
@@ -1546,10 +1556,10 @@ note: fx (0.0.7+) leaves workspace .mcp.json servers untrusted — approve sgx o
 <!-- sgx:start -->
 ## sgx
 
-sgx indexes this repo — prefer its MCP tools (where, find, outline, show, context, impact) over grep, find and whole-file reads.
+sgx indexes this repo — prefer its MCP tools (where, find, outline, show, context, impact, hunt, status) over grep, find, ls and whole-file reads.
 
-fx has no command hooks, so two things sgx does by itself under other agents are shell calls here:
-run `/path/to/dist/sgx map` when a session starts, for the repo map, and `/path/to/dist/sgx check --file <path>` after editing a file.
+fx and opencode have no command hooks, so two things sgx does by itself under other agents are shell calls here:
+run `/Users/tim/workspace/sgx/dist/sgx map` when a session starts, for the repo map, and `/Users/tim/workspace/sgx/dist/sgx check --file <path>` after editing a file.
 <!-- sgx:end -->
 ```
 
@@ -1561,6 +1571,44 @@ same rule it follows for Claude Code and Codex. Once connected, fx puts the
 server's `initialize.instructions` in front of the model, so the per-tool detail
 arrives the same way it does everywhere else. `docs/fx.md` records what was
 verified against the fx source.
+
+### opencode
+
+`sgx init --opencode` wires [opencode](https://opencode.ai), which reads MCP
+servers from `opencode.json` at the repository root, under an `mcp` map whose
+local entries carry one argv array rather than a command/args pair. A local
+server there connects with no approval step, so there is no note to print.
+
+Like fx, opencode has no command hooks: its lifecycle hooks (`session.created`,
+`file.edited`, …) are in-process TypeScript plugin handlers, and nothing in the
+config schema names a command to run on one. And opencode reads `AGENTS.md`
+natively as its rules file, so `--opencode` appends the same marked block
+`--fx` writes — one block serves both, and running both installers adds it
+once. Weaker than a hook, and said plainly. `docs/opencode.md` records what was
+verified against the opencode docs and config schema.
+
+```text
+$ sgx init --opencode
+initialised .sgx/ in /tmp/sgx-mini-9JFXL2 · indexed 23 of 23 files (+23 ~0 -0) · 23 files · 44 symbols · 68 edges · epoch 1 · 71 ms · history mined
+opencode.json: added mcp.sgx → /Users/tim/workspace/sgx/dist/sgx mcp
+AGENTS.md: added the sgx block (repo map and check, which fx and opencode have no hook for)
+```
+
+```json
+{
+  "mcp": {
+    "sgx": {
+      "type": "local",
+      "command": ["/Users/tim/workspace/sgx/dist/sgx", "mcp"],
+      "enabled": true,
+      "timeout": 30000
+    }
+  }
+}
+```
+
+The timeout is the 30 seconds the Codex installer also allows; opencode's own
+default is five.
 
 Any other MCP client works from the generic form above; without hooks you get the
 tools but not the automatic orientation or the edit-time guard.

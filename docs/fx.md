@@ -55,7 +55,9 @@ Repo-local, merge-only, idempotent — the same contract as `--claude` and `--co
    so a hand-edited block survives.
 
 `AGENTS.md` is also read by Codex and several other agents. The block names no
-agent and asks for nothing agent-specific, so sharing the file is a feature.
+agent's setup beyond the hook-less pair it addresses, and asks for nothing
+agent-specific, so sharing the file is a feature — `sgx init --opencode` appends
+the same block (docs/opencode.md), and running both installers adds it once.
 
 ## Why not a skill
 
@@ -72,6 +74,6 @@ the routing line and defers the rest to the server.
 $ sgx init --fx
 initialised .sgx/ in /tmp/sgx-mini-0kPqa2 · indexed 23 of 23 files (+23 ~0 -0) · …
 .mcp.json: added mcpServers.sgx → /path/to/dist/sgx mcp
-AGENTS.md: added the sgx block (repo map and check, which fx has no hook for)
+AGENTS.md: added the sgx block (repo map and check, which fx and opencode have no hook for)
 note: fx (0.0.7+) leaves workspace .mcp.json servers untrusted — approve sgx once with `fx mcp trust`, or /mcp inside fx
 ```

@@ -1,6 +1,6 @@
 # Installing sgx once, for every repository
 
-`sgx init --claude|--codex|--fx` wires one repository. `sgx init --global` wires the
+`sgx init --claude|--codex|--fx|--opencode` wires one repository. `sgx init --global` wires the
 *agent*, once, so every repository you open is indexed and routed through sgx without
 per-repo setup.
 
@@ -12,11 +12,12 @@ per-repo setup.
 | Claude Code | `~/.claude/settings.json` | `SessionStart` and `PostToolUse` hooks, both with `--git-only` |
 | Codex | `~/.codex/config.toml` | `[mcp_servers.sgx]` plus the same two hooks |
 | fx | `~/.fx/mcp.json`, `~/.fx/AGENTS.md` | the server, and the block that stands in for hooks fx cannot run |
+| opencode | `~/.config/opencode/opencode.json`, `~/.config/opencode/AGENTS.md` | the server, and the same shared block — opencode has no command hooks either |
 
 Merging follows the repository-local rules exactly: never overwrite, never reformat,
 an existing `sgx` entry is left as it is, and a malformed file aborts with nothing written.
 `--global` and the repo-local flags are independent; `sgx init --global` with no agent flag
-wires all three.
+wires all four.
 
 ## `--git-only`
 

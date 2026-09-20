@@ -22,6 +22,8 @@ const SIGNALS: { name: string; keys: string[]; version?: string }[] = [
   { name: "claude-code", keys: ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"], version: "CLAUDE_CODE_VERSION" },
   { name: "codex", keys: ["CODEX_SANDBOX", "CODEX_HOME", "CODEX_SESSION_ID"] },
   { name: "fx", keys: ["FX_SESSION", "FX_HOME", "FX_WORKSPACE"] },
+  // OPENCODE_CONFIG_DIR is deliberately absent: wrappers that embed opencode set it for their own ends.
+  { name: "opencode", keys: ["OPENCODE", "OPENCODE_PID"] },
   { name: "cursor", keys: ["CURSOR_TRACE_ID", "CURSOR_SESSION_ID"] },
   { name: "aider", keys: ["AIDER_MODEL", "AIDER_CHAT_HISTORY_FILE"] },
   { name: "gemini-cli", keys: ["GEMINI_CLI", "GEMINI_SESSION_ID"] },

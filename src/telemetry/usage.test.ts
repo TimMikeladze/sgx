@@ -259,6 +259,9 @@ test("detectAgent names the agent from its own environment, and SGX_CLIENT wins"
   expect(detectAgent({ CLAUDECODE: "1", CLAUDE_CODE_VERSION: "2.1" })).toEqual({ name: "claude-code", version: "2.1" });
   expect(detectAgent({ CODEX_HOME: "/x" }).name).toBe("codex");
   expect(detectAgent({ FX_SESSION: "abc" }).name).toBe("fx");
+  expect(detectAgent({ OPENCODE: "1", OPENCODE_PID: "42" }).name).toBe("opencode");
+  // A wrapper's config dir is not opencode itself naming the agent.
+  expect(detectAgent({ OPENCODE_CONFIG_DIR: "/x" }).name).toBe("shell");
   // An agent sgx has never heard of can name itself, and the name is always a slug.
   expect(detectAgent({ CLAUDECODE: "1", SGX_CLIENT: "My Agent" })).toEqual({ name: "my-agent", version: "" });
   expect(detectAgent({ CODEX_HOME: "" }).name).toBe("shell");

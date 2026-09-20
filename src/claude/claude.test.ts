@@ -11,6 +11,7 @@ import { initClaude } from "./init.ts";
 import { CODEX_EDIT_MATCHER, initCodex, mergeCodex } from "./codex.ts";
 import { FX_APPROVAL_NOTE, FX_END, FX_START, initFx, mergeAgents } from "./fx.ts";
 import { initGlobal } from "./global.ts";
+import { initOpencode, mergeOpencode } from "./opencode.ts";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -341,10 +342,72 @@ test("mergeAgents leaves a file that already tells the agent about sgx alone", (
   expect(mergeAgents(marked, self)).toEqual({ text: marked, changes: [] });
 });
 
+test("init --opencode writes opencode.json and an AGENTS.md block, and is idempotent", async () => {
+  const r = await repo();
+  // A config opencode already has: the merge adds keys and must not disturb a line of it.
+  await writeFile(join(r.root, "opencode.json"), JSON.stringify({ model: "anthropic/claude-sonnet-4-5", mcp: { other: { type: "local", command: ["other-server"] } } }, null, 2));
+  await writeFile(join(r.root, "AGENTS.md"), "# House rules\n\nRun the tests before pushing.\n");
+
+  const outputs: string[] = [];
+  expect(await main(["init", "--opencode", "--root", r.root], (t) => outputs.push(t))).toBe(0);
+  expect(outputs[0]).toContain("opencode.json: added mcp.sgx → ");
+  expect(outputs[0]).toContain("AGENTS.md: added the sgx block");
+  // No trust step for a local server in opencode.json, so no note.
+  expect(outputs[0]).not.toContain("note:");
+
+  const config = JSON.parse(await readFile(join(r.root, "opencode.json"), "utf8"));
+  expect(config.model).toBe("anthropic/claude-sonnet-4-5");
+  expect(config.mcp.other).toEqual({ type: "local", command: ["other-server"] });
+  expect(config.mcp.sgx.type).toBe("local");
+  expect(config.mcp.sgx.command).toEqual([process.execPath, expect.stringContaining("cli.ts"), "mcp"]);
+  expect(config.mcp.sgx.enabled).toBe(true);
+  expect(config.mcp.sgx.timeout).toBe(30_000);
+
+  const agents = await readFile(join(r.root, "AGENTS.md"), "utf8");
+  expect(agents).toStartWith("# House rules\n\nRun the tests before pushing.\n");
+  expect(agents).toContain(FX_START);
+  expect(agents).toContain(ROUTING_LINE);
+  expect(agents).toContain(" map`");
+  expect(agents).toContain(" check --file <path>`");
+  expect(agents.trimEnd()).toEndWith(FX_END);
+
+  // Running it again adds nothing and rewrites nothing.
+  const again: string[] = [];
+  expect(await main(["init", "--opencode", "--root", r.root], (t) => again.push(t))).toBe(0);
+  expect(again[0]).toContain("opencode.json: unchanged (sgx already configured)");
+  expect(again[0]).toContain("AGENTS.md: unchanged (sgx already configured)");
+  expect(await readFile(join(r.root, "opencode.json"), "utf8")).toBe(JSON.stringify(config, null, 2) + "\n");
+  expect(await readFile(join(r.root, "AGENTS.md"), "utf8")).toBe(agents);
+});
+
+test("init --opencode shares one AGENTS.md block with --fx, and refuses to leave the repo", async () => {
+  const { symlink } = await import("node:fs/promises");
+  const r = await repo();
+  await main(["init", "--fx", "--opencode", "--root", r.root], () => {});
+  const agents = await readFile(join(r.root, "AGENTS.md"), "utf8");
+  expect(agents.match(new RegExp(FX_START.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"))).toHaveLength(1);
+
+  const outside = await mkdtemp(join(tmpdir(), "sgx-outside-opencode-"));
+  cleanups.push(() => rm(outside, { recursive: true, force: true }));
+  const r2 = await repo();
+  await symlink(join(outside, "opencode.json"), join(r2.root, "opencode.json"));
+  await expect(initOpencode(r2.root)).rejects.toThrow("symlink");
+  expect(existsSync(join(r2.root, "AGENTS.md"))).toBe(false);
+  expect(await readdir(outside)).toEqual([]);
+});
+
+test("mergeOpencode keeps an existing entry, whatever it says, and rejects a non-object mcp", () => {
+  const self = { command: "/bin/sgx", args: [] };
+  const existing = { mcp: { sgx: { type: "local", command: ["/custom/sgx", "mcp"] } } };
+  expect(mergeOpencode(existing, self)).toEqual([]);
+  expect(existing.mcp.sgx.command).toEqual(["/custom/sgx", "mcp"]);
+  expect(() => mergeOpencode({ mcp: ["nope"] }, self)).toThrow("mcp is not an object");
+});
+
 test("init --sync-sources adds the one hook that reaches the network, and only when asked", async () => {
   const r = await repo();
   // Without the flag: the wiring stays offline.
-  await main(["init", "--claude", "--codex", "--fx", "--root", r.root], () => {});
+  await main(["init", "--claude", "--codex", "--fx", "--opencode", "--root", r.root], () => {});
   const settings = JSON.parse(await readFile(join(r.root, ".claude", "settings.json"), "utf8"));
   expect(settings.hooks.SessionStart).toHaveLength(1);
   expect(await readFile(join(r.root, ".codex", "config.toml"), "utf8")).not.toContain("source sync");
@@ -352,7 +415,7 @@ test("init --sync-sources adds the one hook that reaches the network, and only w
 
   const r2 = await repo();
   const outputs: string[] = [];
-  expect(await main(["init", "--claude", "--codex", "--fx", "--sync-sources", "--root", r2.root], (t) => outputs.push(t))).toBe(0);
+  expect(await main(["init", "--claude", "--codex", "--fx", "--opencode", "--sync-sources", "--root", r2.root], (t) => outputs.push(t))).toBe(0);
   const settings2 = JSON.parse(await readFile(join(r2.root, ".claude", "settings.json"), "utf8"));
   expect(settings2.hooks.SessionStart).toHaveLength(2);
   const sync = settings2.hooks.SessionStart[1].hooks[0].command;
@@ -363,17 +426,25 @@ test("init --sync-sources adds the one hook that reaches the network, and only w
 
   // Idempotent: a second run with the flag adds nothing.
   const again: string[] = [];
-  await main(["init", "--claude", "--codex", "--fx", "--sync-sources", "--root", r2.root], (t) => again.push(t));
+  await main(["init", "--claude", "--codex", "--fx", "--opencode", "--sync-sources", "--root", r2.root], (t) => again.push(t));
   expect(again[0]).toContain(".claude/settings.json: unchanged");
   expect(JSON.parse(await readFile(join(r2.root, ".claude", "settings.json"), "utf8")).hooks.SessionStart).toHaveLength(2);
 });
 
-test("init --global wires all three agents under HOME with --git-only hooks, and is idempotent", async () => {
+test("init --global wires all four agents under HOME with --git-only hooks, and is idempotent", async () => {
   const home = await mkdtemp(join(tmpdir(), "sgx-home-"));
   cleanups.push(() => rm(home, { recursive: true, force: true }));
 
   const first = await initGlobal({ home });
-  expect(first.map((r) => r.file)).toEqual(["~/.claude.json", "~/.claude/settings.json", "~/.codex/config.toml", "~/.fx/mcp.json", "~/.fx/AGENTS.md"]);
+  expect(first.map((r) => r.file)).toEqual([
+    "~/.claude.json",
+    "~/.claude/settings.json",
+    "~/.codex/config.toml",
+    "~/.fx/mcp.json",
+    "~/.fx/AGENTS.md",
+    "~/.config/opencode/opencode.json",
+    "~/.config/opencode/AGENTS.md",
+  ]);
   expect(first.every((r) => r.changes.length > 0)).toBe(true);
 
   const settings = JSON.parse(await readFile(join(home, ".claude", "settings.json"), "utf8"));
@@ -386,6 +457,9 @@ test("init --global wires all three agents under HOME with --git-only hooks, and
   expect(toml).toContain("[mcp_servers.sgx]");
   expect(toml).toContain("hook session-start --git-only");
   expect(await readFile(join(home, ".fx", "AGENTS.md"), "utf8")).toContain(FX_START);
+  const opencode = JSON.parse(await readFile(join(home, ".config", "opencode", "opencode.json"), "utf8"));
+  expect(opencode.mcp.sgx.command.at(-1)).toBe("mcp");
+  expect(await readFile(join(home, ".config", "opencode", "AGENTS.md"), "utf8")).toContain(FX_START);
 
   const again = await initGlobal({ home });
   expect(again.flatMap((r) => r.changes)).toEqual([]);
@@ -399,10 +473,24 @@ test("init --global --codex writes only Codex's config, and a malformed file abo
   expect(only.map((r) => r.file)).toEqual(["~/.codex/config.toml"]);
   expect(existsSync(join(home, ".claude.json"))).toBe(false);
   expect(existsSync(join(home, ".fx"))).toBe(false);
+  expect(existsSync(join(home, ".config", "opencode"))).toBe(false);
 
   await writeFile(join(home, ".claude.json"), "{ not json");
   await expect(initGlobal({ home, claude: true })).rejects.toThrow(/~\/\.claude\.json is not valid JSON/);
   expect(existsSync(join(home, ".claude", "settings.json"))).toBe(false);
+});
+
+test("init --global --opencode writes only opencode's config", async () => {
+  const home = await mkdtemp(join(tmpdir(), "sgx-home-"));
+  cleanups.push(() => rm(home, { recursive: true, force: true }));
+
+  const only = await initGlobal({ home, opencode: true });
+  expect(only.map((r) => r.file)).toEqual(["~/.config/opencode/opencode.json", "~/.config/opencode/AGENTS.md"]);
+  expect(existsSync(join(home, ".claude.json"))).toBe(false);
+  expect(existsSync(join(home, ".codex"))).toBe(false);
+  expect(existsSync(join(home, ".fx"))).toBe(false);
+  const config = JSON.parse(await readFile(join(home, ".config", "opencode", "opencode.json"), "utf8"));
+  expect(config.mcp.sgx.type).toBe("local");
 });
 
 test("a --git-only hook stays silent outside a git repository and still runs inside one", async () => {

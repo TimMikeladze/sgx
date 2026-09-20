@@ -382,7 +382,7 @@ export const PAGE: Page = {
         },
         {
           title: "Agent hooks",
-          body: "`SessionStart` emits the repo map at up to 1,500 estimated tokens plus open errors, and resets the ledger on a compaction. `PostToolUse` reindexes the written file and checks it against HEAD. Claude Code and Codex share the contract; fx, which has no command hooks, gets the server through `.mcp.json` and an `AGENTS.md` block.",
+          body: "`SessionStart` emits the repo map at up to 1,500 estimated tokens plus open errors, and resets the ledger on a compaction. `PostToolUse` reindexes the written file and checks it against HEAD. Claude Code and Codex share the contract; fx and opencode, which have no command hooks, get the server and an `AGENTS.md` block that asks for the same two runs.",
         },
         {
           title: "Web UI",
