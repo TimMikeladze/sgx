@@ -8,6 +8,9 @@
 <meta property="og:title" content="sgx reference — The documentation, unabridged">
 <meta property="og:description" content="A live code knowledge graph that lets an agent ask in symbols instead of reading files: a location, a signature, an outline, a blast radius, a context pack sized to a budget you se">
 <meta property="og:type" content="website">
+<meta property="og:url" content="https://sgx.sh/reference.html">
+<meta name="twitter:card" content="summary">
+<link rel="canonical" href="https://sgx.sh/reference.html">
 <meta name="theme-color" content="#ffffff">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0d0f'/%3E%3Cg fill='none' stroke='%23fff' stroke-width='2'%3E%3Ccircle cx='10' cy='10' r='3'/%3E%3Ccircle cx='22' cy='16' r='3'/%3E%3Ccircle cx='10' cy='23' r='3'/%3E%3Cpath d='M13 11.6 19 14.4M13 21.4 19 18.6'/%3E%3C/g%3E%3C/svg%3E">
 <style>
@@ -246,6 +249,7 @@ footer.site .icon-links { margin-left: .2rem; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .button { transition: none; } .button:hover, .button:active { transform: none; } }
 </style>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"sgx","description":"A live code knowledge graph that lets an agent ask in symbols instead of reading files: a location, a signature, an outline, a blast radius, a context pack sized to a budget you se","url":"https://sgx.sh/reference.html","codeRepository":"https://github.com/TimMikeladze/sgx","applicationCategory":"DeveloperApplication","softwareVersion":"0.1.0","programmingLanguage":"TypeScript","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -1151,7 +1155,7 @@ related context, so savings are not guaranteed. Cold indexing also writes the
 commit log and per-file line counts now, which this corpus (one commit of 2,000
 files) absorbs without leaving its target.</p>
 </div></section>
-<section class="doc-section" id="landing-page"><h2>Landing page</h2><div class="prose"><p><code>bun run site</code> writes two self-contained files. <code>site/index.html</code> is the landing
+<section class="doc-section" id="landing-page"><h2>Landing page</h2><div class="prose"><p><code>bun run site</code> writes the site into <code>site/</code>. <code>site/index.html</code> is the landing
 page: headlines and section prose are landing-page copy and live in
 <code>scripts/site-content.ts</code>. <strong>Examples never do.</strong> Every terminal block on it is
 resolved out of this README by a command that appears inside it:</p>
@@ -1163,9 +1167,15 @@ retyped.</p>
 <p><code>site/reference.html</code> is this README in full: every <code>##</code> section, in order, with a
 sticky contents column. The two pages share one header, footer and stylesheet, and
 link to each other.</p>
-<p>Neither has JavaScript, network fonts or a build step to serve it.
-<code>bun test scripts/site.test.ts</code> fails if a reference no longer resolves, if a
-README section is missing from the reference page, or if either committed page is
+<p>Beside them the build writes <code>llms.txt</code> (the project in Markdown: one <code>##</code> per
+capability with its captured example), <code>AGENTS.md</code> (install, the smallest real
+run, the tool table and the three mistakes that waste a context window),
+<code>sitemap.xml</code> and <code>robots.txt</code>. Both pages carry a canonical URL, Open Graph and
+Twitter tags and a <code>SoftwareSourceCode</code> JSON-LD block written from the same model.</p>
+<p>Neither page has network fonts, a build step to serve it, or any script but that
+JSON-LD, which executes nothing. <code>bun test scripts/site.test.ts</code> fails if a
+reference no longer resolves, if a section&#39;s prose stops naming a real option, if
+a README section is missing from the reference page, or if any committed file is
 out of date with this README. <a href="docs/landing-page.md">docs/landing-page.md</a> records
 the composition.</p>
 </div></section>

@@ -12,7 +12,7 @@
 export type IconName =
   | "search" | "file" | "expand" | "layers" | "gauge" | "shield" | "radius" | "spark"
   | "code" | "grid" | "folders" | "bolt" | "scale" | "help" | "terminal" | "repeat"
-  | "signature" | "pull-request";
+  | "signature" | "pull-request" | "activity" | "trend";
 
 /** A fenced block in the README, found by a `$` command line inside it. */
 export const terminal = (command: string): Ref => ({ command });
@@ -71,6 +71,8 @@ export interface Social {
 
 export interface Page {
   tagline: string;
+  /** Where the built site is served. Canonical URLs, the sitemap and `llms.txt` are written from it. */
+  origin: string;
   /** Footer icon links. Authored here; the SVG for each `icon` lives in the renderer. */
   social: Social[];
   hero: {
@@ -89,6 +91,7 @@ export interface Page {
 
 export const PAGE: Page = {
   tagline: "Local · SQLite · CLI, MCP, hooks and a web UI",
+  origin: "https://sgx.sh",
 
   social: [
     { label: "linesofcode.dev", href: "https://linesofcode.dev", icon: "text", where: ["footer"] },
@@ -118,7 +121,7 @@ export const PAGE: Page = {
       eyebrow: "The cost of finding",
       icon: "search",
       title: "Most of a session is spent locating code, not changing it.",
-      lede: "An agent without an index greps, gets every mention back — definition, import, comment — and reads whole files to tell them apart. It pays for that again after every compaction. These three commands are the replacement, and each one prints what it cost.",
+      lede: "An agent without an index greps, gets every mention back — definition, import, comment — and reads whole files to tell them apart. It pays for that again after every compaction. `find`, `outline` and `show --level` are the replacement, and each one prints what it cost.",
       cards: [
         {
           eyebrow: "Locate",
@@ -150,7 +153,7 @@ export const PAGE: Page = {
       eyebrow: "How it works",
       icon: "layers",
       title: "Index once. Then ask in symbols, not files.",
-      lede: "One pass builds a SQLite graph of symbols, edges, git history and notes. Everything after it — the CLI, the MCP server, the Claude Code hooks and the web UI — reads that one graph.",
+      lede: "One pass builds `.sgx/graph.db`, a SQLite graph of symbols, edges, git history and notes. Everything after it — the CLI, the MCP server, the Claude Code hooks and the web UI — reads that one graph.",
       steps: [
         {
           title: "Index the repository.",
@@ -323,7 +326,7 @@ export const PAGE: Page = {
       eyebrow: "Languages",
       icon: "code",
       title: "Deep where it can be, structural everywhere else.",
-      lede: "Nine languages get full symbol extraction with call, import and test edges. Nine more get a compact structural outline, and their local imports, document links, resources and schema references still become edges where the target resolves.",
+      lede: "Nine languages get full symbol extraction with `calls`, `imports` and `tests` edges. Nine more get a compact structural outline, and their local imports, document links, resources and schema references still become edges where the target resolves.",
       tiles: [
         { short: "TS", name: "TypeScript", badge: "Deep" },
         { short: "JS", name: "JavaScript", badge: "Deep" },
@@ -354,7 +357,7 @@ export const PAGE: Page = {
       eyebrow: "Surfaces",
       icon: "grid",
       title: "One graph, four ways in.",
-      lede: "The same answers reach a person and an agent. Nothing is a wrapper around the CLI: every surface opens the graph directly.",
+      lede: "The same answers reach a person and an agent: `sgx <command>`, `sgx mcp`, `sgx hook` and `sgx ui`. Nothing is a wrapper around the CLI — every surface opens the graph directly.",
       notes: [
         {
           title: "CLI",
@@ -378,12 +381,69 @@ export const PAGE: Page = {
     },
 
     {
+      kind: "annotated",
+      id: "usage",
+      eyebrow: "Telemetry",
+      icon: "activity",
+      title: "See how the agent actually used it.",
+      lede: "Every tool call is recorded in the repository's own `.sgx/graph.db` — which tool, with what arguments, how long it took, how many tokens came back, and what the agent called next. `SGX_USAGE=0` turns it off; nothing is ever sent anywhere.",
+      block: terminal("sgx usage"),
+      notes: [
+        {
+          title: "A finding is not a failure.",
+          body: "`check` exits 1 because it found drift, `where` because there is no semantic layer yet. Those get their own column and stay out of the error rate, which is reserved for misuse, missing preconditions and crashes.",
+        },
+        {
+          title: "`share` is what a tool costs the context.",
+          body: "The tool's share of every token sgx returned in the window, next to `saved` — what the session ledger kept out of the response. It is the fastest way to see which tool is spending the agent's budget.",
+        },
+        {
+          title: "`--trace` prints the calls themselves.",
+          body: "Newest first, errors marked `!` and findings `~`, each carrying the arguments and the message the agent received. `--sessions`, `--since 24h`, `--tool`, `--surface mcp|cli` and `--json` filter the same records.",
+        },
+        {
+          title: "The same numbers have a screen.",
+          body: "`/usage` in the web UI draws calls over time, latency against tokens returned, what follows what, and a live trace. Retention is 50,000 calls, and `--clear` forgets everything.",
+        },
+      ],
+    },
+
+    {
+      kind: "split",
+      id: "improve",
+      eyebrow: "Self-improvement",
+      icon: "trend",
+      title: "Then change the instruction that allowed it.",
+      lede: "`sgx usage` cannot see what the agent did *instead* — an agent that never calls sgx looks perfect there. `sgx improve` reads the agent's own transcript beside the telemetry, ranks the workarounds by what they cost, and with `--apply` rewrites the guidance the next session is given.",
+      notes: [
+        {
+          title: "Displaced, with the price attached",
+          body: "Every `grep -rn` and whole-file `cat` the transcript records, joined to the tool that answers the same question and what each one costs a call. The report names the commands, so the accusation is checkable.",
+        },
+        {
+          title: "Only when the claim holds",
+          body: "A call counts as displaced only when sgx indexes the file and has a tool for the question. A grep outside the repository, a read of something nothing indexed, a `| grep` over another command's output: all left alone, because a wrong accusation teaches an agent to distrust the report.",
+        },
+        {
+          title: "`--apply` writes one generated block",
+          body: "`.sgx/instructions.md`, regenerated in full each time and capped at 1,200 characters. Two readers pick it up, both already places an agent is told about sgx: the MCP server appends it to its `instructions`, and `sgx hook session-start` prints it under the repo map.",
+        },
+        {
+          title: "Nothing read leaves the machine",
+          body: "Transcripts are read, never written. `--no-transcripts` runs on telemetry alone, `--since 24h|7d` narrows the window, and `--json` emits the ranking.",
+        },
+      ],
+      panels: [terminal("sgx improve"), snippet("generated by `sgx improve --apply`", ".sgx/instructions.md")],
+      caption: "The block the next session reads, written from the run above it.",
+    },
+
+    {
       kind: "split",
       id: "workspace",
       eyebrow: "Workspace",
       icon: "folders",
       title: "Ask one repository, or everything you work on.",
-      lede: "Repositories group into projects and projects into workspaces. Each repository still keeps its own graph and still works entirely on its own — the registry above them is one SQLite file holding no symbols. Delete it and nothing breaks.",
+      lede: "Repositories group into projects and projects into workspaces, and `--repo`, `--project`, `--workspace` or `--all` widens any command across them. Each repository still keeps its own graph and still works entirely on its own — the registry above them is one SQLite file holding no symbols. Delete it and nothing breaks.",
       notes: [
         {
           title: "Scope is a flag",
@@ -518,7 +578,7 @@ export const PAGE: Page = {
       eyebrow: "Start",
       icon: "terminal",
       title: "Install it, index something, ask it a question.",
-      lede: "From a checkout. The package is private and installed from source, so there is no registry release to pull.",
+      lede: "From a checkout: `bun link` registers `sgx`, and `sgx init --claude` indexes and wires the agent up. The package is private and installed from source, so there is no registry release to pull.",
       panels: [snippet("bun link", "Install from a checkout"), snippet("bun run eval:context --min-recall", "Run the whole gate")],
       notes: [
         {

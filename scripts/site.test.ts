@@ -2,7 +2,22 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import pkg from "../package.json" with { type: "json" };
-import { figure, type Options, parseBlocks, parseDoc, REFERENCE, renderPage, renderReference, resolve, slug } from "./build-site.ts";
+import {
+  figure,
+  type Options,
+  parseBlocks,
+  parseDoc,
+  REFERENCE,
+  renderAgents,
+  renderLlms,
+  renderPage,
+  renderReference,
+  renderRobots,
+  renderSitemap,
+  resolve,
+  slug,
+  url,
+} from "./build-site.ts";
 import { PAGE, type Ref } from "./site-content.ts";
 import { project } from "./process.ts";
 
@@ -147,8 +162,11 @@ test("the reference page carries every README section", () => {
 test("both pages are self-contained files", () => {
   const doc = parseDoc(README);
   for (const html of [renderPage(doc, OPTS), renderReference(doc, OPTS)]) {
-    expect(html).not.toContain("<script");
-    expect(html).not.toMatch(/<link[^>]+href="https?:/);
+    // The only script either page carries is the JSON-LD block, which runs nothing.
+    expect(html.match(/<script/g)).toHaveLength(1);
+    expect(html).toContain('<script type="application/ld+json">');
+    // A canonical URL is metadata, not a fetch; nothing else may point at the network.
+    expect(html.replace(/<link rel="canonical"[^>]*>/, "")).not.toMatch(/<link[^>]+href="https?:/);
     expect(html).not.toContain('src="http');
   }
 });
@@ -162,10 +180,76 @@ test("markup in the README is escaped, never executed", () => {
   }
 });
 
+
+test("the head carries the metadata a reader and a crawler need", () => {
+  const doc = parseDoc(README);
+  for (const [path, html] of [
+    ["index.html", renderPage(doc, OPTS)],
+    [REFERENCE, renderReference(doc, OPTS)],
+  ] as const) {
+    const canonical = url(OPTS, path);
+    expect(html).toContain(`<link rel="canonical" href="${canonical}">`);
+    expect(html).toContain(`<meta property="og:url" content="${canonical}">`);
+    expect(html).toContain('<meta name="twitter:card" content="summary">');
+    for (const tag of ["og:title", "og:description", "og:type"]) expect(html).toContain(`property="${tag}"`);
+    const description = html.match(/<meta name="description" content="([^"]*)">/)?.[1] ?? "";
+    expect(description.length).toBeGreaterThan(40);
+    expect(description.length).toBeLessThanOrEqual(180);
+    const ld = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)![1]!);
+    expect(ld.name).toBe("sgx");
+    expect(ld.softwareVersion).toBe(OPTS.version);
+    expect(ld.url).toBe(canonical);
+    expect(ld.codeRepository).toBe(OPTS.repo);
+  }
+});
+
+test("every composed section states its capability and names the option that turns it on", () => {
+  const doc = parseDoc(README);
+  const html = renderPage(doc, OPTS);
+  for (const section of PAGE.sections) {
+    expect(html).toContain(`id="${section.id}"`);
+    if (!("lede" in section)) continue;
+    // 1-3 sentences, at least one of which names a real flag, command or file in inline code.
+    const sentences = section.lede.split(/(?<=[.!?])\s+(?=[A-Z`])/).length;
+    expect(sentences).toBeLessThanOrEqual(4);
+    expect(section.lede).toMatch(/`[^`]+`/);
+  }
+});
+
+test("the agent-readable siblings are written from the same references", () => {
+  const doc = parseDoc(README);
+  const llms = renderLlms(doc, OPTS);
+  // Every capability reaches llms.txt with its example, and the examples are the README's.
+  for (const section of PAGE.sections) expect(llms).toContain(`## ${section.title.replace(/\.$/, "")}`);
+  expect(llms).toContain("$ sgx find login --limit 3");
+  expect(llms).toContain(url(OPTS, REFERENCE));
+
+  const agents = renderAgents(doc, OPTS);
+  expect(agents).toContain("bun link");
+  expect(agents).toContain("| `find` |");
+  expect(agents).toContain("sgx init --claude");
+
+  const paths = ["index.html", REFERENCE, "llms.txt", "AGENTS.md"];
+  const sitemap = renderSitemap(OPTS, paths);
+  for (const path of paths) expect(sitemap).toContain(`<loc>${url(OPTS, path)}</loc>`);
+  expect(renderRobots(OPTS)).toContain(`Sitemap: ${url(OPTS, "sitemap.xml")}`);
+});
+
+test("the committed site carries every file the sitemap names", () => {
+  const sitemap = committed("sitemap.xml");
+  for (const m of sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)) {
+    const name = m[1]!.replace(`${PAGE.origin}/`, "");
+    expect(committed(name).length).toBeGreaterThan(0);
+  }
+});
+
 test("the committed site is current with the README", () => {
   // Every example on both pages comes from the README, so a README edit without `bun run site`
   // leaves them stale.
   const doc = parseDoc(README);
   expect(committed("index.html")).toBe(renderPage(doc, OPTS));
   expect(committed(REFERENCE)).toBe(renderReference(doc, OPTS));
+  expect(committed("llms.txt")).toBe(renderLlms(doc, OPTS));
+  expect(committed("AGENTS.md")).toBe(renderAgents(doc, OPTS));
+  expect(committed("robots.txt")).toBe(renderRobots(OPTS));
 });

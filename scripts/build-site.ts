@@ -500,10 +500,17 @@ export interface Options {
  * Page-relative links stay out of the content model: it writes `repo`, or `reference#anchor`, and
  * the renderer decides where those actually live.
  */
+/** A page's absolute URL under the origin the content model names. */
+export const url = (opts: Options, path: string): string => `${(opts.page ?? PAGE).origin.replace(/\/$/, "")}/${path}`;
+
 const link = (href: string, opts: Options): string =>
   href === "repo" ? opts.repo : href.startsWith("reference") ? REFERENCE + href.slice("reference".length) : href;
 
-const DOCUMENT = (title: string, description: string, body: string): string => `<!doctype html>
+/**
+ * Head metadata and the JSON-LD, written once from the content model. `canonical` is the page's own
+ * URL under `PAGE.origin`, so the built site and the agent-readable files agree about where it lives.
+ */
+const DOCUMENT = (title: string, description: string, body: string, opts: Options, path: string): string => `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -513,9 +520,24 @@ const DOCUMENT = (title: string, description: string, body: string): string => `
 <meta property="og:title" content="${escape(title)}">
 <meta property="og:description" content="${escape(description.slice(0, 180))}">
 <meta property="og:type" content="website">
+<meta property="og:url" content="${escape(url(opts, path))}">
+<meta name="twitter:card" content="summary">
+<link rel="canonical" href="${escape(url(opts, path))}">
 <meta name="theme-color" content="#ffffff">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0d0f'/%3E%3Cg fill='none' stroke='%23fff' stroke-width='2'%3E%3Ccircle cx='10' cy='10' r='3'/%3E%3Ccircle cx='22' cy='16' r='3'/%3E%3Ccircle cx='10' cy='23' r='3'/%3E%3Cpath d='M13 11.6 19 14.4M13 21.4 19 18.6'/%3E%3C/g%3E%3C/svg%3E">
 <style>${CSS}</style>
+<script type="application/ld+json">${JSON.stringify({
+  "@context": "https://schema.org",
+  "@type": "SoftwareSourceCode",
+  name: "sgx",
+  description: description.slice(0, 180),
+  url: url(opts, path),
+  codeRepository: opts.repo,
+  applicationCategory: "DeveloperApplication",
+  softwareVersion: opts.version,
+  programmingLanguage: "TypeScript",
+  offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+})}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -558,6 +580,8 @@ const GLYPHS: Record<IconName, string> = {
   terminal: `<path d="M3.2 5.2h17.6v13.6H3.2Z"/><path d="m7 10 2.6 2L7 14M12.8 15h4.2"/>`,
   repeat: `<path d="M4 11.2a8 8 0 0 1 13.4-5.4l2.6 2.4"/><path d="M20 12.8a8 8 0 0 1-13.4 5.4L4 15.8"/><path d="M20.4 3.6v4.6h-4.6M3.6 20.4v-4.6h4.6"/>`,
   signature: `<path d="M3.6 17.4c3.2 0 3.6-9.6 6.4-9.6 2 0 1.2 7.2 3.2 7.2 1.4 0 1.8-3.4 3.4-3.4 1.2 0 1.4 2 3.8 2"/><path d="M3.6 20.6h16.8"/>`,
+  activity: `<path d="M2.8 12.4h4l2.6-6.8 4.2 12.8 2.6-6h4.8"/>`,
+  trend: `<path d="M3.2 16.8 9 10.6l3.6 3.4 7.6-7.8"/><path d="M15.6 6.2h4.8v4.8"/>`,
   "pull-request": `<circle cx="6.4" cy="5.6" r="2.6"/><circle cx="6.4" cy="18.4" r="2.6"/><circle cx="17.6" cy="18.4" r="2.6"/><path d="M6.4 8.2v7.6M17.6 15.8V9.6l-3.4-3.4h-2.8"/><path d="m13.4 3.8-2 2.4 2 2.4"/>`,
 };
 
@@ -662,6 +686,8 @@ ${content.sections.map((s, i) => renderSection(s, blocks, i, opts)).join("\n")}
 </main>
 
 ${footer}`,
+    opts,
+    "index.html",
   );
 }
 
@@ -699,8 +725,101 @@ ${body}
 </main>
 
 ${footer}`,
+    opts,
+    REFERENCE,
   );
 }
+
+
+/** The example a composed section shows, as the README wrote it: for `llms.txt`, which is Markdown. */
+function sectionBlock(section: Section, blocks: Block[]): Block | null {
+  if (section.kind === "annotated" || section.kind === "measured") return resolve(section.block, blocks);
+  if (section.kind === "split" || section.kind === "start") return resolve(section.panels[0] as Ref, blocks);
+  if (section.kind === "cards") return resolve(section.cards[0]!.block, blocks);
+  if (section.kind === "steps") return resolve({ command: section.steps[0]!.command }, blocks);
+  return null;
+}
+
+/**
+ * The agent-readable siblings of the two pages. Same rule as the page: the prose is authored in the
+ * content model, and every example is a block the README really captured.
+ */
+export function renderLlms(doc: Doc, opts: Options): string {
+  const content = opts.page ?? PAGE;
+  const blocks = parseBlocks([doc.intro, ...doc.sections.map((s) => s.body)].join("\n\n"));
+  const out = [`# ${doc.title}`, "", lede(doc), ""];
+  for (const section of content.sections) {
+    const lede_ = "lede" in section ? section.lede : "";
+    out.push(`## ${section.title.replace(/\.$/, "")}`, "", lede_, "");
+    const block = sectionBlock(section, blocks);
+    if (block) out.push("```" + block.lang, block.text, "```", "");
+  }
+  out.push(
+    "## Links",
+    "",
+    `- Reference (the full README): ${url(opts, REFERENCE)}`,
+    `- Repository: ${opts.repo}`,
+    `- Agent guide: ${url(opts, "AGENTS.md")}`,
+    "",
+  );
+  return out.join("\n");
+}
+
+/** How an agent should use sgx: install, the smallest real run, the tools, and the three mistakes. */
+export function renderAgents(doc: Doc, opts: Options): string {
+  const blocks = parseBlocks([doc.intro, ...doc.sections.map((s) => s.body)].join("\n\n"));
+  const install = resolve({ contains: "bun link" }, blocks);
+  const first = resolve({ command: "sgx find login --limit 3" }, blocks);
+  const tools = doc.sections.find((s) => s.id === slug("MCP: agent tools and schema cost"));
+  const table = (tools?.body.match(/^\|[\s\S]*?\n\n/m) ?? [""])[0].trim();
+  return [
+    `# ${doc.title} for agents`,
+    "",
+    lede(doc),
+    "",
+    "## Install",
+    "",
+    "```" + install.lang,
+    install.text,
+    "```",
+    "",
+    "`sgx init --claude` merges the MCP server and both hooks into the repository's own config.",
+    "",
+    "## The smallest useful run",
+    "",
+    "```" + first.lang,
+    first.text,
+    "```",
+    "",
+    "Handles like `@twtp1` are stable ids: pass one back to `show` instead of searching again.",
+    "",
+    "## Tools",
+    "",
+    table,
+    "",
+    "## Three mistakes that waste the context window",
+    "",
+    "1. Grepping the repository instead of `where` / `find`, and reading a whole file instead of `outline` / `show`. `sgx improve` measures exactly this and rewrites the session instructions.",
+    "2. Treating an edge as type-checked. Resolution is syntactic, every edge carries a confidence, and inferred ones print `~`.",
+    "3. Asking `where` before `sgx enrich`. Without the semantic layer it reports a finding, not an answer.",
+    "",
+    `Full reference: ${url(opts, REFERENCE)}`,
+    "",
+  ].join("\n");
+}
+
+/** The pages a crawler should know about, and permission to read all of them. */
+export function renderSitemap(opts: Options, paths: string[]): string {
+  return [
+    `<?xml version="1.0" encoding="UTF-8"?>`,
+    `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">`,
+    ...paths.map((p) => `  <url><loc>${escape(url(opts, p))}</loc></url>`),
+    `</urlset>`,
+    "",
+  ].join("\n");
+}
+
+export const renderRobots = (opts: Options): string => `User-agent: *\nAllow: /\nSitemap: ${url(opts, "sitemap.xml")}\n`;
 
 if (import.meta.main) {
   const readme = readFileSync(join(project, "README.md"), "utf8");
@@ -708,12 +827,17 @@ if (import.meta.main) {
   const opts: Options = { version: pkg.version, repo: "https://github.com/TimMikeladze/sgx" };
   const dir = join(project, "site");
   mkdirSync(dir, { recursive: true });
-  for (const [name, html] of [
+  const pages = ["index.html", REFERENCE];
+  for (const [name, text] of [
     ["index.html", renderPage(doc, opts)],
     [REFERENCE, renderReference(doc, opts)],
+    ["llms.txt", renderLlms(doc, opts)],
+    ["AGENTS.md", renderAgents(doc, opts)],
+    ["sitemap.xml", renderSitemap(opts, [...pages, "llms.txt", "AGENTS.md"])],
+    ["robots.txt", renderRobots(opts)],
   ] as const) {
-    writeFileSync(join(dir, name), html);
-    console.log(`site/${name} · ${(html.length / 1024).toFixed(1)} KB`);
+    writeFileSync(join(dir, name), text);
+    console.log(`site/${name} · ${(text.length / 1024).toFixed(1)} KB`);
   }
   console.log(`${PAGE.sections.length} composed sections · ${doc.sections.length} README sections`);
 }

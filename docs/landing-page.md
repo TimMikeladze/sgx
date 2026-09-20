@@ -85,8 +85,30 @@ with `currentColor` so they inherit the row's colour rather than rendering black
 Which icon a thing uses is content, named by `IconName`, so an unknown name fails
 the build; the SVG itself is markup and lives in the renderer.
 
+## Metadata and the agent surface
+
+`bun run site` writes six files, all from the same model, so the title and the
+origin are written once:
+
+| File | What it carries |
+| --- | --- |
+| `index.html` | The landing page |
+| `reference.html` | The README, unabridged, behind a sticky contents column |
+| `llms.txt` | The project in Markdown: the lede, one `##` per capability with its prose and its captured example, then the links |
+| `AGENTS.md` | Install, the smallest real run, the MCP tool table lifted from the README, and the three mistakes that waste a context window |
+| `sitemap.xml` | Every page the build wrote, under `PAGE.origin` |
+| `robots.txt` | Allow everything, and name the sitemap |
+
+Each page's head carries a canonical URL, `og:title`/`description`/`type`/`url`,
+a Twitter card and a `SoftwareSourceCode` JSON-LD block whose `name`,
+`softwareVersion`, `url` and `codeRepository` come from the model rather than
+being retyped. The JSON-LD is the only `<script>` on either page, and it executes
+nothing — the self-containment test asserts there is exactly one. There is no
+`og:image`: no 1200×630 image is committed, and pointing at one that 404s is
+worse than omitting the tags.
+
 ## Files
 
 - `scripts/site-content.ts` — the page model: copy, and which README example each block takes.
 - `scripts/build-site.ts` — README parsing, block resolution, both renderers, CSS.
-- `scripts/site.test.ts` — asserts every reference resolves, every README section reaches the reference page, both files are self-contained, and both committed pages are current.
+- `scripts/site.test.ts` — asserts every reference resolves, every section lede names a real option in inline code, the head metadata and JSON-LD are present,, every README section reaches the reference page, both files are self-contained, and both committed pages are current.

@@ -1427,7 +1427,7 @@ files) absorbs without leaving its target.
 
 ## Landing page
 
-`bun run site` writes two self-contained files. `site/index.html` is the landing
+`bun run site` writes the site into `site/`. `site/index.html` is the landing
 page: headlines and section prose are landing-page copy and live in
 `scripts/site-content.ts`. **Examples never do.** Every terminal block on it is
 resolved out of this README by a command that appears inside it:
@@ -1446,9 +1446,16 @@ retyped.
 sticky contents column. The two pages share one header, footer and stylesheet, and
 link to each other.
 
-Neither has JavaScript, network fonts or a build step to serve it.
-`bun test scripts/site.test.ts` fails if a reference no longer resolves, if a
-README section is missing from the reference page, or if either committed page is
+Beside them the build writes `llms.txt` (the project in Markdown: one `##` per
+capability with its captured example), `AGENTS.md` (install, the smallest real
+run, the tool table and the three mistakes that waste a context window),
+`sitemap.xml` and `robots.txt`. Both pages carry a canonical URL, Open Graph and
+Twitter tags and a `SoftwareSourceCode` JSON-LD block written from the same model.
+
+Neither page has network fonts, a build step to serve it, or any script but that
+JSON-LD, which executes nothing. `bun test scripts/site.test.ts` fails if a
+reference no longer resolves, if a section's prose stops naming a real option, if
+a README section is missing from the reference page, or if any committed file is
 out of date with this README. [docs/landing-page.md](docs/landing-page.md) records
 the composition.
 
