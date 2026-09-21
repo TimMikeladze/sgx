@@ -24,7 +24,7 @@ import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ROUTING_LINE } from "../mcp/instructions.ts";
-import { assertWithinRepo, mergeMcp, readJson, selfCommand, SYNC_ARGS, writeJson } from "./init.ts";
+import { assertWithinRepo, mergeMcp, readJson, selfCommand, agentCommand, SYNC_ARGS, writeJson } from "./init.ts";
 import { SHIM_DIR, SHIM_VERBS, shimLaunch, writeShims } from "./shims.ts";
 import { resetLine, stripAgentsBlock, stripServer } from "./reset.ts";
 
@@ -100,7 +100,7 @@ export async function initFx(root: string, opts: { syncSources?: boolean; reset?
   // `--reset`: sgx's server and block go first, so the merge writes them fresh.
   const block = opts.reset ? stripAgentsBlock(current) : { text: current, removed: 0 };
   const mcpChanges = [...resetLine(opts.reset ? stripServer(mcp) : 0), ...mergeMcp(mcp)];
-  const merged = mergeAgents(block.text, selfCommand(), opts);
+  const merged = mergeAgents(block.text, agentCommand(), opts);
   merged.changes.unshift(...resetLine(block.removed));
   if (mcpChanges.length > 0) await writeJson(mcpPath, mcp);
   if (merged.changes.length > 0) await writeFile(agentsPath, merged.text);

@@ -8,6 +8,7 @@
  * Nothing here writes: transcripts belong to the agent. Reads are bounded by file count and size, and
  * a line that does not parse is skipped rather than failing the command.
  */
+import { launchFailure } from "../claude/launch.ts";
 import { Database } from "bun:sqlite";
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -50,6 +51,8 @@ function callOf(agent: Agent, session: string, ts: number, tool: string, input: 
   const name = canonicalTool(tool);
   const call: AgentCall = { agent, session, ts, tool: name, input: inputOf(name, input), resultChars: result.length, inputChars: input ? JSON.stringify(input).length : 0 };
   if (input && (input.offset !== undefined || input.limit !== undefined)) call.ranged = true;
+  const failed = launchFailure(call.input, result);
+  if (failed) call.launchFailed = failed;
   return call;
 }
 
@@ -235,6 +238,8 @@ export interface AgentCall {
   ranged?: boolean;
   /** The guard refused the call and the agent got advice instead: an attempt, not a leak. */
   denied?: boolean;
+  /** A shell line meant to run sgx that never launched it: the shell's error (src/claude/launch.ts). */
+  launchFailed?: string;
 }
 
 /** What a guard denial says in the result the agent gets back (src/claude/guard.ts, `advice`). */
@@ -363,6 +368,8 @@ export async function readTranscript(file: string, agent: Agent, out: AgentCall[
           const text = textOf(block.content);
           call.resultChars = text.length;
           if (block.is_error && text.includes(DENIED_MARK)) call.denied = true;
+          const failed = launchFailure(call.input, text);
+          if (failed) call.launchFailed = failed;
           pending.delete(block.tool_use_id);
         }
       }

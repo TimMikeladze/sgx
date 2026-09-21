@@ -15,7 +15,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { Database } from "bun:sqlite";
 import type { Command } from "../cli.ts";
 import { DB_FILE, SGX_DIR } from "../db/graph.ts";
-import { selfCommand } from "./init.ts";
+import { agentCommand } from "./init.ts";
 import { openRegistryIfExists, type Registry } from "../workspace/registry.ts";
 import { siblingOf } from "../workspace/sibling.ts";
 
@@ -579,7 +579,7 @@ export const guardCommand: Command = {
     } catch {
       payload = {};
     }
-    const self = selfCommand();
+    const self = agentCommand();
     const call = normalise(payload.tool ?? "", payload.input ?? {});
     // `--transparent` (docs/transparent.md): a rewrite comes back as `{action: "rewrite", command}`
     // for the caller to run instead; a search tool that returns lines is answered in the reason.

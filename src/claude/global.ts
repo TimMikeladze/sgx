@@ -20,7 +20,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { mergeCodex } from "./codex.ts";
 import { mergeAgents } from "./fx.ts";
-import { mergeMcp, mergeSettings, readJson, selfCommand, writeJson, type Json, dropMcp, type WiringMode } from "./init.ts";
+import { mergeMcp, mergeSettings, readJson, selfCommand, agentCommand, writeJson, type Json, dropMcp, type WiringMode } from "./init.ts";
 import { resetLine, stripAgentsBlock, stripClaudeHooks, stripCodex, stripServer } from "./reset.ts";
 import { mergeOpencode, writeOpencodePlugin } from "./opencode.ts";
 
@@ -122,7 +122,7 @@ export async function initGlobal(opts: GlobalOptions = {}): Promise<GlobalInitRe
   if (want.fx) {
     await jsonMerge(paths.fxMcp, (data) => [...resetLine(opts.reset ? stripServer(data) : 0), ...mergeMcp(data, self)]);
     const block = opts.reset ? stripAgentsBlock(await readText(paths.fxAgents)) : { text: await readText(paths.fxAgents), removed: 0 };
-    const merged = mergeAgents(block.text, self, { syncSources: opts.syncSources });
+    const merged = mergeAgents(block.text, agentCommand(), { syncSources: opts.syncSources });
     const changes = [...resetLine(block.removed), ...merged.changes];
     if (changes.length > 0) writes.push({ path: paths.fxAgents, write: () => writeText(paths.fxAgents, merged.text) });
     results.push({ file: label(paths.fxAgents), changes });
@@ -130,7 +130,7 @@ export async function initGlobal(opts: GlobalOptions = {}): Promise<GlobalInitRe
   if (want.opencode) {
     await jsonMerge(paths.opencodeMcp, (data) => [...resetLine(opts.reset ? stripServer(data, "mcp") : 0), ...mergeOpencode(data, self)]);
     const block = opts.reset ? stripAgentsBlock(await readText(paths.opencodeAgents)) : { text: await readText(paths.opencodeAgents), removed: 0 };
-    const merged = mergeAgents(block.text, self, { syncSources: opts.syncSources });
+    const merged = mergeAgents(block.text, agentCommand(), { syncSources: opts.syncSources });
     const changes = [...resetLine(block.removed), ...merged.changes];
     if (changes.length > 0) writes.push({ path: paths.opencodeAgents, write: () => writeText(paths.opencodeAgents, merged.text) });
     results.push({ file: label(paths.opencodeAgents), changes });

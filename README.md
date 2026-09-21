@@ -1815,6 +1815,11 @@ under `$HOME` is touched unless you ask for it with `--global`.
   `Edit|Write|MultiEdit`. It reads hook JSON on stdin, reindexes the given file,
   checks it against HEAD, and prints nothing when clean. Paths outside the
   indexed repository are ignored.
+- `sgx hook post-shell` is installed for `PostToolUse` and `PostToolUseFailure` on `Bash`. When a
+  line meant to run sgx never launched it (`no such file or directory`, `command not found`), it
+  names the error and the inline form to retry, so the agent does not fall back to grep, and logs
+  it for `sgx improve`'s `launch` finding. Commands
+  sgx gives an agent read plain `sgx …` whenever the `sgx` on PATH is this same sgx.
 
 Claude Code defers MCP tools behind `ToolSearch`, and an agent that starts without them loaded
 greps. So the server marks `find`, `search`, `outline` and `show` with `_meta["anthropic/alwaysLoad"]`

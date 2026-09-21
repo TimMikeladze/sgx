@@ -44,4 +44,6 @@ A repository with `.sgx/` is always served, git or not.
 
 The hooks and the MCP server record an absolute path to the sgx that installed them
 (`dist/sgx`, or `bun <checkout>/src/cli.ts` when run from source). Rebuild in place and
-every agent picks it up; move the checkout and re-run `sgx init --global`.
+every agent picks it up; move the checkout and re-run `sgx init --global`. What an agent is told to
+type is plain `sgx` whenever the `sgx` on PATH is this same sgx (docs/guard.md, "When an sgx call
+never runs"); put `dist/sgx` on PATH (`ln -s $PWD/dist/sgx ~/.bun/bin/sgx`) to get it.

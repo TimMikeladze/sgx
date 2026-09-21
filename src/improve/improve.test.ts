@@ -111,12 +111,33 @@ test("displaced shell calls the guard would still allow come back as one unguard
   expect(leak?.evidence).toEqual(["find src -name '*.ts' -exec wc -l {} +"]);
 });
 
+test("an sgx call that never ran is a launch finding, with the displaced reads after it", async () => {
+  const { repo, home } = await withTranscript([
+    { tool: "Bash", input: { command: 'SGX="/x/bun /x/cli.ts"; $SGX search login | head' }, result: "(eval):1: no such file or directory: /x/bun /x/cli.ts" },
+    { tool: "Bash", input: { command: "grep -rn login src" }, result: "x".repeat(400) },
+    // Quoting the error is not a failure of its own.
+    { tool: "Bash", input: { command: "echo sgx" }, result: "notes: zsh:1: no such file or directory: /x/cli.ts" },
+  ]);
+  // The hook's log adds a failure from a session with no transcript; a duplicate of the transcript's is dropped.
+  await mkdir(join(repo.root, ".sgx"), { recursive: true });
+  await writeFile(join(repo.root, ".sgx", "launch.jsonl"), `${JSON.stringify({ ts: Date.now(), session: "other", command: "sgxx find a", error: "zsh: command not found: sgxx" })}\n`);
+  const report = await readAsync(repo.root, (g) => improve(g, repo.root, { home }));
+  const launch = report.findings.find((f) => f.kind === "launch");
+  expect(launch?.count).toBe(2);
+  expect(launch?.summary).toContain("2 sgx calls never ran (2 sessions); the agent then made 1 displaced read");
+  expect(launch?.evidence.some((e) => e.includes("no such file or directory"))).toBe(true);
+  expect(launch?.guidance).toContain("never through a shell variable");
+});
+
 test("classification refuses the ambiguous cases", async () => {
   const indexed = (p: string) => p.startsWith("src/");
   const call = (tool: string, input: string) => ({ agent: "claude" as const, session: "s", ts: 0, tool, input, resultChars: 10 });
   expect(classify(call("Bash", "rg todo src"), "/repo", indexed)?.kind).toBe("grep");
   expect(classify(call("Grep", "login"), "/repo", indexed)?.kind).toBe("grep");
   expect(classify(call("Read", "src/a.ts"), "/repo", indexed)?.kind).toBe("read");
+  // A plain read of config is the shell's, as in the guard.
+  expect(classify(call("Bash", "cat src/tsconfig.json | head -40"), "/repo", indexed)).toBeNull();
+  expect(classify(call("Read", "src/app.yaml"), "/repo", indexed)).toBeNull();
   // Unindexed file, foreign path, and a tool sgx has nothing to do with.
   expect(classify(call("Read", "notes.txt"), "/repo", indexed)).toBeNull();
   expect(classify(call("Bash", "cat /tmp/other.ts"), "/repo", indexed)).toBeNull();

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { lstat, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { Command } from "../cli.ts";
@@ -18,6 +18,25 @@ export function selfCommand(): { command: string; args: string[] } {
   const exec = process.execPath;
   if (/^bun(\.exe)?$/i.test(basename(exec))) return { command: exec, args: [resolve(import.meta.dir, "../cli.ts")] };
   return { command: exec, args: [] };
+}
+
+/**
+ * How an agent should type sgx: plain `sgx` when the `sgx` on PATH is this same sgx (the compiled
+ * binary, or this checkout's `dist/sgx` when run from source), else selfCommand's absolute form. One
+ * word cannot be broken the way `SGX="bun cli.ts"; $SGX search` is: zsh does not split a variable, so
+ * that line runs a file named "bun cli.ts" and fails. Hooks and the MCP entry keep selfCommand.
+ */
+export function agentCommand(path: string | null = Bun.which("sgx")): { command: string; args: string[] } {
+  const self = selfCommand();
+  if (!path) return self;
+  try {
+    const onPath = realpathSync(path);
+    const ours = self.args.length ? resolve(import.meta.dir, "../..") + "/" : realpathSync(self.command);
+    if (self.args.length ? onPath.startsWith(ours) : onPath === ours) return { command: "sgx", args: [] };
+  } catch {
+    // An unreadable PATH entry is not ours.
+  }
+  return self;
 }
 
 const shellQuote = (s: string): string => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`);
@@ -121,6 +140,10 @@ const HOOKS: HookSpec[] = [
   { event: "SessionStart", sub: "source-sync", args: SYNC_ARGS, optional: true },
   // A prompt pasted from an earlier session is traced back to it (docs/recall.md).
   { event: "UserPromptSubmit", sub: "prompt", modal: true },
+  // An sgx call that never ran (a bad path, a command kept in a shell variable) is named, with the
+  // form that works, before the agent falls back to grep.
+  { event: "PostToolUse", matcher: "Bash", sub: "post-shell" },
+  { event: "PostToolUseFailure", matcher: "Bash", sub: "post-shell" },
 ];
 
 const commandsOf = (entry: unknown): string[] =>

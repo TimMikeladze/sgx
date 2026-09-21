@@ -20,6 +20,7 @@ export interface Displacement {
 
 const SEARCH = /^(?:rg|grep|egrep|fgrep|ag|ack)\b/;
 const GIT_GREP = /^git\s+grep\b/;
+const CONFIG = /\.(?:json|jsonc|ya?ml|toml)$/i;
 const READ = /^(?:cat|head|tail|less|more|bat)\b/;
 const SED_READ = /^sed\s+-n\b/;
 const FIND = /^find\b/;
@@ -77,7 +78,7 @@ export function classify(call: AgentCall, root: string, indexed: (path: string) 
   if (call.tool === "Glob") return kindOf("glob", ["find", "outline"]);
   if (call.tool === "Read" || call.tool === "NotebookRead") {
     const path = call.input;
-    if (!path || isOutside(path, root) || IGNORED.test(path)) return null;
+    if (!path || isOutside(path, root) || IGNORED.test(path) || CONFIG.test(path)) return null;
     return indexed(path) ? kindOf("read", ["show", "outline"]) : null;
   }
   if (call.tool !== "Bash" && call.tool !== "shell" && call.tool !== "local_shell") return null;
@@ -104,11 +105,13 @@ export function classify(call: AgentCall, root: string, indexed: (path: string) 
     if (READ.test(segment) || SED_READ.test(segment)) {
       const target = targetOf(segment);
       if (!target || isOutside(target, root) || IGNORED.test(target) || !indexed(target)) continue;
+      // A plain read of config is the shell's by design (docs/guard.md): short, and needed verbatim.
+      if (CONFIG.test(target)) continue;
       return kindOf("read", ["show", "outline"]);
     }
     if (LS.test(segment)) {
       const target = targetOf(segment);
-      if (!target || isOutside(target, root) || IGNORED.test(target) || !indexed(target)) continue;
+      if (!target || isOutside(target, root) || IGNORED.test(target) || CONFIG.test(target) || !indexed(target)) continue;
       return kindOf("list", ["outline"]);
     }
   }

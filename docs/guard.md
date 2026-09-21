@@ -10,7 +10,7 @@ reads the reason. One decision (`src/claude/guard.ts`) serves every agent; only 
 
 | agent | how the guard runs | installed by |
 | --- | --- | --- |
-| Claude Code | `PreToolUse` hook `sgx hook pre-tool` on `Bash\|Grep\|Glob\|Read` | `sgx init --claude` / `--global` |
+| Claude Code | `PreToolUse` hook `sgx hook pre-tool` on `Bash\|Grep\|Glob\|Read`, and `sgx hook post-shell` after `Bash` | `sgx init --claude` / `--global` |
 | Codex | the same hook (Codex shares the hook JSON), on its shell tool names | `sgx init --codex` / `--global` |
 | opencode | `.opencode/plugins/sgx.js`: `tool.execute.before` asks `sgx guard` and throws on a deny | `sgx init --opencode` / `--global` |
 | fx | no hooks and no plugins: the PATH shims, when fx is launched behind them (the line `sgx shims` prints: `SGX_AGENT=1`, `.sgx/bin` first on PATH, `ZDOTDIR` and `BASH_ENV`); the `AGENTS.md` block states the rule and the CLI forms either way | `sgx init --fx` (writes the shims and prints the launch line) / `--global` |
@@ -91,6 +91,23 @@ plain read of one is the shell's. HTML, CSS and unknown files are always left to
 A deny is never a dead end. The reason names the MCP tool, says to load it first if the client
 lists it as deferred, and gives the CLI form (`sgx search <text>` via Bash), which the guard always
 lets through.
+
+## When an sgx call never runs
+
+A deny tells the agent to run sgx; if that run fails to launch, the agent reads a shell error and,
+left alone, greps for the rest of the session (seen 2026-09-21: `SGX="bun cli.ts"; $SGX search x`,
+which zsh runs as one file named "bun cli.ts"). Two things close that:
+
+- **One word to type.** Every command sgx hands an agent — redirects, the wide note, the
+  `AGENTS.md` block — reads `sgx …` when the `sgx` on PATH is this same sgx (the compiled binary, or
+  this checkout's `dist/sgx` from source; `agentCommand` in `src/claude/init.ts`), and the absolute
+  form otherwise. Hook and MCP registrations keep the absolute path.
+- **`sgx hook post-shell`** (`PostToolUse` and `PostToolUseFailure` on `Bash`): a line that mentions
+  sgx and printed a launch error (`no such file or directory`, `command not found`) gets context
+  naming the error and the inline form, and saying to retry before grep. Silent for everything else,
+  including an sgx call that ran and found nothing. Each one is logged to `.sgx/launch.jsonl`, and
+  `sgx improve` reports them as a `launch` finding (docs/improve.md), transcripts from before the hook
+  included.
 
 ## Escape hatches
 

@@ -23,7 +23,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { mergeAgents } from "./fx.ts";
-import { assertWithinRepo, readJson, selfCommand, writeJson, type Json } from "./init.ts";
+import { assertWithinRepo, readJson, selfCommand, agentCommand, writeJson, type Json } from "./init.ts";
 import { resetLine, stripAgentsBlock, stripServer } from "./reset.ts";
 
 /** The `mcp` entry sgx writes, and the timeout the Codex installer also allows for startup. */
@@ -114,7 +114,7 @@ export async function initOpencode(root: string, opts: { syncSources?: boolean; 
   const cleared = opts.reset ? stripServer(config, "mcp") : 0;
   // Transparent mode is the plugin alone: no MCP server and no AGENTS.md block to pay for each turn.
   const configChanges = [...resetLine(cleared), ...(opts.transparent ? [] : mergeOpencode(config))];
-  const merged = opts.transparent ? { text: agents, changes: [] as string[] } : mergeAgents(agents, selfCommand(), opts);
+  const merged = opts.transparent ? { text: agents, changes: [] as string[] } : mergeAgents(agents, agentCommand(), opts);
   merged.changes.unshift(...resetLine(block.removed));
   if (configChanges.length > 0) await writeJson(configPath, config);
   if (merged.changes.length > 0) await writeFile(agentsPath, merged.text);

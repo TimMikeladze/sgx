@@ -28,6 +28,7 @@ Both are local, and nothing read here ever leaves the machine.
 | --- | --- |
 | `tool_calls` / `tool_sessions` in `.sgx/graph.db` | Every sgx call: tool, arguments, outcome, latency, tokens returned, ledger savings |
 | Agent transcripts | Every call the agent made *at all*, sgx or not, with the size of each result |
+| `.sgx/launch.jsonl` | sgx calls the shell never ran, logged by `sgx hook post-shell` — no sgx process started, so telemetry has no row for them |
 
 Transcripts are found by root, never by scanning the whole home directory:
 
@@ -92,7 +93,8 @@ One ranked list, worst first. Every finding names the evidence and one concrete 
 
 | Finding | Raised when | Action it proposes |
 | --- | --- | --- |
-| `displaced` | The agent used grep/read/find where an sgx tool covers it | Tighten the routing line; the guidance block names the exact habit and its measured cost. Where a hook or plugin can run, the guard (docs/guard.md) now blocks the habit outright |
+| `displaced` | The agent used grep/read/find where an sgx tool covers it | Tighten the routing line; the guidance block names the exact habit and its measured cost. Where a hook or plugin can run, the guard (docs/guard.md) now blocks the habit outright. A plain read of JSON, YAML or TOML is not counted: the guard leaves it to the shell too |
+| `launch` | A shell line meant to run sgx that never launched it (`(eval):1: no such file or directory: …`), from transcripts and `.sgx/launch.jsonl`, one per session and command; counts the displaced reads the agent made in that session afterwards | Put sgx on PATH as `sgx` and re-run `sgx init --global` (docs/guard.md, "When an sgx call never runs"); `--apply` tells agents to run it inline and retry |
 | `unguarded` | A displaced shell call that today's guard (docs/guard.md) would still let through | Close the hole in `decide` (`src/claude/guard.ts`), or install the hook where the agent ran |
 | `reach` | Shell reads of one other repository cost over 5k tok, and it is not registered with an index | `sgx repo add <path>` and index it there: `search`, `show`, `outline` and the guard then answer for it (docs/token-budget.md P7) |
 | `unused` | The repository is indexed, the agent was busy, and sgx was barely called | Check the MCP server is actually wired (`sgx init`) |
@@ -100,6 +102,8 @@ One ranked list, worst first. Every finding names the evidence and one concrete 
 | `repeat` | Identical arguments asked more than once in a session | The ledger or the instructions should stop the second ask |
 | `costly` | One tool returns a large share of all tokens | Tune that tool's defaults (budget, limit, level) |
 | `slow` | A tool's p95 is high enough that an agent would rather grep | Fix the latency before the routing |
+
+`repeat`, `costly` and `slow` skip plumbing (`PLUMBING`: `hook`, `guard`, `shims`, `init`, `build`, `loop`, `enrich`, `hunt`, `index`, `repo`, `trace`). A hook runs with the same arguments on every tool call by design, and a build or a hunt is a long job (a hunt's time is the test rounds it runs; its ranking is under a second), so neither is something an agent waits on or asks twice.
 | `stale` | `where` is being called with no semantic layer, or a stale one | `sgx enrich` |
 
 ## The loop: `--apply`

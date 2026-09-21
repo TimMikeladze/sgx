@@ -1508,6 +1508,11 @@ removed from the model&#39;s context.</li>
 <code>Edit|Write|MultiEdit</code>. It reads hook JSON on stdin, reindexes the given file,
 checks it against HEAD, and prints nothing when clean. Paths outside the
 indexed repository are ignored.</li>
+<li><code>sgx hook post-shell</code> is installed for <code>PostToolUse</code> and <code>PostToolUseFailure</code> on <code>Bash</code>. When a
+line meant to run sgx never launched it (<code>no such file or directory</code>, <code>command not found</code>), it
+names the error and the inline form to retry, so the agent does not fall back to grep, and logs
+it for <code>sgx improve</code>&#39;s <code>launch</code> finding. Commands
+sgx gives an agent read plain <code>sgx …</code> whenever the <code>sgx</code> on PATH is this same sgx.</li>
 </ul>
 <p>Claude Code defers MCP tools behind <code>ToolSearch</code>, and an agent that starts without them loaded
 greps. So the server marks <code>find</code>, <code>search</code>, <code>outline</code> and <code>show</code> with <code>_meta[&quot;anthropic/alwaysLoad&quot;]</code>

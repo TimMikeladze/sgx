@@ -14,8 +14,9 @@ import { resetLedgers } from "../watch/ledger.ts";
 import { guard, guardMode, normalise, type ReadTally } from "./guard.ts";
 import { decideTransparent } from "./transparent.ts";
 import { loadState, recordCall, saveState, WIDE_PROMPT, wideNote } from "./adaptive.ts";
-import { selfCommand } from "./init.ts";
+import { agentCommand } from "./init.ts";
 import { postTool } from "./trace.ts";
+import { launchFailure, logLaunch } from "./launch.ts";
 
 /**
  * The JSON a hook receives on stdin; every field is optional because hooks must never fail on shape.
@@ -125,7 +126,7 @@ export async function promptSubmit(root: string, input: HookInput, opts: { auto?
   if (opts.auto && input.session_id && WIDE_PROMPT.test(String(input.prompt ?? ""))) {
     const state = loadState(root, input.session_id);
     if (!state.told) {
-      const self = selfCommand();
+      const self = agentCommand();
       note = wideNote([self.command, ...self.args].join(" "));
       saveState(root, input.session_id, { ...state, wide: true, told: true });
     }
@@ -236,8 +237,8 @@ export async function postEdit(root: string, input: HookInput): Promise<string> 
   }
 }
 
-const USAGE = "usage: sgx hook session-start | post-edit | pre-tool | post-tool | prompt [--git-only]  (reads Claude Code's hook JSON on stdin)";
-const SUBS = new Set(["session-start", "post-edit", "pre-tool", "post-tool", "prompt"]);
+const USAGE = "usage: sgx hook session-start | post-edit | pre-tool | post-tool | post-shell | prompt [--git-only]  (reads Claude Code's hook JSON on stdin)";
+const SUBS = new Set(["session-start", "post-edit", "pre-tool", "post-tool", "post-shell", "prompt"]);
 
 /**
  * What a session has read of each file in ranges, kept beside the twin-hook markers (and swept with
@@ -296,7 +297,7 @@ export function preToolTransparent(root: string, input: HookInput, mode?: string
   const tool = input.tool_name ?? "";
   const toolInput = input.tool_input ?? {};
   const call = normalise(tool, toolInput);
-  const self = selfCommand();
+  const self = agentCommand();
   const reads = call.kind === "read" && input.session_id ? sessionReads(root, input.session_id, input.tool_use_id) : undefined;
   const cwd = typeof input.cwd === "string" ? input.cwd : root;
   const d = decideTransparent(tool, toolInput, call, root, { cli: [self.command, ...self.args], cwd, ...(reads ? { reads } : {}), ...(mode ? { mode } : {}) });
@@ -317,7 +318,7 @@ export function preToolAuto(root: string, input: HookInput, mode?: string): stri
   const tool = input.tool_name ?? "";
   const toolInput = input.tool_input ?? {};
   const call = normalise(tool, toolInput);
-  const self = selfCommand();
+  const self = agentCommand();
   const cli = [self.command, ...self.args];
   const session = input.session_id;
   const state = session ? loadState(root, session) : null;
@@ -343,7 +344,7 @@ export function preToolAuto(root: string, input: HookInput, mode?: string): stri
 
 export function preTool(root: string, input: HookInput, mode?: string): string {
   const call = normalise(input.tool_name ?? "", input.tool_input ?? {});
-  const self = selfCommand();
+  const self = agentCommand();
   const reads = call.kind === "read" && input.session_id ? sessionReads(root, input.session_id, input.tool_use_id) : undefined;
   const decision = guard(root, call, { mode: guardMode(mode), cli: [self.command, ...self.args].join(" "), cwd: typeof input.cwd === "string" ? input.cwd : root, ...(reads ? { reads } : {}) });
   if (decision.action === "deny") {
@@ -359,6 +360,28 @@ export function preTool(root: string, input: HookInput, mode?: string): string {
  * wrong — so with `--git-only` the hook is silent unless this is a git repository or already has a
  * graph. `SGX_DISABLE` turns sgx off anywhere, global wiring or not.
  */
+/**
+ * PostToolUse / PostToolUseFailure on Bash: when a line meant to run sgx never ran it, say so with
+ * the form that works, and log it for `sgx improve` (src/claude/launch.ts). Without this an agent
+ * reads the error and falls back to grep for the rest of the session (seen 2026-09-21:
+ * `SGX="bun cli.ts"; $SGX search x`, which zsh runs as one file name). Silent for every other
+ * command, and for an sgx call that ran, whatever it printed.
+ */
+export function postShell(root: string, input: HookInput & { error?: unknown }): string {
+  const command = String(input.tool_input?.command ?? "");
+  const r = input.tool_response;
+  const text = [typeof r === "string" ? r : r && typeof r === "object" ? [(r as Record<string, unknown>).stdout, (r as Record<string, unknown>).stderr].filter((v) => typeof v === "string").join("\n") : "", typeof input.error === "string" ? input.error : ""].join("\n");
+  const error = launchFailure(command, text);
+  if (!error) return "";
+  logLaunch(root, { ts: Date.now(), session: input.session_id ?? "", command, error });
+  const cli = [agentCommand().command, ...agentCommand().args].join(" ");
+  const context = [
+    `That sgx call never ran: ${error}`,
+    `Run it inline as \`${cli} search <text>\` (or find, outline, show) — not through a shell variable, which zsh keeps as one word. Retry it before reaching for grep, cat or sed.`,
+  ].join("\n");
+  return JSON.stringify({ hookSpecificOutput: { hookEventName: input.error !== undefined ? "PostToolUseFailure" : "PostToolUse", additionalContext: context } });
+}
+
 export function hookApplies(root: string, gitOnly: boolean): boolean {
   if (process.env.SGX_DISABLE) return false;
   if (!gitOnly) return true;
@@ -392,6 +415,7 @@ export const hookCommand: Command = {
         which === "session-start" ? await sessionStart(ctx.root, input, { transparent })
         : which === "pre-tool" ? (auto ? preToolAuto(ctx.root, input, mode) : transparent ? preToolTransparent(ctx.root, input, mode) : preTool(ctx.root, input, mode))
         : which === "post-tool" ? postTool(ctx.root, input)
+        : which === "post-shell" ? postShell(ctx.root, input)
         : which === "prompt" ? await promptSubmit(ctx.root, input, { auto })
         : await postEdit(ctx.root, input);
       if (text) ctx.out(text);

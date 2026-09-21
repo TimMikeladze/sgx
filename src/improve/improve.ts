@@ -6,6 +6,7 @@
  * command or a file — nothing is inferred from the content of prompts or code, which `improve` never
  * reads.
  */
+import { readLaunchLog } from "../claude/launch.ts";
 import { relative, resolve } from "node:path";
 import { decide, openIndex, segments } from "../claude/guard.ts";
 import type { Graph } from "../db/graph.ts";
@@ -36,8 +37,16 @@ const SHELL_TOOLS = new Set(["Bash", "shell", "local_shell"]);
 /** Budget rows printed per agent; `--json` has them all. */
 const BUDGET_ROWS = 8;
 
+/**
+ * Commands no agent asks as a question: hooks and the guard run on every tool call with the same
+ * arguments by design, and build, loop, enrich and hunt are long jobs (a hunt's time is the test
+ * rounds it runs to bisect; its ranking alone is under a second). Repeats and latency among
+ * them say nothing about what an agent waits for, so the repeat, costly and slow findings skip them.
+ */
+export const PLUMBING = new Set(["hook", "guard", "shims", "init", "build", "loop", "enrich", "hunt", "index", "repo", "trace"]);
+
 export type Severity = "high" | "medium" | "low";
-export type FindingKind = "displaced" | "unguarded" | "reach" | "unused" | "failing" | "recovered" | "repeat" | "costly" | "slow" | "stale";
+export type FindingKind = "displaced" | "unguarded" | "launch" | "reach" | "unused" | "failing" | "recovered" | "repeat" | "costly" | "slow" | "stale";
 
 export interface ImproveFinding {
   kind: FindingKind;
@@ -216,6 +225,36 @@ export async function improve(graph: Graph, root: string, opts: ImproveOptions =
     }
   }
 
+  // 1b'. Launches: sgx calls the shell never ran (src/claude/launch.ts). No sgx process started, so
+  // telemetry cannot see them: they come from transcripts and the post-shell hook's log, one per
+  // session and error. What the agent did next in that session is the cost — displaced reads after it.
+  {
+    const seen = new Map<string, { session: string; ts: number; command: string; error: string }>();
+    for (const c of scan.calls) if (c.launchFailed) seen.set(`${c.session}\0${c.input}`, { session: c.session, ts: c.ts, command: c.input, error: c.launchFailed });
+    for (const e of readLaunchLog(abs, opts.since)) {
+      const key = `${e.session}\0${e.command}`;
+      if (!seen.has(key)) seen.set(key, e);
+    }
+    const failures = [...seen.values()].sort((a, b) => b.ts - a.ts);
+    if (failures.length > 0) {
+      const first = new Map<string, number>();
+      for (const f of failures) first.set(f.session, Math.min(first.get(f.session) ?? Infinity, f.ts));
+      const after = scan.calls.filter((c) => !sgxToolOf(c.tool) && first.has(c.session) && c.ts >= first.get(c.session)! && !c.launchFailed && classify(c, abs, indexed) !== null);
+      const tokens = estimateTokens("x".repeat(after.reduce((n, c) => n + c.resultChars, 0)));
+      const sessions = first.size;
+      findings.push({
+        kind: "launch",
+        severity: after.length >= 5 || failures.length >= 3 ? "high" : "medium",
+        summary: `${fmtInt(failures.length)} sgx call${failures.length === 1 ? "" : "s"} never ran (${fmtInt(sessions)} session${sessions === 1 ? "" : "s"}); the agent then made ${fmtInt(after.length)} displaced read${after.length === 1 ? "" : "s"}${after.length ? `, ~${fmtTokens(tokens)} tok` : ""}`,
+        action: "put this sgx on PATH as `sgx` (agents are then told the one-word form), and re-run `sgx init --global` so the post-shell hook tells the agent to retry",
+        evidence: failures.slice(0, 3).map((f) => `${shorten(f.command, 60)} → ${shorten(f.error, 60)}`),
+        count: failures.length,
+        ...(after.length ? { tokens } : {}),
+        guidance: "Run sgx inline as one command (`sgx search <text>`), never through a shell variable; if a call fails to launch, retry it before using grep.",
+      });
+    }
+  }
+
   // 1c. Reach: another repository read through the shell, which `sgx repo add` would put behind
   // the guard and the tools (docs/token-budget.md P7). Registered and indexed ones are covered.
   if (scan.calls.length) {
@@ -282,7 +321,7 @@ export async function improve(graph: Graph, root: string, opts: ImproveOptions =
   }
 
   // 4. The same question twice in one session.
-  for (const a of summary.args.filter((x) => x.count >= 3).slice(0, 2)) {
+  for (const a of summary.args.filter((x) => x.count >= 3 && !PLUMBING.has(x.tool)).slice(0, 2)) {
     findings.push({
       kind: "repeat",
       severity: "low",
@@ -295,7 +334,7 @@ export async function improve(graph: Graph, root: string, opts: ImproveOptions =
   }
 
   // 5. One tool eating the context budget.
-  for (const t of summary.tools.filter((x) => x.tokenShare >= COSTLY_SHARE && x.outTokens > 1000)) {
+  for (const t of summary.tools.filter((x) => !PLUMBING.has(x.tool) && x.tokenShare >= COSTLY_SHARE && x.outTokens > 1000)) {
     findings.push({
       kind: "costly",
       severity: "medium",
@@ -308,7 +347,7 @@ export async function improve(graph: Graph, root: string, opts: ImproveOptions =
   }
 
   // 6. Slow enough that grep is the rational choice.
-  for (const t of summary.tools.filter((x) => x.p95 >= SLOW_MS && x.calls >= 3)) {
+  for (const t of summary.tools.filter((x) => !PLUMBING.has(x.tool) && x.p95 >= SLOW_MS && x.calls >= 3)) {
     findings.push({
       kind: "slow",
       severity: "medium",

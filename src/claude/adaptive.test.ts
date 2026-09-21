@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fixtureWithHistory, GIT_ENV, type TempRepo } from "../../test/helpers/repo.ts";
 import { main } from "../cli.ts";
+import { agentCommand, selfCommand } from "./init.ts";
 import { loadState, observeCall, recordCall, WIDE_FILES, WIDE_PROMPT } from "./adaptive.ts";
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -87,4 +88,36 @@ test("init --claude --auto: hooks only, the prompt hook included, and it switche
   expect(text).toContain("hook prompt --auto");
   expect(text).not.toContain("--transparent");
   expect(await Bun.file(join(r.root, ".mcp.json")).exists()).toBe(false);
+});
+
+test("an sgx call that never ran is named with the form that works; one that ran is not", async () => {
+  const r = await repo();
+  const failed = await hook(r.root, "post-shell", {
+    tool_name: "Bash",
+    tool_input: { command: 'SGX="/x/bun /x/cli.ts"; $SGX search jevlang | head' },
+    tool_response: { stdout: "", stderr: "(eval):1: no such file or directory: /x/bun /x/cli.ts" },
+  });
+  const context = JSON.parse(failed).hookSpecificOutput.additionalContext;
+  expect(context).toContain("That sgx call never ran: (eval):1: no such file or directory");
+  expect(context).toContain("not through a shell variable");
+  // Logged for `sgx improve`: no sgx process started, so telemetry never saw it.
+  const logged = (await readFile(join(r.root, ".sgx", "launch.jsonl"), "utf8")).trim().split("\n").map((l) => JSON.parse(l));
+  expect(logged).toHaveLength(1);
+  expect(logged[0].error).toContain("no such file or directory");
+  const ran = await hook(r.root, "post-shell", { tool_name: "Bash", tool_input: { command: "sgx search nothing-here" }, tool_response: { stdout: "search \"nothing-here\" · no matches", stderr: "" } });
+  expect(ran).toBe("");
+  const other = await hook(r.root, "post-shell", { tool_name: "Bash", tool_input: { command: "cat missing.txt" }, tool_response: { stdout: "", stderr: "cat: missing.txt: No such file or directory" } });
+  expect(other).toBe("");
+});
+
+test("agents are told plain `sgx` only when the sgx on PATH is this one", () => {
+  expect(agentCommand(null)).toEqual(selfCommand());
+  expect(agentCommand("/usr/bin/true")).toEqual(selfCommand());
+  expect(agentCommand(join(import.meta.dir, "..", "..", "package.json"))).toEqual({ command: "sgx", args: [] });
+});
+
+test("output that only quotes a launch error is not a failed sgx call", async () => {
+  const r = await repo();
+  const out = await hook(r.root, "post-shell", { tool_name: "Bash", tool_input: { command: "echo test | sgx hook post-shell" }, tool_response: { stdout: '{"additionalContext":"That sgx call never ran: zsh:1: no such file or directory: /a/cli.ts"}', stderr: "" } });
+  expect(out).toBe("");
 });
