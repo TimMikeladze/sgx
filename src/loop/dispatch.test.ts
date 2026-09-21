@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { JSONValue } from "@jev/core";
+import type { JSONValue } from "jevlang";
 import type { Probe } from "./bisect.ts";
 import { JOURNAL_FILE, makeProbeDispatcher, runOf } from "./dispatch.ts";
 import type { ProbeRun } from "./hunt.ts";

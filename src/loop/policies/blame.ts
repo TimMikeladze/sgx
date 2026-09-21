@@ -6,7 +6,7 @@
  * bisect over a monotone history is correct whatever the prior says. A good prior only changes
  * where the first probe lands, which is why this policy is allowed to be wrong cheaply.
  */
-import type { CompiledPolicy, JSONValue } from "@jev/core";
+import type { CompiledPolicy, JSONValue } from "jevlang";
 import type { CommitCandidate } from "../commits.ts";
 import { loadJev } from "../jev.ts";
 

@@ -1108,9 +1108,9 @@ with jev&#39;s named redactors; the loop keeps the unredacted text for itself.</
 <div class="table-wrap"><table><thead><tr><th>flag</th><th></th></tr></thead><tbody><tr><td><code>--seed a,b</code></td><td>extra starting points: handles, <code>path#name</code>, names or files</td></tr><tr><td><code>--rounds n</code></td><td>most probes to run (default 6)</td></tr><tr><td><code>--probe &quot;&lt;cmd&gt; {file} -t {test}&quot;</code></td><td>the probe command; detected from the repository otherwise</td></tr><tr><td><code>--dry-run</code></td><td>rank, and report the probe it would run next, without running it</td></tr><tr><td><code>--no-cases</code></td><td>probe whole test files only</td></tr><tr><td><code>--provider/--model/--effort</code></td><td>route the questions through jev&#39;s provider spine (claude, codex, fx)</td></tr><tr><td><code>--max-tokens n</code></td><td>refuse to send a request estimated above this; drop to facts only</td></tr><tr><td><code>--no-judge</code></td><td>facts only: nothing is asked of a model</td></tr><tr><td><code>--answer</code>, <code>--label</code>, <code>--stats</code>, <code>--tune</code></td><td>resume a question, label a hunt, read the history</td></tr><tr><td><code>--schema</code></td><td>the probe action as JSON Schema, with the <code>jev/*</code> safety rules it carries</td></tr></tbody></table></div><p>Without a TypeSafe key (<code>$SGX_TYPESAFE_API_KEY</code> or <code>$TYPESAFE_API_KEY</code>) a hunt
 still runs: it ranks on the graph alone, says <code>facts only: no judge answered</code>,
 and escalates rather than naming anything — though on the benchmark above it
-still put the culprit first five times out of six. It needs <code>@jev/core</code>, the
+still put the culprit first five times out of six. It needs <code>jevlang</code>, the
 portable Jev engine, which lives beside this repository at
-<code>../jev-lang/packages/jev</code>.</p>
+<code>../jev-lang/packages/jevlang</code>.</p>
 </div></section>
 <section class="doc-section" id="loop-from-a-symptom-to-a-verified-fix"><h2>loop: from a symptom to a verified fix</h2><div class="prose"><p><code>sgx loop &quot;&lt;symptom&gt;&quot;</code> takes the next step: locate, route, let an agent fix it in
 an isolated worktree, run the covering tests, and decide.</p>
@@ -1144,10 +1144,74 @@ own words. A retry carries what failed into the next brief, and a second attempt
 climbs the tier — expensive models are used where a cheaper one demonstrably
 failed, not on a guess about difficulty. A symbol nothing covers is never
 accepted, because nothing could check it.</p>
+<p><strong>The brief is <code>sgx context</code>, deduped across attempts.</strong> What the worker is given
+is a budgeted, ranked pack around the target — its source, the callers that
+matter, the tests that cover it — built by the same packer <code>sgx context</code> uses,
+with documentation dropped because a worker about to edit wants functions, not
+headings. One session ledger lives for the whole run, so a second attempt is
+told <code>≡ unchanged since sent</code> instead of being resent a body it already holds.</p>
+<p><strong>A retry is a hunt, not a re-prompt.</strong> When an attempt leaves the tests failing,
+the failure goes back through <code>sgx hunt</code> as a symptom — the failing case is
+quoted in it, which the hunt takes as free evidence — and the next brief carries
+ranked suspects with the tests that separate them. The defect is not always where
+the brief started.</p>
+<p><strong>A worker that failed after it may have edited is never retried.</strong> jev marks
+such a failure <code>mutated</code> (fx does on every timeout), and its rule is that the
+directory is never handed to another provider. The loop stops there, commits
+whatever the worker left as <code>wip:</code> and keeps the branch, because that is the one
+failure worth looking at.</p>
 <p>Workers run through jev&#39;s provider spine, so <code>--provider claude|codex|fx</code> and
 <code>--model</code>/<code>--budget</code> reach a CLI by capability; the effort sent is the tier&#39;s and
-is never quietly lowered. <code>--dry-run</code> prints the brief it would send and calls
-nobody.</p>
+is never quietly lowered — except where a provider advertises none at all, as fx
+does, where the tier reaches it as the tier and the model is the only dial.
+<code>--dry-run</code> prints the brief it would send and calls nobody.</p>
+<p><code>sgx loop doctor</code> answers the question everyone asks first: which providers are
+ready, which are logged out, what fx&#39;s version and billing mode are, which one
+the next worker would run on — and what the workers so far have cost, in the
+three buckets a provider can report. They are never added together: a
+subscription call has no dollar value and fx reports no price at all, so none is
+invented for it.</p>
+<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx loop doctor</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>loop doctor · 3 providers discovered
+  ✓ claude   ready        v2.1.278 · billing subscription · effort low/medium/high/xhigh/max · ≤2 at once  ← the next worker
+  ✓ codex    ready        v0.155.1 · billing subscription · effort minimal/low/…/ultra · ≤4 at once
+  ✓ fx       ready        v0.0.10 · billing unreported · no effort levels · ≤2 at once
+
+  0 worker runs recorded · 0 accepted</code></pre></figure><h4 class="sub" id="many-tasks-at-once">Many tasks at once</h4><p><code>sgx loop tasks &lt;file&gt;</code> takes one task per line — <code>&lt;ref&gt; :: &lt;symptom&gt;</code>, or just a
+symptom — gives each a worktree, and decides what may run beside what from the
+graph rather than by asking a model. A task&#39;s footprint is its file, the tests
+that cover it, and <code>impact() ∩ cochangeOf()</code>: the dependants that history says
+actually change <em>with</em> it. Tasks whose footprints are disjoint run in parallel;
+tasks that overlap run in sequence, each worktree cut from the branch before it,
+so the second builds on the first instead of conflicting at merge time. Each
+accepted task is one commit on a branch of its own, and nothing is merged.</p>
+<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx loop tasks tasks.txt --plan</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>loop tasks · 3 tasks in 2 groups · 2 at once · 0 requests
+
+  … margin returns 1 for a single candidate
+      margin src/loop/bisect.ts:148
+      group 1 · 6 files in its footprint · overlaps #3
+
+  … fmtTokens prints the wrong unit
+      fmtTokens src/render/tokens.ts:5
+      group 2 · 6 files in its footprint · no overlap</code></pre></figure><p>The intersection is the point, and it was measured: <code>impact()</code> alone reaches most
+of a cohesive module — 23 to 33 files here — and declares every pair of tasks a
+conflict. Intersected with co-change it is 6, and two defects in <code>bisect.ts</code>
+serialize while one in <code>tokens.ts</code> runs beside them.</p>
+<p><strong>A worker in a worktree can still reach sgx.</strong> Three things stand between a
+worktree and the index, and the loop handles each:</p>
+<ul>
+<li><code>.mcp.json</code> and <code>AGENTS.md</code> are usually untracked, so a checkout of HEAD does
+not have them. They are copied into the worktree for the run and removed before
+anything is staged, so the branch carries the fix and nothing else.</li>
+<li>fx keys MCP trust by absolute workspace path, so a worktree is a workspace it
+has never been told to trust. The loop runs <code>fx mcp trust approve sgx</code> there
+before an fx worker starts, and takes that trust back afterwards, because fx
+can disable a workspace but cannot forget one. <code>sgx init --global</code> avoids the
+question entirely: a server in <code>~/.fx/mcp.json</code> is profile-scope and needs no
+trust anywhere.</li>
+<li>The worktree carries no <code>.sgx/</code>, and does not need one — sgx indexes it from
+scratch in well under a second, and handles are stable across that index, so a
+handle written into the brief resolves there.</li>
+</ul>
 </div></section>
 <section class="doc-section" id="structured-lookup-for-jev-loops"><h2>Structured lookup for Jev loops</h2><div class="prose"><p><code>sgx mcp --root &lt;worktree&gt;</code> also exposes <code>lookup_candidates</code> and
 <code>lookup_materialize</code>. These read-only tools return version 1 JSON in both

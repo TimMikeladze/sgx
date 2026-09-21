@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import type { JSONValue, QuestionSchema } from "@jev/core";
+import type { JSONValue, QuestionSchema } from "jevlang";
 import { openGraph, type Graph } from "../db/graph.ts";
 import { indexRepo } from "../index/indexer.ts";
 import { makeTempRepo, GIT_ENV, type TempRepo } from "../../test/helpers/repo.ts";

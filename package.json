@@ -21,7 +21,7 @@
   },
   "dependencies": {
     "@cosmos.gl/graph": "^3.4.1",
-    "@jev/core": "file:../jev-lang/packages/jev",
+    "jevlang": "file:../jev-lang/packages/jevlang",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "@radix-ui/react-slot": "^1.3.3",
     "@tanstack/charts": "^0.18.0",

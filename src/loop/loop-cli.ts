@@ -1,14 +1,19 @@
+import { readFileSync } from "node:fs";
 import type { Command } from "../cli.ts";
 import { withFreshGraph, parseFlags } from "../index/cli.ts";
 import { withSpinner } from "../render/term.ts";
+import { doctor } from "./doctor.ts";
 import { DEFAULT_ATTEMPTS, fix, type FixOptions } from "./fix.ts";
 import { JevUnavailable } from "./jev.ts";
 import { labelLast, recordHunt } from "./record.ts";
-import { renderFix } from "./render.ts";
+import { renderDoctor, renderFix, renderTasks } from "./render.ts";
+import { DEFAULT_PARALLEL, parseTasks, runTasks, type TaskOptions } from "./tasks.ts";
 
 const USAGE = [
   "usage: sgx loop <symptom> [--target <handle>] [--attempts n] [--dry-run]",
   "                [--provider p] [--model m] [--budget usd] [--no-judge] [--json]",
+  "       sgx loop doctor [--refresh] [--json]",
+  "       sgx loop tasks <file|-> [--parallel n] [--plan] [--attempts n] [--json]",
   "",
   "  <symptom>      what went wrong, the way you would say it to a person",
   "  --target       skip the hunt and fix this symbol (handle, path#name or name)",
@@ -18,6 +23,12 @@ const USAGE = [
   "  --budget       hard USD cap per worker run, where the provider supports one",
   "  --no-judge     facts only: no model is asked anything, which routes everything to review",
   "  --no-record    do not label the hunt that located it with the outcome",
+  "",
+  "  doctor         which providers can take a worker, and what the loop has spent",
+  "  tasks          one task per line (`<ref> :: <symptom>`, or a symptom); a worktree each,",
+  "                 overlapping tasks serialized by impact ∩ co-change (docs/fx-harness.md §5)",
+  "  --parallel     workers at once, for `tasks` (default " + DEFAULT_PARALLEL + ")",
+  "  --plan         for `tasks`: locate, schedule and print; call no worker",
   "",
   "The work happens in a git worktree on a branch of its own. Nothing is merged for you.",
 ].join("\n");
@@ -31,7 +42,10 @@ export const loopCommand: Command = {
   summary: "symptom to verified fix: locate, route, work in a worktree, verify, decide",
   owner: "T21",
   async run(ctx) {
-    const flags = parseFlags(ctx.args, ["--target", "--attempts", "--provider", "--model", "--budget"]);
+    const flags = parseFlags(ctx.args, ["--target", "--attempts", "--provider", "--model", "--budget", "--parallel"]);
+    const sub = flags.positional[0];
+    if (sub === "doctor" && !flags.bools.has("--help")) return runDoctor(ctx, flags);
+    if (sub === "tasks" && !flags.bools.has("--help")) return runTaskFile(ctx, flags);
     const symptom = flags.positional.join(" ").trim();
     if ((!symptom && !flags.values.get("--target")) || flags.bools.has("--help")) {
       ctx.out(USAGE);
@@ -82,3 +96,71 @@ export const loopCommand: Command = {
     }
   },
 };
+
+type Ctx = Parameters<NonNullable<Command["run"]>>[0];
+type Flags = ReturnType<typeof parseFlags>;
+
+/** `sgx loop doctor`: what could run a worker, and what the workers so far have cost. */
+async function runDoctor(ctx: Ctx, flags: Flags): Promise<number> {
+  try {
+    const report = await doctor(ctx.root, { refresh: flags.bools.has("--refresh") });
+    if (ctx.json) ctx.out(JSON.stringify(report));
+    else ctx.out(renderDoctor(report));
+    // A repository with no provider that can take a worker is a finding, not a crash.
+    return report.chosen ? 0 : 1;
+  } catch (err) {
+    if (err instanceof JevUnavailable) {
+      console.error(err.message);
+      return 2;
+    }
+    throw err;
+  }
+}
+
+/** `sgx loop tasks <file|->`: N tasks, scheduled by their footprints, one commit each. */
+async function runTaskFile(ctx: Ctx, flags: Flags): Promise<number> {
+  const source = flags.positional[1];
+  if (!source) {
+    console.error("sgx loop tasks: name a file of tasks, or - to read them from stdin");
+    return 2;
+  }
+  let text: string;
+  try {
+    text = source === "-" ? await Bun.stdin.text() : readFileSync(source, "utf8");
+  } catch (err) {
+    console.error(`sgx loop tasks: could not read ${source} (${err instanceof Error ? err.message : String(err)})`);
+    return 2;
+  }
+  const tasks = parseTasks(text);
+  if (tasks.length === 0) {
+    console.error("sgx loop tasks: nothing to do — one task per line, `<ref> :: <symptom>` or a symptom");
+    return 2;
+  }
+  const parallel = flags.values.get("--parallel") ? Number(flags.values.get("--parallel")) : undefined;
+  const attempts = Number(flags.values.get("--attempts") ?? DEFAULT_ATTEMPTS);
+  const budget = flags.values.get("--budget") ? Number(flags.values.get("--budget")) : undefined;
+  const opts: TaskOptions = {
+    attempts,
+    ...(parallel !== undefined && Number.isFinite(parallel) ? { maxParallel: parallel } : {}),
+    ...(flags.bools.has("--plan") ? { planOnly: true } : {}),
+    ...(flags.bools.has("--no-judge") ? { asker: null } : {}),
+    ...(flags.values.get("--provider") ? { provider: flags.values.get("--provider")! } : {}),
+    ...(flags.values.get("--model") ? { model: flags.values.get("--model")! } : {}),
+    ...(budget !== undefined && Number.isFinite(budget) ? { budgetUsd: budget } : {}),
+  };
+  try {
+    const result = await withFreshGraph(ctx, (graph) =>
+      withSpinner(`${tasks.length} task${tasks.length === 1 ? "" : "s"}`, () => runTasks(graph, ctx.root, tasks, opts)),
+    );
+    if (ctx.json) ctx.out(JSON.stringify(result));
+    else ctx.out(renderTasks(result));
+    if (opts.planOnly) return 0;
+    return result.accepted === tasks.length ? 0 : 1;
+  } catch (err) {
+    if (err instanceof JevUnavailable) {
+      console.error(err.message);
+      return 2;
+    }
+    throw err;
+  }
+}

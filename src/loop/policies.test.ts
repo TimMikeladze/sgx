@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { CompiledPolicy, JSONValue } from "@jev/core";
+import type { CompiledPolicy, JSONValue } from "jevlang";
 import { EXAMPLES as LOCATE_EXAMPLES, locatePolicy, priorFrom } from "./policies/locate.ts";
 import { EXAMPLES as VERDICT_EXAMPLES, verdictPolicy } from "./policies/verdict.ts";
 import type { Candidate } from "./facts.ts";

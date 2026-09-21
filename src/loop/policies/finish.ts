@@ -10,7 +10,7 @@
  * `retry` means "again, with what went wrong attached"; `sgx-route` decides whether that retry
  * climbs a tier.
  */
-import type { CompiledPolicy, JSONValue } from "@jev/core";
+import type { CompiledPolicy, JSONValue } from "jevlang";
 import { loadJev } from "../jev.ts";
 
 export interface FinishInput {

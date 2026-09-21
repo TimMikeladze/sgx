@@ -9,7 +9,7 @@ a verified fix on its own branch. §11–§14 record what the build changed abou
 Build a harness whose **control flow is policy, not prompting**: every decision the loop
 makes — which code explains this failure, where to split the search, how much model to
 spend, whether the work is done — is a typed JevLang policy evaluated through
-`@jev/core` (TypeScript, no Racket at run time), fed facts the sgx graph already holds
+`jevlang` (TypeScript, no Racket at run time), fed facts the sgx graph already holds
 exactly.
 
 Two commands, in this order:
@@ -42,11 +42,11 @@ The repo is a monorepo: `jev-provider` (discovery, deterministic routing, exact 
 effort, accounting), `jev-lang` (the language, MCP, webhooks, SGX-backed code lookup),
 `jev-taste` (design comparison and preference learning), `jev-ship` (the agentic harness),
 `jev-port` (verified ports with recorded behavior as the oracle), and — the part this
-proposal builds on — **`packages/jev`, the portable engine in TypeScript**.
+proposal builds on — **`packages/jevlang`, the portable engine in TypeScript**.
 
 ### The TypeScript implementation, concretely
 
-`@jev/core`, ~6.8k lines of `.mjs` with `.d.ts` beside it, Node ≥ 22.13, **zero runtime
+`jevlang`, ~6.8k lines of `.mjs` with `.d.ts` beside it, Node ≥ 22.13, **zero runtime
 dependencies**, no Racket, no SaaS account required for validation, decisions, or replay.
 Subpath exports: `.`, `./provider`, `./dispatch`, `./journal`, `./journal-db`, `./handlers`,
 `./loop`, `./session`, `./mcp`, `./mcp-client`, `./gate`, `./explain`, `./webhooks`,
@@ -72,7 +72,7 @@ It is differential-tested against the Racket implementation as an oracle over sh
 (17 oracle suites: dispatch scenarios, journal ops, routing scenarios, CLI adapter command
 lines, MCP sessions, calibration cases). Nothing in that suite touches the network.
 
-**Caveat:** `@jev/core` is `0.1.0-dev.1` and its own README calls it active implementation,
+**Caveat:** `jevlang` is `0.1.0-dev.1` and its own README calls it active implementation,
 not a finished replacement; `COMPATIBILITY.md` lists the remaining contract. We pin it and
 track the gaps (§8).
 
@@ -131,8 +131,8 @@ src/loop/                     the harness (no other sgx module imports it)
     finish.ts                 accept, retry, escalate, ask, give up
   facts.ts                    graph → policy facts (exact; no model)
   hunt.ts                     candidate set, priors, bisect, probes
-  work.ts                     worker dispatch through @jev/core/provider
-  session.ts                  the @jev/core/loop wiring, journal, budgets
+  work.ts                     worker dispatch through jevlang/provider
+  session.ts                  the jevlang/loop wiring, journal, budgets
   cli.ts                      sgx hunt / sgx loop
 ```
 
@@ -142,7 +142,7 @@ Rules for the boundary:
   question exists only where no exact answer does. Every fact carries its provenance
   (`handle`, `epoch`) so a decision trace can be re-derived.
 - **One place per policy.** Policies are ported from the Racket originals with the existing
-  fixtures as the oracle — the method `packages/jev` already used — never re-invented. Where a
+  fixtures as the oracle — the method `packages/jevlang` already used — never re-invented. Where a
   ported policy loses a question to a fact, that is recorded in the policy's header comment.
 - **No sgx module depends on `src/loop/`.** It can be extracted to its own package the day it
   earns one.
@@ -220,10 +220,10 @@ Same skeleton as `jev-ship`, three substitutions:
    checks; `drift` comes from `sgx check`; the worker's summary stays one input among several,
    which is already `ship-finish`'s stated position — it just gets better facts beside it.
 
-Workers run through `@jev/core/provider`: claude and codex CLI adapters exist and are oracle-
+Workers run through `jevlang/provider`: claude and codex CLI adapters exist and are oracle-
 tested against the Racket command lines. Isolation stays git worktrees. Budgets, cooldowns and
-idempotency come from `@jev/core/dispatch`; the journal persists via `journal-db`. The
-`@jev/core/loop` event loop gives per-key serialization and staleness for free — one key per
+idempotency come from `jevlang/dispatch`; the journal persists via `journal-db`. The
+`jevlang/loop` event loop gives per-key serialization and staleness for free — one key per
 task, so a task's events never interleave.
 
 ## 7. Calibration, and why this gets better with use
@@ -245,7 +245,7 @@ timestamps all of it. Those are labels for free.
 
 | Risk | Answer |
 | --- | --- |
-| `@jev/core` is `0.1.0-dev` with a stated compatibility gap | Pin by path (`file:`), vendor if needed, track `COMPATIBILITY.md`. The parts we use (policies, decide, gates, provider, dispatch, journal, loop, fixtures) are the parts listed finished. |
+| `jevlang` is `0.1.0-dev` with a stated compatibility gap | Pin by path (`file:`), vendor if needed, track `COMPATIBILITY.md`. The parts we use (policies, decide, gates, provider, dispatch, journal, loop, fixtures) are the parts listed finished. |
 | Uncalibrated confidence early on | Conservative thresholds, so early behavior is "escalate a lot" rather than "be confidently wrong". Round caps everywhere. |
 | TypeSafe key required | Facts-only paths and fixture replay work with no key and no network. A hunt with no key still does candidates, blast radius, drift and test selection — it just does not get a prior. |
 | Scope creep: sgx is a knowledge graph, not a harness | `src/loop/` is a leaf. Nothing else imports it. Extractable. |
@@ -256,7 +256,7 @@ timestamps all of it. Those are labels for free.
 
 | # | Deliverable | Done when |
 | --- | --- | --- |
-| M0 | ✅ `@jev/core` wired into sgx; `facts.ts`; policies compile and their `example` cases run under `bun test` | done — 17 policy tests, no network |
+| M0 | ✅ `jevlang` wired into sgx; `facts.ts`; policies compile and their `example` cases run under `bun test` | done — 17 policy tests, no network |
 | M1 | ✅ `sgx hunt <symptom>` — candidates, prior, bisect, probes, trace, escalation | done — see §11 for what the first live run measured |
 | M2 | ✅ `sgx hunt --since <ref>` commit bisect | done — the range is filtered before the search; see §13 |
 | M3 | ✅ `sgx loop <symptom>` — locate, route, work in a worktree, verify, finish | done — a real Claude worker fixed a seeded defect end to end; see §14 |
@@ -278,13 +278,13 @@ and it is measurable against `git bisect` and against an unaided agent on the sa
 ## 11. As built
 
 `sgx hunt` ships. `src/loop/` is a leaf module — nothing else in sgx imports it — and it uses far
-more of `@jev/core` than the proposal assumed it would.
+more of `jevlang` than the proposal assumed it would.
 
 ```
 src/loop/bisect.ts           belief, entropy, expected information gain, Bayes update — no model
 src/loop/facts.ts            candidates, coverage, drift, churn, clipped source — no model
 src/loop/probes.ts           test files split into cases, candidates attributed to a case by refs
-src/loop/jev.ts              the @jev/core bridge: lazy imports, TypeSafe, routed and recorded askers
+src/loop/jev.ts              the jevlang bridge: lazy imports, TypeSafe, routed and recorded askers
 src/loop/dispatch.ts         probes as a guarded action: budget, idempotency claim, SQLite journal
 src/loop/record.ts           .sgx/hunts.jsonl, labels, measured rates, calibration, threshold tuning
 src/loop/policies/locate.ts  sgx-locate: is the symptom usable, which candidates are plausible
@@ -434,3 +434,52 @@ Three safety properties, and they are properties of the design rather than of th
 Not done, and deliberately: `sgx loop` fixes one located defect. It does not plan a multi-task brief
 the way `jev-ship` does, and it is not exposed over MCP — an agent that can call it can already edit
 the file, and the schema is paid on every turn.
+
+## 15. M4 as built: the fx harness
+
+`docs/fx-harness.md` is the build document; this records what running it changed about the plan.
+
+**The trust question was the gate, and the answer is that trust does not carry.** fx keys MCP trust
+by absolute workspace path (`~/.fx/settings.json` → `workspaces["<path>"].enabledMcpjsonServers`), so
+a worktree is a workspace fx has never been told about. Two facts made it a non-problem rather than a
+redesign: a profile-scope server (`sgx init --global`, `~/.fx/mcp.json`) reports no `admission` at
+all, in the repository and in a worktree alike, and `fx mcp trust approve sgx` with the worktree as
+cwd is one idempotent command, which `worker.ts` now runs before an fx worker starts. A worktree
+carries no `.sgx/` and does not need one: sgx indexes it in 0.64 s here, and handles are stable
+across that index, so a handle in the brief resolves in the worktree.
+
+| built | what it changed |
+| --- | --- |
+| `mutated` honored in `fix.ts` | a failure that may have edited ends the run; the branch is **kept** with a `wip:` commit, because that is the one failure worth looking at |
+| `sgx loop doctor` | `discoverProviders` plus `.sgx/work.jsonl`; three cost buckets that are never added together, and no price invented for fx |
+| the brief is `packContext` | budgeted and ranked, and — the part that matters — deduped across attempts by one `SessionLedger` |
+| the retry is a hunt | the failing test goes back through `hunt`; the next brief carries ranked suspects and the tests that separate them |
+| `sgx loop tasks` | N tasks, a worktree each, overlap from the graph rather than a policy question |
+
+Four things the build found that reading could not:
+
+1. **The packer had to learn what the hunt already knew.** The first brief this repository produced
+   was mostly its own Markdown: `README.md`, `docs/improve.md`, three sections of `docs/spec.md`. A
+   documentation heading outranks the function being fixed for any task worded in English.
+   `packContext` now takes `code: true` — prose and data languages are dropped unless the task named
+   one — with the same demotion-not-ban fallback config keys already had. §11's "prose is not a
+   suspect" is the same lesson, and the packer is the second place it had to be learned.
+2. **`impact()` alone makes every task conflict.** Three tasks on this repository gave 23-, 33- and
+   30-file footprints and one serial group. The proposal's `impact() ∩ cochangeOf()` is not a detail
+   of the wording: intersected, the footprints are six files and two of the three run in parallel. A
+   caller never once edited in the same commit as the target is not a conflict risk.
+3. **Parallelism found a real defect immediately.** The branch name was `sgx/fix-${Date.now()}`, and
+   two workers starting in the same millisecond collide on `cannot lock ref`. Unique per run now.
+4. **Closing a journal is not synchronous.** `dbJournal` builds its schema in a promise it does not
+   expose, so closing the database underneath it raises `Cannot use a closed database` from a query
+   nobody awaits — which `--dry-run`, the fastest path there is, hit every time. `close()` is async
+   and goes through the journal's own.
+
+Three more the first live fx run found, in `docs/fx-harness.md` §6: an untracked `.mcp.json` never
+reaches the worktree at all (so the wiring is copied in for the run and removed before staging), fx
+can disable a workspace but cannot forget one (so the loop takes its own trust back), and a provider
+failure poisoned its idempotency claim for good, because jev's journal keeps an errored step as a
+finished one — a failure that cannot have edited anything now releases its claim.
+
+The benchmark is unchanged by all of this — judged 6/6 top-1, 5 named right, 0 named wrong, before
+and after — which is what it is for: the retry got a better analysis, and localization did not move.

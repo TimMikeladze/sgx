@@ -198,6 +198,22 @@ test("config keys are background: the packer skips them unless the task names on
   expect(named.symbols.some((s) => s.handle === handle)).toBe(true);
 });
 
+test("`code` drops documentation: a brief for an agent that edits gets functions, not headings", () => {
+  // The fixture's README describes the repository, so its section ranks for a task worded this way.
+  const prose = packContext(graph, "mini fixture repository known facts", { budget: 1200 });
+  expect(prose.symbols.some((s) => s.path.endsWith(".md"))).toBe(true);
+
+  // With code beside it, the document loses; with nothing else to say, it is still better than an
+  // empty pack — the same demotion the packer already applies to config keys.
+  const mixed = packContext(graph, "mini fixture: login and validate, known facts", { budget: 1200, code: true });
+  expect(mixed.symbols.length).toBeGreaterThan(0);
+  expect(mixed.symbols.some((s) => s.path.endsWith(".md"))).toBe(false);
+  expect(mixed.symbols.some((s) => s.path === "src/auth/login.ts")).toBe(true);
+
+  const onlyProse = packContext(graph, "mini fixture repository known facts", { budget: 1200, code: true });
+  expect(onlyProse.symbols.some((s) => s.path.endsWith(".md"))).toBe(true);
+});
+
 test("sgx context: text and --json, --budget validation, --working-set", async () => {
   const out: string[] = [];
   expect(await main(["context", "fix login retries", "--budget", "200", "--root", repo.root], (t) => out.push(t))).toBe(0);

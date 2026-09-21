@@ -26,6 +26,13 @@ export interface ContextOptions {
   /** Bypass the ledger: send every body in full (they are still recorded). */
   fresh?: boolean;
   /**
+   * Only code: drop symbols in prose and data languages, unless the task named one by handle or
+   * path. A brief for an agent that is about to *edit* wants functions; in a repository with as much
+   * Markdown as this one, a section heading outranks the function being fixed and the worker is
+   * handed documentation instead of code.
+   */
+  code?: boolean;
+  /**
    * Also consider mirrored remote sources (docs/remote-sources.md). Off by default: remote text is
    * third-party data, and a documentation page must not evict the function being edited. When on,
    * it may take at most `REMOTE_SHARE` of the budget.
@@ -95,6 +102,8 @@ const L0_SHARE = 0.25;
  */
 const DATA_KINDS = new Set(["key"]);
 const DATA_LANGS = new Set(["json", "yaml"]);
+/** Languages that are documentation or data rather than behaviour (`code: true` drops them). */
+export const PROSE_LANGS = new Set(["markdown", "html", "json", "yaml"]);
 const background = (sym: Sym) => DATA_KINDS.has(sym.kind) && DATA_LANGS.has(sym.lang);
 
 interface Cand {
@@ -210,7 +219,7 @@ export function packContext(graph: Graph, task: string, opts: ContextOptions = {
   const bySymId = new Map(syms.map((s) => [s.id, s]));
   const maxSeedWeight = Math.max(0, ...seeds.weights.values());
   const topTenth = Math.ceil(nodes.length * 0.1);
-  const collect = (skipBackground: boolean): Cand[] => {
+  const collect = (skipBackground: boolean, skipProse: boolean): Cand[] => {
     const out: Cand[] = [];
     nodes.forEach((node, rankPos) => {
       const sym = bySymId.get(csr.ids[node]!);
@@ -219,6 +228,7 @@ export function packContext(graph: Graph, task: string, opts: ContextOptions = {
       // A task word landing on a config key is a coincidence, not a request: "symbol search ranking"
       // matches `symbol` in a .json file. Only a key the caller named by handle or path survives.
       if (skipBackground && background(sym) && !seeds.explicit.has(sym.id)) return;
+      if (skipProse && PROSE_LANGS.has(sym.lang) && !seeds.explicit.has(sym.id)) return;
       if (!opts.remote && isSourcePath(sym.path) && !seeds.explicit.has(sym.id)) return;
       const primary = seed && (seeds.weights.get(sym.id) ?? 0) >= 0.5 * maxSeedWeight;
       out.push({ sym, node, score: rank[node]! / top, seed, primary, maxLevel: seed ? 3 : rankPos < topTenth ? 3 : 2, level: -1, dead: false, texts: [] });
@@ -226,9 +236,11 @@ export function packContext(graph: Graph, task: string, opts: ContextOptions = {
     return out;
   };
   // A question genuinely about configuration has nothing but keys to answer with, and a config key
-  // beats an empty pack: demoting them is a preference for code, not a ban on data.
-  const withoutData = collect(true);
-  const cands = withoutData.length > 0 ? withoutData : collect(false);
+  // beats an empty pack: demoting them is a preference for code, not a ban on data. `code` reads the
+  // same way — a task whose only answer is a document still gets it rather than nothing.
+  const strict = collect(true, opts.code === true);
+  const withoutData = strict.length > 0 ? strict : collect(true, false);
+  const cands = withoutData.length > 0 ? withoutData : collect(false, false);
   const byNode = new Map(cands.map((c) => [c.node, c]));
   const primaries = cands
     .filter((c) => c.primary)

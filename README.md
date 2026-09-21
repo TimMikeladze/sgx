@@ -1331,9 +1331,9 @@ with jev's named redactors; the loop keeps the unredacted text for itself.
 Without a TypeSafe key (`$SGX_TYPESAFE_API_KEY` or `$TYPESAFE_API_KEY`) a hunt
 still runs: it ranks on the graph alone, says `facts only: no judge answered`,
 and escalates rather than naming anything — though on the benchmark above it
-still put the culprit first five times out of six. It needs `@jev/core`, the
+still put the culprit first five times out of six. It needs `jevlang`, the
 portable Jev engine, which lives beside this repository at
-`../jev-lang/packages/jev`.
+`../jev-lang/packages/jevlang`.
 
 ## loop: from a symptom to a verified fix
 
@@ -1378,10 +1378,92 @@ climbs the tier — expensive models are used where a cheaper one demonstrably
 failed, not on a guess about difficulty. A symbol nothing covers is never
 accepted, because nothing could check it.
 
+**The brief is `sgx context`, deduped across attempts.** What the worker is given
+is a budgeted, ranked pack around the target — its source, the callers that
+matter, the tests that cover it — built by the same packer `sgx context` uses,
+with documentation dropped because a worker about to edit wants functions, not
+headings. One session ledger lives for the whole run, so a second attempt is
+told `≡ unchanged since sent` instead of being resent a body it already holds.
+
+**A retry is a hunt, not a re-prompt.** When an attempt leaves the tests failing,
+the failure goes back through `sgx hunt` as a symptom — the failing case is
+quoted in it, which the hunt takes as free evidence — and the next brief carries
+ranked suspects with the tests that separate them. The defect is not always where
+the brief started.
+
+**A worker that failed after it may have edited is never retried.** jev marks
+such a failure `mutated` (fx does on every timeout), and its rule is that the
+directory is never handed to another provider. The loop stops there, commits
+whatever the worker left as `wip:` and keeps the branch, because that is the one
+failure worth looking at.
+
 Workers run through jev's provider spine, so `--provider claude|codex|fx` and
 `--model`/`--budget` reach a CLI by capability; the effort sent is the tier's and
-is never quietly lowered. `--dry-run` prints the brief it would send and calls
-nobody.
+is never quietly lowered — except where a provider advertises none at all, as fx
+does, where the tier reaches it as the tier and the model is the only dial.
+`--dry-run` prints the brief it would send and calls nobody.
+
+`sgx loop doctor` answers the question everyone asks first: which providers are
+ready, which are logged out, what fx's version and billing mode are, which one
+the next worker would run on — and what the workers so far have cost, in the
+three buckets a provider can report. They are never added together: a
+subscription call has no dollar value and fx reports no price at all, so none is
+invented for it.
+
+```text
+$ sgx loop doctor
+loop doctor · 3 providers discovered
+  ✓ claude   ready        v2.1.278 · billing subscription · effort low/medium/high/xhigh/max · ≤2 at once  ← the next worker
+  ✓ codex    ready        v0.155.1 · billing subscription · effort minimal/low/…/ultra · ≤4 at once
+  ✓ fx       ready        v0.0.10 · billing unreported · no effort levels · ≤2 at once
+
+  0 worker runs recorded · 0 accepted
+```
+
+### Many tasks at once
+
+`sgx loop tasks <file>` takes one task per line — `<ref> :: <symptom>`, or just a
+symptom — gives each a worktree, and decides what may run beside what from the
+graph rather than by asking a model. A task's footprint is its file, the tests
+that cover it, and `impact() ∩ cochangeOf()`: the dependants that history says
+actually change *with* it. Tasks whose footprints are disjoint run in parallel;
+tasks that overlap run in sequence, each worktree cut from the branch before it,
+so the second builds on the first instead of conflicting at merge time. Each
+accepted task is one commit on a branch of its own, and nothing is merged.
+
+```text
+$ sgx loop tasks tasks.txt --plan
+loop tasks · 3 tasks in 2 groups · 2 at once · 0 requests
+
+  … margin returns 1 for a single candidate
+      margin src/loop/bisect.ts:148
+      group 1 · 6 files in its footprint · overlaps #3
+
+  … fmtTokens prints the wrong unit
+      fmtTokens src/render/tokens.ts:5
+      group 2 · 6 files in its footprint · no overlap
+```
+
+The intersection is the point, and it was measured: `impact()` alone reaches most
+of a cohesive module — 23 to 33 files here — and declares every pair of tasks a
+conflict. Intersected with co-change it is 6, and two defects in `bisect.ts`
+serialize while one in `tokens.ts` runs beside them.
+
+**A worker in a worktree can still reach sgx.** Three things stand between a
+worktree and the index, and the loop handles each:
+
+- `.mcp.json` and `AGENTS.md` are usually untracked, so a checkout of HEAD does
+  not have them. They are copied into the worktree for the run and removed before
+  anything is staged, so the branch carries the fix and nothing else.
+- fx keys MCP trust by absolute workspace path, so a worktree is a workspace it
+  has never been told to trust. The loop runs `fx mcp trust approve sgx` there
+  before an fx worker starts, and takes that trust back afterwards, because fx
+  can disable a workspace but cannot forget one. `sgx init --global` avoids the
+  question entirely: a server in `~/.fx/mcp.json` is profile-scope and needs no
+  trust anywhere.
+- The worktree carries no `.sgx/`, and does not need one — sgx indexes it from
+  scratch in well under a second, and handles are stable across that index, so a
+  handle written into the brief resolves there.
 
 ## Structured lookup for Jev loops
 

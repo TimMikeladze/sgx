@@ -12,7 +12,7 @@
  * *building a GitHub client* as publishing — so it asks about the work, and names what does not
  * count.
  */
-import type { CompiledPolicy, JSONValue } from "@jev/core";
+import type { CompiledPolicy, JSONValue } from "jevlang";
 import { loadJev } from "../jev.ts";
 
 export interface RouteInput {

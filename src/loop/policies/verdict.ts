@@ -9,7 +9,7 @@
  * probe transcript actually singles this symbol out, or is merely compatible with it. A high
  * posterior over a thin candidate set is exactly how a confident wrong answer looks.
  */
-import type { CompiledPolicy, JSONValue } from "@jev/core";
+import type { CompiledPolicy, JSONValue } from "jevlang";
 
 import { loadJev } from "../jev.ts";
 

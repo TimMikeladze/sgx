@@ -6,7 +6,7 @@
  * `sgx-verdict` policy decides whether to keep going, name the culprit, or hand it over. The
  * control flow is the policy's; this module only carries facts to it and runs what it asks for.
  */
-import type { CompiledPolicy, JSONValue } from "@jev/core";
+import type { CompiledPolicy, JSONValue } from "jevlang";
 import type { Finding } from "../analysis/check.ts";
 import type { Graph } from "../db/graph.ts";
 import { chooseProbe, DEFAULT_RATES, margin as marginOf, normalize, ranking, update, type Belief, type Probe, type Ranked, type RateBook } from "./bisect.ts";
@@ -315,7 +315,7 @@ export async function hunt(graph: Graph, root: string, symptom: string, opts: Hu
     runs.push({ ...run, source: "run" });
     belief = update(belief, next.probe, run.failed, rates);
   }
-  dispatcher?.close();
+  await dispatcher?.close();
 
   return {
     symptom,

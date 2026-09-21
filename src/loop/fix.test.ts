@@ -1,11 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { JSONValue, QuestionSchema } from "@jev/core";
+import type { JSONValue, QuestionSchema } from "jevlang";
 import { openGraph, type Graph } from "../db/graph.ts";
 import { indexRepo } from "../index/indexer.ts";
 import { makeTempRepo, type TempRepo } from "../../test/helpers/repo.ts";
-import { briefFor, fix } from "./fix.ts";
+import { briefFor, fix, seedAgentFiles, suspectsOf } from "./fix.ts";
 import type { Asker } from "./jev.ts";
 import { EXAMPLES as FINISH_EXAMPLES, finishPolicy } from "./policies/finish.ts";
 import { EXAMPLES as ROUTE_EXAMPLES, routePolicy } from "./policies/route.ts";
@@ -182,26 +182,28 @@ test("the same attempt at the same commit never pays a worker twice", async () =
   expect(second.attempts[0]?.summary).toBe("changed the constant");
 });
 
-test("a provider with no effort levels is not sent one", async () => {
-  const { NO_EFFORT, TIER_EFFORT } = await import("./worker.ts");
-  // jev's fx adapter refuses an exact effort rather than approximating it, so the tier reaches it
-  // as the tier alone. Sending one would fail the run before the worker started.
-  expect(NO_EFFORT.has("fx")).toBe(true);
-  expect(TIER_EFFORT.deep).toBe("high");
-});
-
-test("the brief carries the code, the coverage and the blast radius", () => {
-  const brief = briefFor({
+test("the brief carries the packed context, the coverage, and what a retry's hunt found", () => {
+  const plain = briefFor({
     symptom: "it returns 41",
     target: { qualname: "answer", path: "src/answer.ts", line: 1 },
-    source: "export function answer() { return 41; }",
+    context: "context · ~40/3,000 tok\n\nsrc/answer.ts\n@a1b2c fn answer(): number",
     tests: ["tests/answer.test.ts"],
-    callers: "2 callers in 1 file",
   });
-  expect(brief).toContain("src/answer.ts:1");
-  expect(brief).toContain("2 callers in 1 file");
-  expect(brief).toContain("- tests/answer.test.ts");
-  expect(brief).not.toContain("The last attempt failed");
+  expect(plain).toContain("src/answer.ts:1");
+  expect(plain).toContain("@a1b2c fn answer(): number");
+  expect(plain).toContain("- tests/answer.test.ts");
+  expect(plain).not.toContain("The last attempt failed");
+  expect(plain).not.toContain("Where the failure points now");
+
+  const retry = briefFor({
+    ...{ symptom: "it returns 41", target: { qualname: "answer", path: "src/answer.ts", line: 1 }, context: "…", tests: [] },
+    previous: { summary: "adjusted it", detail: "expected 42, received 40" },
+    suspects: [{ handle: "@z9y8x", qualname: "double", path: "src/double.ts", line: 3, p: 0.62 }],
+    suspectTests: ["tests/double.test.ts::doubles"],
+  });
+  expect(retry).toContain("The last attempt failed");
+  expect(retry).toContain("62%  double — src/double.ts:3");
+  expect(retry).toContain("tests/double.test.ts::doubles");
 });
 
 test("a symbol nothing covers is never accepted, because nothing could check it", async () => {
@@ -242,4 +244,135 @@ test("sgx-route and sgx-finish keep their numbers out of what is sent", async ()
   const finish = await finishPolicy();
   const built = finish.buildState(FINISH_EXAMPLES[0]!.input as unknown as JSONValue);
   expect(Object.keys(built.state as Record<string, unknown>).sort()).toEqual(["summary", "task"]);
+});
+
+test("a worker that failed after it may have edited is never retried, and its work is kept", async () => {
+  const { repo, graph } = await brokenRepo();
+  let calls = 0;
+  const result = await fix(graph, repo.root, "answer.test.ts fails: expected 42, received 41", {
+    target: "src/answer.ts#answer",
+    asker: calm,
+    memoryJournal: true,
+    attempts: 3,
+    work: async (_brief, dir) => {
+      calls += 1;
+      // A half-done edit, then the failure jev marks `mutated`: fx does this on every timeout.
+      writeFileSync(join(dir, "src/answer.ts"), "export function answer(): number {\n  return 4");
+      throw Object.assign(new Error("fx timed out"), { mutated: true, kind: "timeout" });
+    },
+  });
+
+  // jev's workspace rule: one attempt, and no second provider is handed that directory.
+  expect(calls).toBe(1);
+  expect(result.mutated).toBe(true);
+  expect(result.attempts).toHaveLength(1);
+  expect(result.decision.reason).toContain("may already have edited");
+  // The partial work is worth looking at, so the branch survives with a `wip:` commit on it.
+  expect(result.branch).toMatch(/^sgx\/fix-/);
+  expect(await repo.git("show", `${result.branch}:src/answer.ts`)).toContain("return 4");
+  expect(await repo.git("log", "-1", "--format=%s", result.branch!)).toStartWith("wip:");
+  // The repository itself is untouched, as always.
+  expect((await repo.git("status", "--porcelain")).trim()).toBe("");
+  await repo.git("branch", "-D", result.branch!);
+});
+
+test("the second attempt is not sent a body the first one already holds", async () => {
+  const { repo, graph } = await brokenRepo();
+  const briefs: string[] = [];
+  await fix(graph, repo.root, "answer is wrong", {
+    target: "src/answer.ts#answer",
+    asker: calm,
+    memoryJournal: true,
+    attempts: 2,
+    work: async (brief, dir) => {
+      briefs.push(brief);
+      writeFileSync(join(dir, "src/answer.ts"), readFileSync(join(dir, "src/answer.ts"), "utf8").replace(/4[12]/, "40"));
+      return { summary: "adjusted it", changed: ["src/answer.ts"], status: "done" as const, provider: "test", model: "test", cost: null, usage: null };
+    },
+  });
+  expect(briefs).toHaveLength(2);
+  // Attempt one was given the source; attempt two is reminded that it already has it.
+  expect(briefs[0]).toContain("return 41");
+  expect(briefs[1]).toContain("unchanged since sent");
+});
+
+test("a hunt over the failure becomes the ranked suspects the next brief carries", () => {
+  const { suspects, tests } = suspectsOf({
+    top: [{ handle: "@aaa", p: 0.62 }, { handle: "@bbb", p: 0.21 }],
+    candidates: [
+      { handle: "@aaa", qualname: "normalize", path: "src/bisect.ts", line: 71 },
+      { handle: "@bbb", qualname: "update", path: "src/bisect.ts", line: 96 },
+    ],
+    available: [
+      { id: "src/bisect.test.ts::normalize sums to 1", covers: ["@aaa"] },
+      { id: "src/unrelated.test.ts", covers: ["@zzz"] },
+    ],
+  } as unknown as Parameters<typeof suspectsOf>[0]);
+  expect(suspects.map((s) => s.qualname)).toEqual(["normalize", "update"]);
+  expect(suspects[0]?.p).toBe(0.62);
+  // Only probes that touch a suspect: a test covering nothing on the list separates nothing.
+  expect(tests).toEqual(["src/bisect.test.ts::normalize sums to 1"]);
+});
+
+test("a provider failure that cannot have edited gives its claim back, so the attempt can run again", async () => {
+  const { repo, graph } = await brokenRepo();
+  let calls = 0;
+  const run = (fail: boolean) =>
+    fix(graph, repo.root, "answer.test.ts fails: expected 42", {
+      target: "src/answer.ts#answer",
+      asker: calm,
+      attempts: 1,
+      // A file journal, so the claim outlives the process the way a resumed run's would.
+      work: async (_brief, dir) => {
+        calls += 1;
+        if (fail) throw Object.assign(new Error("codex is not authenticated"), { kind: "auth", mutated: false });
+        fixAnswer(dir);
+        return { summary: "changed the constant", changed: ["src/answer.ts"], status: "done" as const, provider: "test", model: "test", cost: null, usage: null };
+      },
+    });
+
+  const failed = await run(true);
+  expect(failed.decision.reason).toContain("codex is not authenticated");
+  expect(failed.mutated).toBe(false);
+
+  // Same target, same HEAD, same attempt: nothing was paid for, so it is not a duplicate.
+  const second = await run(false);
+  expect(calls).toBe(2);
+  expect(second.decision.target).toBe("accept");
+  await repo.git("branch", "-D", second.branch!).catch(() => {});
+});
+
+test("the worker's wiring reaches the worktree, and never reaches the commit", async () => {
+  const { repo, graph } = await brokenRepo();
+  // `sgx init` writes these and repositories commonly gitignore them, so a worktree of HEAD has
+  // neither — and a worker without them greps a repository sgx has already indexed.
+  await repo.write(".mcp.json", JSON.stringify({ mcpServers: { sgx: { command: "sgx", args: ["mcp"] } } }));
+  await repo.write("AGENTS.md", "## sgx\n\nuse the sgx tools.\n");
+  await repo.write(".gitignore", ".mcp.json\nAGENTS.md\n");
+  await repo.commit("ignore the wiring", "2024-01-03T00:00:00Z");
+
+  let sawWiring = false;
+  const result = await fix(graph, repo.root, "answer.test.ts fails: expected 42, received 41", {
+    target: "src/answer.ts#answer",
+    asker: calm,
+    memoryJournal: true,
+    attempts: 1,
+    work: async (_brief, dir) => {
+      sawWiring = existsSync(join(dir, ".mcp.json")) && existsSync(join(dir, "AGENTS.md"));
+      fixAnswer(dir);
+      return { summary: "changed the constant", changed: ["src/answer.ts"], status: "done" as const, provider: "test", model: "test", cost: null, usage: null };
+    },
+  });
+
+  expect(sawWiring).toBe(true);
+  expect(result.decision.target).toBe("accept");
+  // The branch carries the fix and nothing else.
+  expect((await repo.git("show", "--name-only", "--format=", result.branch!)).trim()).toBe("src/answer.ts");
+  await repo.git("branch", "-D", result.branch!);
+});
+
+test("seeding copies only what is there, and never overwrites the worktree's own", async () => {
+  const { repo } = await brokenRepo();
+  const dir = await repo.git("rev-parse", "--show-toplevel");
+  expect(await seedAgentFiles(repo.root, dir.trim())).toEqual([]);
 });

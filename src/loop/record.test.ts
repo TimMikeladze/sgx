@@ -2,9 +2,9 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { JSONValue } from "@jev/core";
+import type { JSONValue } from "jevlang";
 import { DEFAULT_RATES } from "./bisect.ts";
-import { calibrationCases, huntStats, labelLast, measureRates, readHunts, recordHunt, MIN_OBSERVATIONS, type HuntRecord } from "./record.ts";
+import { calibrationCases, huntStats, labelLast, measureRates, readWork, readHunts, recordHunt, recordWork, spendOf, MIN_OBSERVATIONS, type HuntRecord } from "./record.ts";
 import type { HuntResult } from "./hunt.ts";
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -137,4 +137,24 @@ test("each judgement about one candidate is one calibration observation", async 
   expect(cases).toHaveLength(2);
   expect(cases[0]).toEqual({ answers: { suspect: { type: "noul", noul: 0.8 } }, labels: { suspect: true } });
   expect(cases[1]?.labels).toEqual({ suspect: false });
+});
+
+test("worker runs are recorded, and their three cost modes are never added together", async () => {
+  const root = await tempRoot();
+  const run = (over: Partial<Parameters<typeof recordWork>[1]>) =>
+    recordWork(root, { target: "@a", tier: "light", attempt: 1, provider: "claude", model: "m", costMode: "reported-usd", usd: 0.25, status: "done", passed: true, accepted: true, ...over });
+  run({});
+  run({ usd: 0.75 });
+  run({ provider: "codex", costMode: "subscription", usd: null, accepted: false });
+  run({ provider: "fx", costMode: "unreported", usd: null, passed: false, accepted: false });
+
+  expect(readWork(root)).toHaveLength(4);
+  const spend = spendOf(readWork(root));
+  expect(spend.runs).toBe(4);
+  expect(spend.accepted).toBe(2);
+  // Only the runs that reported a price are priced; the other two are counted, never valued.
+  expect(spend.reported).toEqual({ runs: 2, usd: 1 });
+  expect(spend.subscription).toBe(1);
+  expect(spend.unreported).toBe(1);
+  expect(spend.byProvider.find((p) => p.provider === "fx")).toEqual({ provider: "fx", runs: 1, accepted: 0, usd: null, modes: ["unreported"] });
 });

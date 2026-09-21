@@ -8,7 +8,7 @@
  * The candidates come from the graph (`facts.ts`) — what changed, what a stack frame names, what
  * those call. Nothing in this policy searches; it judges a list it was handed.
  */
-import type { CompiledPolicy, JSONValue } from "@jev/core";
+import type { CompiledPolicy, JSONValue } from "jevlang";
 import type { Candidate } from "../facts.ts";
 import { loadJev } from "../jev.ts";
 

@@ -6,7 +6,7 @@
  * them, and the bisect proves it. `sgx-verdict` still decides when to stop, so a commit is named
  * under the same rule a symbol is — clear of the runner-up, and the transcript has to support it.
  */
-import type { JSONValue } from "@jev/core";
+import type { JSONValue } from "jevlang";
 import type { Graph } from "../db/graph.ts";
 import { chooseProbe, margin as marginOf, normalize, ranking, update, type Belief, type Probe, type Ranked, type RateBook } from "./bisect.ts";
 import { COMMIT_RATES, commitProbes, commitRange, commitWeights, type CommitCandidate } from "./commits.ts";

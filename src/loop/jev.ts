@@ -1,17 +1,17 @@
 /**
- * The bridge to `@jev/core`: the portable Jev engine (TypeScript, no Racket at run time).
+ * The bridge to `jevlang`: the portable Jev engine (TypeScript, no Racket at run time).
  *
  * The import is lazy so that the rest of sgx loads whether or not the sibling package is linked;
  * `sgx hunt` then fails with one clear line instead of the whole CLI failing to start.
  */
-import type { JSONValue, QuestionSchema } from "@jev/core";
+import type { JSONValue, QuestionSchema } from "jevlang";
 import { findApiKey } from "../semantic/jev.ts";
 
-export type Jev = typeof import("@jev/core");
-export type JevSession = typeof import("@jev/core/session");
-export type JevDispatch = typeof import("@jev/core/dispatch");
-export type JevProvider = typeof import("@jev/core/provider");
-export type JevJournal = typeof import("@jev/core/journal-db") & typeof import("@jev/core/journal");
+export type Jev = typeof import("jevlang");
+export type JevSession = typeof import("jevlang/session");
+export type JevDispatch = typeof import("jevlang/dispatch");
+export type JevProvider = typeof import("jevlang/provider");
+export type JevJournal = typeof import("jevlang/journal-db") & typeof import("jevlang/journal");
 
 let loaded: Jev | null = null;
 let sessions: JevSession | null = null;
@@ -21,60 +21,60 @@ let journal: JevJournal | null = null;
 
 export class JevUnavailable extends Error {}
 
-/** `@jev/core`, imported once. */
+/** `jevlang`, imported once. */
 export async function loadJev(): Promise<Jev> {
   if (loaded) return loaded;
   try {
-    loaded = (await import("@jev/core")) as Jev;
+    loaded = (await import("jevlang")) as Jev;
   } catch (err) {
     throw new JevUnavailable(
-      `sgx: @jev/core is not installed. It lives beside this repository at ../jev-lang/packages/jev; run 'bun install' with that checkout present (${err instanceof Error ? err.message : String(err)}).`,
+      `sgx: jevlang is not installed. It lives beside this repository at ../jev-lang/packages/jevlang; run 'bun install' with that checkout present (${err instanceof Error ? err.message : String(err)}).`,
     );
   }
   return loaded;
 }
 
-/** `@jev/core/session`: the clarify-and-resume helpers, imported the same lazy way. */
+/** `jevlang/session`: the clarify-and-resume helpers, imported the same lazy way. */
 export async function loadJevSession(): Promise<JevSession> {
   if (sessions) return sessions;
   try {
-    sessions = (await import("@jev/core/session")) as JevSession;
+    sessions = (await import("jevlang/session")) as JevSession;
   } catch (err) {
-    throw new JevUnavailable(`sgx: @jev/core/session is not available (${err instanceof Error ? err.message : String(err)}).`);
+    throw new JevUnavailable(`sgx: jevlang/session is not available (${err instanceof Error ? err.message : String(err)}).`);
   }
   return sessions;
 }
 
-/** `@jev/core/dispatch`: guarded actions, budgets, idempotency claims, dry runs. */
+/** `jevlang/dispatch`: guarded actions, budgets, idempotency claims, dry runs. */
 export async function loadJevDispatch(): Promise<JevDispatch> {
   if (dispatch) return dispatch;
   try {
-    dispatch = (await import("@jev/core/dispatch")) as JevDispatch;
+    dispatch = (await import("jevlang/dispatch")) as JevDispatch;
   } catch (err) {
-    throw new JevUnavailable(`sgx: @jev/core/dispatch is not available (${err instanceof Error ? err.message : String(err)}).`);
+    throw new JevUnavailable(`sgx: jevlang/dispatch is not available (${err instanceof Error ? err.message : String(err)}).`);
   }
   return dispatch;
 }
 
-/** `@jev/core/provider`: discovery, capability routing, exact targets, the CLI adapters. */
+/** `jevlang/provider`: discovery, capability routing, exact targets, the CLI adapters. */
 export async function loadJevProvider(): Promise<JevProvider> {
   if (spine) return spine;
   try {
-    spine = (await import("@jev/core/provider")) as JevProvider;
+    spine = (await import("jevlang/provider")) as JevProvider;
   } catch (err) {
-    throw new JevUnavailable(`sgx: @jev/core/provider is not available (${err instanceof Error ? err.message : String(err)}).`);
+    throw new JevUnavailable(`sgx: jevlang/provider is not available (${err instanceof Error ? err.message : String(err)}).`);
   }
   return spine;
 }
 
-/** `@jev/core/journal-db` plus the in-memory journal, which lives in `@jev/core/journal`. */
+/** `jevlang/journal-db` plus the in-memory journal, which lives in `jevlang/journal`. */
 export async function loadJevJournal(): Promise<JevJournal> {
   if (journal) return journal;
   try {
-    const [db, memory] = await Promise.all([import("@jev/core/journal-db"), import("@jev/core/journal")]);
+    const [db, memory] = await Promise.all([import("jevlang/journal-db"), import("jevlang/journal")]);
     journal = { ...memory, ...db } as JevJournal;
   } catch (err) {
-    throw new JevUnavailable(`sgx: @jev/core's journal is not available (${err instanceof Error ? err.message : String(err)}).`);
+    throw new JevUnavailable(`sgx: jevlang's journal is not available (${err instanceof Error ? err.message : String(err)}).`);
   }
   return journal;
 }

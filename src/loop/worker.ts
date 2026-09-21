@@ -8,7 +8,10 @@
  * The worker never decides whether it succeeded. It returns a summary and the files it touched;
  * the loop runs the checks and `sgx-finish` reads both.
  */
-import type { JSONValue } from "@jev/core";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import type { JSONValue } from "jevlang";
 import { loadJevProvider } from "./jev.ts";
 
 /** Tiers, as `sgx-route` names them. */
@@ -22,6 +25,66 @@ export const TIER_EFFORT: Record<Tier, string> = { light: "low", standard: "medi
  * so a tier reaches them as the tier alone, and the model is the only dial.
  */
 export const NO_EFFORT = new Set(["fx"]);
+
+/**
+ * fx keys its MCP trust decision by absolute workspace path — `~/.fx/settings.json` holds
+ * `workspaces["<path>"].enabledMcpjsonServers` — so a worktree is a workspace fx has never been
+ * told to trust, and sgx's server there starts `admission=pending` (docs/fx-harness.md §0). An
+ * untrusted worker greps a repository sgx has already indexed, which wastes the whole premise.
+ *
+ * Approving it is one idempotent command with the worktree as cwd. It is best-effort and silent:
+ * a profile-scope install (`sgx init --global`, `~/.fx/mcp.json`) needs no trust at all, and a
+ * repository with no `.mcp.json` has nothing to approve.
+ */
+export async function ensureFxTrust(directory: string, server = "sgx"): Promise<boolean> {
+  if (!existsSync(join(directory, ".mcp.json"))) return false;
+  try {
+    const child = Bun.spawn(["fx", "mcp", "trust", "approve", server], { cwd: directory, stdout: "pipe", stderr: "pipe" });
+    await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);
+    return (await child.exited) === 0;
+  } catch {
+    return false;
+  }
+}
+
+/** fx's own settings file, which is where its per-workspace trust decisions live. */
+export const FX_SETTINGS = join(homedir(), ".fx", "settings.json");
+
+/**
+ * Forget the trust granted to a throwaway worktree.
+ *
+ * `fx mcp trust reject` does not remove a workspace, it disables the server in it, and
+ * `trust reset` forgets every workspace there is — so a loop that approved a temporary directory
+ * per run would grow that file without bound. This removes exactly the one entry, for exactly the
+ * directory the loop made, and only when nothing else is recorded against it.
+ */
+export function forgetFxTrust(directory: string, settingsPath = FX_SETTINGS): boolean {
+  if (!existsSync(settingsPath)) return false;
+  let real = directory;
+  try {
+    real = realpathSync(directory);
+  } catch {
+    // Already gone: the recorded key is then whatever was passed in.
+  }
+  try {
+    const settings = JSON.parse(readFileSync(settingsPath, "utf8")) as { workspaces?: Record<string, unknown> };
+    const workspaces = settings.workspaces;
+    if (!workspaces || typeof workspaces !== "object") return false;
+    let removed = false;
+    for (const key of [real, directory]) {
+      const entry = workspaces[key] as { enabledMcpjsonServers?: unknown } | undefined;
+      // Only an entry that says nothing but "sgx is allowed here" — never a decision of the user's.
+      if (!entry || Object.keys(entry).join() !== "enabledMcpjsonServers") continue;
+      if (!Array.isArray(entry.enabledMcpjsonServers) || entry.enabledMcpjsonServers.join() !== "sgx") continue;
+      delete workspaces[key];
+      removed = true;
+    }
+    if (removed) writeFileSync(settingsPath, JSON.stringify(settings));
+    return removed;
+  } catch {
+    return false;
+  }
+}
 
 export interface WorkRequest {
   /** What to do, in full: the symptom, the target, what failed last time. */
@@ -73,6 +136,21 @@ const SYSTEM = [
   "Use status 'blocked' when you could not make the change, and 'needs-input' when only a person can decide what the behaviour should be.",
 ].join(" ");
 
+/**
+ * What a failed provider run says about the worktree it was editing. `mutated` rides on jev's
+ * timeout and protocol errors: the run may already have written files. jev's workspace rule is to
+ * never hand the same directory to another provider after that, and the loop's retry is exactly
+ * such a hand-off, so it stops.
+ */
+export function providerFailure(err: unknown): { mutated: boolean; kind: string; message: string } {
+  const e = err as { mutated?: unknown; kind?: unknown; message?: unknown } | null;
+  return {
+    mutated: e?.mutated === true,
+    kind: typeof e?.kind === "string" ? e.kind : "provider-failure",
+    message: typeof e?.message === "string" ? e.message : String(err),
+  };
+}
+
 /** Run one worker. Throws `ProviderError` when no provider can take the request. */
 export async function runWorker(req: WorkRequest): Promise<WorkResult> {
   const spine = await loadJevProvider();
@@ -96,6 +174,10 @@ export async function runWorker(req: WorkRequest): Promise<WorkResult> {
   });
   const config = spine.loadProviderConfig({ role: "worker" });
   const registry = spine.makeDefaultRegistry(config);
+  // Resolved before the run so that an fx worker can be given sgx's tools in the worktree it is
+  // about to edit; resolution is cached, so this costs nothing the run was not about to pay.
+  const resolved = await spine.resolveProvider(request, config, registry).catch(() => null);
+  if (resolved?.target.provider.id === "fx") await ensureFxTrust(req.directory);
   const result = (await spine.runProviderRequest(request, config, registry, {
     validate: (output: unknown) => (output && typeof output === "object" && typeof (output as { summary?: unknown }).summary === "string" ? null : "a worker must answer with a summary"),
   })) as unknown as {

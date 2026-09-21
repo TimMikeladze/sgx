@@ -2,9 +2,11 @@
 import { paint } from "../render/term.ts";
 import { DEFAULT_RATES } from "./bisect.ts";
 import type { BlameResult } from "./blame.ts";
+import type { DoctorReport } from "./doctor.ts";
 import type { FixResult } from "./fix.ts";
 import type { HuntResult } from "./hunt.ts";
 import { MIN_OBSERVATIONS, type HuntStats, type TuneRow } from "./record.ts";
+import type { TasksResult } from "./tasks.ts";
 
 const pct = (p: number): string => `${(p * 100).toFixed(0)}%`.padStart(4);
 
@@ -82,6 +84,10 @@ export function renderFix(r: FixResult): string {
   const out: string[] = [`${ink.bold("loop")} ${ink.dim("·")} ${r.symptom}`];
   const who = r.judged ? `${r.requests} request${r.requests === 1 ? "" : "s"}` : ink.yellow("facts only: no judge answered");
   out.push(ink.dim(`  ${r.target ? `${r.target.qualname}  ${r.target.path}:${r.target.line}` : "nothing located"} · ${r.tier ?? "unrouted"} tier · ${who}`));
+  if (r.context) {
+    const saved = r.context.references ? ` · ${r.context.references} body reference${r.context.references === 1 ? "" : "s"} the worker already held` : "";
+    out.push(ink.dim(`  brief context ~${r.context.tokens}/${r.context.budget} tok${saved}`));
+  }
 
   if (r.route.action !== "assign") {
     out.push("");
@@ -95,6 +101,9 @@ export function renderFix(r: FixResult): string {
     const mark = a.finish.target === "accept" ? ink.green("✓") : a.finish.target === "retry" ? ink.yellow("↻") : ink.red("✗");
     out.push(`  ${mark} attempt ${a.n} ${ink.dim(`· ${a.tier} · ${[a.provider, a.model].filter(Boolean).join("/") || "worker"} · ${a.changed.length} file${a.changed.length === 1 ? "" : "s"}`)}`);
     out.push(`    ${a.summary.split("\n")[0]?.slice(0, 100) ?? ""}`);
+    if (r.suspects.length && a.n === r.attempts.length) {
+      out.push(ink.dim(`    the failure now points at ${r.suspects.slice(0, 3).map((x) => `${x.qualname || x.handle} ${(x.p * 100).toFixed(0)}%`).join(", ")}`));
+    }
     out.push(ink.dim(`    ${a.passed ? "tests pass" : "tests fail"}${a.newDrift ? `, ${a.newDrift} new drift finding${a.newDrift === 1 ? "" : "s"}` : ""} — ${a.finish.target}${a.finish.reason ? `: ${a.finish.reason}` : ""}`));
   }
 
@@ -103,6 +112,10 @@ export function renderFix(r: FixResult): string {
     out.push(`  ${ink.green("fixed")} on ${ink.bold(r.branch)}`);
     if (r.diffstat) out.push(ink.dim(r.diffstat.split("\n").map((l) => `  ${l}`).join("\n")));
     out.push(ink.dim(`  land it with: git merge ${r.branch}`));
+  } else if (r.mutated) {
+    // jev's workspace rule, said out loud: nothing else was run against that worktree.
+    out.push(`  ${ink.red("stopped")} ${ink.dim(r.decision.reason ?? "the worker may have edited before it failed")}`);
+    if (r.branch) out.push(ink.dim(`  the partial work is on ${r.branch} — look at it with: git diff HEAD...${r.branch}`));
   } else {
     out.push(`  ${ink.yellow(r.decision.target ?? r.decision.action)} ${ink.dim(r.decision.reason ?? "")}`);
     if (r.decision.target === "dry-run") {
@@ -110,6 +123,79 @@ export function renderFix(r: FixResult): string {
       out.push(ink.dim(r.brief.split("\n").slice(0, 40).map((l) => `  ${l}`).join("\n")));
     }
   }
+  return out.join("\n");
+}
+
+/** The terminal report for `sgx loop doctor`: who can work, and what the work has cost. */
+export function renderDoctor(r: DoctorReport): string {
+  const ink = paint();
+  const out: string[] = [`${ink.bold("loop doctor")} ${ink.dim("·")} ${r.providers.length} provider${r.providers.length === 1 ? "" : "s"} discovered`];
+  if (r.providers.length === 0) out.push(ink.dim("  none — is jevlang installed?"));
+  for (const p of r.providers) {
+    const ready = p.status === "ready";
+    const mark = ready ? ink.green("✓") : ink.yellow("·");
+    const chosen = r.chosen?.provider === p.id ? ink.bold("  ← the next worker") : "";
+    const bits = [p.version ? `v${p.version}` : null, `billing ${p.billing}`, p.efforts.length ? `effort ${p.efforts.join("/")}` : "no effort levels", `≤${p.maxParallel} at once`, p.worker ? null : "cannot take a worker"]
+      .filter(Boolean)
+      .join(" · ");
+    out.push(`  ${mark} ${p.id.padEnd(8)} ${(ready ? p.status : ink.yellow(p.status)).padEnd(12)} ${ink.dim(bits)}${chosen}`);
+    if (!ready && p.detail) out.push(ink.dim(`      ${p.detail}`));
+  }
+  if (!r.chosen) {
+    out.push("");
+    out.push(`  ${ink.yellow("no provider can take a worker")}${r.error ? ink.dim(` — ${r.error.split("\n")[0]}`) : ""}`);
+    for (const rej of r.rejections.slice(0, 6)) out.push(ink.dim(`    ${rej.provider}: ${rej.kind}${rej.detail ? ` — ${rej.detail}` : ""}`));
+  } else if (r.chosen.model || r.chosen.effort) {
+    out.push(ink.dim(`  a worker would run on ${[r.chosen.provider, r.chosen.model].filter(Boolean).join("/")}${r.chosen.effort ? ` at ${r.chosen.effort} effort` : ""}`));
+  }
+
+  const s = r.spend;
+  out.push("");
+  out.push(ink.dim(`  ${s.runs} worker run${s.runs === 1 ? "" : "s"} recorded · ${s.accepted} accepted`));
+  if (s.runs > 0) {
+    // Three buckets, never added together: a subscription call has no price, and fx reports none.
+    out.push(
+      `    ${ink.bold(`$${s.reported.usd.toFixed(4)}`)} over ${s.reported.runs} run${s.reported.runs === 1 ? "" : "s"} that reported a price` +
+        ink.dim(` · ${s.subscription} on a subscription · ${s.unreported} unreported`),
+    );
+    for (const p of s.byProvider) {
+      out.push(ink.dim(`    ${p.provider.padEnd(8)} ${p.runs} run${p.runs === 1 ? "" : "s"}, ${p.accepted} accepted · ${p.usd === null ? "no price reported" : `$${p.usd.toFixed(4)}`} (${p.modes.join(", ")})`));
+    }
+  }
+  return out.join("\n");
+}
+
+/** The terminal report for `sgx loop tasks`: the schedule, then what each task did. */
+export function renderTasks(r: TasksResult): string {
+  const ink = paint();
+  const parallel = r.groups.length > 1 ? `${Math.min(r.maxParallel, r.groups.length)} at once` : "one at a time";
+  const out: string[] = [
+    `${ink.bold("loop tasks")} ${ink.dim("·")} ${r.plan.length} task${r.plan.length === 1 ? "" : "s"} in ${r.groups.length} group${r.groups.length === 1 ? "" : "s"} ${ink.dim(`· ${parallel} · ${r.requests} request${r.requests === 1 ? "" : "s"}`)}`,
+  ];
+  for (const p of r.plan) {
+    const result = r.results[p.index];
+    const mark = !p.target ? ink.yellow("·") : result?.decision.target === "accept" ? ink.green("✓") : result ? ink.red("✗") : ink.dim("…");
+    const where = p.target ? `${p.target.qualname} ${ink.dim(`${p.target.path}:${p.target.line}`)}` : ink.yellow(p.reason ?? "not located");
+    out.push("");
+    out.push(`  ${mark} ${p.task.symptom.slice(0, 72)}`);
+    out.push(`      ${where}`);
+    if (p.target) {
+      const with_ = p.overlaps.length ? `overlaps ${p.overlaps.map((i) => `#${i + 1}`).join(", ")}` : "no overlap";
+      out.push(ink.dim(`      group ${p.group + 1} · ${p.footprint.length} file${p.footprint.length === 1 ? "" : "s"} in its footprint · ${with_}`));
+    }
+    if (result) {
+      out.push(
+        ink.dim(
+          `      ${result.decision.target ?? result.decision.action}${result.branch ? ` on ${result.branch}` : ""}` +
+            `${result.attempts.length ? ` · ${result.attempts.length} attempt${result.attempts.length === 1 ? "" : "s"}` : ""}` +
+            `${result.decision.reason ? ` — ${result.decision.reason.slice(0, 80)}` : ""}`,
+        ),
+      );
+    }
+  }
+  out.push("");
+  if (r.branches.length === 0) out.push(`  ${ink.yellow("nothing was committed")}`);
+  else out.push(`  ${ink.green(`${r.accepted} accepted`)} ${ink.dim(`· land them with: ${r.branches.map((b) => `git merge ${b}`).join(" && ")}`)}`);
   return out.join("\n");
 }
 
@@ -203,7 +289,7 @@ export function renderTune(rows: readonly TuneRow[], current: TuneRow | null, ca
   return out.join("\n");
 }
 
-/** One `Calibration` row as `@jev/core` returns it; only the fields this report prints. */
+/** One `Calibration` row as `jevlang` returns it; only the fields this report prints. */
 export interface CalibrationRow {
   question?: string;
   n?: number;

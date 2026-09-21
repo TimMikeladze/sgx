@@ -489,7 +489,7 @@ embedded assets in the compiled binary). Port: `--port`, else `$PORT`, else
 ### 10b. The harness loop (`src/loop/`)
 
 A leaf module: nothing else in sgx imports it, and it can be lifted out whole. It pairs the graph's
-exact answers with `@jev/core`, the portable Jev engine, so that every decision the loop makes is a
+exact answers with `jevlang`, the portable Jev engine, so that every decision the loop makes is a
 typed policy with example cases rather than a prompt (`docs/jev-harness.md`).
 
 - **`sgx hunt <symptom>`** — candidates from what the symptom names (a stack frame, a file, a quoted
@@ -502,7 +502,16 @@ typed policy with example cases rather than a prompt (`docs/jev-harness.md`).
   worktree.
 - **`sgx loop <symptom>`** — locate, route to a tier from `impact()` and the semantic layer's risk,
   let a worker edit in an isolated worktree through jev's provider spine, run the covering tests,
-  and decide. The working tree is never touched and nothing is merged automatically.
+  and decide. The working tree is never touched and nothing is merged automatically. The brief is a
+  `packContext` pack (code only, budgeted) deduped across attempts by one `SessionLedger`; a retry
+  feeds the failing test back through `hunt` and carries ranked suspects; a `mutated` provider
+  failure ends the run and keeps the branch (docs/fx-harness.md).
+- **`sgx loop doctor`** — `discoverProviders` rendered: ready, logged out, version, billing mode,
+  and which provider the next worker would use. Spend comes from `.sgx/work.jsonl` in three buckets
+  that are never summed — reported USD, subscription calls, unreported.
+- **`sgx loop tasks <file|->`** — N tasks, a worktree each, one commit per accepted task. Overlap is
+  `impact() ∩ cochangeOf()` over files: disjoint tasks run in parallel, overlapping ones in sequence
+  with each worktree cut from the branch before it.
 - **Guards.** Running a probe and running a worker are declared Jev actions: parameters checked, one
   idempotency claim per probe-per-epoch and per attempt-per-commit, a budget each, and a durable
   journal at `.sgx/journal.db`. State sent to a judge is redacted with jev's named redactors.

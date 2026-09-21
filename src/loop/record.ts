@@ -11,7 +11,7 @@
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { JSONValue } from "@jev/core";
+import type { JSONValue } from "jevlang";
 import { SGX_DIR } from "../db/graph.ts";
 import { DEFAULT_RATES, type RateBook, type Rates } from "./bisect.ts";
 import type { BlameResult } from "./blame.ts";
@@ -114,6 +114,103 @@ export function labelLast(root: string, truth: string | null): HuntRecord | null
     return record;
   }
   return null;
+}
+
+export const WORK_FILE = join(SGX_DIR, "work.jsonl");
+
+/** One worker run, as the loop saw it: who ran it, what it cost, and whether the work was taken. */
+export interface WorkRecord {
+  ts: number;
+  target: string;
+  tier: string;
+  attempt: number;
+  provider: string | null;
+  model: string | null;
+  /**
+   * The provider's own cost mode, unchanged: `reported-usd` with a number, `subscription` for a
+   * plan that priced nothing, `unreported` for a CLI that said nothing at all. No price is ever
+   * invented for a provider that did not give one.
+   */
+  costMode: string;
+  usd: number | null;
+  status: string;
+  passed: boolean;
+  accepted: boolean;
+  /** Set when the run failed after it may already have written files (jev's `mutated`). */
+  mutated?: boolean;
+  failure?: string;
+}
+
+const workPath = (root: string): string => join(root, WORK_FILE);
+
+/** Append one worker run. Like `recordHunt`, a history that cannot be written is not an error. */
+export function recordWork(root: string, record: Omit<WorkRecord, "ts"> & { ts?: number }): WorkRecord | null {
+  const row: WorkRecord = { ts: Date.now(), ...record };
+  try {
+    mkdirSync(dirname(workPath(root)), { recursive: true });
+    appendFileSync(workPath(root), `${JSON.stringify(row)}\n`);
+    return row;
+  } catch {
+    return null;
+  }
+}
+
+/** Every recorded worker run, oldest first. */
+export function readWork(root: string): WorkRecord[] {
+  if (!existsSync(workPath(root))) return [];
+  const out: WorkRecord[] = [];
+  for (const line of readFileSync(workPath(root), "utf8").split("\n")) {
+    if (!line.trim()) continue;
+    try {
+      out.push(JSON.parse(line) as WorkRecord);
+    } catch {
+      // A truncated line is a lost observation, not a broken history.
+    }
+  }
+  return out;
+}
+
+/** What the loop has spent, in the three buckets a provider can report — never summed together. */
+export interface Spend {
+  runs: number;
+  accepted: number;
+  /** Runs that reported a price, and their total in USD. */
+  reported: { runs: number; usd: number };
+  /** Runs a subscription paid for: counted, never priced. */
+  subscription: number;
+  /** Runs whose provider reported nothing at all — fx, unless its own auth says subscription. */
+  unreported: number;
+  byProvider: { provider: string; runs: number; accepted: number; usd: number | null; modes: string[] }[];
+}
+
+/**
+ * Summarize worker runs. The three modes stay apart on purpose: adding a subscription call to a
+ * reported dollar figure invents a price, and the one thing a harness must not do about money is
+ * make a number up.
+ */
+export function spendOf(records: readonly WorkRecord[]): Spend {
+  const spend: Spend = { runs: records.length, accepted: 0, reported: { runs: 0, usd: 0 }, subscription: 0, unreported: 0, byProvider: [] };
+  const by = new Map<string, { runs: number; accepted: number; usd: number | null; modes: Set<string> }>();
+  for (const r of records) {
+    if (r.accepted) spend.accepted += 1;
+    if (r.costMode === "reported-usd" && typeof r.usd === "number") {
+      spend.reported.runs += 1;
+      spend.reported.usd += r.usd;
+    } else if (r.costMode === "subscription") spend.subscription += 1;
+    else spend.unreported += 1;
+    const id = r.provider ?? "unknown";
+    const row = by.get(id) ?? { runs: 0, accepted: 0, usd: null, modes: new Set<string>() };
+    row.runs += 1;
+    if (r.accepted) row.accepted += 1;
+    if (r.costMode === "reported-usd" && typeof r.usd === "number") row.usd = (row.usd ?? 0) + r.usd;
+    row.modes.add(r.costMode);
+    by.set(id, row);
+  }
+  spend.reported.usd = Math.round(spend.reported.usd * 10000) / 10000;
+  spend.byProvider = [...by]
+    .map(([provider, v]) => ({ provider, runs: v.runs, accepted: v.accepted, usd: v.usd === null ? null : Math.round(v.usd * 10000) / 10000, modes: [...v.modes].sort() }))
+    .sort((a, b) => b.runs - a.runs || (a.provider < b.provider ? -1 : 1));
+  return spend;
 }
 
 export interface Measured {
@@ -237,7 +334,7 @@ export function huntStats(records: readonly HuntRecord[]): HuntStats {
 }
 
 /**
- * Cases in the shape `@jev/core`'s `calibrate` takes.
+ * Cases in the shape `jevlang`'s `calibrate` takes.
  *
  * One judgement about one candidate is one observation, so each candidate becomes its own case
  * under the family's own name. Keeping the generated `suspect--3` ids apart would report two dozen

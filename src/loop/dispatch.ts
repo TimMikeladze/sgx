@@ -2,7 +2,7 @@
  * Running a probe as a guarded action.
  *
  * A probe runs the repository's tests, which is a side effect, and the loop chooses it without
- * asking anyone. `@jev/core/dispatch` already owns that problem: a declared action with a budget, a
+ * asking anyone. `jevlang/dispatch` already owns that problem: a declared action with a budget, a
  * cooldown, an idempotency claim and a durable journal. Using it instead of a bare call means
  *
  * - the same probe at the same epoch is never run twice, across processes (`duplicate`);
@@ -15,8 +15,8 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Dispatcher, Outcome } from "@jev/core/dispatch";
-import type { CompiledPolicy, Decision, JSONValue } from "@jev/core";
+import type { Dispatcher, Outcome } from "jevlang/dispatch";
+import type { CompiledPolicy, Decision, JSONValue } from "jevlang";
 import { SGX_DIR } from "../db/graph.ts";
 import type { Probe } from "./bisect.ts";
 import type { ProbeRun, ProbeRunner } from "./hunt.ts";
@@ -36,7 +36,12 @@ export interface ProbeDispatch {
   dispatcher: Dispatcher;
   /** Run the decision the verdict policy returned. */
   run(state: JSONValue, decision: Decision, probe: Probe, epoch: number): Promise<Outcome>;
-  close(): void;
+  /**
+   * Await it: `dbJournal` creates its schema in a promise it does not expose, so closing the
+   * database underneath it raises `Cannot use a closed database` from a query nobody is waiting on.
+   * The journal's own `close` waits for that work first.
+   */
+  close(): Promise<void>;
 }
 
 /** A `SqlDriver` over bun:sqlite: the same database stack the rest of sgx uses. */
@@ -123,7 +128,8 @@ export async function makeProbeDispatcher(
         pending = null;
       }
     },
-    close() {
+    async close() {
+      await journal.close?.();
       db?.close();
     },
   };
@@ -170,7 +176,7 @@ export async function makeWorkerDispatcher(
   root: string,
   work: (brief: string, directory: string, tier: string) => Promise<JSONValue>,
   opts: ProbeDispatchOptions = {},
-): Promise<{ run(state: JSONValue, decision: Decision, key: string): Promise<Outcome>; close(): void }> {
+): Promise<{ run(state: JSONValue, decision: Decision, key: string): Promise<Outcome>; release(key: string): Promise<void>; close(): Promise<void> }> {
   const dispatch = await loadJevDispatch();
   const journals = await loadJevJournal();
   let db: Database | null = null;
@@ -200,6 +206,26 @@ export async function makeWorkerDispatcher(
   );
   return {
     run: (state, decision, key) => dispatch.dispatch(dispatcher, state, decision, { key }),
-    close: () => db?.close(),
+    /**
+     * Give the claim back. A step that ended in an error is still a *finished* step, so the next
+     * run of the same attempt is told `duplicate` and handed the error instead of running — a
+     * provider that was logged out at nine in the morning would keep that attempt unrunnable for
+     * good. A failure that cannot have edited anything releases its claim; one that may have
+     * edited keeps it, because that claim is the record that something was paid for.
+     *
+     * `releaseStep` drops a claim that is still running, which is the in-memory journal's whole
+     * behaviour and the right one there. The durable journal keeps finished rows on purpose, so an
+     * errored one is deleted here, in the table this module created and owns.
+     */
+    release: async (key) => {
+      // jev names a step `<dispatch key>/<action>` at the top level of a plan.
+      const step = `${key}/work`;
+      await journal.releaseStep?.(step);
+      db?.query("DELETE FROM sgx_steps WHERE key = ? AND status = 'error'").run(step);
+    },
+    close: async () => {
+      await journal.close?.();
+      db?.close();
+    },
   };
 }
