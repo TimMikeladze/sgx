@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export interface ArchRule {
@@ -13,6 +13,8 @@ export interface sgxConfig {
   exclude: string[];
   tests: string[];
   rules: ArchRule[];
+  /** `"auto"`: index and watch enrich pending symbols in the background (docs/spec.md §14). */
+  enrich?: "auto";
 }
 
 export const DEFAULT_TESTS = [
@@ -57,7 +59,26 @@ export function loadConfig(root: string): sgxConfig {
       }
     }
   }
+  if (o.enrich === "auto") cfg.enrich = "auto";
   return cfg;
+}
+
+/** Write the `enrich` setting to sgx.json, preserving every other key. `"off"` removes it. */
+export function setEnrichMode(root: string, mode: "auto" | "off"): void {
+  const file = join(root, "sgx.json");
+  let raw: Record<string, unknown> = {};
+  if (existsSync(file)) {
+    try {
+      const parsed = JSON.parse(readFileSync(file, "utf8"));
+      if (typeof parsed === "object" && parsed !== null) raw = parsed as Record<string, unknown>;
+    } catch {
+      // A malformed file is replaced, not merged: loadConfig already ignores it.
+    }
+  }
+  if (mode === "auto") raw.enrich = "auto";
+  else delete raw.enrich;
+  mkdirSync(root, { recursive: true });
+  writeFileSync(file, `${JSON.stringify(raw, null, 2)}\n`);
 }
 
 /** Compiled matchers for a config: `included(path)` for the file set, `isTest(path)`. */

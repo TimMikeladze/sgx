@@ -6,6 +6,7 @@ import type { CliContext, Command } from "../cli.ts";
 import { indexRepo, type IndexResult } from "./indexer.ts";
 import { findSymbols, type FindHit } from "./search.ts";
 import { symbolsOfConcept } from "../semantic/store.ts";
+import { maybeAutoEnrich } from "../semantic/auto.ts";
 import { graphStats, renderStats } from "./stats.ts";
 import { PULSE_FRAMES, withSpinner } from "../render/term.ts";
 
@@ -70,6 +71,12 @@ export const indexCommand: Command = {
     try {
       const r = await withSpinner("indexing", () => indexRepo(graph, { force: flags.bools.has("--force") }));
       ctx.out(ctx.json ? JSON.stringify(r) : renderIndexResult(r));
+      // Auto-enrichment is config-gated per repository (docs/spec.md §14): one line, one detached
+      // child, and only when there is something to judge.
+      maybeAutoEnrich(ctx.root, graph, {
+        announce: ({ pending, log }) =>
+          ctx.out(ctx.json ? JSON.stringify({ event: "auto-enrich", pending, log }) : `auto-enriching ${pending} symbol${pending === 1 ? "" : "s"} in the background · log: ${log}`),
+      });
       return 0;
     } finally {
       graph.close();

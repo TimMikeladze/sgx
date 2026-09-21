@@ -396,7 +396,7 @@ symbols    function 17 · key 16 · method 6 · interface 5 · class 2 · const 
 edges      calls 21 · imports 20 · tests 15 · references 12
 confidence 44 at 1.0 · 15 at 0.9 · 9 at 0.5 · 0 at 0.2
 git        HEAD 388aa7f · 23 files with history · 1 co-change pairs
-last index 18 ms (parse 1 ms) · 2 of 25 files parsed · +2 ~0 -0 · epoch 2</code></pre></figure><p><code>watch</code> keeps indexing until Ctrl-C. Edits are debounced into one epoch; failed batches retry with capped backoff. Startup from this run:</p>
+last index 18 ms (parse 1 ms) · 2 of 25 files parsed · +2 ~0 -0 · epoch 2</code></pre></figure><p><code>watch</code> keeps indexing until Ctrl-C. Edits are debounced into one epoch; failed batches retry with capped backoff. With <code>&quot;enrich&quot;: &quot;auto&quot;</code> in <code>sgx.json</code> (or <code>--enrich</code>), the pending symbols are judged in the background ten seconds after the last edit settles. Startup from this run:</p>
 <figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx watch</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>watching /var/folders/k3/bvwcdygn053bktwwbzm9c8vc0000gn/T/sgx-mini-HIiPLr · up to date · 25 files · 52 symbols · 68 edges · epoch 3 · 14 ms</code></pre></figure><h4 class="sub" id="find-search-outline-show-edit-map-flavors-context">find, search, outline, show, edit, map, flavors, context</h4><p><code>find &lt;query&gt; [--limit 20] [--kind &lt;kind&gt;]</code> searches names, paths and docs,
 boosting exact and prefix names before applying the result limit.</p>
 <figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx find login --limit 3</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code><span class="t-handle">@twtp1</span> fn    login(user: User, opts: LoginOpts = {}): Session   src/auth/login.ts:17
@@ -615,7 +615,14 @@ nothing.</p>
 <figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx enrich</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>jev-latest · judged 1,694 of 1,694 sent (1,714 eligible) · 40 concepts, 37 in use · 20944 ms · 2,311,847 input tokens</code></pre></figure><p>That is the whole of sgx: 1,694 symbols in 21 seconds, about ten cents. It is
 incremental by body hash, so a second run sends only the symbols whose bodies
 changed, and <code>--limit</code> enriches a large repository in slices.</p>
-<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx where &quot;caching&quot;</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>cache (16) · 10 symbols
+<p><strong>Leaving it to sgx.</strong> <code>sgx enrich --auto</code> writes <code>&quot;enrich&quot;: &quot;auto&quot;</code> into
+<code>sgx.json</code>. From then on <code>sgx index</code> and <code>sgx watch</code> enrich the pending symbols
+themselves — a detached background pass, announced in one line, logged to
+<code>.sgx/enrich.log</code>, and never more than one enricher per repository at a time.
+<code>sgx watch --enrich</code> turns it on for that process only, and <code>sgx enrich --auto off</code> turns it off. Because a first pass on a big repository is real money, it is
+off until asked for.</p>
+<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx index</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>indexed 23 of 23 files (+23 ~0 -0) · 23 files · 44 symbols · 68 edges · epoch 1 · 65 ms · history mined
+auto-enriching 32 symbols in the background · log: .sgx/enrich.log</code></pre></figure><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx where &quot;caching&quot;</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>cache (16) · 10 symbols
 <span class="t-handle">@h8kcy</span> 100% perEpoch           src/ui/api.ts:156
 <span class="t-handle">@frevc</span>  96% getCsr             src/context/csr.ts:40
 <span class="t-handle">@hkymv</span>  88% ensureSynced       src/github/sync.ts:88

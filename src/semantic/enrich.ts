@@ -58,6 +58,16 @@ interface Candidate extends Subject {
   endByte: number;
 }
 
+/** Symbols a pass would judge, counted without reading their sources: the gate auto-enrichment checks. */
+export function countPendingSubjects(graph: Graph): number {
+  return graph
+    .stmt<{ n: number }, []>(
+      `SELECT count(*) AS n FROM symbols s JOIN files f ON f.id = s.file_id LEFT JOIN enrich_state e ON e.symbol_id = s.id
+       WHERE ${ELIGIBLE_WHERE} AND (e.body_hash IS NULL OR e.body_hash != s.body_hash)`,
+    )
+    .get()!.n;
+}
+
 /**
  * Symbols needing a judgement: eligible ones never judged, or judged at a different body hash.
  * `force` re-judges everything. Ordered by handle so a capped run is deterministic.

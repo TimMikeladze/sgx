@@ -1,5 +1,8 @@
 import type { CliContext, Command } from "../cli.ts";
+import { openGraph } from "../db/graph.ts";
 import { parseFlags, withFreshGraph } from "../index/cli.ts";
+import { setEnrichMode } from "../index/config.ts";
+import { acquireEnrichLock, releaseEnrichLock } from "./auto.ts";
 import { enrich, estimateCost, hasApiKey, isOffline, resolveJudge } from "./enrich.ts";
 import { edgePrecision, enrichEdges, type EdgeSource } from "./edges.ts";
 import { JudgeError } from "./jev.ts";
@@ -14,7 +17,7 @@ import { conceptNeighbours, federatedWhere, renderConceptNeighbours, renderFeder
 const n = (x: number) => x.toLocaleString("en-US");
 
 export const enrichCommand: Command = {
-  summary: "judge symbols into concepts, and edges for precision (--edges, --precision)",
+  summary: "judge symbols into concepts, and edges for precision (--edges, --precision); --auto leaves it to index and watch",
   owner: "T18",
   async federated(ctx, scope) {
     // Enrichment is per repository by construction: each one judges its own symbols against its own
@@ -31,8 +34,8 @@ export const enrichCommand: Command = {
     }
     return failed > 0 ? 1 : 0;
   },
-  run(ctx: CliContext) {
-    const flags = parseFlags(ctx.args, ["--limit", "--concurrency"]);
+  async run(ctx: CliContext) {
+    const flags = parseFlags(ctx.args, ["--limit", "--concurrency", "--auto"]);
     const number = (name: string): number | undefined | "error" => {
       if (!flags.values.has(name)) return undefined;
       const v = Number(flags.values.get(name));
@@ -45,6 +48,35 @@ export const enrichCommand: Command = {
     const limit = number("--limit");
     const concurrency = number("--concurrency");
     if (limit === "error" || concurrency === "error") return 2;
+
+    // `--auto` edits the config and nothing else; `--auto off` turns it back off.
+    if (flags.values.has("--auto")) {
+      const mode = flags.values.get("--auto") || "on";
+      if (mode !== "on" && mode !== "off") {
+        console.error("sgx enrich: --auto takes `on` (the default) or `off`");
+        return 2;
+      }
+      setEnrichMode(ctx.root, mode === "on" ? "auto" : "off");
+      ctx.out(ctx.json ? JSON.stringify({ enrich: mode === "on" ? "auto" : "off" }) : `auto-enrichment ${mode === "on" ? "on: index and watch will enrich pending symbols in the background" : "off"}`);
+      return 0;
+    }
+
+    // Internal: the detached child spawned by auto-enrichment. Same pass as below, plus the lock
+    // that keeps one enricher per repository, and a header line for `.sgx/enrich.log`. The parent
+    // just indexed, so no freshness pass of its own.
+    if (flags.bools.has("--auto-run")) {
+      if (!acquireEnrichLock(ctx.root)) return 0;
+      console.error(`[auto ${new Date().toISOString()}] enriching ${ctx.root}`);
+      const graph = openGraph(ctx.root);
+      try {
+        const r = await enrich(graph, {});
+        console.error(`[auto ${new Date().toISOString()}] judged ${n(r.judged)} of ${n(r.sent)} · ${n(r.inputTokens)} input tokens`);
+        return r.judged === 0 && r.sent > 0 ? 1 : 0;
+      } finally {
+        graph.close();
+        releaseEnrichLock(ctx.root);
+      }
+    }
 
     return withFreshGraph(ctx, async (graph) => {
       if (flags.bools.has("--vocabulary")) {

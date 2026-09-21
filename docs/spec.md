@@ -349,6 +349,10 @@ src/auth/login.ts · 212 lines · outline ~240 tok (full ~1.9k)
   given.
 - `changes [--since <epoch>]` prints the feed, one line per symbol change:
   `M sig @k3f9a login(user) → login(user, opts?)  src/auth/login.ts:12`.
+- With `"enrich": "auto"` in `sgx.json` (or `sgx watch --enrich`), a settled
+  epoch — 10 s after the last change — spawns the enrichment pass as a detached
+  child (`sgx enrich --auto-run`), one enricher per repository, logged to
+  `.sgx/enrich.log`. `sgx index` does the same after an explicit run.
 - Subscribers: SSE `/api/events` for the UI (`{epoch, changed: n}`), and the
   MCP server's per-session cursor.
 
@@ -683,6 +687,14 @@ with no concept words onto a concept; it is never on by default. The vocabulary 
 sends carries an explicit "none of these" option: a `choice` question always picks
 something, so without one the model must name a concept for a question about none
 of them. When that option outranks every real concept, routing returns nothing.
+
+**Auto-enrichment.** `sgx enrich --auto` writes `"enrich": "auto"` into
+`sgx.json`; `sgx index` and `sgx watch` then enrich pending symbols in a detached
+background child (never the per-command freshness pass, which runs on every
+short command), gated on a live judge and a pending count, one enricher per
+repository via `.sgx/enrich.lock`, output appended to `.sgx/enrich.log`. A first
+pass is real money, so it is off until a repository asks for it;
+`sgx enrich --auto off` turns it back off.
 
 **Two confidences.** A symbol line's percentage is the judge's confidence that the
 *symbol* belongs to the concept; whether the *question* is about that concept is a

@@ -95,7 +95,7 @@ git        HEAD 388aa7f · 23 files with history · 1 co-change pairs
 last index 18 ms (parse 1 ms) · 2 of 25 files parsed · +2 ~0 -0 · epoch 2
 ```
 
-`watch` keeps indexing until Ctrl-C. Edits are debounced into one epoch; failed batches retry with capped backoff. Startup from this run:
+`watch` keeps indexing until Ctrl-C. Edits are debounced into one epoch; failed batches retry with capped backoff. With `"enrich": "auto"` in `sgx.json` (or `--enrich`), the pending symbols are judged in the background ten seconds after the last edit settles. Startup from this run:
 
 ```text
 $ sgx watch
@@ -495,6 +495,20 @@ jev-latest · judged 1,694 of 1,694 sent (1,714 eligible) · 40 concepts, 37 in 
 That is the whole of sgx: 1,694 symbols in 21 seconds, about ten cents. It is
 incremental by body hash, so a second run sends only the symbols whose bodies
 changed, and `--limit` enriches a large repository in slices.
+
+**Leaving it to sgx.** `sgx enrich --auto` writes `"enrich": "auto"` into
+`sgx.json`. From then on `sgx index` and `sgx watch` enrich the pending symbols
+themselves — a detached background pass, announced in one line, logged to
+`.sgx/enrich.log`, and never more than one enricher per repository at a time.
+`sgx watch --enrich` turns it on for that process only, and `sgx enrich --auto
+off` turns it off. Because a first pass on a big repository is real money, it is
+off until asked for.
+
+```text
+$ sgx index
+indexed 23 of 23 files (+23 ~0 -0) · 23 files · 44 symbols · 68 edges · epoch 1 · 65 ms · history mined
+auto-enriching 32 symbols in the background · log: .sgx/enrich.log
+```
 
 ```text
 $ sgx where "caching"

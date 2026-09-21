@@ -11,9 +11,10 @@ import { parseTtl } from "../sources/store.ts";
 import { renderSync } from "../sources/cli.ts";
 import { federatedChanges } from "../workspace/federate.ts";
 import { renderFederatedChanges } from "../workspace/render.ts";
+import { ENRICH_DEBOUNCE_MS, maybeAutoEnrich } from "../semantic/auto.ts";
 
 export const watchCommand: Command = {
-  summary: "keep the graph current while files change (--sync-sources refreshes due sources)",
+  summary: "keep the graph current while files change (--sync-sources refreshes due sources; --enrich judges pending symbols)",
   owner: "T6",
   async run(ctx) {
     const flags = parseFlags(ctx.args, ["--sync-every"]);
@@ -40,7 +41,25 @@ export const watchCommand: Command = {
     watcher.feed.subscribe((e) => {
       if (ctx.json) ctx.out(JSON.stringify({ event: "epoch", ...e }));
       else ctx.out([`epoch ${e.epoch} · ${e.changed} file${e.changed === 1 ? "" : "s"} changed`, ...e.changes.map(renderChange), ...(e.omitted ? [`… ${e.omitted} older changes omitted; use sgx changes --since ${e.epoch - 1} --limit ${e.changes.length + e.omitted}`] : [])].join("\n"));
+      considerAutoEnrich();
     });
+    // Auto-enrichment rides on settled epochs, not on the watcher's own loop: a burst of edits is
+    // one pass, ten seconds after the last one commits. Config-gated unless --enrich forces it.
+    const enrichForced = flags.bools.has("--enrich");
+    let enrichTimer: ReturnType<typeof setTimeout> | undefined;
+    function considerAutoEnrich(): void {
+      clearTimeout(enrichTimer);
+      enrichTimer = setTimeout(() => {
+        enrichTimer = undefined;
+        maybeAutoEnrich(ctx.root, graph, {
+          ...(enrichForced ? { force: true } : {}),
+          announce: ({ pending, log }) =>
+            ctx.out(ctx.json ? JSON.stringify({ event: "auto-enrich", pending, log }) : `auto-enriching ${pending} symbol${pending === 1 ? "" : "s"} in the background · log: ${log}`),
+        });
+      }, ENRICH_DEBOUNCE_MS);
+      enrichTimer.unref?.();
+    }
+    considerAutoEnrich();
     const note = syncSources ? ` · syncing due sources every ${everyText ?? "15m"}` : "";
     ctx.out(ctx.json ? JSON.stringify({ event: "ready", syncSources, ...initial }) : `watching ${ctx.root} · ${renderIndexResult(initial)}${note}`);
     await new Promise<void>((resolve) => {
@@ -48,6 +67,7 @@ export const watchCommand: Command = {
       process.once("SIGTERM", resolve);
     });
     await watcher.stop();
+    clearTimeout(enrichTimer);
     graph.close();
     return 0;
   },
