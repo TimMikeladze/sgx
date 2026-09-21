@@ -9,8 +9,8 @@
  * is a command that was really run and a deleted README example breaks the build. Sections the
  * composition does not use still reach the page, folded, under Reference — nothing is dropped.
  *
- * Output is one self-contained file: inline CSS, no JavaScript, no network fonts, no build step to
- * serve it. See `docs/landing-page.md`.
+ * Output is self-contained: inline CSS, system fonts, and two small inline scripts (the theme boot
+ * and the toggle/copy handlers) that the page works without. See `docs/landing-page.md`.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -160,19 +160,19 @@ const notes = (items: Note[], cls = "notes"): string =>
 /** Section copy is markdown so it can carry `code` and emphasis; it is never block markdown. */
 const inline = (text: string): string => marked.parseInline(text) as string;
 
-const head = (eyebrow: string, icon: IconName, title: string, lede?: string): string =>
-  `<p class="eyebrow">${glyph(icon)}<span>${escape(eyebrow)}</span></p><h2>${inline(title)}</h2>${lede ? `<p class="lede">${inline(lede)}</p>` : ""}`;
+const head = (id: string, title: string, lede?: string): string =>
+  `<h2 id="${id}-title">${inline(title)}</h2>${lede ? `<p class="lede">${inline(lede)}</p>` : ""}`;
 
 function renderSection(section: Section, blocks: Block[], index: number, opts: Options): string {
   const band = index % 2 === 1 ? " band" : "";
-  const open = `<section class="section${band}" id="${section.id}"><div class="shell">`;
+  const open = `<section class="section${band}" id="${section.id}" aria-labelledby="${section.id}-title"><div class="shell">`;
   const close = `</div></section>`;
   const panels = (refs: Ref[], caption?: string) =>
     `<div class="stack">${refs.map((r) => panel(resolve(r, blocks), "", r.label)).join("")}${caption ? `<p class="caption">${inline(caption)}</p>` : ""}</div>`;
 
   switch (section.kind) {
     case "steps":
-      return `${open}${head(section.eyebrow, section.icon, section.title, section.lede)}
+      return `${open}${head(section.id, section.title, section.lede)}
 <ol class="steps">${section.steps
         .map((step, i) => {
           resolve({ command: step.command }, blocks);
@@ -181,23 +181,23 @@ function renderSection(section: Section, blocks: Block[], index: number, opts: O
         .join("")}</ol>${close}`;
 
     case "split":
-      return `${open}${head(section.eyebrow, section.icon, section.title, section.lede)}
+      return `${open}${head(section.id, section.title, section.lede)}
 <div class="split">${notes(section.notes)}${panels(section.panels, section.caption)}</div>${close}`;
 
     case "cards":
-      return `${open}${head(section.eyebrow, section.icon, section.title, section.lede)}
+      return `${open}${head(section.id, section.title, section.lede)}
 <div class="cards">${section.cards
-        .map((c) => `<div class="card">${panel(resolve(c.block, blocks))}<p class="eyebrow small">${glyph(c.icon, 14)}<span>${escape(c.eyebrow)}</span></p><h3>${inline(c.title)}</h3><p>${inline(c.body)}</p></div>`)
+        .map((c) => `<div class="card">${panel(resolve(c.block, blocks))}<h3>${inline(c.title)}</h3><p>${inline(c.body)}</p></div>`)
         .join("")}</div>${close}`;
 
     case "annotated":
-      return `${open}${head(section.eyebrow, section.icon, section.title, section.lede)}
+      return `${open}${head(section.id, section.title, section.lede)}
 <div class="split wide-left">${panel(resolve(section.block, blocks))}<ol class="annots">${section.notes
         .map((n) => `<li><span class="annot-n">${section.notes.indexOf(n) + 1}</span><div><strong>${inline(n.title)}</strong> ${inline(n.body)}</div></li>`)
         .join("")}</ol></div>${close}`;
 
     case "tiles":
-      return `${open}${head(section.eyebrow, section.icon, section.title, section.lede)}
+      return `${open}${head(section.id, section.title, section.lede)}
 <div class="tiles">${section.tiles
         .map(
           (t, i) =>
@@ -207,13 +207,13 @@ function renderSection(section: Section, blocks: Block[], index: number, opts: O
 
     case "measured": {
       const block = resolve(section.block, blocks);
-      return `${open}${head(section.eyebrow, section.icon, section.title, section.lede)}
+      return `${open}${head(section.id, section.title, section.lede)}
 <div class="stats">${section.stats.map((s) => `<div class="stat"><span class="stat-v">${escape(figure(block, s))}</span><span class="stat-l">${escape(s.label)}</span></div>`).join("")}</div>
 ${panel(block, "", section.block.label)}<p class="footnote">${inline(section.footnote)}</p>${close}`;
     }
 
     case "columns":
-      return `${open}${head(section.eyebrow, section.icon, section.title, section.lede)}
+      return `${open}${head(section.id, section.title, section.lede)}
 <div class="columns">${section.columns
         .map(
           (c) =>
@@ -222,13 +222,13 @@ ${panel(block, "", section.block.label)}<p class="footnote">${inline(section.foo
         .join("")}</div><p class="more"><a href="${escape(link(section.link.href, opts))}">${inline(section.link.text)}</a></p>${close}`;
 
     case "questions":
-      return `${open}${head(section.eyebrow, section.icon, section.title)}
+      return `${open}${head(section.id, section.title)}
 <div class="qa">${section.questions
         .map((q) => `<details class="q"><summary><span>${inline(q.title)}</span><span class="q-mark" aria-hidden="true"></span></summary><p>${inline(q.body)}</p></details>`)
         .join("")}</div>${close}`;
 
     case "start":
-      return `${open}${head(section.eyebrow, section.icon, section.title, section.lede)}
+      return `${open}${head(section.id, section.title, section.lede)}
 <div class="split">${notes(section.notes)}${panels(section.panels)}</div>${close}`;
   }
 }
@@ -257,7 +257,7 @@ const CSS = `
   --raise: oklch(18.5% 0 0);
   --ink: oklch(98.5% 0 0);
   --body: oklch(78% 0 0);
-  --soft: oklch(66% 0 0);
+  --soft: oklch(64% 0 0);
   --line: oklch(100% 0 0 / .11);
   --line-soft: oklch(100% 0 0 / .06);
   --accent: oklch(72% 0.15 250);
@@ -266,6 +266,25 @@ const CSS = `
   --amber: oklch(80% 0.15 85);
   --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --paper: oklch(99% 0 0); --band: oklch(97% 0 0); --raise: oklch(100% 0 0);
+  --ink: oklch(14.5% 0 0); --body: oklch(38% 0 0); --soft: oklch(48% 0 0);
+  --line: oklch(0% 0 0 / .12); --line-soft: oklch(0% 0 0 / .06);
+  --accent: oklch(52% 0.18 250);
+  --green: oklch(50% 0.16 150); --red: oklch(50% 0.19 25); --amber: oklch(55% 0.13 80);
+}
+/* With the script removed the page still honours the OS theme, and stays dark when the OS says nothing. */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]):not([data-theme="light"]) {
+    color-scheme: light;
+    --paper: oklch(99% 0 0); --band: oklch(97% 0 0); --raise: oklch(100% 0 0);
+    --ink: oklch(14.5% 0 0); --body: oklch(38% 0 0); --soft: oklch(48% 0 0);
+    --line: oklch(0% 0 0 / .12); --line-soft: oklch(0% 0 0 / .06);
+    --accent: oklch(52% 0.18 250);
+    --green: oklch(50% 0.16 150); --red: oklch(50% 0.19 25); --amber: oklch(55% 0.13 80);
+  }
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
@@ -297,6 +316,11 @@ header.site { position: sticky; top: 0; z-index: 30; background: color-mix(in ok
 .nav-end a:not(.icon-links a) { color: var(--soft); text-decoration: none; }
 .nav-end a:hover { color: var(--ink); }
 .ext { font-size: .75em; opacity: .5; }
+.theme-toggle { display: inline-flex; padding: .25rem; border: 0; border-radius: .4rem; background: none; color: var(--soft); cursor: pointer; transition: color .14s ease; }
+.theme-toggle:hover { color: var(--ink); }
+.theme-toggle .ti { display: none; }
+:root:not([data-pref]) .theme-toggle { display: none; }
+:root[data-pref="system"] .ti-monitor, :root[data-pref="dark"] .ti-moon, :root[data-pref="light"] .ti-sun { display: block; }
 
 /* controls */
 .control {
@@ -306,6 +330,7 @@ header.site { position: sticky; top: 0; z-index: 30; background: color-mix(in ok
   font: 500 .9rem/1.15 var(--sans); text-decoration: none;
   transition: background .14s ease, border-color .14s ease;
 }
+button.control { cursor: pointer; }
 .control:hover { background: color-mix(in oklab, var(--raise) 80%, var(--ink) 4%); }
 .control code { font: .88rem/1 var(--mono); background: none; padding: 0; }
 .control .glyph { color: var(--soft); }
@@ -316,12 +341,10 @@ header.site { position: sticky; top: 0; z-index: 30; background: color-mix(in ok
 /* sections */
 .section { padding-block: clamp(3.5rem, 7vw, 6rem); scroll-margin-top: 4.5rem; }
 .section.band { background: var(--band); border-block: 1px solid var(--line-soft); }
-.eyebrow { display: inline-flex; align-items: center; gap: .42rem; margin: 0 0 .72rem; color: var(--soft); font: 600 .71rem/1.2 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
-.eyebrow.small { margin: 1.1rem 0 .42rem; gap: .36rem; }
 .glyph { flex: none; }
 .section h2 { margin: 0; font: 650 clamp(1.4rem, 2.6vw, 1.85rem)/1.2 var(--sans); letter-spacing: -.02em; max-width: 22ch; }
 .lede { margin: .6rem 0 0; max-width: 68ch; color: var(--body); font-size: 1rem; text-wrap: pretty; }
-.lede code, .note code, .annots code, .columns code, .q code, .footnote code, .steps code, .hero-note code {
+.lede code, .note code, .annots code, .columns code, .q code, .footnote code, .steps code, .card code {
   font-size: .9em; color: var(--ink); background: var(--raise); padding: .1em .32em; border-radius: .28rem;
 }
 .caption { margin: .75rem 0 0; color: var(--soft); font: .76rem/1.5 var(--mono); text-wrap: pretty; }
@@ -329,8 +352,8 @@ header.site { position: sticky; top: 0; z-index: 30; background: color-mix(in ok
 .more { margin: 1.9rem 0 0; }
 
 /* hero */
-.hero { padding-block: clamp(2.6rem, 4.4vw, 4rem) clamp(3rem, 5.4vw, 4.6rem); }
-.hero-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: clamp(2rem, 5vw, 4rem); align-items: center; }
+/* No bottom padding: the first capability section brings its own, and starts above the fold. */
+.hero { padding-block: clamp(2.6rem, 4.4vw, 4rem) 0; }
 .mark-lg { display: grid; place-items: center; width: 44px; height: 44px; margin-bottom: 1.4rem; border-radius: .8rem; background: var(--raise); border: 1px solid var(--line); color: var(--ink); }
 .hero h1 { margin: 0; font: 700 clamp(2.6rem, 6vw, 4.2rem)/1.03 var(--sans); letter-spacing: -.04em; max-width: 16ch; }
 .hero .lede { margin-top: 1.2rem; max-width: 58ch; font-size: clamp(1.05rem, 1.6vw, 1.2rem); line-height: 1.55; }
@@ -344,12 +367,9 @@ header.site { position: sticky; top: 0; z-index: 30; background: color-mix(in ok
 /* The open list floats over the page, so opening it never reflows the action row. */
 .agents ul { position: absolute; z-index: 5; top: calc(100% + .5rem); left: 0; min-width: min(24rem, 78vw); margin: 0; padding: .5rem; list-style: none; border: 1px solid var(--line); border-radius: .6rem; background: var(--raise); font-size: .86rem; }
 .agents li + li { margin-top: .15rem; }
-.agents li a { display: block; padding: .3rem .45rem; border-radius: .4rem; color: var(--body); text-decoration: none; }
-.agents li a:hover { color: var(--ink); background: color-mix(in oklab, var(--raise) 70%, var(--ink) 6%); }
+.agents li a, .agents li button { display: block; width: 100%; text-align: left; border: 0; background: none; font: inherit; padding: .3rem .45rem; border-radius: .4rem; color: var(--body); text-decoration: none; }
+.agents li a:hover, .agents li button:hover { color: var(--ink); background: color-mix(in oklab, var(--raise) 70%, var(--ink) 6%); }
 .version { margin: 1.15rem 0 0; color: var(--soft); font-size: .85rem; }
-.hero-note { margin: .55rem 0 0; max-width: 56ch; color: var(--soft); font-size: .85rem; text-wrap: pretty; }
-/* The hero panel scrolls rather than setting the height of the whole first screen. */
-.hero .p-body { max-height: 30rem; overflow: auto; }
 
 /* code panel */
 .panel { margin: 0; border: 1px solid var(--line); border-radius: .7rem; background: var(--paper); overflow: hidden; }
@@ -364,12 +384,6 @@ header.site { position: sticky; top: 0; z-index: 30; background: color-mix(in ok
 .t-warn { color: var(--amber); font-weight: 600; }
 .t-note { color: var(--accent); font-weight: 600; }
 .t-handle { color: var(--accent); }
-.checks { border-top: 1px solid var(--line-soft); background: var(--band); }
-.checks div { display: flex; gap: .6rem; align-items: baseline; padding: .55rem .95rem; border-bottom: 1px solid var(--line-soft); font-size: .84rem; color: var(--body); }
-.checks div:last-child { border-bottom: 0; }
-.checks .tick { color: var(--green); font-weight: 700; }
-.checks .val { margin-left: auto; flex: none; color: var(--soft); font: .76rem/1.4 var(--mono); }
-.checks code { color: var(--ink); }
 
 /* steps */
 .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem; margin: 1.6rem 0 0; padding: 0; list-style: none; }
@@ -386,6 +400,7 @@ header.site { position: sticky; top: 0; z-index: 30; background: color-mix(in ok
 .notes { display: grid; gap: 1.5rem; }
 .note h3 { margin: 0 0 .35rem; font: 600 1rem/1.35 var(--sans); }
 .note p { margin: 0; color: var(--body); font-size: .94rem; text-wrap: pretty; }
+.stack .p-body { white-space: pre-wrap; overflow-wrap: anywhere; }
 .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-content: start; position: sticky; top: 5.5rem; }
 
 /* cards */
@@ -480,7 +495,7 @@ footer.site { border-top: 1px solid var(--line); padding-block: 3rem 3.5rem; col
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 @media (max-width: 1000px) {
-  .hero-grid, .split, .split.wide-left { grid-template-columns: minmax(0, 1fr); }
+  .split, .split.wide-left { grid-template-columns: minmax(0, 1fr); }
   .stack { position: static; }
   .steps, .cards, .columns { grid-template-columns: minmax(0, 1fr); gap: 1.8rem; }
   .cards { grid-template-rows: none; row-gap: 1.8rem; }
@@ -488,6 +503,8 @@ footer.site { border-top: 1px solid var(--line); padding-block: 3rem 3.5rem; col
   .hero h1, .section h2 { max-width: none; }
   .docs { grid-template-columns: minmax(0, 1fr); gap: 2rem; }
   .toc { position: static; padding: 0 0 1.4rem; border-right: 0; border-bottom: 1px solid var(--line); columns: 2; }
+}
+@media (max-width: 720px) {
   .nav-links { display: none; }
 }
 @media (max-width: 620px) {
@@ -502,7 +519,7 @@ footer.site { border-top: 1px solid var(--line); padding-block: 3rem 3.5rem; col
   .agents > summary { width: 100%; }
   .p-body { font-size: .72rem; }
 }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .control { transition: none; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .control, .theme-toggle { transition: none; } }
 `;
 
 /** The reference page's filename; the landing page links to it and it links back. */
@@ -537,15 +554,61 @@ const link = (href: string, opts: Options): string =>
  * Head metadata and the JSON-LD, written once from the content model. `canonical` is the page's own
  * URL under `PAGE.origin`, so the built site and the agent-readable files agree about where it lives.
  */
+/**
+ * The two inline scripts. Both are optional: without them the page is dark, follows the OS through
+ * the media query, and the toggle and copy controls stay out of the way. The boot script runs in
+ * the head, before the stylesheet, so a stored theme never flashes the other one.
+ */
+const BOOT_SCRIPT = `(function () {
+  var KEY = "sgx-theme", root = document.documentElement, light = matchMedia("(prefers-color-scheme: light)");
+  function pref() {
+    try { var v = localStorage.getItem(KEY); return v === "dark" || v === "light" ? v : "system"; } catch (e) { return "system"; }
+  }
+  function apply() {
+    var p = pref();
+    root.dataset.pref = p;
+    root.dataset.theme = p === "system" ? (light.matches ? "light" : "dark") : p;
+  }
+  window.sgxTheme = { key: KEY, apply: apply };
+  apply();
+  light.addEventListener("change", apply);
+})();`;
+const HANDLER_SCRIPT = `(function () {
+  var order = ["system", "dark", "light"], root = document.documentElement, t = document.getElementById("theme-toggle");
+  function name() { var n = "Theme: " + root.dataset.pref + ". Click to change"; t.setAttribute("aria-label", n); t.title = n; }
+  if (t && window.sgxTheme) {
+    name();
+    t.addEventListener("click", function () {
+      var next = order[(order.indexOf(root.dataset.pref) + 1) % order.length];
+      try { localStorage.setItem(window.sgxTheme.key, next); } catch (e) {}
+      window.sgxTheme.apply();
+      name();
+    });
+  }
+  function copy(text, el) {
+    navigator.clipboard.writeText(text).then(function () {
+      el.setAttribute("data-state", "copied");
+      setTimeout(function () { el.removeAttribute("data-state"); }, 1400);
+    }).catch(function () {});
+  }
+  document.addEventListener("click", function (e) {
+    var el = e.target.closest("[data-copy],[data-copy-url]");
+    if (!el) return;
+    if (el.dataset.copy) return copy(el.dataset.copy, el);
+    e.preventDefault();
+    fetch(el.dataset.copyUrl).then(function (r) { return r.text(); }).then(function (x) { copy(x, el); });
+  });
+})();`;
+
 const DOCUMENT = (title: string, description: string, body: string, opts: Options, path: string): string => `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(title)}</title>
-<meta name="description" content="${escape(description.slice(0, 180))}">
+<meta name="description" content="${escape(description)}">
 <meta property="og:title" content="${escape(title)}">
-<meta property="og:description" content="${escape(description.slice(0, 180))}">
+<meta property="og:description" content="${escape(description)}">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="sgx">
 <meta property="og:url" content="${escape(url(opts, path))}">
@@ -554,17 +617,21 @@ const DOCUMENT = (title: string, description: string, body: string, opts: Option
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:type" content="image/png">
-<meta property="og:image:alt" content="sgx — stop paying context to find code">
+<meta property="og:image:alt" content="${escape(`${(opts.page ?? PAGE).hero.headline} — ${(opts.page ?? PAGE).tagline}`)}">
 <meta name="twitter:image" content="${escape(url(opts, "og.png"))}">
 <link rel="canonical" href="${escape(url(opts, path))}">
-<meta name="theme-color" content="#1c1c1c">
+<meta name="theme-color" content="#060606" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#fcfcfc" media="(prefers-color-scheme: light)">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231c1c1c'/%3E%3Cg fill='none' stroke='%23fff' stroke-width='2'%3E%3Ccircle cx='10' cy='10' r='3'/%3E%3Ccircle cx='22' cy='16' r='3'/%3E%3Ccircle cx='10' cy='23' r='3'/%3E%3Cpath d='M13 11.6 19 14.4M13 21.4 19 18.6'/%3E%3C/g%3E%3C/svg%3E">
+<script>
+${BOOT_SCRIPT}
+</script>
 <style>${CSS}</style>
 <script type="application/ld+json">${JSON.stringify({
   "@context": "https://schema.org",
   "@type": "SoftwareSourceCode",
   name: "sgx",
-  description: description.slice(0, 180),
+  description,
   url: url(opts, path),
   codeRepository: opts.repo,
   applicationCategory: "DeveloperApplication",
@@ -576,6 +643,9 @@ const DOCUMENT = (title: string, description: string, body: string, opts: Option
 <body>
 <a class="skip" href="#main">Skip to content</a>
 ${body}
+<script>
+${HANDLER_SCRIPT}
+</script>
 </body>
 </html>
 `;
@@ -587,6 +657,7 @@ ${body}
  * the globe is drawn here.
  */
 const BRAND: Record<Exclude<Social["icon"], "text">, string> = {
+  discord: `<path d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"/>`,
   x: `<path d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"/>`,
   github: `<path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/>`,
   linkedin: `<path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286ZM5.337 7.433a2.062 2.062 0 1 1 0-4.124 2.062 2.062 0 0 1 0 4.124Zm1.782 13.019H3.555V9h3.564v11.452ZM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.225 0Z"/>`,
@@ -620,6 +691,9 @@ const GLYPHS: Record<IconName, string> = {
   download: `<path d="M12 3.6v11.2"/><path d="m7.4 10.4 4.6 4.4 4.6-4.4"/><path d="M4 19.4h16"/>`,
   activity: `<path d="M2.8 12.4h4l2.6-6.8 4.2 12.8 2.6-6h4.8"/>`,
   trend: `<path d="M3.2 16.8 9 10.6l3.6 3.4 7.6-7.8"/><path d="M15.6 6.2h4.8v4.8"/>`,
+  sun: `<circle cx="12" cy="12" r="3.8"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/>`,
+  moon: `<path d="M20 14.2A8.2 8.2 0 0 1 9.8 4 8.2 8.2 0 1 0 20 14.2Z"/>`,
+  monitor: `<rect x="3" y="4.4" width="18" height="12.2" rx="2"/><path d="M8.6 20.4h6.8M12 16.6v3.8"/>`,
   "pull-request": `<circle cx="6.4" cy="5.6" r="2.6"/><circle cx="6.4" cy="18.4" r="2.6"/><circle cx="17.6" cy="18.4" r="2.6"/><path d="M6.4 8.2v7.6M17.6 15.8V9.6l-3.4-3.4h-2.8"/><path d="m13.4 3.8-2 2.4 2 2.4"/>`,
 };
 
@@ -630,8 +704,8 @@ const GLYPHS: Record<IconName, string> = {
 const MARK = `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="6.4" cy="6.4" r="2.6"/><circle cx="17.6" cy="11.4" r="2.6"/><circle cx="6.4" cy="17.6" r="2.6"/><path d="m8.8 7.5 6.4 2.8M8.8 16.5l6.4-2.8"/></svg>`;
 
 /** A stroked glyph at the size its context wants. Decorative: the text beside it carries the name. */
-const glyph = (name: IconName, size = 15): string =>
-  `<svg class="glyph" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${GLYPHS[name]}</svg>`;
+const glyph = (name: IconName, size = 15, cls = ""): string =>
+  `<svg class="glyph${cls ? ` ${cls}` : ""}" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${GLYPHS[name]}</svg>`;
 
 /** Icon links for the header and the footer: the label is the accessible name, never visible text. */
 const iconLinks = (items: Social[], opts: Options, cls: string): string =>
@@ -673,7 +747,7 @@ function chrome(doc: Doc, opts: Options, links: { text: string; href: string }[]
   return {
     header: `<header class="site">
   <div class="shell nav">
-    <span class="brand"><a href="${escape(home)}">${escape(doc.title)}</a> <span class="by">by <a href="https://linesofcode.dev">linesofcode</a></span></span>
+    <span class="brand"><a href="${escape(home)}">${escape(doc.title)}</a></span>
     <nav class="nav-links" aria-label="Sections">
       ${links
         .map((l) => {
@@ -684,6 +758,7 @@ function chrome(doc: Doc, opts: Options, links: { text: string; href: string }[]
     </nav>
     <div class="nav-end">
       ${headerIcons}
+      <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Theme: system. Click to change" title="Theme: system. Click to change">${glyph("monitor", 16, "ti ti-monitor")}${glyph("moon", 16, "ti ti-moon")}${glyph("sun", 16, "ti ti-sun")}</button>
     </div>
   </div>
 </header>`,
@@ -692,6 +767,7 @@ function chrome(doc: Doc, opts: Options, links: { text: string; href: string }[]
     <p class="credit">${inline(content.footer.credit)}</p>
     <div class="cols">${columns}</div>
     <div class="copyright">
+      <span>${escape(content.footer.copyright)}</span>
       <span>${escape(doc.title)} v${escape(opts.version)} · generated from README.md, so every command shown was really run</span>
       ${footerIcons}
     </div>
@@ -700,53 +776,43 @@ function chrome(doc: Doc, opts: Options, links: { text: string; href: string }[]
   };
 }
 
-/** The first paragraph of the README: the hero's lede, and both pages' meta description. */
-const lede = (doc: Doc): string => (doc.intro.split(/\n\s*\n/)[0] ?? "").replace(/\n/g, " ").trim();
+/** The hero's lede is authored copy; its first sentence, without markup, is every page's meta description. */
+const describe = (content: Page): string =>
+  (content.hero.lede.split(/(?<=\.)\s+(?=[A-Z])/)[0] ?? "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/`/g, "");
 
 export function renderPage(doc: Doc, opts: Options): string {
   const content = opts.page ?? PAGE;
   const blocks = parseBlocks([doc.intro, ...doc.sections.map((s) => s.body)].join("\n\n"));
   const hero = content.hero;
 
-  const checks = `<div class="checks">${hero.checks
-    .map((c) => `<div><span class="tick" aria-hidden="true">✓</span><span>${inline(c.label)}</span><span class="val">${escape(c.value)}</span></div>`)
-    .join("")}</div>`;
-
   const links = [
     { text: "Overview", href: "index.html" },
-    ...content.sections.filter((s) => s.kind !== "start").slice(0, 3).map((s) => ({ text: s.eyebrow, href: `#${s.id}` })),
+    ...content.nav,
     { text: "Reference", href: REFERENCE },
     { text: "Source", href: "repo" },
   ];
   const { header, footer } = chrome(doc, opts, links, "index.html", "index.html");
 
   return DOCUMENT(
-    `${doc.title} — ${hero.headline.replace(/\.$/, "")}`,
-    lede(doc),
+    `${doc.title} — ${hero.headline}`,
+    describe(content),
     `${header}
 
 <main id="main">
   <div class="section hero">
-    <div class="shell hero-grid">
-      <div>
-        <span class="mark-lg" aria-hidden="true">${MARK}</span>
-        <h1>${inline(hero.headline)}</h1>
-        <p class="lede">${inline(lede(doc))}</p>
-        <div class="action">
-          <span class="control install">${glyph("terminal", 15)}<code>${escape(hero.install)}</code>${glyph("copy", 15)}</span>
-          <details class="agents">
-            <summary class="control">${glyph("download", 15)}<span>For agents</span>${glyph("chevron", 14)}</summary>
-            <ul>${hero.agents.map((a) => `<li><a href="${escape(link(a.href, opts))}">${inline(a.label)}</a></li>`).join("")}</ul>
-          </details>
-          <a class="control control--solid" href="${escape(link(hero.primary.href, opts))}">${glyph(hero.primary.icon, 15)}<span>${escape(hero.primary.text)}</span></a>
-        </div>
-        <p class="version">Currently v${escape(opts.version)} · ${escape(content.tagline)}</p>
-        <p class="hero-note">${inline(hero.note)}</p>
+    <div class="shell">
+      <span class="mark-lg" aria-hidden="true">${MARK}</span>
+      <h1>${inline(hero.headline)}</h1>
+      <p class="lede">${inline(hero.lede)}</p>
+      <div class="action">
+        <button class="control install" type="button" data-copy="${escape(hero.install)}" aria-label="Copy install command: ${escape(hero.install)}">${glyph("terminal", 15)}<code>${escape(hero.install)}</code>${glyph("copy", 15)}</button>
+        <details class="agents">
+          <summary class="control">${glyph("download", 15)}<span>For agents</span>${glyph("chevron", 14)}</summary>
+          <ul>${hero.agents.map((a) => `<li><a href="${escape(link(a.href, opts))}"${a.copy ? ` data-copy-url="${escape(link(a.href, opts))}"` : ""}>${inline(a.label)}</a></li>`).join("")}</ul>
+        </details>
+        <a class="control control--solid" href="${escape(link(hero.primary.href, opts))}">${glyph(hero.primary.icon, 15)}<span>${escape(hero.primary.text)}</span></a>
       </div>
-      <div class="stack">
-        ${panel(resolve(hero.block, blocks), checks)}
-        <p class="caption">${inline(hero.caption)}</p>
-      </div>
+      <p class="version">Currently v${escape(opts.version)} · ${escape(content.tagline)}</p>
     </div>
   </div>
 
@@ -782,14 +848,14 @@ export function renderReference(doc: Doc, opts: Options): string {
     .join("\n");
 
   return DOCUMENT(
-    `${doc.title} reference — ${content.reference.title.replace(/\.$/, "")}`,
-    lede(doc),
+    `${doc.title} reference — ${content.reference.title}`,
+    describe(content),
     `${header}
 
 <main id="main">
   <div class="section">
     <div class="shell">
-      ${head(content.reference.eyebrow, content.reference.icon, content.reference.title, content.reference.lede)}
+      ${head("reference", content.reference.title, content.reference.lede)}
       <div class="docs">
         <nav class="toc" aria-label="Contents">
         <p>Contents</p>
@@ -826,10 +892,10 @@ function sectionBlock(section: Section, blocks: Block[]): Block | null {
 export function renderLlms(doc: Doc, opts: Options): string {
   const content = opts.page ?? PAGE;
   const blocks = parseBlocks([doc.intro, ...doc.sections.map((s) => s.body)].join("\n\n"));
-  const out = [`# ${doc.title}`, "", lede(doc), ""];
+  const out = [`# ${doc.title}`, "", content.hero.lede, ""];
   for (const section of content.sections) {
     const lede_ = "lede" in section ? section.lede : "";
-    out.push(`## ${section.title.replace(/\.$/, "")}`, "", lede_, "");
+    out.push(`## ${section.title}`, "", lede_, "");
     const block = sectionBlock(section, blocks);
     if (block) out.push("```" + block.lang, block.text, "```", "");
   }
@@ -846,15 +912,16 @@ export function renderLlms(doc: Doc, opts: Options): string {
 
 /** How an agent should use sgx: install, the smallest real run, the tools, and the three mistakes. */
 export function renderAgents(doc: Doc, opts: Options): string {
+  const content = opts.page ?? PAGE;
   const blocks = parseBlocks([doc.intro, ...doc.sections.map((s) => s.body)].join("\n\n"));
-  const install = resolve({ contains: "bun link" }, blocks);
+  const install = resolve({ contains: "bunx sgx.sh init --global" }, blocks);
   const first = resolve({ command: "sgx find login --limit 3" }, blocks);
   const tools = doc.sections.find((s) => s.id === slug("MCP: agent tools and schema cost"));
   const table = (tools?.body.match(/^\|[\s\S]*?\n\n/m) ?? [""])[0].trim();
   return [
     `# ${doc.title} for agents`,
     "",
-    lede(doc),
+    content.hero.lede,
     "",
     "## Install",
     "",
@@ -862,7 +929,7 @@ export function renderAgents(doc: Doc, opts: Options): string {
     install.text,
     "```",
     "",
-    "`sgx init --claude` merges the MCP server and both hooks into the repository's own config.",
+    "`bunx sgx.sh init --claude` merges the MCP server and both hooks into the repository's own config; `--global` wires the agents themselves, once, for every repository.",
     "",
     "## The smallest useful run",
     "",

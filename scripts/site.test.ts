@@ -64,7 +64,7 @@ test("a reference must name exactly one README block", () => {
 
 test("every example the landing page shows is one the README really ran", () => {
   const blocks = parseBlocks(README);
-  const refs: Ref[] = [PAGE.hero.block];
+  const refs: Ref[] = [];
   for (const section of PAGE.sections) {
     if (section.kind === "steps") refs.push(...section.steps.map((s) => ({ command: s.command })));
     if (section.kind === "split" || section.kind === "start") refs.push(...section.panels);
@@ -104,12 +104,13 @@ test("the landing page argues the case and hands the documentation on", () => {
   // Terminal output renders in a panel with the command on its bar, and the numbers are the run's.
   expect(html).toContain('<figure class="panel">');
   expect(html).toContain("<code>sgx context login --budget 200</code>");
-  expect(html).toContain("522.45 ms");
+  expect(html).toContain("<code>sgx hook post-edit</code>");
   expect(prose(html)).not.toMatch(/^#{1,4} /m);
 });
 
 test("both pages carry the project's links, as icons in the chrome and as text in the columns", () => {
   const doc = parseDoc(README);
+  expect(PAGE.social.map((s) => s.icon as string)).toEqual(["github", "x", "linkedin", "discord"]);
   for (const html of [renderPage(doc, OPTS), renderReference(doc, OPTS)]) {
     for (const item of PAGE.social) {
       const href = item.href === "repo" ? OPTS.repo : item.href;
@@ -117,24 +118,98 @@ test("both pages carry the project's links, as icons in the chrome and as text i
       expect(html).toContain(`href="${href}" title="${item.label}"`);
     }
     // A domain is a link, never a glyph: it reads as itself in the footer columns.
-    expect(html).toContain('>linesofcode.dev');
-    // One icon row in the header and one in the footer, and the header's are never hidden.
+    expect(html).toContain(">linesofcode.dev");
+    // One icon row in the header and one in the footer.
     expect(html.match(/<span class="icon-links">/g)).toHaveLength(2);
     const header = html.slice(html.indexOf("<header"), html.indexOf("</header>"));
-    for (const item of PAGE.social.filter((s) => s.where.includes("header"))) {
-      const href = item.href === "repo" ? OPTS.repo : item.href;
-      expect(header).toContain(`href="${href}"`);
+    const footer = html.slice(html.indexOf("<footer"));
+    // Header icons: github, x, linkedin, in that order, outside the collapsing text nav, and no byline.
+    const icons = (part: string) => part.match(/<span class="icon-links">([\s\S]*?)<\/a><\/span>/)?.[1] ?? "";
+    const headerNames = [...icons(header).matchAll(/<span class="sr-only">([^<]+)<\/span>/g)].map((m) => m[1]);
+    expect(headerNames).toEqual(PAGE.social.filter((s) => s.where.includes("header")).map((s) => s.label));
+    expect(headerNames.map((n) => n!.split(" on ")[1])).toEqual(["GitHub", "X", "LinkedIn"]);
+    expect(header.indexOf('class="icon-links"')).toBeGreaterThan(header.indexOf("</nav>"));
+    expect(header).not.toContain("by <a");
+    expect(header).not.toContain("by linesofcode");
+    // The footer carries the same four, with Discord last.
+    const footerNames = [...icons(footer).matchAll(/<span class="sr-only">([^<]+)<\/span>/g)].map((m) => m[1]);
+    expect(footerNames.map((n) => n!.split(" on ")[1])).toEqual(["GitHub", "X", "LinkedIn", "Discord"]);
+  }
+});
+
+test("both token sets ship, the toggle cycles three states and persists under one key", () => {
+  const doc = parseDoc(README);
+  for (const html of [renderPage(doc, OPTS), renderReference(doc, OPTS)]) {
+    expect(html).toContain(":root {\n  color-scheme: dark;");
+    expect(html).toContain(':root[data-theme="light"] {');
+    expect(html).toContain('@media (prefers-color-scheme: light) {\n  :root:not([data-theme="dark"]):not([data-theme="light"])');
+    expect(html).toContain('<meta name="theme-color" content="#060606" media="(prefers-color-scheme: dark)">');
+    expect(html).toContain('<meta name="theme-color" content="#fcfcfc" media="(prefers-color-scheme: light)">');
+    const header = html.slice(html.indexOf("<header"), html.indexOf("</header>"));
+    expect(header).toContain('id="theme-toggle"');
+    expect(header).toContain('aria-label="Theme: system. Click to change"');
+    for (const g of ["ti-monitor", "ti-moon", "ti-sun"]) expect(header).toContain(g);
+    // The toggle sits after the icon links and never inside the collapsing text nav.
+    expect(header.indexOf("theme-toggle")).toBeGreaterThan(header.indexOf('class="icon-links"'));
+    expect(html).toContain('"sgx-theme"');
+    expect(html).toContain('["system", "dark", "light"]');
+    // The boot script is in the head, ahead of the stylesheet, so a stored theme never flashes.
+    expect(html.indexOf("localStorage.getItem")).toBeLessThan(html.indexOf("<style>"));
+  }
+});
+
+// oklch(L 0 0) is a grey: linearise L^3, then gamma-encode, for a relative luminance.
+const luminance = (l: number, alpha = 1, over = 1): number => {
+  const y = l ** 3;
+  const v = y <= 0.0031308 ? 12.92 * y : 1.055 * y ** (1 / 2.4) - 0.055;
+  const mixed = v * alpha + over * (1 - alpha);
+  return mixed <= 0.04045 ? mixed / 12.92 : ((mixed + 0.055) / 1.055) ** 2.4;
+};
+const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+
+test("body and --soft text pass 4.5:1 against the page in both schemes", () => {
+  const doc = parseDoc(README);
+  const css = renderPage(doc, OPTS).match(/<style>([\s\S]*?)<\/style>/)![1]!;
+  const light = css.match(/:root\[data-theme="light"\] \{([\s\S]*?)\n\}/)![1]!;
+  const dark = css.match(/:root \{([\s\S]*?)\n\}/)![1]!;
+  const token = (block: string, name: string) => Number(block.match(new RegExp(`--${name}: oklch\\(([\\d.]+)%`))![1]) / 100;
+  for (const [scheme, block] of [["dark", dark], ["light", light]] as const) {
+    const paper = luminance(token(block, "paper"));
+    for (const name of ["body", "soft", "ink"]) {
+      expect(contrast(luminance(token(block, name)), paper), `${scheme} --${name}`).toBeGreaterThanOrEqual(4.5);
+    }
+    // Text sitting on the alternating band and on raised chips must pass too.
+    for (const surface of ["band", "raise"]) {
+      expect(contrast(luminance(token(block, "soft")), luminance(token(block, surface))), `${scheme} soft on ${surface}`).toBeGreaterThanOrEqual(4.5);
     }
   }
 });
 
-test("every section eyebrow carries its glyph", () => {
+test("every in-page nav link lands on a section that exists", () => {
+  const html = renderPage(parseDoc(README), OPTS);
+  const ids = new Set(PAGE.sections.map((s) => s.id));
+  for (const l of PAGE.nav) {
+    expect(l.href.startsWith("#")).toBe(true);
+    expect(ids.has(l.href.slice(1)), l.href).toBe(true);
+    expect(html).toContain(`href="${l.href}"`);
+  }
+});
+
+test("sections carry no eyebrow; the H2 is the label", () => {
   const doc = parseDoc(README);
   const html = renderPage(doc, OPTS);
-  // Every eyebrow opens with a glyph — one per section, one per card.
-  const cards = PAGE.sections.filter((s) => s.kind === "cards").reduce((n, s) => n + (s.kind === "cards" ? s.cards.length : 0), 0);
-  expect(html.match(/<p class="eyebrow[^"]*"><svg class="glyph"/g)).toHaveLength(PAGE.sections.length + cards);
-  // The hero's three controls carry one each: the install chip, the disclosure, the solid link.
+  expect(html).not.toContain('class="eyebrow');
+  // Every section is landmarked by its own H2, and every H2 is terse: <= 6 words, sentence case, no full stop.
+  for (const section of PAGE.sections) {
+    expect(html).toContain(`<section class="section`);
+    expect(html).toContain(`id="${section.id}" aria-labelledby="${section.id}-title"`);
+    expect(html).toContain(`<h2 id="${section.id}-title">`);
+    expect(section.title.split(/\s+/).length, section.title).toBeLessThanOrEqual(6);
+    expect(section.title.endsWith(".")).toBe(false);
+  }
+  expect(PAGE.hero.headline.split(/\s+/).length).toBeLessThanOrEqual(8);
+  expect(PAGE.hero.headline.endsWith(".")).toBe(false);
+  // The hero's three controls carry one glyph each: the install chip, the disclosure, the solid link.
   expect(html.match(/class="control[^"]*"[^>]*>(<svg class="glyph")/g) ?? []).toHaveLength(3);
 });
 
@@ -159,9 +234,12 @@ test("the reference page carries every README section", () => {
 test("both pages are self-contained files", () => {
   const doc = parseDoc(README);
   for (const html of [renderPage(doc, OPTS), renderReference(doc, OPTS)]) {
-    // The only script either page carries is the JSON-LD block, which runs nothing.
-    expect(html.match(/<script/g)).toHaveLength(1);
+    // Three scripts, all inline: the JSON-LD (runs nothing), the theme boot, and the toggle/copy handlers.
+    expect(html.match(/<script/g)).toHaveLength(3);
     expect(html).toContain('<script type="application/ld+json">');
+    const inlineScripts = [...html.matchAll(/<script>\n([\s\S]*?)\n<\/script>/g)].map((m) => m[1]!);
+    expect(inlineScripts).toHaveLength(2);
+    for (const code of inlineScripts) expect(code.split("\n").length).toBeLessThan(30);
     // A canonical URL is metadata, not a fetch; nothing else may point at the network.
     expect(html.replace(/<link rel="canonical"[^>]*>/, "")).not.toMatch(/<link[^>]+href="https?:/);
     expect(html).not.toContain('src="http');
@@ -170,7 +248,7 @@ test("both pages are self-contained files", () => {
 
 test("markup in the README is escaped, never executed", () => {
   const doc = parseDoc(["# t", "", "lede", "", "## S", "", "```text", "$ echo x", "<script>alert(1)</script>", "```"].join("\n"));
-  const page = { ...PAGE, sections: [], hero: { ...PAGE.hero, block: { command: "echo x" } as Ref } };
+  const page = { ...PAGE, sections: [{ kind: "split" as const, id: "s", title: "S", lede: "`x`.", notes: [], panels: [{ command: "echo x" } as Ref] }] };
   for (const html of [renderPage(doc, { ...OPTS, page }), renderReference(doc, { ...OPTS, page })]) {
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
     expect(html).not.toContain("<script>alert(1)</script>");
@@ -205,7 +283,8 @@ test("the head carries the metadata a reader and a crawler need", () => {
     for (const tag of ["og:title", "og:description", "og:type"]) expect(html).toContain(`property="${tag}"`);
     const description = html.match(/<meta name="description" content="([^"]*)">/)?.[1] ?? "";
     expect(description.length).toBeGreaterThan(40);
-    expect(description.length).toBeLessThanOrEqual(180);
+    expect(description.length).toBeLessThanOrEqual(160);
+    expect(description.endsWith(".")).toBe(true);
     const ld = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)![1]!);
     expect(ld.name).toBe("sgx");
     expect(ld.softwareVersion).toBe(OPTS.version);
@@ -222,7 +301,7 @@ test("every composed section states its capability and names the option that tur
     if (!("lede" in section)) continue;
     // 1-3 sentences, at least one of which names a real flag, command or file in inline code.
     const sentences = section.lede.split(/(?<=[.!?])\s+(?=[A-Z`])/).length;
-    expect(sentences).toBeLessThanOrEqual(4);
+    expect(sentences).toBeLessThanOrEqual(3);
     expect(section.lede).toMatch(/`[^`]+`/);
   }
 });
@@ -231,14 +310,15 @@ test("the agent-readable siblings are written from the same references", () => {
   const doc = parseDoc(README);
   const llms = renderLlms(doc, OPTS);
   // Every capability reaches llms.txt with its example, and the examples are the README's.
-  for (const section of PAGE.sections) expect(llms).toContain(`## ${section.title.replace(/\.$/, "")}`);
+  for (const section of PAGE.sections) expect(llms).toContain(`## ${section.title}`);
   expect(llms).toContain("$ sgx find login --limit 3");
   expect(llms).toContain(url(OPTS, REFERENCE));
 
   const agents = renderAgents(doc, OPTS);
-  expect(agents).toContain("bun link");
+  expect(agents).toContain("bunx sgx.sh init --global");
+  expect(agents).not.toContain("bun link");
   expect(agents).toContain("| `find` |");
-  expect(agents).toContain("sgx init --claude");
+  expect(agents).toContain("bunx sgx.sh init --claude");
 
   const paths = ["index.html", REFERENCE, "llms.txt", "AGENTS.md"];
   const sitemap = renderSitemap(OPTS, paths);
@@ -280,15 +360,24 @@ test("the card image is committed at the size the head claims", () => {
 test("the hero offers the install command, the agent files and one solid control", () => {
   const doc = parseDoc(README);
   const html = renderPage(doc, OPTS);
-  const hero = html.slice(html.indexOf('class="section hero"'), html.indexOf("</main>"));
-  // The install command is a `code` the reader selects: the page ships no script to copy it.
+  const hero = html.slice(html.indexOf('class="section hero"'), html.indexOf('<section class="section'));
+  // The install command is a button with an accessible name, and it copies exactly the command shown.
+  expect(hero).toContain(`data-copy="${PAGE.hero.install}" aria-label="Copy install command: ${PAGE.hero.install}"`);
   expect(hero).toContain(`<code>${PAGE.hero.install}</code>`);
+  // Production install: no checkout, no link, no build step anywhere on the page.
+  expect(PAGE.hero.install).toMatch(/^bunx sgx\.sh /);
+  expect(html).not.toMatch(/bun link|bun run build|from a checkout/);
+  expect(hero).toContain("data-copy-url");
   for (const file of PAGE.hero.agents) expect(hero).toContain(`href="${file.href}"`);
   expect(hero).toContain(`>${PAGE.hero.primary.text}</span></a>`);
   expect(hero).toContain(`Currently v${OPTS.version}`);
   // One h1, and the product mark above it.
   expect(html.match(/<h1>/g)).toHaveLength(1);
   expect(hero).toContain('class="mark-lg"');
+  // The hero is the mark, the H1, the lede, the action row and the version line: no panel beside it.
+  expect(hero).not.toContain('class="panel"');
+  // Two real links in the lede: the dependency and the maker.
+  expect(PAGE.hero.lede.match(/\]\(https:\/\//g)?.length).toBeGreaterThanOrEqual(2);
 });
 
 test("the header leads with the brand and the footer with the credit", () => {
@@ -307,6 +396,8 @@ test("the header leads with the brand and the footer with the credit", () => {
 
     const footer = html.slice(html.indexOf("<footer"));
     expect(footer).toContain('<p class="credit">');
+    expect(footer).toContain("linesofcode");
+    expect(footer).toContain(PAGE.footer.copyright);
     for (const column of PAGE.footer.columns) {
       expect(footer).toContain(`<h2>${column.heading}</h2>`);
       for (const l of column.links) expect(footer).toContain(`>${l.label}`);

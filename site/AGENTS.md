@@ -1,25 +1,21 @@
 # sgx for agents
 
-A live code knowledge graph that lets an agent ask in symbols instead of reading files: a location, a signature, an outline, a blast radius, a context pack sized to a budget you set — and, after every edit, what that edit broke elsewhere.
+sgx is a local code knowledge graph that lets coding agents ask in symbols instead of reading files. Built on [tree-sitter](https://tree-sitter.github.io/tree-sitter/) and SQLite, it answers `find`, `outline`, `impact` and `check` from one index, to a person and to a model alike. Made by [linesofcode](https://x.com/linesofcode).
 
 ## Install
 
 ```sh
-bun install
-bun run build                 # standalone binary: dist/sgx, with WASM, workers and UI embedded
-bun link                      # registers sgx -> src/cli.ts; requires this checkout and Bun
 cd /path/to/your/repository
-sgx init --claude              # index and merge repository-local Claude Code configuration
-sgx init --codex               # the same, for Codex (.codex/config.toml)
-sgx init --fx                  # the same, for fx (.mcp.json and AGENTS.md)
-sgx init --opencode            # the same, for opencode (opencode.json and AGENTS.md)
-sgx init --global              # wire the agents themselves, once, for every repository
-sgx find login
-sgx source add https://docs.example.com/api.md --covers 'src/api/**'
-sgx ui
+bunx sgx.sh init --global      # wire your agents once, for every repository
+bunx sgx.sh init --claude      # or index this repository and merge Claude Code configuration
+bunx sgx.sh init --codex       # the same, for Codex (.codex/config.toml)
+bunx sgx.sh init --fx          # the same, for fx (.mcp.json and AGENTS.md)
+bunx sgx.sh init --opencode    # the same, for opencode (opencode.json and AGENTS.md)
+bunx sgx.sh find login
+bunx sgx.sh ui
 ```
 
-`sgx init --claude` merges the MCP server and both hooks into the repository's own config.
+`bunx sgx.sh init --claude` merges the MCP server and both hooks into the repository's own config; `--global` wires the agents themselves, once, for every repository.
 
 ## The smallest useful run
 

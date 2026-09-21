@@ -1,21 +1,10 @@
 # sgx
 
-A live code knowledge graph that lets an agent ask in symbols instead of reading files: a location, a signature, an outline, a blast radius, a context pack sized to a budget you set — and, after every edit, what that edit broke elsewhere.
+sgx is a local code knowledge graph that lets coding agents ask in symbols instead of reading files. Built on [tree-sitter](https://tree-sitter.github.io/tree-sitter/) and SQLite, it answers `find`, `outline`, `impact` and `check` from one index, to a person and to a model alike. Made by [linesofcode](https://x.com/linesofcode).
 
-## Most of a session is spent locating code, not changing it
+## Three commands to start
 
-An agent without an index greps, gets every mention back — definition, import, comment — and reads whole files to tell them apart. It pays for that again after every compaction. `find`, `outline` and `show --level` are the replacement, and each one prints what it cost.
-
-```text
-$ sgx find login --limit 3
-@twtp1 fn    login(user: User, opts: LoginOpts = {}): Session   src/auth/login.ts:17
-@89nj2 iface interface LoginOpts                                src/auth/types.ts:6
-@jwcqd fn    testLogin(): void                                  tests/login.ts:3
-```
-
-## Index once. Then ask in symbols, not files
-
-One pass builds `.sgx/graph.db`, a SQLite graph of symbols, edges, git history and notes. Everything after it — the CLI, the MCP server, the Claude Code hooks and the web UI — reads that one graph.
+Run `bunx sgx.sh init --claude` once in a repository and your agent has the graph. From then on it asks with `find`, `outline` and `show` in place of grep and whole-file reads, and `check` runs after every edit.
 
 ```text
 $ sgx init --claude
@@ -25,7 +14,91 @@ initialised .sgx/ in /var/folders/k3/bvwcdygn053bktwwbzm9c8vc0000gn/T/sgx-mini-H
 .claude/settings.json: added hooks.PostToolUse (Edit|Write|MultiEdit) → /Users/tim/workspace/sgx/dist/sgx hook post-edit
 ```
 
-## A token budget, not a pile of files
+## Why a graph, not grep
+
+Text search answers where a string appears. A graph answers what the code is and what it touches: `find` for the definition, `impact` for callers and tests, `docs` for the prose that governs it. Every edge carries a confidence, so a guess prints `~` instead of posing as fact.
+
+```text
+$ sgx find login --limit 3
+@twtp1 fn    login(user: User, opts: LoginOpts = {}): Session   src/auth/login.ts:17
+@89nj2 iface interface LoginOpts                                src/auth/types.ts:6
+@jwcqd fn    testLogin(): void                                  tests/login.ts:3
+```
+
+## See consequences before you merge
+
+`sgx impact --diff` reads your working diff as callers, tests and co-change partners, and `sgx github pr <n>` does the same for a pull request. `sgx ui` serves that graph on 127.0.0.1 when you would rather look than type.
+
+```text
+$ sgx github pr 42
+#42 Retry login twice on 503
+open · dana · login-retry → main · REVIEW_REQUIRED · 2026-01-01
+checks     test failure
+files      2 files · +12/-3 · 8 symbols · 3 callers in 4 files · 1 tests
+
+symbols
+  @twtp1 function  login src/auth/login.ts:17
+  @atvdc class     SessionStore src/auth/store.ts:7
+
+impact     3 callers in 4 files · 1 test · 0 co-change partners
+   @eqdyv main src/cli.ts:3 (calls, depth 1)
+   @jwcqd testLogin tests/login.ts:3 (calls, depth 1)
+tests      tests/login.ts
+
+reviewers  Test Author (2 files, 100%)
+```
+
+## Cheaper turns for your agent
+
+`bunx sgx.sh init --claude` wires an MCP server and two hooks: `SessionStart` hands the agent a repo map, and `PostToolUse` tells it what each edit broke. It then asks for symbols and pays for what it reads, with `context --budget` capping the total.
+
+```text
+$ sgx context login --budget 200
+context · ~197/200 tok · 7 symbols in 3 files · epoch 2
+
+src/auth/login.ts
+@f0daw fn validate  :9
+@twtp1 fn login  :14-25
+/**
+ * Log a user in and remember the session.
+ */
+export function login(user: User, opts: LoginOpts = {}): Session {
+  if (!validate(user)) {
+    throw new Error("invalid user");
+  }
+  const token = `${formatName(user.name)}-${opts.remember ? "long" : "short"}`;
+  const session: Session = { token, user };
+  store.set(session);
+  return session;
+}
+@5kx7a fn logout  :27
+
+src/auth/types.ts
+@rxqer iface User  :1
+@89nj2 iface LoginOpts  :6-8
+export interface LoginOpts {
+  remember?: boolean;
+}
+@sn2v2 iface Session  :10
+
+tests/login.ts
+@jwcqd export function testLogin(): void { … 5 lines }
+
+not shown (12): @atvdc 0.32 · @b0q5q 0.29 · … — expand: sgx show <handle>
+```
+
+## Symbols cost less than files
+
+An agent without an index greps, gets every mention back, and reads whole files to tell them apart. `find`, `outline` and `show --level` are the replacement, and each one prints what it cost.
+
+```text
+$ sgx find login --limit 3
+@twtp1 fn    login(user: User, opts: LoginOpts = {}): Session   src/auth/login.ts:17
+@89nj2 iface interface LoginOpts                                src/auth/types.ts:6
+@jwcqd fn    testLogin(): void                                  tests/login.ts:3
+```
+
+## Context sized to a budget
 
 The expensive part of an agent is not finding code, it is sending too much of it. `context` takes a task and a budget and returns the code worth paying for, in a form that is stable enough to cache.
 
@@ -41,7 +114,7 @@ go/greeter/ (1 file)
 
 ```
 
-## It tells you before the tests do
+## Told before the tests run
 
 Three findings an agent cannot see from the file it is editing. All three are real output, and all three are what the `PostToolUse` hook prints when it is not silent.
 
@@ -50,7 +123,7 @@ $ sgx check --all
 warn cycle src/core/a.ts import cycle src/core/a.ts -> src/core/b.ts -> src/core/a.ts
 ```
 
-## The prose goes stale silently. Now it does not
+## Documents that go stale loudly
 
 A repository is not only code. A document declares what it governs in its front matter, the graph carries an edge from it to every file it covers, and `check` reports the ones your change has left behind — in the same hook that reads the code.
 
@@ -60,7 +133,7 @@ docs/auth.md  2 commits behind src/auth/login.ts  owner platform
 1 stale document
 ```
 
-## Read a change as its consequences
+## Read a change as consequences
 
 `impact` combines three kinds of evidence for one target or a whole working diff, and labels which is which rather than merging them into a single confident answer.
 
@@ -80,7 +153,7 @@ co-change
   └─ src/auth/store.ts  support 1.00 (4 commits)
 ```
 
-## Find the code whose names never say it
+## Find code by what it does
 
 The graph is syntactic, so `sgx find auth` misses `SessionStore` and `validateCredentials`. `sgx enrich` judges every eligible symbol into a concept — one request per symbol, three questions each, every answer carrying the model's own confidence.
 
@@ -99,7 +172,7 @@ cache (16) · 10 symbols
 @vwg5n  50% FetchOptions       src/sources/fetch.ts:67
 ```
 
-## Deep where it can be, structural everywhere else
+## Deep where it can be
 
 Nine languages get full symbol extraction with `calls`, `imports` and `tests` edges. Nine more get a compact structural outline, and their local imports, document links, resources and schema references still become edges where the target resolves.
 
@@ -109,29 +182,29 @@ The same answers reach a person and an agent: `sgx <command>`, `sgx mcp`, `sgx h
 
 ```text
 $ sgx mcp --schema-cost
-sgx mcp schema · 19 tools · 8,028 bytes · ~2,006 tok (est.)
+sgx mcp schema · 19 tools · 8,370 bytes · ~2,092 tok (est.)
 lookup_candidates     532 B  ~133 tok
 lookup_materialize    697 B  ~175 tok
-find                  360 B  ~90 tok
-search                456 B  ~114 tok
+find                  398 B  ~100 tok
+search                494 B  ~123 tok
 flavors               301 B  ~76 tok
-outline               379 B  ~95 tok
-show                  567 B  ~142 tok
-edit                  401 B  ~101 tok
-context               422 B  ~106 tok
-impact                421 B  ~106 tok
+outline               417 B  ~105 tok
+show                  605 B  ~152 tok
+edit                  439 B  ~110 tok
+context               460 B  ~115 tok
+impact                459 B  ~115 tok
 hunt                  414 B  ~104 tok
 docs                  389 B  ~98 tok
 changes               224 B  ~56 tok
-check                 310 B  ~78 tok
-where                 522 B  ~130 tok
+check                 348 B  ~87 tok
+where                 560 B  ~140 tok
 git                   425 B  ~107 tok
 pr                    434 B  ~109 tok
 status                401 B  ~101 tok
 note                  353 B  ~89 tok
 ```
 
-## Mirror what the repository depends on
+## Mirror what you depend on
 
 A vendor's API reference or a sibling checkout is not in your tree, so nothing checks your code against it. `sgx source add <uri> --as <name> --covers '<glob>'` mirrors it into `.sgx/sources/`, indexes it with the ordinary pipeline, and gives it the same `covers:` edge a local document gets.
 
@@ -147,7 +220,7 @@ vendor  ../vendor-docs
   covers src/billing/**
 ```
 
-## See how the agent actually used it
+## See how agents use it
 
 Every tool call is recorded in the repository's own `.sgx/graph.db` — which tool, with what arguments, how long it took, how many tokens came back, and what the agent called next. `SGX_USAGE=0` turns it off; nothing is ever sent anywhere.
 
@@ -189,7 +262,7 @@ sessions:
   cli:3420  cli                  4    1     1  139  0s ago  where index impact find
 ```
 
-## Then change the instruction that allowed it
+## Fix the instruction that allowed it
 
 `sgx usage` cannot see what the agent did *instead* — an agent that never calls sgx looks perfect there. `sgx improve` reads the agent's own transcript beside the telemetry, ranks the workarounds by what they cost, and with `--apply` rewrites the guidance the next session is given.
 
@@ -213,7 +286,7 @@ sgx improve · 52 sgx calls · 948 agent tool calls across 10 sessions
   → tune its defaults, or give it a smaller budget when the agent calls it
 ```
 
-## Ask one repository, or everything you work on
+## One repository, or everything
 
 Repositories group into projects and projects into workspaces, and `--repo`, `--project`, `--workspace` or `--all` widens any command across them. Each repository still keeps its own graph and still works entirely on its own — the registry above them is one SQLite file holding no symbols. Delete it and nothing breaks.
 
@@ -238,9 +311,9 @@ cross-repo imports
   app → ui  @acme/ui  1 file
 ```
 
-## Fast enough for the edit loop, cheap enough to keep asking
+## Fast enough for the loop
 
-A deterministic corpus of 2,000 source files and 100,000 lines, TypeScript, Python and Go, with cross-file calls and 160 test files. `bun run bench --check` exits nonzero if any latency reaches twice its target.
+A deterministic corpus of 2,000 source files and 100,000 lines, TypeScript, Python and Go, with cross-file calls and 160 test files. A CI run with `--check` exits nonzero if any latency reaches twice its target.
 
 ```text
 machine: Tims-MacBook-Pro-2.local · Apple M5 Pro · darwin/arm64 · Bun 1.4.2
@@ -261,7 +334,7 @@ naive target + callers vs context (20 targets, depth 3, 4k budget): 145331 → 1
 post-edit hook process start → exit: 140.20 ms p50 (n=9) · target 150 ms · check < 300 ms PASS
 ```
 
-## What holds, what is a judgement, what is not here
+## What holds, and what does not
 
 Two things leave the machine and nothing else does: the GitHub sync, and `sgx enrich` with `where --route`. Both are explicit, both stop at `SGX_OFFLINE=1`, and both replay from recorded files in the test suite. The columns below are the same list the boundaries section keeps.
 
@@ -269,23 +342,19 @@ Two things leave the machine and nothing else does: the GitHub sync, and `sgx en
 
 
 
-## Install it, index something, ask it a question
+## Install, index, ask
 
-From a checkout: `bun link` registers `sgx`, and `sgx init --claude` indexes and wires the agent up. The package is private and installed from source, so there is no registry release to pull.
+Run `bunx sgx.sh init --global` once to wire your agents for every repository, or `bunx sgx.sh init --claude` to index and wire one. There is nothing to install first; it needs Bun 1.4+ and git.
 
 ```sh
-bun install
-bun run build                 # standalone binary: dist/sgx, with WASM, workers and UI embedded
-bun link                      # registers sgx -> src/cli.ts; requires this checkout and Bun
 cd /path/to/your/repository
-sgx init --claude              # index and merge repository-local Claude Code configuration
-sgx init --codex               # the same, for Codex (.codex/config.toml)
-sgx init --fx                  # the same, for fx (.mcp.json and AGENTS.md)
-sgx init --opencode            # the same, for opencode (opencode.json and AGENTS.md)
-sgx init --global              # wire the agents themselves, once, for every repository
-sgx find login
-sgx source add https://docs.example.com/api.md --covers 'src/api/**'
-sgx ui
+bunx sgx.sh init --global      # wire your agents once, for every repository
+bunx sgx.sh init --claude      # or index this repository and merge Claude Code configuration
+bunx sgx.sh init --codex       # the same, for Codex (.codex/config.toml)
+bunx sgx.sh init --fx          # the same, for fx (.mcp.json and AGENTS.md)
+bunx sgx.sh init --opencode    # the same, for opencode (opencode.json and AGENTS.md)
+bunx sgx.sh find login
+bunx sgx.sh ui
 ```
 
 ## Links

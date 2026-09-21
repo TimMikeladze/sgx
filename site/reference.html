@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>sgx reference — The documentation, unabridged</title>
-<meta name="description" content="A live code knowledge graph that lets an agent ask in symbols instead of reading files: a location, a signature, an outline, a blast radius, a context pack sized to a budget you se">
+<meta name="description" content="sgx is a local code knowledge graph that lets coding agents ask in symbols instead of reading files.">
 <meta property="og:title" content="sgx reference — The documentation, unabridged">
-<meta property="og:description" content="A live code knowledge graph that lets an agent ask in symbols instead of reading files: a location, a signature, an outline, a blast radius, a context pack sized to a budget you se">
+<meta property="og:description" content="sgx is a local code knowledge graph that lets coding agents ask in symbols instead of reading files.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="sgx">
 <meta property="og:url" content="https://sgx.sh/reference">
@@ -15,11 +15,28 @@
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:type" content="image/png">
-<meta property="og:image:alt" content="sgx — stop paying context to find code">
+<meta property="og:image:alt" content="Stop paying context to find code — Local · SQLite · CLI, MCP, hooks and a web UI">
 <meta name="twitter:image" content="https://sgx.sh/og.png">
 <link rel="canonical" href="https://sgx.sh/reference">
-<meta name="theme-color" content="#1c1c1c">
+<meta name="theme-color" content="#060606" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#fcfcfc" media="(prefers-color-scheme: light)">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231c1c1c'/%3E%3Cg fill='none' stroke='%23fff' stroke-width='2'%3E%3Ccircle cx='10' cy='10' r='3'/%3E%3Ccircle cx='22' cy='16' r='3'/%3E%3Ccircle cx='10' cy='23' r='3'/%3E%3Cpath d='M13 11.6 19 14.4M13 21.4 19 18.6'/%3E%3C/g%3E%3C/svg%3E">
+<script>
+(function () {
+  var KEY = "sgx-theme", root = document.documentElement, light = matchMedia("(prefers-color-scheme: light)");
+  function pref() {
+    try { var v = localStorage.getItem(KEY); return v === "dark" || v === "light" ? v : "system"; } catch (e) { return "system"; }
+  }
+  function apply() {
+    var p = pref();
+    root.dataset.pref = p;
+    root.dataset.theme = p === "system" ? (light.matches ? "light" : "dark") : p;
+  }
+  window.sgxTheme = { key: KEY, apply: apply };
+  apply();
+  light.addEventListener("change", apply);
+})();
+</script>
 <style>
 :root {
   color-scheme: dark;
@@ -28,7 +45,7 @@
   --raise: oklch(18.5% 0 0);
   --ink: oklch(98.5% 0 0);
   --body: oklch(78% 0 0);
-  --soft: oklch(66% 0 0);
+  --soft: oklch(64% 0 0);
   --line: oklch(100% 0 0 / .11);
   --line-soft: oklch(100% 0 0 / .06);
   --accent: oklch(72% 0.15 250);
@@ -37,6 +54,25 @@
   --amber: oklch(80% 0.15 85);
   --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --paper: oklch(99% 0 0); --band: oklch(97% 0 0); --raise: oklch(100% 0 0);
+  --ink: oklch(14.5% 0 0); --body: oklch(38% 0 0); --soft: oklch(48% 0 0);
+  --line: oklch(0% 0 0 / .12); --line-soft: oklch(0% 0 0 / .06);
+  --accent: oklch(52% 0.18 250);
+  --green: oklch(50% 0.16 150); --red: oklch(50% 0.19 25); --amber: oklch(55% 0.13 80);
+}
+/* With the script removed the page still honours the OS theme, and stays dark when the OS says nothing. */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]):not([data-theme="light"]) {
+    color-scheme: light;
+    --paper: oklch(99% 0 0); --band: oklch(97% 0 0); --raise: oklch(100% 0 0);
+    --ink: oklch(14.5% 0 0); --body: oklch(38% 0 0); --soft: oklch(48% 0 0);
+    --line: oklch(0% 0 0 / .12); --line-soft: oklch(0% 0 0 / .06);
+    --accent: oklch(52% 0.18 250);
+    --green: oklch(50% 0.16 150); --red: oklch(50% 0.19 25); --amber: oklch(55% 0.13 80);
+  }
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
@@ -68,6 +104,11 @@ header.site { position: sticky; top: 0; z-index: 30; background: color-mix(in ok
 .nav-end a:not(.icon-links a) { color: var(--soft); text-decoration: none; }
 .nav-end a:hover { color: var(--ink); }
 .ext { font-size: .75em; opacity: .5; }
+.theme-toggle { display: inline-flex; padding: .25rem; border: 0; border-radius: .4rem; background: none; color: var(--soft); cursor: pointer; transition: color .14s ease; }
+.theme-toggle:hover { color: var(--ink); }
+.theme-toggle .ti { display: none; }
+:root:not([data-pref]) .theme-toggle { display: none; }
+:root[data-pref="system"] .ti-monitor, :root[data-pref="dark"] .ti-moon, :root[data-pref="light"] .ti-sun { display: block; }
 
 /* controls */
 .control {
@@ -77,6 +118,7 @@ header.site { position: sticky; top: 0; z-index: 30; background: color-mix(in ok
   font: 500 .9rem/1.15 var(--sans); text-decoration: none;
   transition: background .14s ease, border-color .14s ease;
 }
+button.control { cursor: pointer; }
 .control:hover { background: color-mix(in oklab, var(--raise) 80%, var(--ink) 4%); }
 .control code { font: .88rem/1 var(--mono); background: none; padding: 0; }
 .control .glyph { color: var(--soft); }
@@ -87,12 +129,10 @@ header.site { position: sticky; top: 0; z-index: 30; background: color-mix(in ok
 /* sections */
 .section { padding-block: clamp(3.5rem, 7vw, 6rem); scroll-margin-top: 4.5rem; }
 .section.band { background: var(--band); border-block: 1px solid var(--line-soft); }
-.eyebrow { display: inline-flex; align-items: center; gap: .42rem; margin: 0 0 .72rem; color: var(--soft); font: 600 .71rem/1.2 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
-.eyebrow.small { margin: 1.1rem 0 .42rem; gap: .36rem; }
 .glyph { flex: none; }
 .section h2 { margin: 0; font: 650 clamp(1.4rem, 2.6vw, 1.85rem)/1.2 var(--sans); letter-spacing: -.02em; max-width: 22ch; }
 .lede { margin: .6rem 0 0; max-width: 68ch; color: var(--body); font-size: 1rem; text-wrap: pretty; }
-.lede code, .note code, .annots code, .columns code, .q code, .footnote code, .steps code, .hero-note code {
+.lede code, .note code, .annots code, .columns code, .q code, .footnote code, .steps code, .card code {
   font-size: .9em; color: var(--ink); background: var(--raise); padding: .1em .32em; border-radius: .28rem;
 }
 .caption { margin: .75rem 0 0; color: var(--soft); font: .76rem/1.5 var(--mono); text-wrap: pretty; }
@@ -100,8 +140,8 @@ header.site { position: sticky; top: 0; z-index: 30; background: color-mix(in ok
 .more { margin: 1.9rem 0 0; }
 
 /* hero */
-.hero { padding-block: clamp(2.6rem, 4.4vw, 4rem) clamp(3rem, 5.4vw, 4.6rem); }
-.hero-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: clamp(2rem, 5vw, 4rem); align-items: center; }
+/* No bottom padding: the first capability section brings its own, and starts above the fold. */
+.hero { padding-block: clamp(2.6rem, 4.4vw, 4rem) 0; }
 .mark-lg { display: grid; place-items: center; width: 44px; height: 44px; margin-bottom: 1.4rem; border-radius: .8rem; background: var(--raise); border: 1px solid var(--line); color: var(--ink); }
 .hero h1 { margin: 0; font: 700 clamp(2.6rem, 6vw, 4.2rem)/1.03 var(--sans); letter-spacing: -.04em; max-width: 16ch; }
 .hero .lede { margin-top: 1.2rem; max-width: 58ch; font-size: clamp(1.05rem, 1.6vw, 1.2rem); line-height: 1.55; }
@@ -115,12 +155,9 @@ header.site { position: sticky; top: 0; z-index: 30; background: color-mix(in ok
 /* The open list floats over the page, so opening it never reflows the action row. */
 .agents ul { position: absolute; z-index: 5; top: calc(100% + .5rem); left: 0; min-width: min(24rem, 78vw); margin: 0; padding: .5rem; list-style: none; border: 1px solid var(--line); border-radius: .6rem; background: var(--raise); font-size: .86rem; }
 .agents li + li { margin-top: .15rem; }
-.agents li a { display: block; padding: .3rem .45rem; border-radius: .4rem; color: var(--body); text-decoration: none; }
-.agents li a:hover { color: var(--ink); background: color-mix(in oklab, var(--raise) 70%, var(--ink) 6%); }
+.agents li a, .agents li button { display: block; width: 100%; text-align: left; border: 0; background: none; font: inherit; padding: .3rem .45rem; border-radius: .4rem; color: var(--body); text-decoration: none; }
+.agents li a:hover, .agents li button:hover { color: var(--ink); background: color-mix(in oklab, var(--raise) 70%, var(--ink) 6%); }
 .version { margin: 1.15rem 0 0; color: var(--soft); font-size: .85rem; }
-.hero-note { margin: .55rem 0 0; max-width: 56ch; color: var(--soft); font-size: .85rem; text-wrap: pretty; }
-/* The hero panel scrolls rather than setting the height of the whole first screen. */
-.hero .p-body { max-height: 30rem; overflow: auto; }
 
 /* code panel */
 .panel { margin: 0; border: 1px solid var(--line); border-radius: .7rem; background: var(--paper); overflow: hidden; }
@@ -135,12 +172,6 @@ header.site { position: sticky; top: 0; z-index: 30; background: color-mix(in ok
 .t-warn { color: var(--amber); font-weight: 600; }
 .t-note { color: var(--accent); font-weight: 600; }
 .t-handle { color: var(--accent); }
-.checks { border-top: 1px solid var(--line-soft); background: var(--band); }
-.checks div { display: flex; gap: .6rem; align-items: baseline; padding: .55rem .95rem; border-bottom: 1px solid var(--line-soft); font-size: .84rem; color: var(--body); }
-.checks div:last-child { border-bottom: 0; }
-.checks .tick { color: var(--green); font-weight: 700; }
-.checks .val { margin-left: auto; flex: none; color: var(--soft); font: .76rem/1.4 var(--mono); }
-.checks code { color: var(--ink); }
 
 /* steps */
 .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem; margin: 1.6rem 0 0; padding: 0; list-style: none; }
@@ -157,6 +188,7 @@ header.site { position: sticky; top: 0; z-index: 30; background: color-mix(in ok
 .notes { display: grid; gap: 1.5rem; }
 .note h3 { margin: 0 0 .35rem; font: 600 1rem/1.35 var(--sans); }
 .note p { margin: 0; color: var(--body); font-size: .94rem; text-wrap: pretty; }
+.stack .p-body { white-space: pre-wrap; overflow-wrap: anywhere; }
 .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-content: start; position: sticky; top: 5.5rem; }
 
 /* cards */
@@ -251,7 +283,7 @@ footer.site { border-top: 1px solid var(--line); padding-block: 3rem 3.5rem; col
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 @media (max-width: 1000px) {
-  .hero-grid, .split, .split.wide-left { grid-template-columns: minmax(0, 1fr); }
+  .split, .split.wide-left { grid-template-columns: minmax(0, 1fr); }
   .stack { position: static; }
   .steps, .cards, .columns { grid-template-columns: minmax(0, 1fr); gap: 1.8rem; }
   .cards { grid-template-rows: none; row-gap: 1.8rem; }
@@ -259,6 +291,8 @@ footer.site { border-top: 1px solid var(--line); padding-block: 3rem 3.5rem; col
   .hero h1, .section h2 { max-width: none; }
   .docs { grid-template-columns: minmax(0, 1fr); gap: 2rem; }
   .toc { position: static; padding: 0 0 1.4rem; border-right: 0; border-bottom: 1px solid var(--line); columns: 2; }
+}
+@media (max-width: 720px) {
   .nav-links { display: none; }
 }
 @media (max-width: 620px) {
@@ -273,22 +307,23 @@ footer.site { border-top: 1px solid var(--line); padding-block: 3rem 3.5rem; col
   .agents > summary { width: 100%; }
   .p-body { font-size: .72rem; }
 }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .control { transition: none; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .control, .theme-toggle { transition: none; } }
 </style>
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"sgx","description":"A live code knowledge graph that lets an agent ask in symbols instead of reading files: a location, a signature, an outline, a blast radius, a context pack sized to a budget you se","url":"https://sgx.sh/reference","codeRepository":"https://github.com/TimMikeladze/sgx","applicationCategory":"DeveloperApplication","softwareVersion":"0.1.0","programmingLanguage":"TypeScript","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"sgx","description":"sgx is a local code knowledge graph that lets coding agents ask in symbols instead of reading files.","url":"https://sgx.sh/reference","codeRepository":"https://github.com/TimMikeladze/sgx","applicationCategory":"DeveloperApplication","softwareVersion":"0.1.0","programmingLanguage":"TypeScript","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="site">
   <div class="shell nav">
-    <span class="brand"><a href="index.html">sgx</a> <span class="by">by <a href="https://linesofcode.dev">linesofcode</a></span></span>
+    <span class="brand"><a href="index.html">sgx</a></span>
     <nav class="nav-links" aria-label="Sections">
       <a href="index.html">Overview</a>
       <a href="reference.html" aria-current="page">Reference</a>
       <a href="https://github.com/TimMikeladze/sgx">Source <span class="ext" aria-hidden="true">↗</span></a>
     </nav>
     <div class="nav-end">
-      <span class="icon-links"><a href="https://x.com/linesofcode" title="linesofcode on X"><span class="sr-only">linesofcode on X</span><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true" focusable="false"><path d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"/></svg></a><a href="https://github.com/TimMikeladze/sgx" title="TimMikeladze/sgx on GitHub"><span class="sr-only">TimMikeladze/sgx on GitHub</span><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true" focusable="false"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg></a></span>
+      <span class="icon-links"><a href="https://github.com/TimMikeladze/sgx" title="TimMikeladze/sgx on GitHub"><span class="sr-only">TimMikeladze/sgx on GitHub</span><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true" focusable="false"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg></a><a href="https://x.com/linesofcode" title="linesofcode on X"><span class="sr-only">linesofcode on X</span><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true" focusable="false"><path d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"/></svg></a><a href="https://www.linkedin.com/in/tim-mikeladze" title="tim-mikeladze on LinkedIn"><span class="sr-only">tim-mikeladze on LinkedIn</span><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true" focusable="false"><path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286ZM5.337 7.433a2.062 2.062 0 1 1 0-4.124 2.062 2.062 0 0 1 0 4.124Zm1.782 13.019H3.555V9h3.564v11.452ZM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.225 0Z"/></svg></a></span>
+      <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Theme: system. Click to change" title="Theme: system. Click to change"><svg class="glyph ti ti-monitor" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4.4" width="18" height="12.2" rx="2"/><path d="M8.6 20.4h6.8M12 16.6v3.8"/></svg><svg class="glyph ti ti-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 14.2A8.2 8.2 0 0 1 9.8 4 8.2 8.2 0 1 0 20 14.2Z"/></svg><svg class="glyph ti ti-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3.8"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg></button>
     </div>
   </div>
 </header>
@@ -296,7 +331,7 @@ footer.site { border-top: 1px solid var(--line); padding-block: 3rem 3.5rem; col
 <main id="main">
   <div class="section">
     <div class="shell">
-      <p class="eyebrow"><svg class="glyph" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M13 2.8H6.6v18.4h10.8V7.2Z"/><path d="M13 2.8v4.4h4.4"/><path d="M9.4 12.6h5.2M9.4 16.4h5.2"/></svg><span>Reference</span></p><h2>The documentation, unabridged.</h2><p class="lede">The landing page argues a case. This is the README itself — every command, every flag and every captured run, in the order the repository keeps them.</p>
+      <h2 id="reference-title">The documentation, unabridged</h2><p class="lede">The landing page argues a case. This is the README itself — every command, every flag and every captured run, in the order the repository keeps them.</p>
       <div class="docs">
         <nav class="toc" aria-label="Contents">
         <p>Contents</p>
@@ -321,32 +356,21 @@ footer.site { border-top: 1px solid var(--line); padding-block: 3rem 3.5rem; col
         <a href="#boundaries-and-spec-reconciliation">Boundaries and spec reconciliation</a>
         </nav>
         <div>
-<section class="doc-section" id="install-and-start"><h2>Install and start</h2><div class="prose"><p>Requires Bun 1.4+ and git. From this checkout:</p>
-<figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>bun install
-bun run build                 # standalone binary: dist/sgx, with WASM, workers and UI embedded
-bun link                      # registers sgx -&gt; src/cli.ts; requires this checkout and Bun
-cd /path/to/your/repository
-sgx init --claude              # index and merge repository-local Claude Code configuration
-sgx init --codex               # the same, for Codex (.codex/config.toml)
-sgx init --fx                  # the same, for fx (.mcp.json and AGENTS.md)
-sgx init --opencode            # the same, for opencode (opencode.json and AGENTS.md)
-sgx init --global              # wire the agents themselves, once, for every repository
-sgx find login
-sgx source add https://docs.example.com/api.md --covers 'src/api/**'
-sgx ui</code></pre></figure><p>While working on sgx itself, run the working tree directly — no build, no
-<code>bun link</code>, and the source you just edited:</p>
-<figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>bun run --silent sgx find login   # from this checkout (`--silent` drops bun's banner)
-./scripts/sgx find login          # the same
-cd /other/repo &amp;&amp; /path/to/sgx/scripts/sgx source list   # against another repository</code></pre></figure><p><code>scripts/sgx</code> execs <code>bun &lt;checkout&gt;/src/cli.ts &quot;$@&quot;</code> and changes nothing else, so
-<code>--root</code> still defaults to the caller&#39;s repository.</p>
-<p>Use the absolute path to <code>dist/sgx</code> instead of <code>sgx</code> to run the compiled binary.
-The package name is <code>sgx.sh</code>; the executable is <code>sgx</code>. This private package is
-installed from source, not from a published registry release. <code>init</code> creates
-<code>.sgx/graph.db</code> and <code>.sgx/.gitignore</code>; it does not edit your root <code>.gitignore</code>.
-<code>--claude</code>, <code>--codex</code>, <code>--fx</code> and <code>--opencode</code> keep existing MCP servers, hooks and
+<section class="doc-section" id="install-and-start"><h2>Install and start</h2><div class="prose"><p>Requires Bun 1.4+ and git. Nothing to install first: run it with <code>bunx</code>.</p>
+<figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>cd /path/to/your/repository
+bunx sgx.sh init --global      # wire your agents once, for every repository
+bunx sgx.sh init --claude      # or index this repository and merge Claude Code configuration
+bunx sgx.sh init --codex       # the same, for Codex (.codex/config.toml)
+bunx sgx.sh init --fx          # the same, for fx (.mcp.json and AGENTS.md)
+bunx sgx.sh init --opencode    # the same, for opencode (opencode.json and AGENTS.md)
+bunx sgx.sh find login
+bunx sgx.sh ui</code></pre></figure><p>The package name is <code>sgx.sh</code>; the executable is <code>sgx</code>, and the samples below write it that
+way. <code>init</code> creates <code>.sgx/graph.db</code> and <code>.sgx/.gitignore</code>; it does not edit your root
+<code>.gitignore</code>. <code>--claude</code>, <code>--codex</code>, <code>--fx</code> and <code>--opencode</code> keep existing MCP servers, hooks and
 instructions, adding only missing sgx entries. All four reject configuration
 paths that resolve outside the repository, and any of them may be passed on its
-own or together.</p>
+own or together. To build sgx from a checkout, or run its working tree directly,
+see <a href="docs/development.md">docs/development.md</a>.</p>
 </div></section>
 <section class="doc-section" id="cli-reference"><h2>CLI reference</h2><div class="prose"><p>All commands accept <code>--root &lt;dir&gt;</code> and <code>--json</code>. The default root is the nearest
 ancestor containing <code>.git</code>, otherwise the working directory. Scope flags
@@ -908,22 +932,22 @@ Jev adds two structured lookup tools, git/GitHub add two, the semantic layer add
 symbol by handle, for <strong>19 current tools</strong> (18 with <code>SGX_EDIT=0</code>):</p>
 <div class="table-wrap"><table><thead><tr><th>Tool</th><th>Inputs</th><th>Result</th></tr></thead><tbody><tr><td><code>find</code></td><td><code>query</code>, <code>limit=20</code> (1–200)</td><td>L1 symbol lines</td></tr><tr><td><code>outline</code></td><td><code>path</code> or <code>paths[]</code></td><td>Skeletons of files and directories, many per call</td></tr><tr><td><code>search</code></td><td><code>query</code> (literal or <code>/regex/</code>), <code>paths=[]</code>, <code>limit=40</code></td><td>Text hits grouped by enclosing symbol or section</td></tr><tr><td><code>show</code></td><td><code>handles[]</code>, <code>fresh=false</code>, <code>range?</code>, <code>around?</code>, <code>full=false</code></td><td>L3 source with session deduplication; long bodies trimmed</td></tr><tr><td><code>edit</code></td><td><code>handle</code> plus <code>old</code>/<code>new</code> (<code>old</code> unique within the symbol) or <code>body</code> (the whole symbol)</td><td>A short unified diff and <code>check</code>&#39;s findings for the file</td></tr><tr><td><code>context</code></td><td><code>task</code>, <code>budget=4000</code> (200–50000), <code>working_set=false</code></td><td>Packed text, estimates and dropped handles</td></tr><tr><td><code>impact</code></td><td><code>target?</code> (no target means the working diff), <code>depth=3</code> (1–6)</td><td>Callers, tests and co-change</td></tr><tr><td><code>hunt</code></td><td><code>symptom</code>, <code>rounds=6</code> (0–12), <code>dry_run=false</code></td><td>Ranked suspects, the probes it ran, and the verdict; <code>structuredContent</code> carries the culprit</td></tr><tr><td><code>changes</code></td><td>none</td><td>Feed since this session&#39;s last call</td></tr><tr><td><code>check</code></td><td><code>scope=&quot;diff&quot;</code>, <code>&quot;all&quot;</code>, or a path</td><td>Guard findings</td></tr><tr><td><code>docs</code></td><td><code>target?</code>, <code>stale=false</code></td><td>Which documents cover which code, or what has fallen behind</td></tr><tr><td><code>note</code></td><td><code>handle</code>, <code>text</code></td><td>Stored anchored note</td></tr><tr><td><code>flavors</code></td><td><code>evidence=false</code></td><td>Ecosystems by package</td></tr><tr><td><code>where</code></td><td><code>query</code>, <code>limit=10</code>, <code>route=false</code></td><td>Symbols by concept with calibrated confidence, falling back to name search; <code>route</code> spends one model call</td></tr><tr><td><code>git</code></td><td><code>what=&quot;status&quot;</code>, <code>&quot;log&quot;</code> or <code>&quot;owners&quot;</code>, <code>path</code>, <code>limit=20</code></td><td>Working tree, commit log, or a file&#39;s authors</td></tr><tr><td><code>pr</code></td><td><code>number?</code>, <code>state=&quot;open&quot;</code></td><td>Pull request list, or one with its changed symbols, callers, tests and downstream repositories</td></tr><tr><td><code>status</code></td><td><code>paths=[]</code></td><td>Epoch, when the index was built, counts, semantic coverage; with paths, per-file lines, symbols and token cost</td></tr><tr><td><code>lookup_candidates</code></td><td><code>query</code>, <code>kind</code>, <code>limit</code>, <code>budget</code>, <code>expand</code></td><td>Structured versioned candidates and provenance</td></tr><tr><td><code>lookup_materialize</code></td><td><code>expected</code>, <code>handle</code>, <code>budget</code></td><td>Source for the selected snapshot, or stale result</td></tr></tbody></table></div><p><code>sgx mcp --schema-cost</code> measures the actual SDK <code>tools/list</code> response. JSON
 array punctuation is included in the total; estimates are not tokenizer counts.</p>
-<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx mcp --schema-cost</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>sgx mcp schema · 19 tools · 8,028 bytes · ~2,006 tok (est.)
+<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx mcp --schema-cost</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>sgx mcp schema · 19 tools · 8,370 bytes · ~2,092 tok (est.)
 lookup_candidates     532 B  ~133 tok
 lookup_materialize    697 B  ~175 tok
-find                  360 B  ~90 tok
-search                456 B  ~114 tok
+find                  398 B  ~100 tok
+search                494 B  ~123 tok
 flavors               301 B  ~76 tok
-outline               379 B  ~95 tok
-show                  567 B  ~142 tok
-edit                  401 B  ~101 tok
-context               422 B  ~106 tok
-impact                421 B  ~106 tok
+outline               417 B  ~105 tok
+show                  605 B  ~152 tok
+edit                  439 B  ~110 tok
+context               460 B  ~115 tok
+impact                459 B  ~115 tok
 hunt                  414 B  ~104 tok
 docs                  389 B  ~98 tok
 changes               224 B  ~56 tok
-check                 310 B  ~78 tok
-where                 522 B  ~130 tok
+check                 348 B  ~87 tok
+where                 560 B  ~140 tok
 git                   425 B  ~107 tok
 pr                    434 B  ~109 tok
 status                401 B  ~101 tok
@@ -1444,6 +1468,12 @@ removed from the model&#39;s context.</li>
 checks it against HEAD, and prints nothing when clean. Paths outside the
 indexed repository are ignored.</li>
 </ul>
+<p>Claude Code defers MCP tools behind <code>ToolSearch</code>, and an agent that starts without them loaded
+greps. So the server marks <code>find</code>, <code>search</code>, <code>where</code>, <code>outline</code>, <code>show</code>, <code>edit</code>, <code>context</code>, <code>impact</code>
+and <code>check</code> with <code>_meta[&quot;anthropic/alwaysLoad&quot;]</code> (every install, wired or not, gets them at session
+start), and <code>sgx init</code> writes <code>&quot;alwaysLoad&quot;: true</code> on the <code>sgx</code> entry — also upgrading an existing
+entry that has no opinion; an explicit <code>false</code> stays. The <code>AGENTS.md</code> block for fx, opencode and
+Codex tells a client that defers tools to load them before its first search.</p>
 <p>Both read stdin the way the agents write it: the JSON arrives and stdin closes.
 A caller that leaves stdin open instead — a shell pipeline, or running the hook by
 hand — is waited on for two seconds and then treated as sending no input, so a
@@ -1460,11 +1490,12 @@ on stdin and produced this real response:</p>
 for each agent: a <code>PreToolUse</code> hook for Claude Code and Codex, a plugin for opencode. A search, list
 or read over code sgx has indexed is blocked — judged segment by segment, so a grep chained beside
 <code>git status</code> or a test run is still a grep — and the agent is told the sgx equivalent and the CLI
-form that always gets through; edits, tests, git, dependencies, short docs and config are never
-touched. A Markdown document over 200 lines is read by section: <code>cat README.md</code> points at
+form that always gets through; edits, tests, git, dependencies, short docs and plain reads of
+config are never touched (a search or listing of JSON, YAML or TOML is redirected like code). A Markdown document over 200 lines is read by section: <code>cat README.md</code> points at
 <code>outline README.md</code> then <code>show @section</code>, and a grep of it at <code>search</code>. A whole-file <code>Read</code> of a long
 indexed file is denied with the file&#39;s outline in the reason, so the next call is a ranged <code>Read</code>
-(enough before an <code>Edit</code>) or a <code>show</code>. <code>find … -exec</code> is judged by the command it runs. A path in another repository registered with <code>sgx repo add</code> (and indexed) is guarded, and answered by <code>search</code>, <code>show</code> and <code>outline</code>, from that
+(enough before an <code>Edit</code>) or a <code>show</code>. So is a range wider than 250 lines, or one with no end: that
+is a whole-file read in two arguments. <code>find … -exec</code> is judged by the command it runs. A path in another repository registered with <code>sgx repo add</code> (and indexed) is guarded, and answered by <code>search</code>, <code>show</code> and <code>outline</code>, from that
 repository&#39;s graph.</p>
 <p>fx, harness workers and any other shell-driven agent, which expose no hooks, get the guard through
 PATH shims: <code>sgx shims</code> writes <code>grep rg cat sed head tail find ls</code> wrappers into <code>.sgx/bin</code> that ask
@@ -1764,13 +1795,42 @@ T14&#39;s acceptance covers the CLI audit and integration/documentation checks.<
 
 <footer class="site">
   <div class="shell">
-    <p class="credit">Built by Tim Mikeladze, who also writes <a href="https://typesafe.sh">Jev</a> and a shelf of open source libraries. sgx is the tool he wanted while working beside coding agents all day: one index, asked in symbols, answering the same way to a person and to a model.</p>
-    <div class="cols"><div><h2>sgx</h2><ul><li><a href="index.html">Overview</a></li><li><a href="reference.html">Reference</a></li><li><a href="https://github.com/TimMikeladze/sgx">Source <span class="ext" aria-hidden="true">↗</span></a></li></ul></div><div><h2>For agents</h2><ul><li><a href="llms.txt">llms.txt</a></li><li><a href="AGENTS.md">AGENTS.md</a></li><li><a href="index.md">This page as Markdown</a></li></ul></div><div><h2>Elsewhere</h2><ul><li><a href="https://linesofcode.dev">linesofcode.dev <span class="ext" aria-hidden="true">↗</span></a></li><li><a href="https://x.com/linesofcode">X <span class="ext" aria-hidden="true">↗</span></a></li><li><a href="https://www.linkedin.com/in/tim-mikeladze">LinkedIn <span class="ext" aria-hidden="true">↗</span></a></li></ul></div></div>
+    <p class="credit">Built by linesofcode, who also writes <a href="https://typesafe.sh">Jev</a> and a shelf of open source libraries. sgx is the tool they wanted while working beside coding agents all day: one index, asked in symbols, answering the same way to a person and to a model.</p>
+    <div class="cols"><div><h2>sgx</h2><ul><li><a href="index.html">Home</a></li><li><a href="reference.html">Docs</a></li><li><a href="https://github.com/TimMikeladze/sgx">Source <span class="ext" aria-hidden="true">↗</span></a></li></ul></div><div><h2>For agents</h2><ul><li><a href="llms.txt">llms.txt</a></li><li><a href="AGENTS.md">AGENTS.md</a></li><li><a href="index.md">This page as Markdown</a></li></ul></div><div><h2>Community</h2><ul><li><a href="https://linesofcode.dev">linesofcode.dev <span class="ext" aria-hidden="true">↗</span></a></li><li><a href="https://x.com/linesofcode">X <span class="ext" aria-hidden="true">↗</span></a></li><li><a href="https://github.com/TimMikeladze/sgx">GitHub <span class="ext" aria-hidden="true">↗</span></a></li><li><a href="https://www.linkedin.com/in/tim-mikeladze">LinkedIn <span class="ext" aria-hidden="true">↗</span></a></li><li><a href="https://discord.com/users/linesofcode">Discord <span class="ext" aria-hidden="true">↗</span></a></li></ul></div></div>
     <div class="copyright">
+      <span>© 2026 linesofcode</span>
       <span>sgx v0.1.0 · generated from README.md, so every command shown was really run</span>
-      <span class="icon-links"><a href="https://x.com/linesofcode" title="linesofcode on X"><span class="sr-only">linesofcode on X</span><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true" focusable="false"><path d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"/></svg></a><a href="https://github.com/TimMikeladze/sgx" title="TimMikeladze/sgx on GitHub"><span class="sr-only">TimMikeladze/sgx on GitHub</span><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true" focusable="false"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg></a><a href="https://www.linkedin.com/in/tim-mikeladze" title="tim-mikeladze on LinkedIn"><span class="sr-only">tim-mikeladze on LinkedIn</span><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true" focusable="false"><path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286ZM5.337 7.433a2.062 2.062 0 1 1 0-4.124 2.062 2.062 0 0 1 0 4.124Zm1.782 13.019H3.555V9h3.564v11.452ZM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.225 0Z"/></svg></a></span>
+      <span class="icon-links"><a href="https://github.com/TimMikeladze/sgx" title="TimMikeladze/sgx on GitHub"><span class="sr-only">TimMikeladze/sgx on GitHub</span><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true" focusable="false"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg></a><a href="https://x.com/linesofcode" title="linesofcode on X"><span class="sr-only">linesofcode on X</span><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true" focusable="false"><path d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"/></svg></a><a href="https://www.linkedin.com/in/tim-mikeladze" title="tim-mikeladze on LinkedIn"><span class="sr-only">tim-mikeladze on LinkedIn</span><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true" focusable="false"><path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286ZM5.337 7.433a2.062 2.062 0 1 1 0-4.124 2.062 2.062 0 0 1 0 4.124Zm1.782 13.019H3.555V9h3.564v11.452ZM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.225 0Z"/></svg></a><a href="https://discord.com/users/linesofcode" title="linesofcode on Discord"><span class="sr-only">linesofcode on Discord</span><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true" focusable="false"><path d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"/></svg></a></span>
     </div>
   </div>
 </footer>
+<script>
+(function () {
+  var order = ["system", "dark", "light"], root = document.documentElement, t = document.getElementById("theme-toggle");
+  function name() { var n = "Theme: " + root.dataset.pref + ". Click to change"; t.setAttribute("aria-label", n); t.title = n; }
+  if (t && window.sgxTheme) {
+    name();
+    t.addEventListener("click", function () {
+      var next = order[(order.indexOf(root.dataset.pref) + 1) % order.length];
+      try { localStorage.setItem(window.sgxTheme.key, next); } catch (e) {}
+      window.sgxTheme.apply();
+      name();
+    });
+  }
+  function copy(text, el) {
+    navigator.clipboard.writeText(text).then(function () {
+      el.setAttribute("data-state", "copied");
+      setTimeout(function () { el.removeAttribute("data-state"); }, 1400);
+    }).catch(function () {});
+  }
+  document.addEventListener("click", function (e) {
+    var el = e.target.closest("[data-copy],[data-copy-url]");
+    if (!el) return;
+    if (el.dataset.copy) return copy(el.dataset.copy, el);
+    e.preventDefault();
+    fetch(el.dataset.copyUrl).then(function (r) { return r.text(); }).then(function (x) { copy(x, el); });
+  });
+})();
+</script>
 </body>
 </html>

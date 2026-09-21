@@ -5,18 +5,15 @@ the one rule that keeps it honest.
 
 ## What changed
 
-The first version rendered `README.md` top to bottom: every `##` became a section,
-reference sections folded. That is a documentation page, not a landing page. It had
-no argument, no shape, and the reader met the CLI reference before they knew what
-sgx was for.
+The page used to open on the architecture. It now opens on the argument, in the order a reader
+asks the questions: how do I use it (`usage`, three commands), why does it need a graph and not
+grep (`why-graph`: `find`, `impact`, `docs`), what does it do for me (`for-you`: the diff, the
+pull request, CI, nothing to host) and what does it do for my agent (`for-agents`: the repo map,
+the budget, the ledger, the post-edit hook). The cost-of-finding, budget and edit-time sections
+follow as the detail behind those four.
 
-The redesign keeps the source-of-truth rule and adds a composition.
-
-The page now opens on the argument rather than the architecture. The hero says what
-an agent stops paying for, and the first section after it — *the cost of finding* —
-puts `find`, `outline` and `show --level` side by side as the replacement for
-grepping and reading whole files. The benchmark section carries the savings figures
-next to the latencies, including the one comparison that is not a saving.
+Installation is production installation: `bunx sgx.sh init --global`. Nothing on the page
+mentions a checkout, `bun link` or a build; that material lives in `docs/development.md`.
 
 ## The rule
 
@@ -45,57 +42,52 @@ from the header, the boundaries section and the footer.
 
 Dark first and near-black: `oklch(12.5% 0 0)` paper, a `15.5%` band for alternating
 sections and code-panel bars, `18.5%` for anything raised — panels, chips, controls.
-Depth comes from that lightness ladder alone; there are no shadows and no gradients,
-because on a near-black background a shadow reads as dirt. The chrome is greyscale,
-and colour is reserved for meaning: green for pass, red for fail, amber for warn, and
-one blue accent for handles, focus rings and link underlines on hover. OKLCH
-throughout, so the neutral steps stay even. System sans and system mono — no network
-fonts. Headlines are sentence case and end in a full stop.
+Depth comes from that lightness ladder alone; there are no shadows and no gradients.
+The chrome is greyscale, and colour is reserved for meaning: green for pass, red for fail,
+amber for warn, and one blue accent for handles, focus rings and link underlines on hover.
+OKLCH throughout. System sans and system mono — no network fonts. Headlines are sentence
+case with no full stop, an H2 is six words or fewer, and there is no eyebrow above it: the
+heading is the label.
 
-The hero is the product mark, the H1, the lede, one action row and a version line.
-The action row is three controls: the install command as a `<code>` on a raised chip
-(the page ships no script, so the reader selects it rather than clicking copy), a
-`For agents` disclosure listing the files the build writes, and `Documentation` as the
-one solid control. The header carries the brand, `by linesofcode`, the section links —
-an off-site one marked `↗` — and the icon links, which never collapse. There is no
-call-to-action button in the header; duplicating the hero's is what makes a page look
-like a template.
+**Light, dark and system all ship.** Both token sets are in the stylesheet
+(`:root` and `:root[data-theme="light"]`), plus a `prefers-color-scheme: light` block that
+applies the light tokens when `data-theme` is unset, so with scripts off the page still
+follows the OS and defaults to dark. A three-state toggle in the header (system → dark →
+light, sun/moon/monitor glyph) persists under the `sgx-theme` key in `localStorage`. The
+test computes contrast for `--body`, `--soft` and `--ink` against paper, band and raise in
+both schemes and requires 4.5:1.
+
+The hero is the product mark, the H1, a lede with two real links (tree-sitter and the
+maker), one action row and a version line — no panel beside it. The action row is three
+controls: the install command as a copy `<button>` on a raised chip, a `For agents`
+disclosure (`llms.txt`, `AGENTS.md`, copy page as Markdown), and `Documentation` as the one
+solid control. The header carries the brand, the section links — off-site ones marked `↗` —
+the icon links (GitHub, X, LinkedIn, in that order, never collapsing) and the theme toggle.
+There is no byline and no call-to-action button in the header.
 
 Components, in the order the page uses them:
 
 | Component | Used for |
 | --- | --- |
-| Hero | Headline, lede, two buttons, and a code panel of real output on the right |
-| Cards (the cost of finding) | `find`, `outline`, `show --level`: the three commands that replace reading files to locate code |
-| Steps | Index once, ask, guard the edit — three cards, each with its command |
-| Split | Prose on the left, one terminal panel on the right |
-| Cards (edit-time checks) | Three terminal panels in a row, each captioned with eyebrow, title, prose |
-| Split (documents) | What a document governs, beside `sgx docs --stale` and the finding it feeds |
+| Steps | `usage`: index, ask, guard — three cards, each with its command |
+| Cards | `why-graph` and the cost of finding: three real outputs, each with a title and prose |
+| Split | Prose notes on the left, one or two terminal panels on the right |
 | Annotated | A terminal panel beside numbered notes that read it line by line |
 | Tiles | The language grid, a lettered tile and a `DEEP`/`OUTLINE` badge per entry |
 | Columns | Three counted lists: what holds, what is a judgement, what is not in v0.1 |
 | Measured | Six figures read out of the benchmark block by regex, above the block itself |
-| Table | The MCP tool surface and the benchmark, as tables |
 | Questions | An accordion of short answers, each stating where it is enforced |
-| Start | Install and the full gate, as two shell panels |
+| Start | `bunx sgx.sh init --global`, and what `sgx stats` reports afterwards |
 
-The reference page reuses the same header, footer and stylesheet, so moving
-between the two changes only what is between them.
+One authored list in `PAGE.social` drives both ends of the page: label, href, icon name (or
+`"text"`) and `where` it appears. The header carries GitHub, X and LinkedIn; the footer
+carries those plus Discord, and the site's own domain as a text link, because a domain is
+not a brand mark. The GitHub entry uses `href: "repo"`. Each icon link's accessible name is
+its label in a visually hidden span.
 
-One authored list in `PAGE.social` drives both ends of the page: each entry is a
-label, an href, an icon name — or `"text"` — and `where` it appears. The header
-always carries X and GitHub as icons and never hides them at small widths; the
-footer carries those plus LinkedIn, and the site's own domain as a text link,
-because a domain is not a brand mark. The GitHub entry uses `href: "repo"`, so it
-follows the repository the site was built from. Each icon link's accessible name is
-its label in a visually hidden span, and the SVG is `aria-hidden`.
-
-Icons come in two sets and are never mixed. `GLYPHS` is one stroked set on a 24
-grid at 1.7 weight: every section eyebrow and card eyebrow opens with one, as do
-the buttons. `BRAND` holds the real marks (simple-icons, CC0), solid and filled
-with `currentColor` so they inherit the row's colour rather than rendering black.
-Which icon a thing uses is content, named by `IconName`, so an unknown name fails
-the build; the SVG itself is markup and lives in the renderer.
+Icons come in two sets and are never mixed: `GLYPHS`, one stroked set on a 24 grid at 1.7
+weight (controls only), and `BRAND`, the real marks (simple-icons, CC0) filled with
+`currentColor`. Which icon a thing uses is content, named by `IconName`.
 
 ## Metadata and the agent surface
 
@@ -115,13 +107,18 @@ origin are written once:
 Each page's head carries a canonical URL, `og:title`/`description`/`type`/`url`,
 a Twitter card and a `SoftwareSourceCode` JSON-LD block whose `name`,
 `softwareVersion`, `url` and `codeRepository` come from the model rather than
-being retyped. The JSON-LD is the only `<script>` on either page, and it executes
-nothing — the self-containment test asserts there is exactly one. `og.png` is real: a committed 1200×630 card carrying the product mark, the H1, the
-lede and the install command, drawn with the same tokens as the page. The test reads
-its IHDR and fails if the dimensions stop matching the tags.
+being retyped. Each page carries three inline scripts and nothing else: the JSON-LD (runs nothing), the
+theme boot script in the `<head>` before the stylesheet, and a small handler for the toggle
+and the copy buttons. The page works with both scripts removed. The test asserts the count and
+that each script stays under 30 lines. `og.png` is real: a committed 1200×630 card carrying
+the product mark, the H1, a lede line and the install command, drawn with the page's tokens
+from `scripts/og-card.html` (the header comment there has the Chrome command). The test reads
+its IHDR and fails if the dimensions stop matching the tags. There is no `license` in the
+JSON-LD because the package declares none.
 
 ## Files
 
 - `scripts/site-content.ts` — the page model: copy, and which README example each block takes.
 - `scripts/build-site.ts` — README parsing, block resolution, both renderers, CSS.
-- `scripts/site.test.ts` — asserts every reference resolves, every section lede names a real option in inline code, the head metadata and JSON-LD are present,, every README section reaches the reference page, both files are self-contained, and both committed pages are current.
+- `scripts/site.test.ts` — asserts every reference resolves, every H2 is six words or fewer and every lede names a real option in inline code, both token sets and 4.5:1 contrast in both schemes, the toggle and its storage key, the header and footer icon links in order, the head metadata and JSON-LD, every README section reaches the reference page, both files are self-contained, and every committed file is current.
+- `scripts/og-card.html` — the source of `site/og.png`.

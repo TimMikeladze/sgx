@@ -27,43 +27,26 @@ note has fallen behind the code.
 
 ## Install and start
 
-Requires Bun 1.4+ and git. From this checkout:
+Requires Bun 1.4+ and git. Nothing to install first: run it with `bunx`.
 
 ```sh
-bun install
-bun run build                 # standalone binary: dist/sgx, with WASM, workers and UI embedded
-bun link                      # registers sgx -> src/cli.ts; requires this checkout and Bun
 cd /path/to/your/repository
-sgx init --claude              # index and merge repository-local Claude Code configuration
-sgx init --codex               # the same, for Codex (.codex/config.toml)
-sgx init --fx                  # the same, for fx (.mcp.json and AGENTS.md)
-sgx init --opencode            # the same, for opencode (opencode.json and AGENTS.md)
-sgx init --global              # wire the agents themselves, once, for every repository
-sgx find login
-sgx source add https://docs.example.com/api.md --covers 'src/api/**'
-sgx ui
+bunx sgx.sh init --global      # wire your agents once, for every repository
+bunx sgx.sh init --claude      # or index this repository and merge Claude Code configuration
+bunx sgx.sh init --codex       # the same, for Codex (.codex/config.toml)
+bunx sgx.sh init --fx          # the same, for fx (.mcp.json and AGENTS.md)
+bunx sgx.sh init --opencode    # the same, for opencode (opencode.json and AGENTS.md)
+bunx sgx.sh find login
+bunx sgx.sh ui
 ```
 
-While working on sgx itself, run the working tree directly — no build, no
-`bun link`, and the source you just edited:
-
-```sh
-bun run --silent sgx find login   # from this checkout (`--silent` drops bun's banner)
-./scripts/sgx find login          # the same
-cd /other/repo && /path/to/sgx/scripts/sgx source list   # against another repository
-```
-
-`scripts/sgx` execs `bun <checkout>/src/cli.ts "$@"` and changes nothing else, so
-`--root` still defaults to the caller's repository.
-
-Use the absolute path to `dist/sgx` instead of `sgx` to run the compiled binary.
-The package name is `sgx.sh`; the executable is `sgx`. This private package is
-installed from source, not from a published registry release. `init` creates
-`.sgx/graph.db` and `.sgx/.gitignore`; it does not edit your root `.gitignore`.
-`--claude`, `--codex`, `--fx` and `--opencode` keep existing MCP servers, hooks and
+The package name is `sgx.sh`; the executable is `sgx`, and the samples below write it that
+way. `init` creates `.sgx/graph.db` and `.sgx/.gitignore`; it does not edit your root
+`.gitignore`. `--claude`, `--codex`, `--fx` and `--opencode` keep existing MCP servers, hooks and
 instructions, adding only missing sgx entries. All four reject configuration
 paths that resolve outside the repository, and any of them may be passed on its
-own or together.
+own or together. To build sgx from a checkout, or run its working tree directly,
+see [docs/development.md](docs/development.md).
 
 ## CLI reference
 
@@ -1036,22 +1019,22 @@ array punctuation is included in the total; estimates are not tokenizer counts.
 
 ```text
 $ sgx mcp --schema-cost
-sgx mcp schema · 19 tools · 8,028 bytes · ~2,006 tok (est.)
+sgx mcp schema · 19 tools · 8,370 bytes · ~2,092 tok (est.)
 lookup_candidates     532 B  ~133 tok
 lookup_materialize    697 B  ~175 tok
-find                  360 B  ~90 tok
-search                456 B  ~114 tok
+find                  398 B  ~100 tok
+search                494 B  ~123 tok
 flavors               301 B  ~76 tok
-outline               379 B  ~95 tok
-show                  567 B  ~142 tok
-edit                  401 B  ~101 tok
-context               422 B  ~106 tok
-impact                421 B  ~106 tok
+outline               417 B  ~105 tok
+show                  605 B  ~152 tok
+edit                  439 B  ~110 tok
+context               460 B  ~115 tok
+impact                459 B  ~115 tok
 hunt                  414 B  ~104 tok
 docs                  389 B  ~98 tok
 changes               224 B  ~56 tok
-check                 310 B  ~78 tok
-where                 522 B  ~130 tok
+check                 348 B  ~87 tok
+where                 560 B  ~140 tok
 git                   425 B  ~107 tok
 pr                    434 B  ~109 tok
 status                401 B  ~101 tok
@@ -1778,6 +1761,13 @@ under `$HOME` is touched unless you ask for it with `--global`.
   checks it against HEAD, and prints nothing when clean. Paths outside the
   indexed repository are ignored.
 
+Claude Code defers MCP tools behind `ToolSearch`, and an agent that starts without them loaded
+greps. So the server marks `find`, `search`, `where`, `outline`, `show`, `edit`, `context`, `impact`
+and `check` with `_meta["anthropic/alwaysLoad"]` (every install, wired or not, gets them at session
+start), and `sgx init` writes `"alwaysLoad": true` on the `sgx` entry — also upgrading an existing
+entry that has no opinion; an explicit `false` stays. The `AGENTS.md` block for fx, opencode and
+Codex tells a client that defers tools to load them before its first search.
+
 Both read stdin the way the agents write it: the JSON arrives and stdin closes.
 A caller that leaves stdin open instead — a shell pipeline, or running the hook by
 hand — is waited on for two seconds and then treated as sending no input, so a
@@ -1809,11 +1799,12 @@ sgx's routing rule — ask the graph, not grep — also ships *enforced*. `sgx i
 for each agent: a `PreToolUse` hook for Claude Code and Codex, a plugin for opencode. A search, list
 or read over code sgx has indexed is blocked — judged segment by segment, so a grep chained beside
 `git status` or a test run is still a grep — and the agent is told the sgx equivalent and the CLI
-form that always gets through; edits, tests, git, dependencies, short docs and config are never
-touched. A Markdown document over 200 lines is read by section: `cat README.md` points at
+form that always gets through; edits, tests, git, dependencies, short docs and plain reads of
+config are never touched (a search or listing of JSON, YAML or TOML is redirected like code). A Markdown document over 200 lines is read by section: `cat README.md` points at
 `outline README.md` then `show @section`, and a grep of it at `search`. A whole-file `Read` of a long
 indexed file is denied with the file's outline in the reason, so the next call is a ranged `Read`
-(enough before an `Edit`) or a `show`. `find … -exec` is judged by the command it runs. A path in another repository registered with `sgx
+(enough before an `Edit`) or a `show`. So is a range wider than 250 lines, or one with no end: that
+is a whole-file read in two arguments. `find … -exec` is judged by the command it runs. A path in another repository registered with `sgx
 repo add` (and indexed) is guarded, and answered by `search`, `show` and `outline`, from that
 repository's graph.
 

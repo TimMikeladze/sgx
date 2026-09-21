@@ -12,7 +12,8 @@
 export type IconName =
   | "search" | "file" | "expand" | "layers" | "gauge" | "shield" | "radius" | "spark"
   | "code" | "grid" | "folders" | "bolt" | "scale" | "help" | "terminal" | "repeat"
-  | "signature" | "pull-request" | "activity" | "trend" | "book" | "copy" | "chevron" | "download";
+  | "signature" | "pull-request" | "activity" | "trend" | "book" | "copy" | "chevron" | "download"
+  | "sun" | "moon" | "monitor";
 
 /** A fenced block in the README, found by a `$` command line inside it. */
 export const terminal = (command: string): Ref => ({ command });
@@ -43,16 +44,20 @@ export interface Tile {
   badge: string;
 }
 
+/**
+ * A capability section is an H2, one to three sentences naming the option that turns it on, and the
+ * real artefact below. There is no eyebrow above the H2: the heading is the label.
+ */
 export type Section =
-  | { kind: "steps"; id: string; eyebrow: string; icon: IconName; title: string; lede: string; steps: (Note & { command: string })[] }
-  | { kind: "split"; id: string; eyebrow: string; icon: IconName; title: string; lede: string; notes: Note[]; panels: Ref[]; caption?: string }
-  | { kind: "cards"; id: string; eyebrow: string; icon: IconName; title: string; lede: string; cards: (Note & { eyebrow: string; icon: IconName; block: Ref })[] }
-  | { kind: "annotated"; id: string; eyebrow: string; icon: IconName; title: string; lede: string; block: Ref; notes: Note[] }
-  | { kind: "tiles"; id: string; eyebrow: string; icon: IconName; title: string; lede: string; tiles: Tile[]; footnote: string }
-  | { kind: "measured"; id: string; eyebrow: string; icon: IconName; title: string; lede: string; block: Ref; stats: Stat[]; footnote: string }
-  | { kind: "columns"; id: string; eyebrow: string; icon: IconName; title: string; lede: string; columns: { heading: string; items: string[] }[]; link: { text: string; href: string } }
-  | { kind: "questions"; id: string; eyebrow: string; icon: IconName; title: string; questions: Note[] }
-  | { kind: "start"; id: string; eyebrow: string; icon: IconName; title: string; lede: string; panels: Ref[]; notes: Note[] };
+  | { kind: "steps"; id: string; title: string; lede: string; steps: (Note & { command: string })[] }
+  | { kind: "split"; id: string; title: string; lede: string; notes: Note[]; panels: Ref[]; caption?: string }
+  | { kind: "cards"; id: string; title: string; lede: string; cards: (Note & { block: Ref })[] }
+  | { kind: "annotated"; id: string; title: string; lede: string; block: Ref; notes: Note[] }
+  | { kind: "tiles"; id: string; title: string; lede: string; tiles: Tile[]; footnote: string }
+  | { kind: "measured"; id: string; title: string; lede: string; block: Ref; stats: Stat[]; footnote: string }
+  | { kind: "columns"; id: string; title: string; lede: string; columns: { heading: string; items: string[] }[]; link: { text: string; href: string } }
+  | { kind: "questions"; id: string; title: string; questions: Note[] }
+  | { kind: "start"; id: string; title: string; lede: string; panels: Ref[]; notes: Note[] };
 
 /**
  * A project link in the header, the footer, or both. `icon` names one of the renderer's inline
@@ -64,7 +69,7 @@ export interface Social {
   label: string;
   /** A URL, or `repo` for the repository this site was built from. */
   href: string;
-  icon: "x" | "github" | "linkedin" | "text";
+  icon: "github" | "x" | "linkedin" | "discord" | "text";
   /** Where the icon appears. Header icons are never hidden at small widths. */
   where: ("header" | "footer")[];
 }
@@ -73,29 +78,30 @@ export interface Page {
   tagline: string;
   /** Where the built site is served. Canonical URLs, the sitemap and `llms.txt` are written from it. */
   origin: string;
-  /** Footer icon links. Authored here; the SVG for each `icon` lives in the renderer. */
+  /** Header and footer icon links, in order. The SVG for each `icon` lives in the renderer. */
   social: Social[];
+  /** The header's text links on the landing page. `#id` links must name a section below. */
+  nav: { text: string; href: string }[];
   hero: {
     headline: string;
-    note: string;
-    /** The install command, shown as the primary control. A `<code>` the reader selects: no script. */
+    /** Two or three sentences, markdown: the dependency and the maker are linked. The first sentence is the meta description. */
+    lede: string;
+    /** The install command, shown as the primary control and copied by a button. */
     install: string;
     /** The one solid control. */
     primary: { text: string; href: string; icon: IconName };
-    /** The agent-readable files the build writes, listed in a disclosure beside the install chip. */
-    agents: { label: string; href: string }[];
-    block: Ref;
-    checks: { label: string; value: string }[];
-    caption: string;
+    /** The agent-readable files the build writes, listed in a disclosure beside the install chip. `copy` marks the one the button copies as text. */
+    agents: { label: string; href: string; copy?: boolean }[];
   };
-  /** The footer: a credit line in prose, then the link columns. */
+  /** The footer: a credit line in prose, then the link columns, then the copyright. */
   footer: {
     credit: string;
     columns: { heading: string; links: { label: string; href: string }[] }[];
+    copyright: string;
   };
   sections: Section[];
   /** The reference page's own heading: the README, rendered on a page of its own. */
-  reference: { eyebrow: string; icon: IconName; title: string; lede: string };
+  reference: { title: string; lede: string };
 }
 
 export const PAGE: Page = {
@@ -103,83 +109,49 @@ export const PAGE: Page = {
   origin: "https://sgx.sh",
 
   social: [
-    { label: "linesofcode on X", href: "https://x.com/linesofcode", icon: "x", where: ["header", "footer"] },
     { label: "TimMikeladze/sgx on GitHub", href: "repo", icon: "github", where: ["header", "footer"] },
-    { label: "tim-mikeladze on LinkedIn", href: "https://www.linkedin.com/in/tim-mikeladze", icon: "linkedin", where: ["footer"] },
+    { label: "linesofcode on X", href: "https://x.com/linesofcode", icon: "x", where: ["header", "footer"] },
+    { label: "tim-mikeladze on LinkedIn", href: "https://www.linkedin.com/in/tim-mikeladze", icon: "linkedin", where: ["header", "footer"] },
+    { label: "linesofcode on Discord", href: "https://discord.com/users/linesofcode", icon: "discord", where: ["footer"] },
+  ],
+
+  nav: [
+    { text: "Usage", href: "#usage" },
+    { text: "Why a graph", href: "#why-graph" },
+    { text: "For agents", href: "#for-agents" },
   ],
 
   hero: {
-    headline: "Stop paying context to find code.",
-    note: "Bun 1.4+ and git. Indexing, analysis and the UI are entirely local. The GitHub sync is the only code that reaches the network, and SGX_OFFLINE=1 turns it off.",
-    install: "bun link",
+    headline: "Stop paying context to find code",
+    lede: "sgx is a local code knowledge graph that lets coding agents ask in symbols instead of reading files. Built on [tree-sitter](https://tree-sitter.github.io/tree-sitter/) and SQLite, it answers `find`, `outline`, `impact` and `check` from one index, to a person and to a model alike. Made by [linesofcode](https://x.com/linesofcode).",
+    install: "bunx sgx.sh init --global",
     primary: { text: "Documentation", href: "reference", icon: "book" },
     agents: [
       { label: "llms.txt — the whole page as Markdown, for a model", href: "llms.txt" },
       { label: "AGENTS.md — install, the tools, and the three mistakes", href: "AGENTS.md" },
-      { label: "index.md — copy this page as Markdown", href: "index.md" },
+      { label: "Copy page as Markdown", href: "index.md", copy: true },
     ],
-    block: terminal("sgx context login --budget 200"),
-    checks: [
-      { label: "A budget you set, and it reports what it spent", value: "~197/200 tok" },
-      { label: "Handles outlive the edits that rot `file:line`", value: "@twtp1" },
-      { label: "What did not fit is named, with how to expand it", value: "not shown (12)" },
-    ],
-    caption: "Real output, captured in a temporary copy of test/fixtures/mini with git history.",
   },
 
   sections: [
     {
-      kind: "cards",
-      id: "cost",
-      eyebrow: "The cost of finding",
-      icon: "search",
-      title: "Most of a session is spent locating code, not changing it.",
-      lede: "An agent without an index greps, gets every mention back — definition, import, comment — and reads whole files to tell them apart. It pays for that again after every compaction. `find`, `outline` and `show --level` are the replacement, and each one prints what it cost.",
-      cards: [
-        {
-          eyebrow: "Locate",
-          icon: "search",
-          title: "A symbol, not a list of files.",
-          block: terminal("sgx find login --limit 3"),
-          body: "One line per hit: kind, signature, path and line, and a handle to expand it later. `find` searches names, paths and docs, and boosts exact and prefix names before the limit applies.",
-        },
-        {
-          eyebrow: "Read",
-          icon: "file",
-          title: "A skeleton that prices itself.",
-          block: terminal("sgx outline src/auth/store.ts"),
-          body: "The header carries the outline's estimate against the whole file, so the saving is on the page rather than in the pitch. Bodies collapse to `{ … 3 lines }`, each still addressable.",
-        },
-        {
-          eyebrow: "Expand",
-          icon: "expand",
-          title: "Only the symbol the task needs.",
-          block: terminal("sgx show validate --level 1"),
-          body: "`show --level` moves one symbol up the ladder — location, signature, docs and members, full source. The rest of the file never enters the context window.",
-        },
-      ],
-    },
-
-    {
       kind: "steps",
-      id: "how-it-works",
-      eyebrow: "How it works",
-      icon: "layers",
-      title: "Index once. Then ask in symbols, not files.",
-      lede: "One pass builds `.sgx/graph.db`, a SQLite graph of symbols, edges, git history and notes. Everything after it — the CLI, the MCP server, the Claude Code hooks and the web UI — reads that one graph.",
+      id: "usage",
+      title: "Three commands to start",
+      lede: "Run `bunx sgx.sh init --claude` once in a repository and your agent has the graph. From then on it asks with `find`, `outline` and `show` in place of grep and whole-file reads, and `check` runs after every edit.",
       steps: [
         {
-          title: "Index the repository.",
+          title: "Index the repository",
           command: "sgx init --claude",
           body: "`init` creates `.sgx/graph.db` and runs the first index. `--claude` merges the MCP server and the two hooks into the repository's own config, keeping whatever is already there. `watch` keeps it current; read commands refresh first.",
         },
         {
-          title: "Ask at the fidelity you need.",
-          command: "sgx outline src/auth/store.ts",
-          body: "`find`, `outline`, `show` and `map` answer at four levels, from a location to full source. `context` packs a task into a token budget. Each symbol carries a handle that survives edits to its body.",
+          title: "Ask in symbols",
+          command: "sgx find login --limit 3",
+          body: "`find` returns the symbol, not a list of files: kind, signature, location and a handle that survives edits to its body. `outline`, `show` and `context` answer at higher fidelity when the task needs it.",
         },
         {
-          title: "Guard the edit as it happens.",
+          title: "Guard the edit",
           command: "sgx check --all",
           body: "`check` reports removed exports, stale callers of changed signatures, cycles, architecture-rule violations and untested changes. The post-edit hook runs it on the file just written and prints nothing when clean.",
         },
@@ -187,11 +159,111 @@ export const PAGE: Page = {
     },
 
     {
+      kind: "cards",
+      id: "why-graph",
+      title: "Why a graph, not grep",
+      lede: "Text search answers where a string appears. A graph answers what the code is and what it touches: `find` for the definition, `impact` for callers and tests, `docs` for the prose that governs it. Every edge carries a confidence, so a guess prints `~` instead of posing as fact.",
+      cards: [
+        {
+          title: "A definition, not every mention",
+          block: terminal("sgx find login --limit 3"),
+          body: "`find` ranks exact and prefix names first and prints kind, signature and location. The definition, the import and the comment stop being three matches to tell apart.",
+        },
+        {
+          title: "Callers, tests and history",
+          block: terminal("sgx impact login --depth 1"),
+          body: "`impact` follows `calls` and `imports` edges outward, then adds the tests that reach the target and the files git says change with it. No amount of grepping `login` produces the second half.",
+        },
+        {
+          title: "The document that governs it",
+          block: terminal("sgx docs src/auth/login.ts"),
+          body: "A `covers:` line in a document's front matter becomes an edge to the code it describes. A search for the function name never finds the design note that explains it; the graph does.",
+        },
+      ],
+    },
+
+    {
+      kind: "split",
+      id: "for-you",
+      title: "See consequences before you merge",
+      lede: "`sgx impact --diff` reads your working diff as callers, tests and co-change partners, and `sgx github pr <n>` does the same for a pull request. `sgx ui` serves that graph on 127.0.0.1 when you would rather look than type.",
+      notes: [
+        {
+          title: "Review a change as its consequences",
+          body: "`impact` and `github pr` report the same three things: who calls it, which tests reach it, which files move with it. You read what a change touches instead of reconstructing it from the diff.",
+        },
+        {
+          title: "Run only the tests that matter",
+          body: "`sgx tests --diff | xargs bun test` selects the tests a working diff can reach. The edge is three-hop reachability, which is generous, so it over-selects rather than misses.",
+        },
+        {
+          title: "Catch drift in CI",
+          body: "`check` exits 1 on errors and `docs --stale` exits 1 when a document has fallen behind the code it covers. Both drop into a pre-commit hook or a pipeline as they are.",
+        },
+        {
+          title: "Nothing to host",
+          body: "Indexing, analysis and the UI run on your machine, and `SGX_OFFLINE=1` stops the two paths that could reach a network. The graph is one SQLite file you can delete.",
+        },
+      ],
+      panels: [terminal("sgx github pr 42"), terminal("sgx tests login")],
+      caption: "A pull request as a blast radius, from the recorded GitHub fixture.",
+    },
+
+    {
+      kind: "split",
+      id: "for-agents",
+      title: "Cheaper turns for your agent",
+      lede: "`bunx sgx.sh init --claude` wires an MCP server and two hooks: `SessionStart` hands the agent a repo map, and `PostToolUse` tells it what each edit broke. It then asks for symbols and pays for what it reads, with `context --budget` capping the total.",
+      notes: [
+        {
+          title: "It starts oriented",
+          body: "`SessionStart` emits the repo map at up to 1,500 estimated tokens plus open errors, so the first turn is not a directory walk. After a compaction it resets the ledger, because the earlier bodies are gone from the model's context.",
+        },
+        {
+          title: "It pays for a budget",
+          body: "`context` takes a task and a token budget and prints what it spent. What did not fit is named with its score and the command that expands it, so nothing is silently truncated.",
+        },
+        {
+          title: "It never rereads",
+          body: "`show` and `context` remember the bodies already sent in a session. Unchanged source comes back as `≡ unchanged since sent`; changed bodies are resent and marked.",
+        },
+        {
+          title: "It hears about breakage at once",
+          body: "`PostToolUse` reindexes the file just written and checks it against HEAD. The agent is told which call sites its signature change left behind before the tests run, and the hook prints nothing when the edit is clean.",
+        },
+      ],
+      panels: [terminal("sgx context login --budget 200"), terminal("sgx hook post-edit")],
+      caption: "Top: a 200-token context pack. Bottom: the post-edit hook's real response to a changed signature.",
+    },
+
+    {
+      kind: "cards",
+      id: "cost",
+      title: "Symbols cost less than files",
+      lede: "An agent without an index greps, gets every mention back, and reads whole files to tell them apart. `find`, `outline` and `show --level` are the replacement, and each one prints what it cost.",
+      cards: [
+        {
+          title: "A symbol, not a list of files",
+          block: terminal("sgx find login --limit 3"),
+          body: "One line per hit: kind, signature, path and line, and a handle to expand it later. `find` searches names, paths and docs, and boosts exact and prefix names before the limit applies.",
+        },
+        {
+          title: "A skeleton that prices itself",
+          block: terminal("sgx outline src/auth/store.ts"),
+          body: "The header carries the outline's estimate against the whole file, so the saving is on the page rather than in the pitch. Bodies collapse to `{ … 3 lines }`, each still addressable.",
+        },
+        {
+          title: "Only the symbol the task needs",
+          block: terminal("sgx show validate --level 1"),
+          body: "`show --level` moves one symbol up the ladder — location, signature, docs and members, full source. The rest of the file never enters the context window.",
+        },
+      ],
+    },
+
+    {
       kind: "split",
       id: "context",
-      eyebrow: "Context",
-      icon: "gauge",
-      title: "A token budget, not a pile of files.",
+      title: "Context sized to a budget",
       lede: "The expensive part of an agent is not finding code, it is sending too much of it. `context` takes a task and a budget and returns the code worth paying for, in a form that is stable enough to cache.",
       notes: [
         {
@@ -218,28 +290,20 @@ export const PAGE: Page = {
     {
       kind: "cards",
       id: "guards",
-      eyebrow: "Edit-time checks",
-      icon: "shield",
-      title: "It tells you before the tests do.",
+      title: "Told before the tests run",
       lede: "Three findings an agent cannot see from the file it is editing. All three are real output, and all three are what the `PostToolUse` hook prints when it is not silent.",
       cards: [
         {
-          eyebrow: "Cycles",
-          icon: "repeat",
           title: "An import cycle you did not mean to add.",
           block: terminal("sgx check --all"),
           body: "`check` exits 1 for errors and 0 for warnings, so it drops into a pre-commit hook. Architecture rules and the test globs live in a repository-local `sgx.json`.",
         },
         {
-          eyebrow: "Signatures",
-          icon: "signature",
           title: "A signature that moved under its callers.",
           block: terminal("sgx changes --since 2"),
           body: "`changes` prints committed symbol changes since an epoch, old signature to new. An agent resuming after a compaction reads what happened while it was away.",
         },
         {
-          eyebrow: "In flight",
-          icon: "pull-request",
           title: "A file someone else has already changed.",
           block: snippet("open-pr"),
           body: "The warning reads the pull request cache, never the network, so it costs the post-edit hook nothing. `sgx github review <n>` prints the same findings scoped to one pull request.",
@@ -250,9 +314,7 @@ export const PAGE: Page = {
     {
       kind: "split",
       id: "documents",
-      eyebrow: "Documents",
-      icon: "file",
-      title: "The prose goes stale silently. Now it does not.",
+      title: "Documents that go stale loudly",
       lede: "A repository is not only code. A document declares what it governs in its front matter, the graph carries an edge from it to every file it covers, and `check` reports the ones your change has left behind — in the same hook that reads the code.",
       notes: [
         {
@@ -279,9 +341,7 @@ export const PAGE: Page = {
     {
       kind: "annotated",
       id: "impact",
-      eyebrow: "Blast radius",
-      icon: "radius",
-      title: "Read a change as its consequences.",
+      title: "Read a change as consequences",
       lede: "`impact` combines three kinds of evidence for one target or a whole working diff, and labels which is which rather than merging them into a single confident answer.",
       block: terminal("sgx impact login --depth 1"),
       notes: [
@@ -307,9 +367,7 @@ export const PAGE: Page = {
     {
       kind: "split",
       id: "semantics",
-      eyebrow: "Semantics",
-      icon: "spark",
-      title: "Find the code whose names never say it.",
+      title: "Find code by what it does",
       lede: "The graph is syntactic, so `sgx find auth` misses `SessionStore` and `validateCredentials`. `sgx enrich` judges every eligible symbol into a concept — one request per symbol, three questions each, every answer carrying the model's own confidence.",
       notes: [
         {
@@ -336,9 +394,7 @@ export const PAGE: Page = {
     {
       kind: "tiles",
       id: "languages",
-      eyebrow: "Languages",
-      icon: "code",
-      title: "Deep where it can be, structural everywhere else.",
+      title: "Deep where it can be",
       lede: "Nine languages get full symbol extraction with `calls`, `imports` and `tests` edges. Nine more get a compact structural outline, and their local imports, document links, resources and schema references still become edges where the target resolves.",
       tiles: [
         { short: "TS", name: "TypeScript", badge: "Deep" },
@@ -367,9 +423,7 @@ export const PAGE: Page = {
     {
       kind: "split",
       id: "surfaces",
-      eyebrow: "Surfaces",
-      icon: "grid",
-      title: "One graph, four ways in.",
+      title: "One graph, four ways in",
       lede: "The same answers reach a person and an agent: `sgx <command>`, `sgx mcp`, `sgx hook` and `sgx ui`. Nothing is a wrapper around the CLI — every surface opens the graph directly.",
       notes: [
         {
@@ -396,9 +450,7 @@ export const PAGE: Page = {
     {
       kind: "split",
       id: "sources",
-      eyebrow: "Remote sources",
-      icon: "download",
-      title: "Mirror what the repository depends on.",
+      title: "Mirror what you depend on",
       lede: "A vendor's API reference or a sibling checkout is not in your tree, so nothing checks your code against it. `sgx source add <uri> --as <name> --covers '<glob>'` mirrors it into `.sgx/sources/`, indexes it with the ordinary pipeline, and gives it the same `covers:` edge a local document gets.",
       notes: [
         {
@@ -424,10 +476,8 @@ export const PAGE: Page = {
 
     {
       kind: "annotated",
-      id: "usage",
-      eyebrow: "Telemetry",
-      icon: "activity",
-      title: "See how the agent actually used it.",
+      id: "telemetry",
+      title: "See how agents use it",
       lede: "Every tool call is recorded in the repository's own `.sgx/graph.db` — which tool, with what arguments, how long it took, how many tokens came back, and what the agent called next. `SGX_USAGE=0` turns it off; nothing is ever sent anywhere.",
       block: terminal("sgx usage"),
       notes: [
@@ -453,9 +503,7 @@ export const PAGE: Page = {
     {
       kind: "split",
       id: "improve",
-      eyebrow: "Self-improvement",
-      icon: "trend",
-      title: "Then change the instruction that allowed it.",
+      title: "Fix the instruction that allowed it",
       lede: "`sgx usage` cannot see what the agent did *instead* — an agent that never calls sgx looks perfect there. `sgx improve` reads the agent's own transcript beside the telemetry, ranks the workarounds by what they cost, and with `--apply` rewrites the guidance the next session is given.",
       notes: [
         {
@@ -482,9 +530,7 @@ export const PAGE: Page = {
     {
       kind: "split",
       id: "workspace",
-      eyebrow: "Workspace",
-      icon: "folders",
-      title: "Ask one repository, or everything you work on.",
+      title: "One repository, or everything",
       lede: "Repositories group into projects and projects into workspaces, and `--repo`, `--project`, `--workspace` or `--all` widens any command across them. Each repository still keeps its own graph and still works entirely on its own — the registry above them is one SQLite file holding no symbols. Delete it and nothing breaks.",
       notes: [
         {
@@ -511,11 +557,9 @@ export const PAGE: Page = {
     {
       kind: "measured",
       id: "speed",
-      eyebrow: "Measured",
-      icon: "bolt",
-      title: "Fast enough for the edit loop, cheap enough to keep asking.",
-      lede: "A deterministic corpus of 2,000 source files and 100,000 lines, TypeScript, Python and Go, with cross-file calls and 160 test files. `bun run bench --check` exits nonzero if any latency reaches twice its target.",
-      block: snippet("cold index:", "bun run bench --check"),
+      title: "Fast enough for the loop",
+      lede: "A deterministic corpus of 2,000 source files and 100,000 lines, TypeScript, Python and Go, with cross-file calls and 160 test files. A CI run with `--check` exits nonzero if any latency reaches twice its target.",
+      block: snippet("cold index:", "benchmark"),
       stats: [
         { label: "Cold index, 2,000 files", from: /^cold index: ([\d.]+ ms)/m },
         { label: "No-op refresh, p50", from: /^no-op refresh: ([\d.]+ ms)/m },
@@ -531,9 +575,7 @@ export const PAGE: Page = {
     {
       kind: "columns",
       id: "trust",
-      eyebrow: "Boundaries",
-      icon: "scale",
-      title: "What holds, what is a judgement, what is not here.",
+      title: "What holds, and what does not",
       lede: "Two things leave the machine and nothing else does: the GitHub sync, and `sgx enrich` with `where --route`. Both are explicit, both stop at `SGX_OFFLINE=1`, and both replay from recorded files in the test suite. The columns below are the same list the boundaries section keeps.",
       columns: [
         {
@@ -579,9 +621,7 @@ export const PAGE: Page = {
     {
       kind: "questions",
       id: "questions",
-      eyebrow: "Questions",
-      icon: "help",
-      title: "Before you index anything.",
+      title: "Before you index anything",
       questions: [
         {
           title: "Does anything leave my machine?",
@@ -617,19 +657,17 @@ export const PAGE: Page = {
     {
       kind: "start",
       id: "start",
-      eyebrow: "Start",
-      icon: "terminal",
-      title: "Install it, index something, ask it a question.",
-      lede: "From a checkout: `bun link` registers `sgx`, and `sgx init --claude` indexes and wires the agent up. The package is private and installed from source, so there is no registry release to pull.",
-      panels: [snippet("bun link", "Install from a checkout"), snippet("bun run eval:context --min-recall", "Run the whole gate")],
+      title: "Install, index, ask",
+      lede: "Run `bunx sgx.sh init --global` once to wire your agents for every repository, or `bunx sgx.sh init --claude` to index and wire one. There is nothing to install first; it needs Bun 1.4+ and git.",
+      panels: [snippet("bunx sgx.sh init --global", "Install and index"), terminal("sgx stats")],
       notes: [
         {
-          title: "Use the binary",
-          body: "`bun run build` produces a standalone `dist/sgx` with the WASM parsers, workers and the UI embedded. `bun link` registers `sgx` against this checkout instead; use the absolute path to `dist/sgx` to run the compiled binary.",
+          title: "Pick your agent",
+          body: "`sgx init` takes `--claude`, `--codex`, `--fx` or `--opencode`, alone or together, and `--global` wires the agents themselves once for every repository. Existing servers, hooks and instructions are kept.",
         },
         {
-          title: "Check it yourself",
-          body: "The commands on the right are the full gate, and CI runs every one of them on push except the benchmark. The end-to-end run drives the compiled binary in temporary fixture copies with its own registry home and the network off.",
+          title: "It is one file",
+          body: "`init` writes `.sgx/graph.db` and `.sgx/.gitignore` and leaves your root `.gitignore` alone. Delete `.sgx/` and the repository is as you found it.",
         },
       ],
     },
@@ -637,13 +675,13 @@ export const PAGE: Page = {
 
   footer: {
     credit:
-      "Built by Tim Mikeladze, who also writes [Jev](https://typesafe.sh) and a shelf of open source libraries. sgx is the tool he wanted while working beside coding agents all day: one index, asked in symbols, answering the same way to a person and to a model.",
+      "Built by linesofcode, who also writes [Jev](https://typesafe.sh) and a shelf of open source libraries. sgx is the tool they wanted while working beside coding agents all day: one index, asked in symbols, answering the same way to a person and to a model.",
     columns: [
       {
         heading: "sgx",
         links: [
-          { label: "Overview", href: "index.html" },
-          { label: "Reference", href: "reference" },
+          { label: "Home", href: "index.html" },
+          { label: "Docs", href: "reference" },
           { label: "Source", href: "repo" },
         ],
       },
@@ -656,20 +694,21 @@ export const PAGE: Page = {
         ],
       },
       {
-        heading: "Elsewhere",
+        heading: "Community",
         links: [
           { label: "linesofcode.dev", href: "https://linesofcode.dev" },
           { label: "X", href: "https://x.com/linesofcode" },
+          { label: "GitHub", href: "repo" },
           { label: "LinkedIn", href: "https://www.linkedin.com/in/tim-mikeladze" },
+          { label: "Discord", href: "https://discord.com/users/linesofcode" },
         ],
       },
     ],
+    copyright: "© 2026 linesofcode",
   },
 
   reference: {
-    eyebrow: "Reference",
-    icon: "file",
-    title: "The documentation, unabridged.",
+    title: "The documentation, unabridged",
     lede: "The landing page argues a case. This is the README itself — every command, every flag and every captured run, in the order the repository keeps them.",
   },
 };
