@@ -26,7 +26,7 @@ const flag = (name: string, fallback: string): string => {
 /** `--repo <path>`: the repository the tasks run in (default: this one); `--tasks <file>`: its tasks. */
 const ROOT = resolve(flag("repo", HERE));
 const SGX = join(HERE, "dist", "sgx");
-/** `--sgx-mode transparent`: the sgx arm is wired hooks-only (docs/transparent.md) instead of with the MCP server. */
+/** `--sgx-mode transparent|auto`: the sgx arm is wired hooks-only (docs/transparent.md) instead of with the MCP server. */
 const SGX_MODE = flag("sgx-mode", "classic");
 const { TASKS } = (await import(resolve(flag("tasks", join(HERE, "scripts", "ab-tasks.ts"))))) as { TASKS: AbTask[] };
 const has = (name: string) => argv.includes(`--${name}`);
@@ -83,8 +83,8 @@ function prepare(task: AbTask, arm: Arm, n: number): string {
   if (arm === "plain") must("git rm -rq --ignore-unmatch .mcp.json .claude && git commit -qm 'chore: local config' --allow-empty", dir);
   // A repository sgx is not wired into gets what `sgx init --claude` writes, committed, so both arms
   // start from a clean `git status`.
-  if (arm === "sgx" && SGX_MODE === "transparent") {
-    must(`git rm -rq --ignore-unmatch .mcp.json .claude && ${JSON.stringify(SGX)} init --claude --transparent --root . >/dev/null && git add -A && git commit -qm 'chore: local config'`, dir);
+  if (arm === "sgx" && (SGX_MODE === "transparent" || SGX_MODE === "auto")) {
+    must(`git rm -rq --ignore-unmatch .mcp.json .claude && ${JSON.stringify(SGX)} init --claude --${SGX_MODE} --root . >/dev/null && git add -A && git commit -qm 'chore: local config'`, dir);
   } else if (arm === "sgx" && !existsSync(join(dir, ".mcp.json"))) must(`${JSON.stringify(SGX)} init --claude --root . >/dev/null && git add -A && git commit -qm 'chore: local config'`, dir);
   if (task.seed) {
     const file = join(dir, task.seed.file);
@@ -306,7 +306,7 @@ function report(rows: Row[]): string {
 async function fixed(): Promise<void> {
   const dir = prepare({ id: "fixed", kind: "explore", prompt: "", key: [] }, "sgx", 0);
   // Transparent mode has no MCP server: its hooks are the whole of it.
-  const mcp = SGX_MODE === "transparent" ? null : JSON.parse(readFileSync(join(dir, ".mcp.json"), "utf8"));
+  const mcp = SGX_MODE !== "classic" ? null : JSON.parse(readFileSync(join(dir, ".mcp.json"), "utf8"));
   const configs: [string, unknown][] = [
     ["no MCP", { mcpServers: {} }],
     ...(mcp

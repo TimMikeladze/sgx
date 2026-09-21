@@ -13,6 +13,7 @@ import { readGuidance } from "../improve/guidance.ts";
 import { resetLedgers } from "../watch/ledger.ts";
 import { guard, guardMode, normalise, type ReadTally } from "./guard.ts";
 import { decideTransparent } from "./transparent.ts";
+import { loadState, recordCall, saveState, WIDE_PROMPT, wideNote } from "./adaptive.ts";
 import { selfCommand } from "./init.ts";
 import { postTool } from "./trace.ts";
 
@@ -118,17 +119,27 @@ export function pastedText(prompt: string): string {
  * UserPromptSubmit: a prompt carrying text pasted from an earlier session gets one line naming that
  * session and the handles it touched — ids and handles only, never the transcript's text.
  */
-export async function promptSubmit(root: string, input: HookInput): Promise<string> {
+export async function promptSubmit(root: string, input: HookInput, opts: { auto?: boolean } = {}): Promise<string> {
+  // Auto mode: a prompt about the whole repository makes the session wide before the first call.
+  let note = "";
+  if (opts.auto && input.session_id && WIDE_PROMPT.test(String(input.prompt ?? ""))) {
+    const state = loadState(root, input.session_id);
+    if (!state.told) {
+      const self = selfCommand();
+      note = wideNote([self.command, ...self.args].join(" "));
+      saveState(root, input.session_id, { ...state, wide: true, told: true });
+    }
+  }
   const paste = pastedText(String(input.prompt ?? ""));
-  if (!paste) return "";
+  if (!paste) return note;
   const graph = openGraph(root);
   try {
     await ingestRecall(graph, { skip: ["commits", "branches"] });
     const [best] = recall(graph, paste, { limit: 1, ...(input.session_id ? { excludeSession: input.session_id } : {}) });
-    if (!best || best.similarity < 0.6) return "";
+    if (!best || best.similarity < 0.6) return note;
     // The turn that was pasted is often pure prose; the rest of its session names the code.
     if (best.links.length === 0 && best.session) best.links = sessionLinks(graph, best.session);
-    return pasteLine(best);
+    return [pasteLine(best), note].filter(Boolean).join("\n\n");
   } finally {
     graph.close();
   }
@@ -297,6 +308,39 @@ export function preToolTransparent(root: string, input: HookInput, mode?: string
   return "";
 }
 
+/**
+ * Auto mode (src/claude/adaptive.ts): transparent until the session turns wide, then one note
+ * naming sgx's shell commands, and the classic read rule. Each call is counted once, even when a
+ * project and a user hook both see it.
+ */
+export function preToolAuto(root: string, input: HookInput, mode?: string): string {
+  const tool = input.tool_name ?? "";
+  const toolInput = input.tool_input ?? {};
+  const call = normalise(tool, toolInput);
+  const self = selfCommand();
+  const cli = [self.command, ...self.args];
+  const session = input.session_id;
+  const state = session ? loadState(root, session) : null;
+  const id = input.tool_use_id ?? "";
+  if (state && !(id && state.ids?.includes(id))) {
+    recordCall(state, call);
+    if (id) state.ids = [...(state.ids ?? []).slice(-49), id];
+  }
+  const note = state && state.wide && !state.told ? wideNote(cli.join(" ")) : "";
+  if (state && note) state.told = true;
+  if (state && session) saveState(root, session, state);
+  const reads = call.kind === "read" && session ? sessionReads(root, session, input.tool_use_id) : undefined;
+  const cwd = typeof input.cwd === "string" ? input.cwd : root;
+  const d = decideTransparent(tool, toolInput, call, root, { cli, cwd, wide: state?.wide === true, ...(reads ? { reads } : {}), ...(mode ? { mode } : {}) });
+  const extra = note ? { additionalContext: note } : {};
+  if (d.action === "rewrite") {
+    return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: d.reason, updatedInput: { ...toolInput, command: d.command }, ...extra } });
+  }
+  if (d.action === "deny") return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: note ? `${d.reason}\n\n${note}` : d.reason } });
+  const context = [d.action === "nudge" ? d.reason : "", note].filter(Boolean).join("\n\n");
+  return context ? JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: context } }) : "";
+}
+
 export function preTool(root: string, input: HookInput, mode?: string): string {
   const call = normalise(input.tool_name ?? "", input.tool_input ?? {});
   const self = selfCommand();
@@ -327,7 +371,8 @@ export const hookCommand: Command = {
   async run(ctx) {
     const [which = ""] = ctx.args;
     const gitOnly = ctx.args.includes("--git-only");
-    const transparent = ctx.args.includes("--transparent");
+    const auto = ctx.args.includes("--auto");
+    const transparent = auto || ctx.args.includes("--transparent");
     const modeAt = ctx.args.indexOf("--mode");
     const mode = modeAt >= 0 ? ctx.args[modeAt + 1] : undefined;
     if (!SUBS.has(which)) {
@@ -345,9 +390,9 @@ export const hookCommand: Command = {
       if ((which === "session-start" || which === "post-edit" || which === "prompt") && !claimEvent(ctx.root, which, input, target)) return 0;
       const text =
         which === "session-start" ? await sessionStart(ctx.root, input, { transparent })
-        : which === "pre-tool" ? (transparent ? preToolTransparent(ctx.root, input, mode) : preTool(ctx.root, input, mode))
+        : which === "pre-tool" ? (auto ? preToolAuto(ctx.root, input, mode) : transparent ? preToolTransparent(ctx.root, input, mode) : preTool(ctx.root, input, mode))
         : which === "post-tool" ? postTool(ctx.root, input)
-        : which === "prompt" ? await promptSubmit(ctx.root, input)
+        : which === "prompt" ? await promptSubmit(ctx.root, input, { auto })
         : await postEdit(ctx.root, input);
       if (text) ctx.out(text);
     } catch (err) {

@@ -2056,11 +2056,27 @@ Any other MCP client works from the generic form above; without hooks you get th
 tools but not the automatic orientation or the edit-time checks — though `sgx guard`
 (JSON in, decision out) lets any wrapper enforce the routing rule.
 
+### Auto mode (the default)
+
+`sgx init --claude` wires Claude Code in **auto mode**: hooks only, no MCP server, and sgx decides
+per session how much of itself to show (docs/transparent.md):
+
+- **Every session starts transparent,** adding nothing to the agent's context.
+- **It turns wide** when the prompt asks about the whole repository ("every", "all the callers",
+  "audit", "which modules…"), or once the agent has read 5 files or run 5 searches.
+- **A wide session gets one note,** once: `sgx search`, `sgx outline` and `sgx show @handle`,
+  through the shell. From then on, whole reads over 200 lines get the file's outline.
+
+Measured against plain Claude Code: −4% and −7% on two repositories' narrow tasks, and −25% on
+repository-wide questions, with quality equal and every check passing. The classic mode, MCP tools
+plus routing and a repo map, measured +17%, +13% and −11%. `sgx init --claude --classic` still
+installs it; switching modes rewrites the hooks in place and adds or removes sgx's MCP entry.
+The entry stays when fx is wired, because fx has no hooks and reads the same `.mcp.json`.
+
 ### Transparent mode
 
-`sgx init --claude --transparent` wires sgx with hooks only: no MCP server, no routing text, no
-map. The agent never learns sgx; it greps and reads as it always does, and sgx answers underneath
-(docs/transparent.md):
+`sgx init --claude --transparent` is auto mode without the escalation. The agent never learns
+sgx; it greps and reads as it always does, and sgx answers underneath:
 
 - **Large Bash searches are rewritten.** A grep, rg or `git grep` over indexed code with more than
   40 hits (`SGX_TRANSPARENT_SEARCH_HITS`) becomes `sgx search` before it runs (Claude Code's
@@ -2078,9 +2094,7 @@ with grep's exit codes). `sgx guard --transparent` returns `{"action":"rewrite",
 any other client. Codex keeps the classic guard.
 
 Measured (docs/transparent.md): transparent mode costs what plain Claude Code does on narrow
-tasks (+1% and −5% on two repositories, against +17% and +13% for the classic mode). The classic
-mode is 11% cheaper than plain on repository-wide questions, where transparent is 10% dearer. The
-classic mode stays the default.
+tasks (+1% and −5%) but 10% more on repository-wide questions, which is why auto mode escalates.
 
 ## Web UI: ui and demo
 

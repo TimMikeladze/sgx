@@ -376,8 +376,8 @@ test("the hero offers the install command, the agent files and one solid control
   expect(hero).toContain('class="mark-lg"');
   // The hero is the mark, the H1, the lede, the action row and the version line: no panel beside it.
   expect(hero).not.toContain('class="panel"');
-  // Two real links in the lede: the dependency and the maker.
-  expect(PAGE.hero.lede.match(/\]\(https:\/\//g)?.length).toBeGreaterThanOrEqual(2);
+  // One real link in the lede: the dependency.
+  expect(PAGE.hero.lede.match(/\]\(https:\/\//g)?.length).toBeGreaterThanOrEqual(1);
 });
 
 test("the header leads with the brand and the footer with the credit", () => {

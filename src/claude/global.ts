@@ -20,7 +20,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { mergeCodex } from "./codex.ts";
 import { mergeAgents } from "./fx.ts";
-import { mergeMcp, mergeSettings, readJson, selfCommand, writeJson, type Json } from "./init.ts";
+import { mergeMcp, mergeSettings, readJson, selfCommand, writeJson, type Json, dropMcp, type WiringMode } from "./init.ts";
 import { mergeOpencode, writeOpencodePlugin } from "./opencode.ts";
 
 export interface GlobalInitResult {
@@ -37,6 +37,8 @@ export interface GlobalTargets {
 
 export interface GlobalOptions extends GlobalTargets {
   syncSources?: boolean;
+  /** Claude Code's wiring (docs/transparent.md): auto unless `--classic` or `--transparent`. */
+  mode?: WiringMode;
   /** The home directory to write under; the real one unless a test names another. */
   home?: string;
 }
@@ -66,7 +68,8 @@ export async function initGlobal(opts: GlobalOptions = {}): Promise<GlobalInitRe
   const all = !opts.claude && !opts.codex && !opts.fx && !opts.opencode;
   const want = { claude: all || !!opts.claude, codex: all || !!opts.codex, fx: all || !!opts.fx, opencode: all || !!opts.opencode };
   const self = selfCommand();
-  const wiring = { syncSources: opts.syncSources, gitOnly: true };
+  const mode = opts.mode ?? "auto";
+  const wiring = { syncSources: opts.syncSources, gitOnly: true, auto: mode === "auto", transparent: mode === "transparent" };
 
   const paths = {
     claudeMcp: join(home, ".claude.json"),
@@ -98,11 +101,12 @@ export async function initGlobal(opts: GlobalOptions = {}): Promise<GlobalInitRe
   };
 
   if (want.claude) {
-    await jsonMerge(paths.claudeMcp, (data) => mergeMcp(data, self));
+    // Auto and transparent mode reach Claude Code through hooks alone: no sgx MCP server to load.
+    await jsonMerge(paths.claudeMcp, (data) => (mode === "classic" ? mergeMcp(data, self) : dropMcp(data)));
     await jsonMerge(paths.claudeSettings, (data) => mergeSettings(data, self, wiring));
   }
   if (want.codex) {
-    const merged = mergeCodex(await readText(paths.codex), self, wiring);
+    const merged = mergeCodex(await readText(paths.codex), self, { syncSources: opts.syncSources, gitOnly: true });
     if (merged.changes.length > 0) writes.push({ path: paths.codex, write: () => writeText(paths.codex, merged.toml) });
     results.push({ file: label(paths.codex), changes: merged.changes });
   }

@@ -1,6 +1,6 @@
 # sgx
 
-sgx is a local code knowledge graph that lets coding agents ask in symbols instead of reading files. Built on [tree-sitter](https://tree-sitter.github.io/tree-sitter/) and SQLite, it answers `find`, `outline`, `impact` and `check` from one index, to a person and to a model alike. Made by [linesofcode](https://x.com/linesofcode).
+sgx is a local code knowledge graph that lets coding agents ask in symbols instead of reading files. Built on [tree-sitter](https://tree-sitter.github.io/tree-sitter/) and SQLite, it answers `find`, `outline`, `impact` and `check` from one index, to a person and to a model alike.
 
 ## Three commands to start
 

@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { lstat, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { Command } from "../cli.ts";
@@ -6,7 +6,7 @@ import { openGraph } from "../db/graph.ts";
 import { indexRepo } from "../index/indexer.ts";
 import { parseFlags, renderIndexResult } from "../index/cli.ts";
 import { initCodex, type CodexInitResult } from "./codex.ts";
-import { initFx, type FxInit } from "./fx.ts";
+import { FX_START, initFx, type FxInit } from "./fx.ts";
 import { initGlobal, type GlobalInitResult } from "./global.ts";
 import { initOpencode, type OpencodeInitResult } from "./opencode.ts";
 
@@ -41,6 +41,28 @@ export async function readJson(path: string, label: string): Promise<Json> {
 export async function writeJson(path: string, value: Json): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+/** How sgx meets the agent: `auto` (the default), `transparent` (never escalates) or `classic` (MCP tools, routing, map). */
+export type WiringMode = "auto" | "transparent" | "classic";
+
+/** The mode `sgx init` flags ask for; no flag means auto (docs/transparent.md). */
+export const modeOf = (flags: { bools: Set<string> }): WiringMode =>
+  flags.bools.has("--classic") ? "classic" : flags.bools.has("--transparent") ? "transparent" : "auto";
+
+/**
+ * Remove sgx's MCP server from `.mcp.json`-shaped data: in auto and transparent mode the agent is
+ * never sent sgx's tools, whose schemas were most of the classic mode's fixed cost. Only an entry
+ * that runs sgx is removed.
+ */
+export function dropMcp(config: Json): string[] {
+  const servers = config.mcpServers;
+  if (!isObject(servers) || !isObject(servers.sgx)) return [];
+  const entry = servers.sgx as Json;
+  const command = [entry.command, ...(Array.isArray(entry.args) ? entry.args : [])].map(String).join(" ");
+  if (!/sgx|cli\.ts/.test(command)) return [];
+  delete servers.sgx;
+  return ["removed mcpServers.sgx (sgx answers through hooks now; `sgx init --claude --classic` puts it back)"];
 }
 
 /**
@@ -97,31 +119,36 @@ const HOOKS: HookSpec[] = [
   { event: "PostToolUse", matcher: TRACE_MATCHER, sub: "post-tool", mcpOnly: true },
   { event: "SessionStart", sub: "source-sync", args: SYNC_ARGS, optional: true },
   // A prompt pasted from an earlier session is traced back to it (docs/recall.md).
-  { event: "UserPromptSubmit", sub: "prompt" },
+  { event: "UserPromptSubmit", sub: "prompt", modal: true },
 ];
 
 const commandsOf = (entry: unknown): string[] =>
   isObject(entry) && Array.isArray(entry.hooks) ? entry.hooks.flatMap((h) => (isObject(h) && typeof h.command === "string" ? [h.command] : [])) : [];
 
 /** Add the two hooks to `.claude/settings.json` data. A hook already running `sgx hook <sub>` is left alone. */
-export function mergeSettings(config: Json, self = selfCommand(), opts: { syncSources?: boolean; gitOnly?: boolean; transparent?: boolean } = {}): string[] {
+export function mergeSettings(config: Json, self = selfCommand(), opts: { syncSources?: boolean; gitOnly?: boolean; transparent?: boolean; auto?: boolean } = {}): string[] {
   const hooks = config.hooks ?? (config.hooks = {});
   if (!isObject(hooks)) throw new Error(".claude/settings.json: hooks is not an object; left untouched");
   const changes: string[] = [];
   for (const spec of HOOKS) {
     if (spec.optional && !opts.syncSources) continue;
-    if (spec.mcpOnly && opts.transparent) continue;
+    const lean = opts.transparent || opts.auto;
+    if (spec.mcpOnly && lean) continue;
     const list = hooks[spec.event] ?? (hooks[spec.event] = []);
     if (!Array.isArray(list)) throw new Error(`.claude/settings.json: hooks.${spec.event} is not an array; left untouched`);
-    const transparent = opts.transparent && spec.modal ? ["--transparent"] : [];
+    // The prompt hook only has a mode to take in auto (it makes a session wide); the others take either.
+    const flag = opts.auto ? "--auto" : opts.transparent && spec.sub !== "prompt" ? "--transparent" : "";
+    const transparent = flag && spec.modal ? [flag] : [];
     const args = spec.args ?? ["hook", spec.sub, ...(opts.gitOnly ? ["--git-only"] : []), ...transparent];
     const marker = spec.args ? "source sync --stale" : `hook ${spec.sub}`;
     const existing = list.flatMap((e) => (isObject(e) && Array.isArray(e.hooks) ? e.hooks : [])).find((h) => isObject(h) && typeof h.command === "string" && h.command.includes(marker) && /sgx|cli\.ts/.test(h.command)) as Json | undefined;
     // An sgx hook already there is kept, except that `--transparent` switches its mode in place.
+    // An sgx hook already there is kept, except that a mode flag switches it in place.
     if (existing) {
-      if (transparent.length && !String(existing.command).includes("--transparent")) {
-        existing.command = `${existing.command} --transparent`;
-        changes.push(`hooks.${spec.event}${spec.matcher ? ` (${spec.matcher})` : ""}: switched to transparent mode`);
+      const current = String(existing.command);
+      if (transparent.length && !current.endsWith(` ${transparent[0]}`)) {
+        existing.command = `${current.replace(/ --(transparent|auto)$/, "")} ${transparent[0]}`;
+        changes.push(`hooks.${spec.event}${spec.matcher ? ` (${spec.matcher})` : ""}: switched to ${transparent[0]!.slice(2)} mode`);
       }
       continue;
     }
@@ -157,7 +184,8 @@ export interface ClaudeInitResult {
 }
 
 /** Merge sgx into the repo's `.mcp.json` and `.claude/settings.json`; never overwrites, never leaves the repo. */
-export async function initClaude(root: string, opts: { syncSources?: boolean; transparent?: boolean } = {}): Promise<ClaudeInitResult[]> {
+export async function initClaude(root: string, opts: { syncSources?: boolean; mode?: WiringMode } = {}): Promise<ClaudeInitResult[]> {
+  const mode = opts.mode ?? "auto";
   const mcpPath = join(root, ".mcp.json");
   const settingsPath = join(root, ".claude", "settings.json");
   // Validate both destinations, including existing parents and dangling links, before any write.
@@ -165,17 +193,19 @@ export async function initClaude(root: string, opts: { syncSources?: boolean; tr
   // Parse both before writing either, so a bad file aborts with nothing changed.
   const mcp = await readJson(mcpPath, ".mcp.json");
   const settings = await readJson(settingsPath, ".claude/settings.json");
-  // Transparent mode is hooks only: the agent never sees an sgx tool (docs/transparent.md).
+  // Auto and transparent mode are hooks only: the agent is never sent an sgx tool (docs/transparent.md).
+  // fx reads the same `.mcp.json` and has no hooks, so an entry it relies on stays.
+  const fxWired = existsSync(join(root, "AGENTS.md")) && readFileSync(join(root, "AGENTS.md"), "utf8").includes(FX_START);
   const results = [
-    ...(opts.transparent ? [] : [{ file: ".mcp.json", path: mcpPath, data: mcp, changes: mergeMcp(mcp) }]),
-    { file: ".claude/settings.json", path: settingsPath, data: settings, changes: mergeSettings(settings, selfCommand(), opts) },
+    { file: ".mcp.json", path: mcpPath, data: mcp, changes: mode === "classic" ? mergeMcp(mcp) : fxWired ? [] : dropMcp(mcp) },
+    { file: ".claude/settings.json", path: settingsPath, data: settings, changes: mergeSettings(settings, selfCommand(), { ...opts, transparent: mode === "transparent", auto: mode === "auto" }) },
   ];
   for (const r of results) if (r.changes.length > 0) await writeJson(r.path, r.data);
   return results.map(({ file, changes }) => ({ file, changes }));
 }
 
 export const initCommand: Command = {
-  summary: "create .sgx/, run the first index (--claude, --codex, --fx, --opencode, --global; --sync-sources adds source refresh; --transparent: hooks only, no MCP)",
+  summary: "create .sgx/, run the first index (--claude, --codex, --fx, --opencode, --global; --sync-sources adds source refresh; Claude Code is wired in auto mode, --classic for the MCP tools)",
   owner: "T7",
   async run(ctx) {
     const flags = parseFlags(ctx.args);
@@ -192,7 +222,7 @@ export const initCommand: Command = {
     let opencode: OpencodeInitResult[] | undefined;
     let global: GlobalInitResult[] | undefined;
     try {
-      const wiring = { syncSources: flags.bools.has("--sync-sources"), transparent: flags.bools.has("--transparent") };
+      const wiring = { syncSources: flags.bools.has("--sync-sources"), mode: modeOf(flags) };
       // `--global` writes the agent's own configuration instead of this repository's; the agent
       // flags then say which agents, and none of them means all four.
       if (flags.bools.has("--global")) {
@@ -207,7 +237,8 @@ export const initCommand: Command = {
         if (flags.bools.has("--claude")) claude = await initClaude(ctx.root, wiring);
         if (flags.bools.has("--codex")) codex = await initCodex(ctx.root, wiring);
         if (flags.bools.has("--fx")) fx = await initFx(ctx.root, wiring);
-        if (flags.bools.has("--opencode")) opencode = await initOpencode(ctx.root, wiring);
+        // opencode and fx have no auto mode yet: they stay classic unless `--transparent` asks.
+        if (flags.bools.has("--opencode")) opencode = await initOpencode(ctx.root, { ...wiring, transparent: wiring.mode === "transparent" });
       }
     } catch (err) {
       console.error(`sgx init: ${err instanceof Error ? err.message : err}`);

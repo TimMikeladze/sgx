@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "bun run site",
   "outputDirectory": "site",
-  "installCommand": "bun install",
+  "installCommand": "node -e 'const f=\"package.json\",p=JSON.parse(require(\"fs\").readFileSync(f,\"utf8\"));delete p.dependencies.jevlang;require(\"fs\").writeFileSync(f,JSON.stringify(p,null,2))' && bun install --no-frozen-lockfile",
   "framework": null,
   "cleanUrls": true
 }

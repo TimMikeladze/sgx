@@ -69,9 +69,35 @@ in every configuration, and every check passed.
   its own Reads. So the two modes are complementary: transparent does no harm on everyday work,
   and classic is where sgx pays for repository-wide questions.
 
-The classic mode stays the default; `--transparent` is the choice for sessions of small edits and
-fixes. The untested combination is transparent hooks plus the MCP tools without the map. That
-would test whether the wide-task savings survive without the fixed context.
+## Auto mode: the default since phase 11
+
+Neither mode won everywhere, so sgx now decides per session (`src/claude/adaptive.ts`):
+
+- **Start transparent.** No context at session start, and small searches run raw.
+- **Turn wide on evidence:**
+  - the prompt asks about the whole repository (`WIDE_PROMPT`: "every", "all the callers", "audit",
+    "which modules", …), seen by the UserPromptSubmit hook; or
+  - the agent has read `WIDE_FILES` (5) distinct files or run `WIDE_SEARCHES` (5) searches, counted
+    once per call even with twin hooks.
+- **A wide session gets one note,** once, as hook `additionalContext` (checked live: Claude Code
+  shows it to the model). It names `sgx search`, `sgx outline` and `sgx show @handle` as shell
+  commands, so there are no MCP schemas to carry. From then on, a whole read of a file over 200
+  lines gets its outline, with the `show` command to follow.
+
+| Cost against plain | sgx narrow | shop-mcp narrow | wide |
+|---|---|---|---|
+| Classic | +17% | +13% | −11% |
+| Transparent (> 40 hits) | +1% | −5% | +10% |
+| **Auto** | **−4%** | **−7%** | **−25%** |
+
+Auto was cheaper than plain on 18 of the 24 narrow tasks and on all 4 wide ones. Scores were
+equal or higher (9.78 vs 9.54, 9.74 vs 9.67, 9.03 vs 9.03), and all 32 checks passed. On the wide
+set the agent, once told, answered with `sgx search` and targeted ranges: 1 Read against the plain
+arm's 53, in 8 turns against 14.
+
+`sgx init --claude` (and `--global`) now installs auto mode; `--classic` and `--transparent` are
+still there. opencode, fx and Codex keep their current wiring: auto needs a way to add context
+mid-session, and it has only been built for Claude Code's hooks.
 
 ## How it is measured
 

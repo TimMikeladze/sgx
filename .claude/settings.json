@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/Users/tim/workspace/sgx/dist/sgx hook session-start"
+            "command": "/Users/tim/workspace/sgx/dist/sgx hook session-start --auto"
           }
         ]
       }
@@ -36,7 +36,17 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/Users/tim/workspace/sgx/dist/sgx hook pre-tool"
+            "command": "/Users/tim/workspace/sgx/dist/sgx hook pre-tool --auto"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/Users/tim/workspace/sgx/dist/sgx hook prompt --auto"
           }
         ]
       }

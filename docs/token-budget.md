@@ -381,3 +381,26 @@ at a smaller margin: −11%, against 24–60% on haiku with one run each.
 Classic stays the default. `--transparent` (Claude Code, opencode, fx) is for sessions of small
 edits, where it costs what plain does. What is still unmeasured: transparent hooks with the MCP
 tools but no map, which is whether wide-task savings can be had without the fixed context.
+
+## Phase 11: auto mode, the default (2026-09-21)
+
+Phase 10 left two modes, each right for half the work: transparent for narrow tasks, classic for
+wide ones. Auto mode chooses per session. It starts transparent and adds nothing. It turns wide
+when the prompt asks about the whole repository, or after 5 files read or 5 searches. A wide
+session gets one ~150-tok note naming `sgx search`, `sgx outline` and `sgx show` as shell
+commands, and the classic read rule (docs/transparent.md, "Auto mode").
+
+| Cost against plain | sgx narrow | shop-mcp narrow | wide |
+|---|---|---|---|
+| Classic (phase 9 default) | +17% | +13% | −11% |
+| Auto | **−4%** | **−7%** | **−25%** |
+
+Rows are in `docs/ab/2026-09-21-{auto,shop-mcp-auto,wide-auto}.jsonl`. Plain rows were reused
+from phase 10: the same tasks at the same commit for shop-mcp, and a commit whose differences
+touch none of the tasks' subject code for sgx. Quality was equal or higher, and all checks passed.
+For the first time sgx costs less than plain Claude Code on every task set measured. The fixed
+context that made up most of the old gap is gone, and the wide-task savings no longer need the
+MCP tools: a note that names sgx's shell commands, given when the work turns wide, was enough.
+
+`sgx init --claude` and `sgx init --global` now install auto mode, removing sgx's MCP entry unless
+fx relies on it; `--classic` restores the old wiring.

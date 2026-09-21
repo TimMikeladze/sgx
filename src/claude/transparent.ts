@@ -11,7 +11,7 @@
 import { resolve } from "node:path";
 import { openGraph } from "../db/graph.ts";
 import { renderSearch, searchText, type SearchOptions } from "../index/grep.ts";
-import { guard, guardMode, openIndex, RANGE_LINES, repoRelative, segments, touchesCode, type CodeIndex, type Decision, type GuardCall, type ReadTally } from "./guard.ts";
+import { guard, guardMode, openIndex, RANGE_LINES, READ_LINES, repoRelative, segments, touchesCode, type CodeIndex, type Decision, type GuardCall, type ReadTally } from "./guard.ts";
 
 /** A whole-file read below this is left alone: the refactors in docs/token-budget.md (phase 9) paid more for chunks. */
 export const TRANSPARENT_READ_LINES = 400;
@@ -352,7 +352,7 @@ export function answerGrep(input: Record<string, unknown>, root: string, index: 
  * One tool call, decided in transparent mode. Reads keep the classic rules above
  * TRANSPARENT_READ_LINES; searches are rewritten or answered; the rest runs.
  */
-export function decideTransparent(tool: string, input: Record<string, unknown>, call: GuardCall, root: string, opts: { cli: string[]; cwd?: string; reads?: ReadTally; mode?: string; grepContent?: boolean }): TransparentDecision {
+export function decideTransparent(tool: string, input: Record<string, unknown>, call: GuardCall, root: string, opts: { cli: string[]; cwd?: string; reads?: ReadTally; mode?: string; grepContent?: boolean; wide?: boolean }): TransparentDecision {
   if (guardMode(opts.mode) === "off") return { action: "allow" };
   const cwd = opts.cwd ?? root;
   if (call.kind === "read") {
@@ -361,13 +361,13 @@ export function decideTransparent(tool: string, input: Record<string, unknown>, 
       try {
         const rel = index ? repoRelative(root, cwd, call.path) : null;
         const lines = rel === null || !index ? null : (index.file(rel) ?? index.doc?.(rel) ?? null);
-        if (lines === null || lines <= TRANSPARENT_READ_LINES) return { action: "allow" };
-        // No sgx tools are loaded in this mode, so the way through is a ranged Read, picked from the outline.
+        // A wide session (auto mode) knows `sgx show`, so the classic threshold applies there.
+        if (lines === null || lines <= (opts.wide ? READ_LINES : TRANSPARENT_READ_LINES)) return { action: "allow" };
         const outline = index!.outline?.(rel!) ?? [];
-        return {
-          action: "deny",
-          reason: [`${call.path} is ${lines} lines: read the part you need with a ranged Read (offset/limit, at most ${RANGE_LINES} lines).`, ...(outline.length ? ["Its outline:", ...outline] : [])].join("\n"),
-        };
+        const way = opts.wide
+          ? `read the part you need: \`${opts.cli.join(" ")} show @handle\` for a symbol from the outline below, or a ranged Read (offset/limit, at most ${RANGE_LINES} lines).`
+          : `read the part you need with a ranged Read (offset/limit, at most ${RANGE_LINES} lines).`;
+        return { action: "deny", reason: [`${call.path} is ${lines} lines: ${way}`, ...(outline.length ? ["Its outline:", ...outline] : [])].join("\n") };
       } finally {
         index?.close();
       }

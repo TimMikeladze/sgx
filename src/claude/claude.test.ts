@@ -159,7 +159,7 @@ test("init --claude twice keeps existing .mcp.json and settings entries and adds
   await writeFile(join(r.root, ".claude", "settings.json"), JSON.stringify(existing, null, 2));
 
   const outputs: string[] = [];
-  expect(await main(["init", "--claude", "--root", r.root], (t) => outputs.push(t))).toBe(0);
+  expect(await main(["init", "--claude", "--classic", "--root", r.root], (t) => outputs.push(t))).toBe(0);
   expect(outputs[0]).toContain("initialised .sgx/");
   expect(outputs[0]).toContain(".mcp.json: added mcpServers.sgx → ");
   expect(outputs[0]).toContain(".claude/settings.json: added hooks.SessionStart → ");
@@ -194,7 +194,7 @@ test("init --claude twice keeps existing .mcp.json and settings entries and adds
 
   // Second run: nothing to add, files byte-identical.
   outputs.length = 0;
-  expect(await main(["init", "--claude", "--root", r.root], (t) => outputs.push(t))).toBe(0);
+  expect(await main(["init", "--claude", "--classic", "--root", r.root], (t) => outputs.push(t))).toBe(0);
   expect(outputs[0]).toContain(".mcp.json: unchanged");
   expect(outputs[0]).toContain(".claude/settings.json: unchanged");
   expect(await readFile(join(r.root, ".mcp.json"), "utf8")).toBe(mcp1);
@@ -203,11 +203,11 @@ test("init --claude twice keeps existing .mcp.json and settings entries and adds
 
 test("init --claude on a bare repo creates both files; an existing sgx entry is never replaced", async () => {
   const r = await repo();
-  await main(["init", "--claude", "--root", r.root], () => {});
+  await main(["init", "--claude", "--classic", "--root", r.root], () => {});
   const mcp = JSON.parse(await readFile(join(r.root, ".mcp.json"), "utf8"));
   mcp.mcpServers.sgx = { command: "/custom/sgx", args: ["mcp"], alwaysLoad: true };
   await writeFile(join(r.root, ".mcp.json"), JSON.stringify(mcp));
-  await initClaude(r.root);
+  await initClaude(r.root, { mode: "classic" });
   const kept = JSON.parse(await readFile(join(r.root, ".mcp.json"), "utf8")).mcpServers.sgx;
   expect(kept.command).toBe("/custom/sgx");
   // An install that earlier versions gave a server-wide `alwaysLoad` loses it; the command is untouched.
@@ -216,7 +216,7 @@ test("init --claude on a bare repo creates both files; an existing sgx entry is 
   // A user's explicit choice stays.
   mcp.mcpServers.sgx = { command: "/custom/sgx", args: ["mcp"], alwaysLoad: false };
   await writeFile(join(r.root, ".mcp.json"), JSON.stringify(mcp));
-  await initClaude(r.root);
+  await initClaude(r.root, { mode: "classic" });
   expect(JSON.parse(await readFile(join(r.root, ".mcp.json"), "utf8")).mcpServers.sgx.alwaysLoad).toBe(false);
 });
 
@@ -467,7 +467,7 @@ test("init --global wires all four agents under HOME with --git-only hooks, and 
   const home = await mkdtemp(join(tmpdir(), "sgx-home-"));
   cleanups.push(() => rm(home, { recursive: true, force: true }));
 
-  const first = await initGlobal({ home });
+  const first = await initGlobal({ home, mode: "classic" });
   expect(first.map((r) => r.file)).toEqual([
     "~/.claude.json",
     "~/.claude/settings.json",
@@ -494,7 +494,7 @@ test("init --global wires all four agents under HOME with --git-only hooks, and 
   expect(opencode.mcp.sgx.command.at(-1)).toBe("mcp");
   expect(await readFile(join(home, ".config", "opencode", "AGENTS.md"), "utf8")).toContain(FX_START);
 
-  const again = await initGlobal({ home });
+  const again = await initGlobal({ home, mode: "classic" });
   expect(again.flatMap((r) => r.changes)).toEqual([]);
 });
 
@@ -591,3 +591,29 @@ test("session-start: a database locked by the MCP server's indexing still yields
     other.close();
   }
 }, 20_000);
+
+test("init --claude with no mode flag wires auto mode and drops sgx's MCP entry, unless fx relies on it", async () => {
+  const r = await repo();
+  await main(["init", "--claude", "--classic", "--root", r.root], () => {});
+  const out: string[] = [];
+  await main(["init", "--claude", "--root", r.root], (t) => out.push(t));
+  expect(out[0]).toContain("removed mcpServers.sgx");
+  expect(out[0]).toContain("switched to auto mode");
+  expect(JSON.parse(await readFile(join(r.root, ".mcp.json"), "utf8")).mcpServers.sgx).toBeUndefined();
+  // fx has no hooks and reads the same .mcp.json: with its block in AGENTS.md, the entry stays.
+  const fx = await repo();
+  await main(["init", "--claude", "--classic", "--fx", "--root", fx.root], () => {});
+  await main(["init", "--claude", "--root", fx.root], () => {});
+  expect(JSON.parse(await readFile(join(fx.root, ".mcp.json"), "utf8")).mcpServers.sgx).toBeDefined();
+});
+
+test("init --global in auto mode: Claude Code gets auto hooks and no sgx MCP server", async () => {
+  const home = await mkdtemp(join(tmpdir(), "sgx-home-"));
+  cleanups.push(() => rm(home, { recursive: true, force: true }));
+  await initGlobal({ home, mode: "classic", claude: true });
+  const results = await initGlobal({ home, claude: true });
+  expect(results.find((r) => r.file === "~/.claude.json")!.changes[0]).toContain("removed mcpServers.sgx");
+  const settings = await readFile(join(home, ".claude", "settings.json"), "utf8");
+  expect(settings).toContain("hook pre-tool --git-only --auto");
+  expect(settings).toContain("hook prompt --git-only --auto");
+});
