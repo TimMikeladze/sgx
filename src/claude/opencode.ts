@@ -15,9 +15,11 @@
  * `AGENTS.md` block, which opencode reads natively as its rules file.
  *
  * The guard is the exception, because blocking needs no channel to the model: a plugin's
- * `tool.execute.before` that throws stops the call, and the error is what the model reads. So
- * `.opencode/plugins/sgx.js` asks `sgx guard` about every call and throws on a deny, and its
- * `tool.execute.after` feeds sgx's own calls to the trace log (docs/guard.md).
+ * `tool.execute.before` that throws stops the call, and the error is what the model reads — the
+ * only channel opencode gives reliably, so a nudge blocks with its advice too. So
+ * `.opencode/plugins/sgx.js` asks `sgx guard` about every call (naming the bash tool's `workdir`
+ * when there is one) and throws on a deny or a nudge, and its `tool.execute.after` feeds sgx's
+ * own calls to the trace log (docs/guard.md).
  */
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -65,12 +67,16 @@ const run = (args, stdin, cwd) => {
 
 export const SgxGuard = async ({ directory }) => ({
   "tool.execute.before": async (input, output) => {
-    const out = run(${guardArgs}, JSON.stringify({ tool: input.tool, input: output.args ?? {}, cwd: directory }), directory);
+    // A bash call may name a workdir; the guard must resolve paths where the shell stands.
+    const cwd = (output.args && typeof output.args.workdir === "string" && output.args.workdir) || directory;
+    const out = run(${guardArgs}, JSON.stringify({ tool: input.tool, input: output.args ?? {}, cwd }), cwd);
     let decision = {};
     try { decision = JSON.parse(out || "{}"); } catch {}
     // Transparent mode: sgx's read-only equivalent runs in the call's place.
     if (decision.action === "rewrite" && output.args && typeof output.args.command === "string") output.args.command = decision.command;
-    if (decision.action === "deny") throw new Error(decision.reason);
+    // opencode has no channel to attach context to a call that runs (docs/opencode.md): the
+    // throw is the only thing the model reliably reads, so a nudge blocks with its advice too.
+    if (decision.action === "deny" || decision.action === "nudge") throw new Error(decision.reason);
   },
   "tool.execute.after": async (input, output) => {
     if (!/sgx/.test(input.tool)) return;
