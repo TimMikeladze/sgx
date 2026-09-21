@@ -199,9 +199,9 @@ test("a finding is not a failure: exit 1 is recorded with its reason, exit 2 is 
   cleanups.push(() => repo.cleanup());
   const out = () => {};
   await main(["index", "--root", repo.root], out);
-  // `where` without a semantic layer answers in the negative; `impact` with no target is misuse.
-  expect(await main(["where", "how do we log in", "--root", repo.root], out)).toBe(1);
-  expect(await main(["impact", "--root", repo.root], out)).toBe(2);
+  // `where` without a semantic layer and with no name to fall back on answers in the negative; a bad flag is misuse.
+  expect(await main(["where", "zzqx wwvk", "--root", repo.root], out)).toBe(1);
+  expect(await main(["impact", "login", "--depth", "0", "--root", repo.root], out)).toBe(2);
 
   const summary = read(repo.root, (g) => usageSummary(g));
   const where = summary.tools.find((t) => t.tool === "where")!;
@@ -214,7 +214,7 @@ test("a finding is not a failure: exit 1 is recorded with its reason, exit 2 is 
   expect(summary.totals.findings).toBe(1);
 
   // The reason is kept, so the board never prints a bare `1× impact:`.
-  expect(summary.errors.map((e) => e.error).join(" ")).toContain("needs a target");
+  expect(summary.errors.map((e) => e.error).join(" ")).toContain("--depth needs an integer");
   const rows = read(repo.root, (g) => trace(g, {}, 10));
   expect(rows.find((r) => r.tool === "where")!.outcome).toBe("finding");
   expect(rows.find((r) => r.tool === "where")!.error).not.toBe("");

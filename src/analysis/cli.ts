@@ -12,10 +12,10 @@ import { testsFor } from "./tests.ts";
 import { federatedHotspots, federatedImpact } from "../workspace/federate.ts";
 import { renderFederatedHotspots, renderFederatedImpact } from "../workspace/render.ts";
 
-/** Targets from `--diff` or the positional arguments; a message string when they don't resolve. */
+/** Targets from `--diff` (the default with no arguments) or the positional arguments; a message string when they don't resolve. */
 async function targetsOf(command: string, ctxGraph: Graph, positional: string[], diff: boolean): Promise<SymLite[] | string> {
-  if (diff) return diffTargets(ctxGraph);
-  if (positional.length === 0) return `sgx ${command}: needs a target (handle, path#name, name or file) or --diff`;
+  // No target means the working diff, as it does for the MCP tool: the reason to run either.
+  if (diff || positional.length === 0) return diffTargets(ctxGraph);
   const found = resolveTargets(ctxGraph, positional);
   return "error" in found ? `sgx ${command}: ${found.error}` : found.symbols;
 }

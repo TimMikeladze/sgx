@@ -166,3 +166,32 @@ Re-run the replay on new sessions and compare per agent:
 - `show` p50 below the `sed -n` it replaced;
 - edit output tokens per change down by a third;
 - `unguarded` at zero, per agent.
+
+## Phase 5: measured, then closed (2026-09-21)
+
+Headless `claude -p` (haiku), same prompt with and without sgx (project hooks + MCP), read-only tools:
+
+| Task | Without sgx | With sgx |
+|---|---|---|
+| Trace a hook call to its deny decision | $0.112 · 14 turns · 9 Read | $0.093 · 10 turns · 9 sgx calls |
+| Every writer of `tool_calls` | $0.097 · 13 turns · 6 Read | $0.069 · 7 turns · 6 sgx calls |
+| Audit `src/harness` error handling | $0.335 · 30 Read + a subagent | $0.133 · 8 sgx calls |
+
+Exploration costs 24–60% less and the agent never fell back to shell reads. The fixed cost is ~3k tok
+a session (nine always-loaded tool schemas and the server instructions), so a one-file question
+costs slightly more with sgx than without it.
+
+What this phase changed:
+
+- **Ranged reads are capped** (`RANGE_LINES`, 250): a range with no end or over 250 lines of a long
+  file is a whole-file read, and is denied like one. The eight biggest ranged reads in a day cost ~30k tok.
+- **Twin hooks answer once.** `sgx init` and `sgx init --global` both install hooks, so a repo with
+  both ran each hook twice and the repo map (~1.9k tok) reached the agent twice. `claimEvent`
+  (`src/claude/hook.ts`) lets the first of a session's identical events answer; the twin stays quiet.
+- **`sgx improve` separates attempts from leaks**: a call the guard refused is `guardedCalls`, and a
+  short ranged read is not displaced. Before, both counted as leaks.
+- **Tests no longer write to the real telemetry.** Module-level `SGX_USAGE=1` and a leaked
+  `SGX_SESSION` put 113 fixture failures into `.sgx`, and from there into the learned guidance.
+- **`where "callers of X"`** falls back to the question's own identifiers when the phrase names
+  nothing; **`impact` and `tests` with no target** mean the working diff, as they do over MCP.
+- **Sibling repositories** are guarded once registered (`sgx repo add`, `sgx index --root`).

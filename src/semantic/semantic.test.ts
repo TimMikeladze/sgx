@@ -9,6 +9,7 @@ import { CONFIRMED, edgePrecision, enrichEdges, judgeAmbiguous, unjudgedTestEdge
 import { enrich, pendingSubjects, STORE_BATCH } from "./enrich.ts";
 import { FixtureJudge, fixtureJudge } from "./fixture.ts";
 import { JevJudge, toJudgement, type FetchLike } from "./jev.ts";
+import { whereAnswer } from "./answer.ts";
 import { DEFAULT_WHERE_LIMIT, matchConcepts, renderWhere, where } from "./query.ts";
 import { NO_CONCEPT, routeConcepts, storedVocabulary } from "./route.ts";
 import { conceptsOfSymbol, coverage, listConcepts, pruneIneligible, symbolsOfConcept } from "./store.ts";
@@ -348,5 +349,15 @@ test("`where` returns ten hits by default and drops the concept column when ther
   expect(new Set(r.hits.map((h) => h.concept)).size).toBe(1);
   expect(rows.every((line) => !line.includes(" auth "))).toBe(true);
   expect(rows[0]).toMatch(/^@\w+ +\d+% \w/);
+  graph.close();
+});
+
+test("where falls back to the question's own identifiers when the whole phrase names nothing", async () => {
+  const { graph } = await enriched();
+  // "callers of login" is no symbol's name, but `login` is, and the question words are not searched.
+  const a = whereAnswer(graph, "callers of login");
+  expect(a.empty).toBe(false);
+  expect(a.fallback.some((s) => s.name === "login")).toBe(true);
+  expect(whereAnswer(graph, "callers of zzzNoSuchThing").empty).toBe(true);
   graph.close();
 });

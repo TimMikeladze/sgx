@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, realpathSync, statSync, unlinkSync, utimesSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { check, renderCheck, type Finding } from "../analysis/check.ts";
 import type { Command } from "../cli.ts";
@@ -20,6 +20,7 @@ import { postTool } from "./trace.ts";
  */
 interface HookInput {
   source?: string;
+  session_id?: string;
   cwd?: string;
   tool_name?: string;
   tool_input?: { file_path?: unknown; notebook_path?: unknown; path?: unknown } & Record<string, unknown>;
@@ -53,6 +54,46 @@ async function readInput(): Promise<HookInput> {
     return {};
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/** Two hooks for one event (the repo's `.claude/settings.json` and the user's) fire within this window. */
+export const TWIN_WINDOW_MS = 20_000;
+
+/**
+ * Whether this process is the one to answer a hook event. `sgx init` installs hooks in the project
+ * and `sgx init --global` in the user's settings, so in a repository with both, Claude Code runs
+ * every hook twice and the repo map (~1.5k tok) reached the agent twice. The first to claim the
+ * event (same session, same kind, same target, within TWIN_WINDOW_MS) answers; its twin stays quiet.
+ * No session id, or no writable `.sgx`, means no dedup: an answer twice beats none.
+ */
+export function claimEvent(root: string, which: string, input: HookInput, target = "", now = Date.now()): boolean {
+  if (!input.session_id) return true;
+  try {
+    const dir = join(root, SGX_DIR, "hooks");
+    mkdirSync(dir, { recursive: true });
+    // Markers older than an hour are of sessions long gone.
+    for (const old of readdirSync(dir)) {
+      try {
+        if (now - statSync(join(dir, old)).mtimeMs > 3_600_000) unlinkSync(join(dir, old));
+      } catch {}
+    }
+    const name = `${which}-${Bun.hash(`${input.session_id}\0${input.source ?? ""}\0${target}`).toString(36)}`;
+    const file = join(dir, name);
+    try {
+      closeSync(openSync(file, "wx"));
+      return true;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") return true;
+    }
+    // A marker from an earlier event of the same shape (a second `compact`, say) is stale: take it over.
+    if (now - statSync(file).mtimeMs > TWIN_WINDOW_MS) {
+      utimesSync(file, new Date(now), new Date(now));
+      return true;
+    }
+    return false;
+  } catch {
+    return true;
   }
 }
 
@@ -170,6 +211,9 @@ export const hookCommand: Command = {
     if (!hookApplies(ctx.root, gitOnly)) return 0;
     try {
       const input = await readInput();
+      // Project and user settings can both install the hook: only one of the twins answers.
+      const target = which === "post-edit" ? String(input.tool_input?.file_path ?? input.tool_input?.notebook_path ?? input.tool_input?.path ?? "") : "";
+      if ((which === "session-start" || which === "post-edit") && !claimEvent(ctx.root, which, input, target)) return 0;
       const text =
         which === "session-start" ? await sessionStart(ctx.root, input)
         : which === "pre-tool" ? preTool(ctx.root, input, mode)

@@ -65,6 +65,21 @@ test("post-edit hook ignores files outside the repo, missing paths and garbage i
   expect((await runHook(r.root, "post-edit", "not an object")).code).toBe(0);
 });
 
+test("twin hooks (project and user settings both installed): one answers, the other stays quiet", async () => {
+  const r = await repo();
+  const event = { hook_event_name: "SessionStart", source: "startup", session_id: "s1" };
+  const [a, b] = await Promise.all([runHook(r.root, "session-start", event), runHook(r.root, "session-start", event)]);
+  expect([a.stdout, b.stdout].filter((t) => t.includes("repo map")).length).toBe(1);
+  expect(a.code + b.code).toBe(0);
+  // Another session, or the same one after a compact, is a new event.
+  expect((await runHook(r.root, "session-start", { ...event, session_id: "s2" })).stdout).toContain("repo map");
+  expect((await runHook(r.root, "session-start", { ...event, source: "compact" })).stdout).toContain("repo map");
+  // Without a session id there is nothing to pair on, so every run answers.
+  const bare = { hook_event_name: "SessionStart", source: "startup" };
+  expect((await runHook(r.root, "session-start", bare)).stdout).toContain("repo map");
+  expect((await runHook(r.root, "session-start", bare)).stdout).toContain("repo map");
+});
+
 test("session-start hook prints the repo map and, on compact, resets the ledger", async () => {
   const r = await repo();
   const start = await runHook(r.root, "session-start", { hook_event_name: "SessionStart", source: "startup" });

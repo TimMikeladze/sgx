@@ -195,7 +195,8 @@ test("cli: impact, tests, check --diff, hotspots with --json and exit codes", as
   console.error = () => {};
   try {
     expect((await run("impact", "login", "--depth", "0")).code).toBe(2);
-    expect((await run("impact")).code).toBe(2);
+    // No target is the working diff, as for the MCP tool: a clean tree has no changed symbols.
+    expect((await run("impact")).code).toBe(0);
     expect((await run("impact", "nope")).code).toBe(1);
     expect((await run("check", "--file")).code).toBe(2);
   } finally {
