@@ -17,7 +17,8 @@
     "demo": "[ -f dist/sgx ] || bun run build; ./dist/sgx demo",
     "dev": "bun --hot src/cli.ts ui",
     "eval:context": "bun run scripts/eval-context.ts",
-    "site": "bun run scripts/build-site.ts"
+    "site": "bun run scripts/build-site.ts",
+    "ab": "bun run scripts/ab.ts"
   },
   "dependencies": {
     "@cosmos.gl/graph": "^3.4.1",

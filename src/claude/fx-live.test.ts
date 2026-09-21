@@ -3,9 +3,10 @@
  * SGX_LIVE_FX=1 after an fx upgrade; skipped otherwise, because every run spends credits.
  */
 import { expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { scanTranscripts } from "../improve/transcripts.ts";
-import { shimEnv, writeShims } from "./shims.ts";
+import { SHIM_LOG, shimEnv, writeShims } from "./shims.ts";
 
 const live = process.env.SGX_LIVE_FX === "1";
 const root = join(import.meta.dir, "..", "..");
@@ -25,4 +26,8 @@ test.skipIf(!live)("live fx: its grep of indexed code is denied by the shims, an
   const scan = await scanTranscripts(root, { since: started });
   const grep = scan.calls.find((c) => c.agent === "fx" && c.input.includes("grep -rn"));
   expect(grep).toBeDefined();
+  // The call reaching the transcript is not enough: the shim must have denied it.
+  const log = join(root, SHIM_LOG);
+  const decisions = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+  expect(decisions.some((d) => d.ts >= started && d.verb === "grep" && d.action === "deny")).toBe(true);
 }, 240_000);

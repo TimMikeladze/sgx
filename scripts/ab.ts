@@ -1,0 +1,319 @@
+/**
+ * `bun run ab`: every task in scripts/ab-tasks.ts, with and without sgx, on the same model, then
+ * a blind judge against each task's answer key (docs/ab.md).
+ *
+ *   bun run ab                       all tasks, one run per arm
+ *   bun run ab --only a,b            some tasks
+ *   bun run ab --repeat 2            more runs per arm
+ *   bun run ab --judge-only <jsonl>  re-judge saved rows, no agent runs
+ *   bun run ab --seeds-check         confirm each seeded bug fails its test (free)
+ *   bun run ab --fixed               per-session fixed cost of each arm (a one-word prompt)
+ */
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { TASKS, type AbTask } from "./ab-tasks.ts";
+
+type Arm = "sgx" | "plain";
+
+const ROOT = join(import.meta.dir, "..");
+const argv = process.argv.slice(2);
+const flag = (name: string, fallback: string): string => {
+  const i = argv.indexOf(`--${name}`);
+  return i >= 0 && argv[i + 1] ? argv[i + 1]! : fallback;
+};
+const has = (name: string) => argv.includes(`--${name}`);
+
+const MODEL = flag("model", "sonnet");
+const JUDGE = flag("judge-model", "sonnet");
+const REPEAT = Number(flag("repeat", "1"));
+const CONCURRENCY = Number(flag("concurrency", "4"));
+const BUDGET = flag("budget", "1.5");
+const MAX_TURNS = flag("max-turns", "40");
+const WORK = flag("work", join(process.env.SGX_AB_WORK ?? tmpdir(), "sgx-ab"));
+const TOOLS = "Bash,Read,Edit,Write,Grep,Glob,ToolSearch";
+const day = new Date().toISOString().slice(0, 10);
+const OUT = flag("out", join(ROOT, "docs", "ab", `${day}.jsonl`));
+const only = flag("only", "").split(",").filter(Boolean);
+const tasks = only.length ? TASKS.filter((t) => only.includes(t.id)) : TASKS;
+
+/** The agent's environment: nothing that says it is nested in another Claude Code or an sgx run. */
+const cleanEnv = (): Record<string, string> => {
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (v === undefined || /^(CLAUDECODE|CLAUDE_CODE_|SGX_)/.test(k)) continue;
+    env[k] = v;
+  }
+  return env;
+};
+
+function sh(cmd: string, cwd: string, timeout = 600_000): { code: number; out: string } {
+  const p = Bun.spawnSync(["bash", "-c", cmd], { cwd, env: { ...cleanEnv(), GIT_AUTHOR_NAME: "ab", GIT_AUTHOR_EMAIL: "ab@localhost", GIT_COMMITTER_NAME: "ab", GIT_COMMITTER_EMAIL: "ab@localhost" }, stdout: "pipe", stderr: "pipe", timeout });
+  return { code: p.exitCode ?? 1, out: `${p.stdout.toString()}${p.stderr.toString()}` };
+}
+
+function must(cmd: string, cwd: string): string {
+  const r = sh(cmd, cwd);
+  if (r.code !== 0) throw new Error(`${cmd} failed in ${cwd}:\n${r.out.slice(-2000)}`);
+  return r.out;
+}
+
+const tail = (text: string, lines: number) => text.trim().split("\n").slice(-lines).join("\n");
+
+/** A fresh clone of HEAD, set up as the arm needs it, with the task's seed committed. */
+function prepare(task: AbTask, arm: Arm, n: number): string {
+  const dir = join(WORK, `${task.id}-${arm}-${n}`);
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(WORK, { recursive: true });
+  must(`git clone --quiet --shared ${JSON.stringify(ROOT)} ${JSON.stringify(dir)}`, WORK);
+  symlinkSync(join(ROOT, "node_modules"), join(dir, "node_modules"));
+  // `.gitignore` says `node_modules/`, which a symlink does not match: keep it out of the diff.
+  appendFileSync(join(dir, ".git", "info", "exclude"), "\nnode_modules\n");
+  if (arm === "plain") must("git rm -rq .mcp.json .claude && git commit -qm 'chore: local config'", dir);
+  if (task.seed) {
+    const file = join(dir, task.seed.file);
+    const text = readFileSync(file, "utf8");
+    if (!text.includes(task.seed.from)) throw new Error(`${task.id}: seed text not found in ${task.seed.file}`);
+    writeFileSync(file, text.replace(task.seed.from, task.seed.to));
+    must("git commit -qam 'chore: tidy'", dir);
+  }
+  if (arm === "sgx") must(`${JSON.stringify(join(ROOT, "dist", "sgx"))} index --root .`, dir);
+  return dir;
+}
+
+function promptOf(task: AbTask, dir: string): string {
+  if (!task.failing) return task.prompt;
+  const r = sh(task.failing, dir);
+  if (r.code === 0) throw new Error(`${task.id}: the seeded bug does not fail \`${task.failing}\``);
+  return `${task.prompt}\n\n\`${task.failing}\` output:\n\n\`\`\`\n${tail(r.out, 60)}\n\`\`\``;
+}
+
+interface Row {
+  task: string;
+  kind: string;
+  arm: Arm;
+  n: number;
+  model: string;
+  ok: boolean;
+  capped: boolean;
+  costUsd: number;
+  turns: number;
+  ms: number;
+  tokens: { input: number; cacheCreate: number; cacheRead: number; output: number };
+  calls: Record<string, number>;
+  /** Characters each tool returned to the agent, summed. */
+  returned: Record<string, number>;
+  answer: string;
+  /** Characters the SessionStart hooks put into context (the repo map, for the sgx arm). */
+  startChars: number;
+  diff?: string;
+  checkPassed?: boolean;
+  checkOut?: string;
+  judge?: { score: number; notes: string };
+}
+
+const textOf = (content: unknown): string =>
+  typeof content === "string" ? content : Array.isArray(content) ? content.map((c) => (typeof c?.text === "string" ? c.text : "")).join("") : "";
+
+async function runAgent(task: AbTask, arm: Arm, n: number): Promise<Row> {
+  const dir = prepare(task, arm, n);
+  const prompt = promptOf(task, dir);
+  const args = ["claude", "-p", "--model", MODEL, "--output-format", "stream-json", "--verbose", "--setting-sources", "project", "--strict-mcp-config",
+    ...(arm === "sgx" ? ["--mcp-config", join(dir, ".mcp.json")] : []),
+    "--tools", TOOLS, "--permission-mode", "bypassPermissions", "--max-budget-usd", BUDGET, "--max-turns", MAX_TURNS, "--no-session-persistence", prompt];
+  const started = performance.now();
+  const p = Bun.spawn(args, { cwd: dir, env: cleanEnv(), stdout: "pipe", stderr: "pipe", stdin: "ignore" });
+  const timer = setTimeout(() => p.kill(), 20 * 60_000);
+  const raw = await new Response(p.stdout).text();
+  await p.exited;
+  clearTimeout(timer);
+  const ms = Math.round(performance.now() - started);
+
+  const calls: Record<string, number> = {};
+  const returned: Record<string, number> = {};
+  const nameOf = new Map<string, string>();
+  let result: Record<string, any> | null = null;
+  let startChars = 0;
+  for (const line of raw.split("\n")) {
+    if (!line.trim()) continue;
+    let ev: Record<string, any>;
+    try {
+      ev = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (ev.type === "assistant") {
+      for (const c of ev.message?.content ?? []) {
+        if (c.type !== "tool_use") continue;
+        nameOf.set(c.id, c.name);
+        calls[c.name] = (calls[c.name] ?? 0) + 1;
+      }
+    } else if (ev.type === "user") {
+      for (const c of ev.message?.content ?? []) {
+        if (c.type !== "tool_result") continue;
+        const name = nameOf.get(c.tool_use_id) ?? "?";
+        returned[name] = (returned[name] ?? 0) + textOf(c.content).length;
+      }
+    } else if (ev.type === "system" && ev.subtype === "hook_response" && String(ev.hook_name ?? "").startsWith("SessionStart")) {
+      startChars += String(ev.output ?? ev.stdout ?? "").length;
+    } else if (ev.type === "result") result = ev;
+  }
+  const u = result?.usage ?? {};
+  const row: Row = {
+    task: task.id, kind: task.kind, arm, n, model: MODEL,
+    ok: result?.subtype === "success" && !result?.is_error,
+    capped: /max_turns|budget/.test(String(result?.subtype ?? "")),
+    costUsd: result?.total_cost_usd ?? 0,
+    turns: result?.num_turns ?? 0,
+    ms,
+    tokens: { input: u.input_tokens ?? 0, cacheCreate: u.cache_creation_input_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0, output: u.output_tokens ?? 0 },
+    calls, returned,
+    answer: String(result?.result ?? ""),
+    startChars,
+  };
+  if (task.check) {
+    // Untracked files count as part of the change (a new module in a refactor).
+    sh("git add -A", dir);
+    row.diff = sh("git diff --cached HEAD -- . ':(exclude)node_modules'", dir).out;
+    const c = sh(task.check, dir);
+    row.checkPassed = c.code === 0;
+    row.checkOut = tail(c.out, 15);
+  }
+  return row;
+}
+
+/** What the judge sees of an answer: no handles, tool names or epoch footers that name the arm. */
+const blind = (text: string): string =>
+  text.replace(/\s*\(?`@[a-z0-9]{5}`\)?/g, "").replace(/@[a-z0-9]{5}\b/g, "").replace(/mcp__sgx__(\w+)/g, "$1").replace(/· epoch \d+/g, "").replace(/\bsgx (show|outline|search|find|where|context|impact|edit)\b/g, "$1");
+
+async function judge(task: AbTask, a: Row, b: Row): Promise<void> {
+  const flip = Math.random() < 0.5;
+  const [x, y] = flip ? [b, a] : [a, b];
+  const part = (label: string, r: Row) =>
+    [`## Answer ${label}`, blind(r.answer).slice(0, 6000),
+      ...(r.diff !== undefined ? [`### Diff ${label}`, "```diff", r.diff.slice(0, 8000), "```", `### Check ${label}: ${r.checkPassed ? "PASSED" : "FAILED"}`] : []),
+      ...(r.ok ? [] : [`(run ${label} ended without finishing: capped or errored)`])].join("\n");
+  const prompt = [
+    "You grade two answers to the same coding task against an answer key. Score each 0-10: 10 = every key point right and nothing wrong; deduct for missing key points, wrong claims, and (for changes) edits beyond the task. A change whose check FAILED scores at most 3. Length and confidence earn nothing.",
+    `# Task\n${task.prompt}`,
+    `# Answer key\n${task.key.map((k) => `- ${k}`).join("\n")}`,
+    part("A", x), part("B", y),
+    'Reply with JSON only: {"A":{"score":n,"notes":"<one line>"},"B":{"score":n,"notes":"<one line>"}}',
+  ].join("\n\n");
+  const p = Bun.spawnSync(["claude", "-p", "--model", JUDGE, "--tools", "", "--setting-sources", "project", "--strict-mcp-config", "--no-session-persistence", "--output-format", "json", prompt], { cwd: WORK, env: cleanEnv(), stdout: "pipe", stderr: "pipe" });
+  const out = JSON.parse(p.stdout.toString() || "{}");
+  const json = String(out.result ?? "").match(/\{[\s\S]*\}/)?.[0];
+  const verdict = json ? JSON.parse(json) : {};
+  x.judge = verdict.A ?? { score: -1, notes: "unparsed" };
+  y.judge = verdict.B ?? { score: -1, notes: "unparsed" };
+  judgeCost += out.total_cost_usd ?? 0;
+}
+let judgeCost = 0;
+
+async function pool<T>(items: (() => Promise<T>)[], size: number): Promise<T[]> {
+  const out: T[] = new Array(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await items[i]!();
+    }
+  }));
+  return out;
+}
+
+const usd = (n: number) => `$${n.toFixed(3)}`;
+const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+
+function report(rows: Row[]): string {
+  const lines = ["| Task | Kind | Plain: cost · turns · score | sgx: cost · turns · score | sgx vs plain cost |", "|---|---|---|---|---|"];
+  for (const t of tasks) {
+    const of = (arm: Arm) => rows.filter((r) => r.task === t.id && r.arm === arm);
+    const cell = (rs: Row[]) => rs.length === 0 ? "—" : `${usd(sum(rs.map((r) => r.costUsd)) / rs.length)} · ${(sum(rs.map((r) => r.turns)) / rs.length).toFixed(0)} · ${rs.map((r) => (r.judge ? r.judge.score : "?") + (r.checkPassed === false ? "✗" : "")).join("/")}`;
+    const p = of("plain"), s = of("sgx");
+    const pc = sum(p.map((r) => r.costUsd)), sc = sum(s.map((r) => r.costUsd));
+    lines.push(`| ${t.id} | ${t.kind} | ${cell(p)} | ${cell(s)} | ${pc > 0 ? `${(((sc - pc) / pc) * 100).toFixed(0)}%` : "—"} |`);
+  }
+  const arm = (a: Arm) => rows.filter((r) => r.arm === a);
+  const avg = (rs: Row[], f: (r: Row) => number) => (rs.length ? sum(rs.map(f)) / rs.length : 0);
+  lines.push("", `Totals — plain ${usd(sum(arm("plain").map((r) => r.costUsd)))}, mean score ${avg(arm("plain"), (r) => r.judge?.score ?? 0).toFixed(1)}; sgx ${usd(sum(arm("sgx").map((r) => r.costUsd)))}, mean score ${avg(arm("sgx"), (r) => r.judge?.score ?? 0).toFixed(1)}; judge ${usd(judgeCost)}.`);
+  // What each tool returned, per call, per arm: the `show` against `Read` question.
+  const perCall = (a: Arm) => {
+    const calls: Record<string, number> = {}, chars: Record<string, number> = {};
+    for (const r of arm(a)) {
+      for (const [k, v] of Object.entries(r.calls)) calls[k] = (calls[k] ?? 0) + v;
+      for (const [k, v] of Object.entries(r.returned)) chars[k] = (chars[k] ?? 0) + v;
+    }
+    return Object.entries(calls).sort((x, y) => y[1] - x[1]).map(([k, c]) => `${k.replace("mcp__sgx__", "sgx:")} ${c}× ~${Math.round((chars[k] ?? 0) / c / 4)} tok`).join(", ");
+  };
+  lines.push("", `Tool calls (count × mean tokens returned) — plain: ${perCall("plain")}`, `sgx: ${perCall("sgx")}`);
+  return lines.join("\n");
+}
+
+/**
+ * What sgx adds to a session before any work: a one-word prompt, answered with and without the
+ * SessionStart hook and with each MCP loading mode. Every row is exact (the API's own counts).
+ */
+async function fixed(): Promise<void> {
+  const dir = prepare({ id: "fixed", kind: "explore", prompt: "", key: [] }, "sgx", 0);
+  const mcp = JSON.parse(readFileSync(join(dir, ".mcp.json"), "utf8"));
+  const configs: [string, unknown][] = [
+    ["no MCP", { mcpServers: {} }],
+    ["sgx, four tools up front", mcp],
+    ["sgx, every tool up front", { mcpServers: { sgx: { ...mcp.mcpServers.sgx, alwaysLoad: true } } }],
+  ];
+  for (const hooks of ["", "project"]) {
+    for (const [name, config] of configs) {
+      const f = join(dir, `mcp-${name.replace(/\W+/g, "-")}.json`);
+      writeFileSync(f, JSON.stringify(config));
+      const p = Bun.spawnSync(["claude", "-p", "--model", MODEL, "--output-format", "json", "--setting-sources", hooks, "--strict-mcp-config", "--mcp-config", f, "--tools", TOOLS, "--no-session-persistence", "Reply with the single word ok."], { cwd: dir, env: cleanEnv(), stdout: "pipe", stderr: "pipe", stdin: "ignore" });
+      const u = JSON.parse(p.stdout.toString() || "{}").usage ?? {};
+      console.log(`${hooks ? "hooks on " : "hooks off"} · ${name}: ${(u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0)} tok`);
+    }
+  }
+}
+
+async function main(): Promise<void> {
+  if (!existsSync(join(ROOT, "dist", "sgx"))) must("bun run build", ROOT);
+  if (has("fixed")) return fixed();
+  if (has("seeds-check")) {
+    for (const t of tasks.filter((x) => x.seed)) {
+      const dir = prepare(t, "plain", 0);
+      const r = sh(t.failing!, dir);
+      console.log(`${t.id}: ${r.code === 0 ? "DOES NOT FAIL" : "fails"} (${t.failing})`);
+    }
+    return;
+  }
+  // Rows are appended as each run finishes, and a rerun skips the ones already there: a failure
+  // late in the run costs that run, not the runs before it.
+  const load = (f: string): Row[] => (existsSync(f) ? readFileSync(f, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
+  mkdirSync(join(OUT, ".."), { recursive: true });
+  let rows: Row[] = has("judge-only") ? load(flag("judge-only", "")) : load(OUT).filter((r) => TASKS.some((t) => t.id === r.task));
+  if (!has("judge-only")) {
+    const done = (id: string, arm: Arm, n: number) => rows.some((r) => r.task === id && r.arm === arm && r.n === n);
+    const jobs = tasks.flatMap((t) => Array.from({ length: REPEAT }, (_, n) => (["plain", "sgx"] as Arm[]).filter((arm) => !done(t.id, arm, n)).map((arm) => async () => {
+      try {
+        const r = await runAgent(t, arm, n);
+        appendFileSync(OUT, `${JSON.stringify(r)}\n`);
+        console.error(`${t.id} ${arm}#${n}: ${usd(r.costUsd)} · ${r.turns} turns${r.checkPassed === undefined ? "" : r.checkPassed ? " · check ok" : " · check FAILED"}`);
+        return r;
+      } catch (err) {
+        console.error(`${t.id} ${arm}#${n}: error: ${err instanceof Error ? err.message : err}`);
+        return null;
+      }
+    }))).flat();
+    rows = [...rows, ...(await pool(jobs, CONCURRENCY)).filter((r): r is Row => r !== null)];
+  }
+  await pool(tasks.flatMap((t) => Array.from({ length: REPEAT }, (_, n) => () => {
+    const a = rows.find((r) => r.task === t.id && r.arm === "plain" && r.n === n);
+    const b = rows.find((r) => r.task === t.id && r.arm === "sgx" && r.n === n);
+    return a && b ? judge(t, a, b) : Promise.resolve();
+  })), CONCURRENCY);
+  // Rewritten whole once judged, so the saved rows carry their scores.
+  writeFileSync(has("judge-only") ? flag("judge-only", "") : OUT, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  const md = report(rows);
+  writeFileSync(OUT.replace(/\.jsonl$/, ".md"), `${md}\n`);
+  console.log(md);
+}
+
+await main();

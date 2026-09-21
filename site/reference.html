@@ -1499,10 +1499,11 @@ checks it against HEAD, and prints nothing when clean. Paths outside the
 indexed repository are ignored.</li>
 </ul>
 <p>Claude Code defers MCP tools behind <code>ToolSearch</code>, and an agent that starts without them loaded
-greps. So the server marks <code>find</code>, <code>search</code>, <code>where</code>, <code>outline</code>, <code>show</code>, <code>edit</code>, <code>context</code>, <code>impact</code>
-and <code>check</code> with <code>_meta[&quot;anthropic/alwaysLoad&quot;]</code> (every install, wired or not, gets them at session
-start), and <code>sgx init</code> writes <code>&quot;alwaysLoad&quot;: true</code> on the <code>sgx</code> entry — also upgrading an existing
-entry that has no opinion; an explicit <code>false</code> stays. The <code>AGENTS.md</code> block for fx, opencode and
+greps. So the server marks <code>find</code>, <code>search</code>, <code>outline</code> and <code>show</code> with <code>_meta[&quot;anthropic/alwaysLoad&quot;]</code>
+(every install, wired or not, gets them at session start); the rest load on first use. <code>sgx init</code>
+no longer writes a server-wide <code>&quot;alwaysLoad&quot;: true</code> and removes one an earlier version wrote: it
+loads all of sgx&#39;s tools and overrides those marks, ~1.5k tok more per session (docs/ab.md). An
+explicit <code>false</code> stays. The <code>AGENTS.md</code> block for fx, opencode and
 Codex tells a client that defers tools to load them before its first search.</p>
 <p>Both read stdin the way the agents write it: the JSON arrives and stdin closes.
 A caller that leaves stdin open instead — a shell pipeline, or running the hook by

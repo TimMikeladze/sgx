@@ -1804,10 +1804,11 @@ under `$HOME` is touched unless you ask for it with `--global`.
   indexed repository are ignored.
 
 Claude Code defers MCP tools behind `ToolSearch`, and an agent that starts without them loaded
-greps. So the server marks `find`, `search`, `where`, `outline`, `show`, `edit`, `context`, `impact`
-and `check` with `_meta["anthropic/alwaysLoad"]` (every install, wired or not, gets them at session
-start), and `sgx init` writes `"alwaysLoad": true` on the `sgx` entry — also upgrading an existing
-entry that has no opinion; an explicit `false` stays. The `AGENTS.md` block for fx, opencode and
+greps. So the server marks `find`, `search`, `outline` and `show` with `_meta["anthropic/alwaysLoad"]`
+(every install, wired or not, gets them at session start); the rest load on first use. `sgx init`
+no longer writes a server-wide `"alwaysLoad": true` and removes one an earlier version wrote: it
+loads all of sgx's tools and overrides those marks, ~1.5k tok more per session (docs/ab.md). An
+explicit `false` stays. The `AGENTS.md` block for fx, opencode and
 Codex tells a client that defers tools to load them before its first search.
 
 Both read stdin the way the agents write it: the JSON arrives and stdin closes.

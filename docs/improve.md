@@ -122,6 +122,10 @@ Two places pick it up, both already the places an agent is told about sgx:
 - `createMcpServer` appends it to `INSTRUCTIONS`, so the next MCP session starts with it.
 - `sgx hook session-start` prints it under the repo map, for clients that ignore server instructions.
 
+A `keeps failing` line is only written while the failure is live: once its tool has run clean
+`FIXED_AFTER` (10) times since the error last happened, the error stays in `sgx usage` but leaves the
+guidance, so a fixed bug does not keep warning every future session.
+
 Both read the file if it is there and carry on unchanged if it is not. The block is capped
 (`GUIDANCE_MAX`, 1,200 characters) because it is paid for on every session, and it is a file in the
 repository's `.sgx` directory so a human can read, delete, or commit it.

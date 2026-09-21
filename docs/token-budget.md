@@ -1,6 +1,6 @@
 # Proposal: spend fewer tokens, on every agent
 
-Status: all four phases built (2026-09-20). Still open: a live fx run behind the shims, which needs `fx login` on the machine running it. Goal: the fewest tokens an agent spends to understand and change this code, in
+Status: all phases built; phase 6 measured per task with a blind judge (2026-09-20, docs/ab.md). The live fx run behind the shims passes (`SGX_LIVE_FX=1`). Goal: the fewest tokens an agent spends to understand and change this code, in
 Claude Code, Codex, opencode, fx and harness workers alike.
 
 ## What the history says
@@ -195,3 +195,54 @@ What this phase changed:
 - **`where "callers of X"`** falls back to the question's own identifiers when the phrase names
   nothing; **`impact` and `tests` with no target** mean the working diff, as they do over MCP.
 - **Sibling repositories** are guarded once registered (`sgx repo add`, `sgx index --root`).
+
+## Phase 6: per task, both arms, judged (2026-09-21)
+
+`bun run ab` (docs/ab.md): 12 tasks — 4 explore, 3 seeded bugs, 3 edits, 2 multi-file refactors —
+on sonnet, once per arm, each in a fresh clone, then scored blind against an answer key. Raw rows
+and the table: `docs/ab/2026-09-21.{jsonl,md}`.
+
+| | Plain | sgx |
+|---|---|---|
+| Cost, 12 tasks | $0.85 | $1.13 (+33%) |
+| Mean judge score (0–10) | 9.3 | 9.4 |
+| Checks passed (8 bug/edit/refactor) | 8 | 8 |
+| Mean tokens a call returned | Read ~885, Grep ~764 | show ~612, search ~493, outline ~997 |
+
+Answers are as good; on short tasks in a small repository they cost more. sgx won one explore
+task (-23%) and tied one edit (-2%); it lost the rest by 8–58%, and a mechanical rename by 189%.
+Where the money goes:
+
+- **Fixed context, paid on every turn.** Measured exactly with a one-word prompt (`bun run ab
+  --fixed`): no MCP and no hooks is 7.3k tok. sgx's MCP server adds 2.1k (3.6k before this phase, with
+  every tool loaded), and the SessionStart hook (routing lines, repo map, learned guidance) adds
+  3.4k. Across a 10-turn task that is ~55k more cache-read tokens.
+- **Two calls where one did.** `search` then `show` is two turns. `Grep -n -C` often answers in one.
+  Each call returns less (`show` ~612 tok against `Read` ~885), but on these tasks the plain arm's
+  greps were already narrow.
+- **Mechanical multi-site edits.** The plain arm renamed a constant with one `sed -i`. The sgx arm
+  loaded `edit` through ToolSearch, then made five handle edits: 13 turns against 4.
+
+Phase 5's savings (24–60%) came from wide audits where the plain arm read dozens of files. These
+tasks are narrow, so fixed overhead dominates. Next, in order: cut the repo map in the SessionStart
+output (the largest fixed item: send it only on `startup`, or at half the budget); tell the agent
+that `search` hits carry line numbers, so a ranged `Read` can follow without `show`; say in the
+routing text that a mechanical rename across files is a `sed`, not a string of `edit`s.
+
+What this phase changed:
+
+- **Four tools up front, the rest deferred.** `find`, `search`, `outline` and `show` carry
+  `anthropic/alwaysLoad`; `sgx init` no longer writes a server-wide `alwaysLoad: true`, which loaded
+  all of them and overrode the marks (and removes one that an earlier version wrote). Measured:
+  +3.6k → +2.1k tok per session.
+- **`tools/list` without schema noise**: no `$schema` and no `execution` on each tool (8.4k → 6.4k
+  bytes). MCP server instructions are trimmed to one line per tool.
+- **Chunked reads are capped per session** (`SESSION_READ_LINES`, 400). Ranged reads of one long file
+  add up; past the cap they are the whole file in pieces, and are denied with its outline.
+- **Fixed failures leave the learned guidance.** An error followed by `FIXED_AFTER` (10) clean calls
+  of its tool stays in `sgx usage` and is no longer written as "keeps failing".
+- **Guard checked on the other agents.** opencode (glm-4.7): shell grep, shell cat and its read tool
+  were all denied. fx behind the shims: grep and cat were denied (`SGX_LIVE_FX=1` now asserts the deny,
+  not only the call). fx's native `read_file` has no hook, so it is not guarded. Codex could not be
+  run live (account usage limit), so its hook payloads (`shell` with an argv array, `exec_command`
+  with `cmd`) were replayed through `sgx hook pre-tool` instead: both were denied.
