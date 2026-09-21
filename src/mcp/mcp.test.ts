@@ -6,7 +6,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { main } from "../cli.ts";
 import { fixtureWithHistory, GIT_ENV, type TempRepo } from "../../test/helpers/repo.ts";
 import { McpSession } from "./session.ts";
-import { INSTRUCTIONS } from "./instructions.ts";
+import { ALWAYS_LOADED, INSTRUCTIONS } from "./instructions.ts";
 import { createMcpServer, renderSchemaCost, schemaCost } from "./server.ts";
 import { autoEnabled, recover } from "./recover.ts";
 
@@ -62,6 +62,11 @@ test("over stdio: initialize, tools/list returns the registered tools, tools/cal
   const { tools } = await client.listTools();
   expect(tools.map((t) => t.name).sort()).toEqual(TOOL_NAMES);
   for (const t of tools) expect(t.description!.length).toBeGreaterThan(10);
+  // The tools an agent needs before its first search ask a deferring client to load them up front.
+  const marked = tools.filter((t) => t._meta?.["anthropic/alwaysLoad"] === true).map((t) => t.name).sort();
+  expect(marked).toEqual([...ALWAYS_LOADED].filter((n) => TOOL_NAMES.includes(n)).sort());
+  expect(marked).toContain("search");
+  expect(tools.find((t) => t.name === "note")?._meta).toBeUndefined();
 
   const found = await call(client, "find", { query: "login" });
   expect(found.isError).toBe(false);
@@ -172,8 +177,9 @@ test("schema cost: every tool, sizes measured on the real tools/list, CLI prints
   expect(cost.bytes).toBeGreaterThan(500);
   // ~2k tok a session. `search` earns its ~250 bytes by replacing grep (docs/token-budget.md P2);
   // `edit` its ~400 (~100 tok a session) by replacing heredoc edits, whose output p50 was ~426 tok
-  // an edit at ~5x the price of input (P3).
-  expect(cost.bytes).toBeLessThan(8200);
+  // an edit at ~5x the price of input (P3). The nine tools marked `anthropic/alwaysLoad` carry ~38
+  // bytes each (~85 tok a session) so a deferring client has them before the first search.
+  expect(cost.bytes).toBeLessThan(8500);
   expect(cost.tokens).toBe(Math.ceil(cost.tokens));
   expect(renderSchemaCost(cost)).toContain("tok (est.)");
   const out: string[] = [];

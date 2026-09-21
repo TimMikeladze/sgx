@@ -28,6 +28,9 @@ export interface GuardCall {
   path?: string;
   /** For `read`: whether a range was asked for. A ranged read is already targeted. */
   ranged?: boolean;
+  /** For `read`: how many lines the range asks for (`Infinity` when it has no end). A range that
+   * covers most of a long file is a whole-file read with extra steps. */
+  span?: number;
 }
 
 export interface Decision {
@@ -42,6 +45,10 @@ export interface CodeIndex {
   file(rel: string): number | null;
   /** Whether a directory (`""` for the root) holds indexed code. */
   dir(rel: string): boolean;
+  /** Like `file`, but JSON, YAML and TOML count too: sgx outlines them, so a search or listing has an answer. */
+  indexed?(rel: string): boolean;
+  /** Like `dir`, counting indexed config files. */
+  indexedDir?(rel: string): boolean;
   /** Lines of an indexed Markdown document, or null when it is not one. */
   doc?(rel: string): number | null;
   /** An indexed file's outline, one `@handle kind name  L<a>-<b>` line per symbol or section. */
@@ -54,6 +61,22 @@ const NOT_CODE = ["", "markdown", "json", "yaml", "toml", "html", "css"];
 const UNINDEXED = /(^|\/)(node_modules|\.git|\.sgx|dist|build|coverage|vendor|target)(\/|$)/;
 /** A whole-file read (or a shell read of a Markdown document) below this is cheap enough to leave alone. */
 export const READ_LINES = 200;
+
+/**
+ * The most lines one ranged `Read` of a long file may ask for. Past it the range is a whole-file
+ * read in two arguments: measured 2026-09-20, the eight biggest ranged reads in a day cost ~30k tok.
+ */
+export const RANGE_LINES = 250;
+
+/** Lines a Read's `offset`/`limit`/`view_range` ask for; `Infinity` when nothing bounds the end. */
+export function spanOf(input: Record<string, unknown>): number {
+  const range = input.view_range;
+  if (Array.isArray(range) && typeof range[0] === "number") {
+    const end = typeof range[1] === "number" && range[1] >= 0 ? range[1] : Infinity;
+    return end - range[0] + 1;
+  }
+  return typeof input.limit === "number" && input.limit > 0 ? input.limit : Infinity;
+}
 /** Lines of outline a denied `Read` carries: enough to pick a range, not a second copy of the file. */
 const OUTLINE_LINES = 60;
 
@@ -72,6 +95,8 @@ export function openIndex(root: string): (CodeIndex & { close(): void }) | null 
   const fileStmt = db.query<{ loc: number }, string[]>(`SELECT loc FROM files WHERE path = ? AND lang NOT IN (${placeholders})`);
   const dirStmt = db.query<{ n: number }, string[]>(`SELECT 1 AS n FROM files WHERE path LIKE ? AND lang NOT IN (${placeholders}) LIMIT 1`);
   const docStmt = db.query<{ loc: number }, [string]>("SELECT loc FROM files WHERE path = ? AND lang = 'markdown'");
+  const configStmt = db.query<{ n: number }, [string]>("SELECT 1 AS n FROM files WHERE path = ? AND lang IN ('json', 'yaml', 'toml') LIMIT 1");
+  const configDirStmt = db.query<{ n: number }, [string]>("SELECT 1 AS n FROM files WHERE path LIKE ? AND lang IN ('json', 'yaml', 'toml') LIMIT 1");
   // Two levels under the module: a file's declarations and a class's members, a document's headings
   // and their subsections. Deeper symbols are what `show` is for.
   const outlineStmt = db.query<{ handle: string; kind: string; name: string; start_line: number; end_line: number }, [string, number]>(
@@ -86,6 +111,8 @@ export function openIndex(root: string): (CodeIndex & { close(): void }) | null 
     file: (rel) => fileStmt.get(rel, ...NOT_CODE)?.loc ?? null,
     dir: (rel) => !!dirStmt.get(rel === "" ? "%" : `${rel.replace(/[%_]/g, "")}/%`, ...NOT_CODE),
     doc: (rel) => docStmt.get(rel)?.loc ?? null,
+    indexed: (rel) => !!configStmt.get(rel),
+    indexedDir: (rel) => !!configDirStmt.get(rel === "" ? "%" : `${rel.replace(/[%_]/g, "")}/%`),
     outline: (rel) => outlineStmt.all(rel, OUTLINE_LINES).map((r) => `${r.handle} ${r.kind} ${r.name}  L${r.start_line}-${r.end_line}`),
     close: () => db.close(),
   };
@@ -247,10 +274,15 @@ function longDoc(index: CodeIndex, rel: string, shown = rel): { path: string; li
   return lines !== null && lines > READ_LINES ? { path: shown, lines } : null;
 }
 
-/** Whether a repository-relative path is indexed code, or a directory holding some. */
-function touchesCode(index: CodeIndex, rel: string): boolean {
+/**
+ * Whether a repository-relative path is indexed code, or a directory holding some. `wide` also
+ * counts config (JSON, YAML, TOML): a search or a listing of it has an sgx answer, whereas a
+ * plain read of a short config file is left to the shell.
+ */
+function touchesCode(index: CodeIndex, rel: string, wide = false): boolean {
   if (UNINDEXED.test(rel)) return false;
-  return index.file(rel) !== null || index.dir(rel);
+  if (index.file(rel) !== null || index.dir(rel)) return true;
+  return wide && (index.indexed?.(rel) === true || index.indexedDir?.(rel) === true);
 }
 
 /** What a denied shell segment was after, and what to name in the redirect. */
@@ -281,7 +313,7 @@ function advice(hit: Hit, cli: string): string {
   return [
     `sgx indexes this code: use its ${tool} instead — it answers from the graph, with exact source and stable handles, for a fraction of the tokens.`,
     `If the sgx MCP tools are not loaded yet (some clients defer them), load them first; or run the CLI through the shell: \`${shell}\`.`,
-    "Files sgx does not index (dependencies, short docs, config, anything outside this repository) are not guarded.",
+    "Files sgx does not index (dependencies, short docs, anything outside this repository) and plain reads of config are not guarded.",
   ].join(" ");
 }
 
@@ -289,10 +321,10 @@ function advice(hit: Hit, cli: string): string {
  * Why a whole-file read of a long file is denied, and the way through: its outline, so the next
  * call is a ranged read of the span it needs (enough for an edit) or a `show`.
  */
-function readAdvice(rel: string, shown: string, lines: number, index: CodeIndex, cli: string): string {
+function readAdvice(rel: string, shown: string, lines: number, index: CodeIndex, cli: string, wide = false): string {
   const outline = index.outline?.(rel) ?? [];
   return [
-    `${shown} is ${lines} lines: read the part you need with a ranged Read (offset/limit — enough before an Edit), or \`show <handle>\` (MCP, or \`${cli} show <handle>\` through the shell).`,
+    `${shown} is ${lines} lines${wide ? ` and that range is over ${RANGE_LINES} of them` : ""}: read the part you need with a ranged Read of at most ${RANGE_LINES} lines (offset/limit — enough before an Edit), or \`show <handle>\` (MCP, or \`${cli} show <handle>\` through the shell).`,
     outline.length ? `Its outline:\n${outline.join("\n")}${outline.length >= OUTLINE_LINES ? `\n… (\`${cli} outline ${shown}\` for the rest)` : ""}` : `Its outline: \`${cli} outline ${shown}\`.`,
   ].join("\n");
 }
@@ -334,24 +366,25 @@ export function decide(call: GuardCall, root: string, index: CodeIndex, cli = "s
     const at = place(cwd, call.path ?? ".");
     if (at === null) return { action: "allow" };
     const pattern = quoteArg(call.pattern ?? "<name>");
-    if (touchesCode(at.index, at.rel)) return { action: "deny", reason: advice({ what: "search", target: pattern, ...scopeOf(at) }, cli) };
+    if (touchesCode(at.index, at.rel, true)) return { action: "deny", reason: advice({ what: "search", target: pattern, ...scopeOf(at) }, cli) };
     const doc = longDoc(at.index, at.rel, at.shown);
     return doc ? { action: "deny", reason: advice({ what: "search", target: pattern, doc }, cli) } : { action: "allow" };
   }
   if (call.kind === "glob") {
     const at = place(cwd, join(call.path ?? ".", call.pattern ?? ""));
-    if (at === null || !touchesCode(at.index, at.rel)) return { action: "allow" };
+    if (at === null || !touchesCode(at.index, at.rel, true)) return { action: "allow" };
     return { action: "nudge", reason: advice({ what: "list", target: at.shown }, cli) };
   }
   if (call.kind === "read") {
     // A ranged read is targeted, and it is all Claude Code needs before an Edit (checked
     // 2026-09-20), so only an unranged read of a long indexed file is denied.
-    if (!call.path || call.ranged) return { action: "allow" };
+    // A range wider than RANGE_LINES is not targeted: it is a whole-file read in two arguments.
+    if (!call.path || (call.ranged && (call.span ?? 0) <= RANGE_LINES)) return { action: "allow" };
     const at = place(cwd, call.path);
     if (at === null || UNINDEXED.test(at.rel)) return { action: "allow" };
     const lines = at.index.file(at.rel) ?? at.index.doc?.(at.rel) ?? null;
     if (lines === null || lines <= READ_LINES) return { action: "allow" };
-    return { action: "deny", reason: readAdvice(at.rel, at.shown, lines, at.index, cli) };
+    return { action: "deny", reason: readAdvice(at.rel, at.shown, lines, at.index, cli, call.ranged) };
   }
   if (call.kind !== "shell" || !call.command) return { action: "allow" };
 
@@ -392,7 +425,7 @@ export function decide(call: GuardCall, root: string, index: CodeIndex, cli = "s
     for (const p of paths) {
       const at = place(base, p);
       if (at === null) continue;
-      if (touchesCode(at.index, at.rel)) hit ??= { what, target: target ?? at.shown, ...(target ? scopeOf(at) : {}) };
+      if (touchesCode(at.index, at.rel, what !== "read")) hit ??= { what, target: target ?? at.shown, ...(target ? scopeOf(at) : {}) };
       const doc = what !== "list" && !pipes ? longDoc(at.index, at.rel, at.shown) : null;
       if (doc) hit ??= { what, target: target ?? at.shown, doc };
     }
@@ -435,7 +468,7 @@ export function normalise(tool: string, input: Record<string, unknown>): GuardCa
   if (t === "read" || t === "read_file" || t === "view") {
     const path = str("file_path", "filePath", "path", "absolute_path");
     const ranged = input.offset !== undefined || input.limit !== undefined || input.view_range !== undefined;
-    return { kind: "read", ...(path ? { path } : {}), ranged };
+    return { kind: "read", ...(path ? { path } : {}), ranged, ...(ranged ? { span: spanOf(input) } : {}) };
   }
   return { kind: "other" };
 }

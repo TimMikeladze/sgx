@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { COMMANDS, VERSION, helpText, main } from "./cli.ts";
@@ -46,6 +46,10 @@ test("a command that defines --all keeps it; --all-repos always means the scope"
   const errors: string[] = [];
   const orig = console.error;
   console.error = (...a: unknown[]) => void errors.push(a.join(" "));
+  // An empty registry, not this machine's: the assertion below is about a workspace with nothing in it.
+  const home = mkdtempSync(join(tmpdir(), "sgx-cli-home-"));
+  const savedHome = process.env.SGX_HOME;
+  process.env.SGX_HOME = home;
   try {
     // `check --all` has meant "every finding" since v0.1 and must not be read as a repository scope.
     const out: string[] = [];
@@ -58,6 +62,9 @@ test("a command that defines --all keeps it; --all-repos always means the scope"
     expect(errors.join("\n")).toMatch(/one repository at a time|no repositories/);
   } finally {
     console.error = orig;
+    if (savedHome === undefined) delete process.env.SGX_HOME;
+    else process.env.SGX_HOME = savedHome;
+    rmSync(home, { recursive: true, force: true });
   }
 });
 

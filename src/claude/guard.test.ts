@@ -60,6 +60,24 @@ test("a long Markdown document is read by section and searched with search; shor
   expect(shell("ls docs")).toBe("allow"); // listing a docs directory is not a read of one
 });
 
+test("searching or listing indexed config is redirected; reading a short config file is not", () => {
+  const withConfig: CodeIndex = {
+    ...index,
+    indexed: (rel) => rel === ".github/workflows/ci.yml" || rel === "package.json",
+    indexedDir: (rel) => rel === ".github" || rel === ".github/workflows",
+  };
+  const on = (command: string) => decide({ kind: "shell", command }, root, withConfig).action;
+  expect(on("ls .github/workflows")).toBe("deny");
+  expect(on("ls .github/workflows && grep -n macos .github/workflows/*")).toBe("deny");
+  expect(on("grep -n runs-on .github/workflows/ci.yml")).toBe("deny");
+  expect(decide(normalise("Grep", { pattern: "runs-on", path: ".github" }), root, withConfig).action).toBe("deny");
+  expect(decide({ kind: "shell", command: "grep -n runs-on .github/workflows/ci.yml" }, root, withConfig).reason).toContain("search runs-on");
+  // A read of a config file is cheap and often needed verbatim; without config indexed nothing changes.
+  expect(on("cat .github/workflows/ci.yml")).toBe("allow");
+  expect(on("cat package.json | head -5")).toBe("allow");
+  expect(shell("grep -n runs-on .github/workflows/ci.yml")).toBe("allow");
+});
+
 test("find -exec is judged by the command it runs", () => {
   expect(shell("find src -name '*.ts' -exec grep -l runTask {} \\;")).toBe("deny");
   expect(decide({ kind: "shell", command: "find src -name '*.ts' -exec grep -l runTask {} +" }, root, index).reason).toContain("search runTask");
@@ -92,6 +110,16 @@ test("each client's tool names normalise to the same call", () => {
   expect(decide(normalise("Read", { file_path: "src/cli.ts", offset: 10, limit: 20 }), root, index).action).toBe("allow");
   expect(decide(normalise("Read", { file_path: "src/small.ts" }), root, index).action).toBe("allow");
   expect(decide(normalise("Read", { file_path: "docs/short.md" }), root, index).action).toBe("allow");
+
+  // A range wider than RANGE_LINES, or with no end, is a whole-file read in two arguments.
+  expect(decide(normalise("Read", { file_path: "src/cli.ts", offset: 1, limit: 250 }), root, index).action).toBe("allow");
+  const wide = decide(normalise("Read", { file_path: "src/cli.ts", offset: 1, limit: 800 }), root, index);
+  expect(wide.action).toBe("deny");
+  expect(wide.reason).toContain("over 250");
+  expect(decide(normalise("Read", { file_path: "src/cli.ts", offset: 100 }), root, index).action).toBe("deny");
+  expect(decide(normalise("Read", { file_path: "src/cli.ts", view_range: [10, 40] }), root, index).action).toBe("allow");
+  expect(decide(normalise("Read", { file_path: "src/cli.ts", view_range: [1, -1] }), root, index).action).toBe("deny");
+  expect(decide(normalise("Read", { file_path: "src/small.ts", limit: 5000 }), root, index).action).toBe("allow");
   expect(decide(normalise("Grep", { pattern: "x", path: "src" }), root, index).action).toBe("deny");
 });
 

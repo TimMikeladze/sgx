@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,7 +10,15 @@ import { sgxRepo } from "./cli.ts";
 import { startUiServer, type UiServer } from "./server.ts";
 
 // Telemetry is off for the suite (test/helpers/preload.ts); these tests are about it, so they turn it back on.
-process.env.SGX_USAGE = "1";
+// Scoped to this file: a module-level assignment would stay on for every suite that runs after it.
+const usageBefore = process.env.SGX_USAGE;
+beforeAll(() => {
+  process.env.SGX_USAGE = "1";
+});
+afterAll(() => {
+  if (usageBefore === undefined) delete process.env.SGX_USAGE;
+  else process.env.SGX_USAGE = usageBefore;
+});
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {

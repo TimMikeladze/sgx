@@ -11,6 +11,13 @@
 export const ROUTING_LINE =
   "sgx indexes this repo — prefer its MCP tools (where, find, search, outline, show, edit, context, impact, hunt, status) over grep, find, ls and whole-file reads.";
 
+/**
+ * The tools an agent needs before its first search, so the server asks a deferring client to load
+ * them at session start (`_meta["anthropic/alwaysLoad"]`). The rest stay deferred: they are seldom
+ * the first call, and each one loaded is schema paid for in every session.
+ */
+export const ALWAYS_LOADED = ["find", "search", "where", "outline", "show", "edit", "context", "impact", "check"];
+
 /** For clients that list MCP tools as deferred: without this, the first search happens before any are loaded. */
 export const DEFERRED_LINE =
   "If your client lists sgx's tools as deferred, load them before your first search (e.g. ToolSearch `select:mcp__sgx__find,mcp__sgx__search,mcp__sgx__where,mcp__sgx__outline,mcp__sgx__show,mcp__sgx__edit,mcp__sgx__context,mcp__sgx__impact`). A grep over indexed code is blocked by sgx's guard and answered with the sgx equivalent.";

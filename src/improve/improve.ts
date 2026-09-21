@@ -63,6 +63,8 @@ export interface ImproveReport {
     agentSessions: number;
     displacedCalls: number;
     displacedTokens: number;
+    /** Calls the guard refused: attempts that cost the agent its advice, not the answer. */
+    guardedCalls: number;
     /** What the same questions cost through sgx, from its own median per tool. */
     sgxWouldCost: number;
   };
@@ -126,7 +128,9 @@ export async function improve(graph: Graph, root: string, opts: ImproveOptions =
   // 1. Displacement: what the agent did that sgx exists to answer.
   const byKind = new Map<Displacement["kind"], { calls: AgentCall[]; covers: string[]; chars: number }>();
   let sgxCallsInTranscript = 0;
+  let guardedCalls = 0;
   for (const call of scan.calls) {
+    if (call.denied) guardedCalls++;
     if (sgxToolOf(call.tool)) {
       sgxCallsInTranscript++;
       continue;
@@ -348,6 +352,7 @@ export async function improve(graph: Graph, root: string, opts: ImproveOptions =
       agentSessions: scan.sessions,
       displacedCalls,
       displacedTokens,
+      guardedCalls,
       sgxWouldCost: wouldCost,
     },
     agents: scan.agents,
@@ -388,6 +393,7 @@ export function renderImprove(r: ImproveReport): string {
   if (t.displacedCalls > 0) {
     head.push(`${fmtInt(t.displacedCalls)} of them were questions sgx answers, costing ~${fmtTokens(t.displacedTokens)} tok of the agent's context`);
   }
+  if (t.guardedCalls > 0) head.push(`${fmtInt(t.guardedCalls)} more were stopped by the guard, which sent the agent to sgx instead`);
   head.push(...renderBudget(r.budget));
   if (r.shims.length) head.push(`  shims · ${r.shims.map((s) => `${s.agent} ${fmtInt(s.deny)} denied, ${fmtInt(s.allow)} allowed`).join(" · ")}`);
   if (r.findings.length === 0) {

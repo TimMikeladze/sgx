@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { main } from "../cli.ts";
@@ -18,7 +18,15 @@ import { bucketStep, parseWindow, renderGroups, renderSessions, renderTrace, ren
 
 // The preload turns recording off so other suites never write into this repository's own graph;
 // these tests are about recording, and every one of them writes into a fixture.
-process.env.SGX_USAGE = "1";
+// Scoped to this file: a module-level assignment would stay on for every suite that runs after it.
+const usageBefore = process.env.SGX_USAGE;
+beforeAll(() => {
+  process.env.SGX_USAGE = "1";
+});
+afterAll(() => {
+  if (usageBefore === undefined) delete process.env.SGX_USAGE;
+  else process.env.SGX_USAGE = usageBefore;
+});
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -277,7 +285,7 @@ test("CLI runs record the agent, and --by agent groups calls by it", async () =>
     try {
       await main(["--root", repo.root, ...args], (t) => out.push(t));
     } finally {
-      for (const k of Object.keys(env)) delete process.env[k];
+      for (const k of [...Object.keys(env), "SGX_SESSION"]) delete process.env[k];
       Object.assign(process.env, saved);
     }
   };

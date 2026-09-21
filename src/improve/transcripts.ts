@@ -233,7 +233,12 @@ export interface AgentCall {
   inputChars?: number;
   /** For a file read: whether it asked for a line range (`offset`/`limit`), which the guard allows. */
   ranged?: boolean;
+  /** The guard refused the call and the agent got advice instead: an attempt, not a leak. */
+  denied?: boolean;
 }
+
+/** What a guard denial says in the result the agent gets back (src/claude/guard.ts, `advice`). */
+export const DENIED_MARK = "sgx indexes this code";
 
 export interface TranscriptScan {
   calls: AgentCall[];
@@ -355,7 +360,9 @@ export async function readTranscript(file: string, agent: Agent, out: AgentCall[
       } else if (block.type === "tool_result") {
         const call = typeof block.tool_use_id === "string" ? pending.get(block.tool_use_id) : undefined;
         if (call) {
-          call.resultChars = textOf(block.content).length;
+          const text = textOf(block.content);
+          call.resultChars = text.length;
+          if (block.is_error && text.includes(DENIED_MARK)) call.denied = true;
           pending.delete(block.tool_use_id);
         }
       }

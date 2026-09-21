@@ -43,12 +43,22 @@ export async function writeJson(path: string, value: Json): Promise<void> {
   await writeFile(path, `${JSON.stringify(value, null, 2)}\n`);
 }
 
-/** Add the `sgx` server to `.mcp.json` data. Returns what changed; an existing `sgx` entry is kept as it is. */
+/**
+ * Add the `sgx` server to `.mcp.json` data. An existing `sgx` entry is kept as it is, except that it
+ * gains `alwaysLoad: true` when it has no opinion: Claude Code defers MCP tools behind ToolSearch
+ * until they are loaded, and an agent that starts with the tools unloaded reaches for grep first.
+ * An explicit `alwaysLoad: false` is the user's and stays. fx reads the same key without complaint.
+ */
 export function mergeMcp(config: Json, self = selfCommand()): string[] {
   const servers = config.mcpServers ?? (config.mcpServers = {});
   if (!isObject(servers)) throw new Error(".mcp.json: mcpServers is not an object; left untouched");
-  if ("sgx" in servers) return [];
-  servers.sgx = { type: "stdio", command: self.command, args: [...self.args, "mcp"] };
+  const existing = servers.sgx;
+  if (existing !== undefined) {
+    if (!isObject(existing) || "alwaysLoad" in existing) return [];
+    existing.alwaysLoad = true;
+    return ["set mcpServers.sgx.alwaysLoad → true (its tools load at session start, not behind ToolSearch)"];
+  }
+  servers.sgx = { type: "stdio", command: self.command, args: [...self.args, "mcp"], alwaysLoad: true };
   return [`added mcpServers.sgx → ${[self.command, ...self.args, "mcp"].map(shellQuote).join(" ")}`];
 }
 

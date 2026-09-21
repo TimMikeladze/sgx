@@ -16,6 +16,10 @@ per-repo setup.
 
 Merging follows the repository-local rules exactly: never overwrite, never reformat,
 an existing `sgx` entry is left as it is, and a malformed file aborts with nothing written.
+The one exception is `alwaysLoad`: the JSON `sgx` entries (`~/.claude.json`, `~/.fx/mcp.json`)
+are written with `"alwaysLoad": true`, and an older entry without the key gains it, so Claude Code
+loads sgx's tools at session start instead of deferring them behind `ToolSearch`. An explicit
+`"alwaysLoad": false` is left alone.
 `--global` and the repo-local flags are independent; `sgx init --global` with no agent flag
 wires all four.
 

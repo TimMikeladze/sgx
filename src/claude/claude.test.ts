@@ -159,6 +159,8 @@ test("init --claude twice keeps existing .mcp.json and settings entries and adds
   expect(mcp.mcpServers.sgx.type).toBe("stdio");
   expect(mcp.mcpServers.sgx.args.at(-1)).toBe("mcp");
   expect(mcp.mcpServers.sgx.command).toBe(process.execPath);
+  // Claude Code defers MCP tools behind ToolSearch; without this an agent starts with none loaded.
+  expect(mcp.mcpServers.sgx.alwaysLoad).toBe(true);
   expect(settings.permissions).toEqual(existing.permissions);
   expect(settings.hooks.Stop).toEqual(existing.hooks.Stop);
   expect(settings.hooks.SessionStart[0]).toEqual(existing.hooks.SessionStart[0]);
@@ -190,7 +192,16 @@ test("init --claude on a bare repo creates both files; an existing sgx entry is 
   mcp.mcpServers.sgx = { command: "/custom/sgx", args: ["mcp"] };
   await writeFile(join(r.root, ".mcp.json"), JSON.stringify(mcp));
   await initClaude(r.root);
-  expect(JSON.parse(await readFile(join(r.root, ".mcp.json"), "utf8")).mcpServers.sgx.command).toBe("/custom/sgx");
+  const kept = JSON.parse(await readFile(join(r.root, ".mcp.json"), "utf8")).mcpServers.sgx;
+  expect(kept.command).toBe("/custom/sgx");
+  // An install from before `alwaysLoad` is upgraded in place on the next init; the command is untouched.
+  expect(kept.alwaysLoad).toBe(true);
+
+  // A user's explicit choice stays.
+  mcp.mcpServers.sgx = { command: "/custom/sgx", args: ["mcp"], alwaysLoad: false };
+  await writeFile(join(r.root, ".mcp.json"), JSON.stringify(mcp));
+  await initClaude(r.root);
+  expect(JSON.parse(await readFile(join(r.root, ".mcp.json"), "utf8")).mcpServers.sgx.alwaysLoad).toBe(false);
 });
 
 test("init --claude refuses invalid JSON, leaves every file untouched and writes nothing outside the repo", async () => {

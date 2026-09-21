@@ -63,8 +63,11 @@ path stays the shell's.
 | `find … -exec <cmd>` | judged by `<cmd>`: `grep`, `cat`, `head`, `sed -n` are a search or read of what `find` names (**deny** on code); `rm`, `sed -i` and anything else are work (allowed); `-delete` is work |
 | `Glob` on indexed code | nudge → `outline` |
 | `Read` of a whole indexed code file or Markdown document over 200 lines (no `offset`/`limit`) | **deny**, and the reason carries the file's outline (handles and line ranges), so the next call is a ranged `Read` or a `show` |
-| `Read` with `offset`/`limit` | allowed: it is targeted, and it satisfies Claude Code's read-before-edit rule (checked 2026-09-20) |
-| anything else — edits, tests, git, pipes into writes, `node_modules`, `/tmp`, short docs, JSON, config | allowed, silent |
+| `Read` with `offset`/`limit` of at most 250 lines | allowed: it is targeted, and it satisfies Claude Code's read-before-edit rule (checked 2026-09-20) |
+| `Read` of a long file with a range over 250 lines, or with no `limit` (`offset` alone reads to the end) | **deny**: it is a whole-file read in two arguments (the eight biggest ranged reads in a day cost ~30k tok); the reason names the 250-line cap and carries the outline |
+| `grep`, `rg`, `ls`, `find`, `Grep` or `Glob` over indexed JSON, YAML or TOML (`.github/workflows`, `package.json`) | **deny** (nudge for `Glob`) → `search` / `outline`: sgx outlines config into keys, so it has an answer |
+| `cat`, `head`, `Read` of a config file | allowed: short, and often needed verbatim |
+| anything else — edits, tests, git, pipes into writes, `node_modules`, `/tmp`, short docs, reads of config | allowed, silent |
 
 Each segment of a shell line is judged on its own. An earlier version redirected a line only when
 *every* segment was a read, and replaying twenty sessions through it showed where that went: 290
@@ -80,8 +83,9 @@ after them. Work around a search does not make the search work. What still passe
 
 "Indexed code" means a path in the graph's `files` table whose language is a programming language.
 Markdown is indexed by section, so a long document (over 200 lines — `README.md` is 2,000) is
-guarded file by file; a short one, and a directory of them, is left to the shell. JSON, YAML, HTML,
-CSS and unknown files are always left to the shell, because sgx does not outline them.
+guarded file by file; a short one, and a directory of them, is left to the shell. JSON, YAML and
+TOML are outlined into keys, so a search or listing of them is redirected exactly like code, while a
+plain read of one is the shell's. HTML, CSS and unknown files are always left to the shell.
 
 A deny is never a dead end. The reason names the MCP tool, says to load it first if the client
 lists it as deferred, and gives the CLI form (`sgx search <text>` via Bash), which the guard always

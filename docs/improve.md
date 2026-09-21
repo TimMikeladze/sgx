@@ -70,6 +70,11 @@ real tokens rather than a model of them. Beside it stands what sgx itself charge
 covering tool over the same window. Both numbers are measured; the report prints them side by side
 and does not compute a saving out of them, because the questions are not identical.
 
+Two kinds of call are not displaced. A call the guard refused (Claude Code's transcript marks the
+result as an error carrying the guard's advice) cost the agent only that advice, so it is counted
+apart as `guardedCalls` — an attempt stopped, not a leak. And a `Read` with a range that returned no
+more than ~250 lines is what the guard asks for, so it is left out.
+
 ## Budget
 
 Above the findings, `sgx improve` prints where every token went, per agent: shell reads of code, of

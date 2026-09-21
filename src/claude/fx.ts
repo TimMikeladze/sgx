@@ -49,6 +49,7 @@ export function agentsBlock(self = selfCommand(), opts: { syncSources?: boolean 
     "## sgx",
     "",
     ROUTING_LINE,
+    "If your client lists sgx's tools as deferred, load them before your first search.",
     "",
     `Before you grep, find, ls, cat or sed code in this repository, ask sgx instead — through its tools, or through the shell: \`${run("find")} <name>\`, \`${run("search")} <text>\`, \`${run("outline")} <path>\`, \`${run("show")} <handle>\`, and change code with \`${run("edit")} <handle> --old <text> --new <text>\` (\`old\` unique within that symbol; \`--body -\` replaces all of it from stdin) instead of a heredoc. Under opencode a plugin enforces this; under fx it is this line.`,
     "",

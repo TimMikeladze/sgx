@@ -5,7 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import pkg from "../../package.json" with { type: "json" };
 import type { Command } from "../cli.ts";
 import { estimateTokens, fmtInt } from "../render/tokens.ts";
-import { INSTRUCTIONS } from "./instructions.ts";
+import { ALWAYS_LOADED, INSTRUCTIONS } from "./instructions.ts";
 import { readGuidance } from "../improve/guidance.ts";
 import { McpSession } from "./session.ts";
 import { TOOLS } from "./tools.ts";
@@ -24,7 +24,10 @@ export function createMcpServer(session: McpSession): McpServer {
   const server = new McpServer({ name: "sgx", version: VERSION }, { instructions });
   for (const t of TOOLS) {
     if (t.name === "edit" && !editEnabled()) continue;
-    server.registerTool(t.name, { description: t.description, inputSchema: t.shape }, async (args: unknown) => {
+    // Claude Code defers MCP tools unless the server marks them, and an agent that starts without
+    // the tools loaded greps instead. The mark works for every install, wired or not.
+    const _meta = ALWAYS_LOADED.includes(t.name) ? { "anthropic/alwaysLoad": true } : undefined;
+    server.registerTool(t.name, { description: t.description, inputSchema: t.shape, ...(_meta ? { _meta } : {}) }, async (args: unknown) => {
       // This handler is the one place every agent call passes through, so it is where usage is
       // recorded (docs/telemetry.md). Recording never changes what the client receives.
       const started = performance.now();

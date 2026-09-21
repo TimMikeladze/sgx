@@ -26,7 +26,9 @@ const FIND = /^find\b/;
 const LS = /^ls\b/;
 
 /** Build artefacts and vendored trees: nothing indexes them, so reading them is not displaced. */
-const IGNORED = /(?:^|\/)(?:node_modules|dist|build|coverage|\.git|\.sgx|target|vendor|__pycache__)(?:\/|$)/;
+/** A ranged `Read` that returned no more than this (~250 lines) is what the guard allows on purpose. */
+const RANGED_OK_CHARS = 20_000;
+const IGNORED =/(?:^|\/)(?:node_modules|dist|build|coverage|\.git|\.sgx|target|vendor|__pycache__)(?:\/|$)/;
 /** Paths outside the repository — a temp file, a home-directory config — are the agent's own business. */
 const isOutside = (path: string, root: string): boolean => (path.startsWith("/") && !path.startsWith(`${root}/`)) || path.startsWith("../") || path.startsWith("~");
 
@@ -64,6 +66,11 @@ function targetOf(segment: string): string | null {
  */
 export function classify(call: AgentCall, root: string, indexed: (path: string) => boolean): Displacement | null {
   const kindOf = (kind: Displacement["kind"], covers: string[]): Displacement => ({ kind, covers, call });
+
+  // A call the guard refused cost the agent only its advice: not displaced, and counted apart.
+  if (call.denied) return null;
+  // A short ranged read is what the guard asks for, so it is not one to route elsewhere.
+  if (call.tool === "Read" && call.ranged && call.resultChars <= RANGED_OK_CHARS) return null;
 
   // The agent's own structured tools say what they are without parsing.
   if (call.tool === "Grep") return kindOf("grep", ["search", "find"]);
