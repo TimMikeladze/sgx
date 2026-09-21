@@ -209,6 +209,7 @@ export async function postEdit(root: string, input: HookInput): Promise<string> 
   if (typeof raw !== "string" || raw === "") return "";
   const rel = relative(real(root), real(isAbsolute(raw) ? raw : resolve(root, raw))).replaceAll("\\", "/");
   if (rel === "" || rel.startsWith("../") || rel === "..") return "";
+  if (input.session_id) forgetReads(root, input.session_id, rel);
   const graph = openGraph(root);
   try {
     // A repo that was never indexed gets the full pass once; after that only the edited file is touched.
@@ -230,8 +231,24 @@ const SUBS = new Set(["session-start", "post-edit", "pre-tool", "post-tool", "pr
  * them an hour after the session goes quiet). Entries are keyed by tool call, so when the project and
  * user hooks both see the same Read it is counted once. Any failure reads as nothing read yet.
  */
+const readsFile = (root: string, session: string): string => join(root, SGX_DIR, "hooks", `reads-${Bun.hash(session).toString(36)}.json`);
+
+/**
+ * An edit starts a file's tally over: reading it again to check or continue the edit is not the
+ * whole file in chunks, and a refactor that moves code re-reads what it just changed.
+ */
+export function forgetReads(root: string, session: string, path: string): void {
+  try {
+    const file = readsFile(root, session);
+    const all = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+    if (!(path in all)) return;
+    delete all[path];
+    writeFileSync(file, JSON.stringify(all));
+  } catch {}
+}
+
 export function sessionReads(root: string, session: string, call: string = crypto.randomUUID()): ReadTally {
-  const file = join(root, SGX_DIR, "hooks", `reads-${Bun.hash(session).toString(36)}.json`);
+  const file = readsFile(root, session);
   const load = (): Record<string, Record<string, number>> => {
     try {
       return JSON.parse(readFileSync(file, "utf8"));

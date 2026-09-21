@@ -11,17 +11,22 @@
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { TASKS, type AbTask } from "./ab-tasks.ts";
+import { join, resolve } from "node:path";
+import type { AbTask } from "./ab-tasks.ts";
 
 type Arm = "sgx" | "plain";
 
-const ROOT = join(import.meta.dir, "..");
+/** This repository: where the sgx binary and the results live. */
+const HERE = join(import.meta.dir, "..");
 const argv = process.argv.slice(2);
 const flag = (name: string, fallback: string): string => {
   const i = argv.indexOf(`--${name}`);
   return i >= 0 && argv[i + 1] ? argv[i + 1]! : fallback;
 };
+/** `--repo <path>`: the repository the tasks run in (default: this one); `--tasks <file>`: its tasks. */
+const ROOT = resolve(flag("repo", HERE));
+const SGX = join(HERE, "dist", "sgx");
+const { TASKS } = (await import(resolve(flag("tasks", join(HERE, "scripts", "ab-tasks.ts"))))) as { TASKS: AbTask[] };
 const has = (name: string) => argv.includes(`--${name}`);
 
 const MODEL = flag("model", "sonnet");
@@ -33,7 +38,7 @@ const MAX_TURNS = flag("max-turns", "40");
 const WORK = flag("work", join(process.env.SGX_AB_WORK ?? tmpdir(), "sgx-ab"));
 const TOOLS = "Bash,Read,Edit,Write,Grep,Glob,ToolSearch";
 const day = new Date().toISOString().slice(0, 10);
-const OUT = flag("out", join(ROOT, "docs", "ab", `${day}.jsonl`));
+const OUT = resolve(flag("out", join(HERE, "docs", "ab", `${day}.jsonl`)));
 const only = flag("only", "").split(",").filter(Boolean);
 /** `--env K=V,K2=V2`: extra environment for the sgx arm's agent, e.g. an ablation of one piece. */
 const ARM_ENV: Record<string, string> = Object.fromEntries(flag("env", "").split(",").filter(Boolean).map((kv) => [kv.slice(0, kv.indexOf("=")), kv.slice(kv.indexOf("=") + 1)]));
@@ -73,7 +78,10 @@ function prepare(task: AbTask, arm: Arm, n: number): string {
   appendFileSync(join(dir, ".git", "info", "exclude"), "\nnode_modules\n");
   // Earlier results quote the code the tasks ask about: an agent in either arm would find them.
   must("git rm -rq --ignore-unmatch docs/ab && git commit -qm 'chore: drop results' --allow-empty", dir);
-  if (arm === "plain") must("git rm -rq .mcp.json .claude && git commit -qm 'chore: local config'", dir);
+  if (arm === "plain") must("git rm -rq --ignore-unmatch .mcp.json .claude && git commit -qm 'chore: local config' --allow-empty", dir);
+  // A repository sgx is not wired into gets what `sgx init --claude` writes, committed, so both arms
+  // start from a clean `git status`.
+  if (arm === "sgx" && !existsSync(join(dir, ".mcp.json"))) must(`${JSON.stringify(SGX)} init --claude --root . >/dev/null && git add -A && git commit -qm 'chore: local config'`, dir);
   if (task.seed) {
     const file = join(dir, task.seed.file);
     const text = readFileSync(file, "utf8");
@@ -81,7 +89,7 @@ function prepare(task: AbTask, arm: Arm, n: number): string {
     writeFileSync(file, text.replace(task.seed.from, task.seed.to));
     must("git commit -qam 'chore: tidy'", dir);
   }
-  if (arm === "sgx") must(`${JSON.stringify(join(ROOT, "dist", "sgx"))} index --root .`, dir);
+  if (arm === "sgx") must(`${JSON.stringify(SGX)} index --root .`, dir);
   return dir;
 }
 
@@ -107,6 +115,8 @@ interface Row {
   calls: Record<string, number>;
   /** Characters each tool returned to the agent, summed. */
   returned: Record<string, number>;
+  /** Calls the guard refused, by tool: each one is a turn spent learning the rule. */
+  denied?: Record<string, number>;
   answer: string;
   /** Characters the SessionStart hooks put into context (the repo map, for the sgx arm). */
   startChars: number;
@@ -135,6 +145,7 @@ async function runAgent(task: AbTask, arm: Arm, n: number): Promise<Row> {
 
   const calls: Record<string, number> = {};
   const returned: Record<string, number> = {};
+  const denied: Record<string, number> = {};
   const nameOf = new Map<string, string>();
   let result: Record<string, any> | null = null;
   let startChars = 0;
@@ -157,6 +168,7 @@ async function runAgent(task: AbTask, arm: Arm, n: number): Promise<Row> {
         if (c.type !== "tool_result") continue;
         const name = nameOf.get(c.tool_use_id) ?? "?";
         returned[name] = (returned[name] ?? 0) + textOf(c.content).length;
+        if (c.is_error && /sgx (indexes|guard)|This session has read/.test(textOf(c.content))) denied[name] = (denied[name] ?? 0) + 1;
       }
     } else if (ev.type === "system" && ev.subtype === "hook_response" && String(ev.hook_name ?? "").startsWith("SessionStart")) {
       startChars += String(ev.output ?? ev.stdout ?? "").length;
@@ -171,7 +183,7 @@ async function runAgent(task: AbTask, arm: Arm, n: number): Promise<Row> {
     turns: result?.num_turns ?? 0,
     ms,
     tokens: { input: u.input_tokens ?? 0, cacheCreate: u.cache_creation_input_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0, output: u.output_tokens ?? 0 },
-    calls, returned,
+    calls, returned, denied,
     answer: String(result?.result ?? ""),
     startChars,
   };
@@ -315,7 +327,7 @@ async function rejudge(times: number, file: string): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  if (!existsSync(join(ROOT, "dist", "sgx"))) must("bun run build", ROOT);
+  if (!existsSync(SGX)) must("bun run build", HERE);
   if (has("fixed")) return fixed();
   if (has("rejudge")) return rejudge(Number(flag("rejudge", "3")), flag("from", OUT));
   if (has("seeds-check")) {

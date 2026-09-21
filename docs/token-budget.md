@@ -320,3 +320,31 @@ What is left is structural. Each turn re-reads 3.5k more tokens of context, and 
 small repository give sgx little to save: the plain arm's greps are already narrow here. Phase 5's
 wide audits (24–60% cheaper) are where sgx pays. The next measurement is on a large repository, where
 a grep returns pages and whole-file reads cost thousands.
+
+## Phase 9: a second repository (2026-09-21)
+
+The same harness on `../shop-mcp`, a Next.js shopping agent with 242 files, running
+`scripts/ab-tasks-shop-mcp.ts`: 4 explore, 3 seeded bugs, 3 edits and 2 refactors, with its own
+answer keys. Both arms ran twice, with a third run on the 4 tasks whose costs overlapped. Rows are
+in `docs/ab/2026-09-21-shop-mcp.{jsonl,md}`.
+
+| | Plain | sgx |
+|---|---|---|
+| Cost, 28 runs per arm | $3.00 | $3.40 (+13%) |
+| Mean score (checklist) | 9.76 | 9.79 |
+| Checks passed | 19/19 | 19/19 |
+
+sgx was cheaper on one task (money explore, −37%), tied on device-tokens, and cost more on the
+rest: by 5–49%, and by 64% on a rename. The first run found a leak in this phase's own cap. The
+per-session read tally counted re-reads of a file the agent had just edited, so a refactor that
+moved code out of a 293-line module ran into the cap and spent turns on it: 41–42 turns against
+16–27 plain. An edit now starts the file's tally over (`forgetReads`, in the post-edit hook).
+Rerun, the two refactors went from +32% to +5% and from +70% to +30%, and Read denials fell to 0.
+The rows now record guard denials (`denied`), 7 across the 24 sgx runs after the fix. One answer
+key was wrong: it listed importers that use no moved name. It was corrected and both arms
+re-judged.
+
+The picture matches this repository. Quality is equal, and sgx costs 13–17% more on narrow tasks
+in repositories of a few hundred files. The per-turn fixed context (~3.5k tok) is most of it.
+Phase 5's audits, where it cost 24–60% less, remain the case sgx is built for, and neither
+repository is large enough to show that across a whole task set.

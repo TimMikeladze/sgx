@@ -59,6 +59,15 @@ Score = 10 × points hit / points − one per wrong claim, floored at 0. A holis
 - `--only <id,...>` reruns selected tasks, and `--judge-only <file>` re-judges saved rows
   without rerunning agents.
 
+## Other repositories
+
+`--repo <path> --tasks <file>` runs a task file against another repository: the clones come from
+that repository, `node_modules` is linked from it, and a repository without sgx wiring gets
+`sgx init --claude` in the sgx arm's clone, committed before the agent starts. Results still land
+in this repository's `docs/ab/`. `scripts/ab-tasks-shop-mcp.ts` is the set for `../shop-mcp`.
+
+Each row also counts the calls the guard refused (`denied`), by tool.
+
 ## Tasks
 
 The mix is 4 explore, 3 bug hunts, 3 single edits and 2 multi-file refactors (`scripts/ab-tasks.ts`).

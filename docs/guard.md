@@ -64,7 +64,7 @@ path stays the shell's.
 | `Glob` on indexed code | nudge → `outline` |
 | `Read` of a whole indexed code file or Markdown document over 200 lines (no `offset`/`limit`) | **deny**, and the reason carries the file's outline (handles and line ranges), so the next call is a ranged `Read` or a `show` |
 | `Read` with `offset`/`limit` of at most 250 lines | allowed: it is targeted, and it satisfies Claude Code's read-before-edit rule (checked 2026-09-20) |
-| `Read` with ranges of one long file adding up to over 400 lines in a session (`SESSION_READ_LINES`; Claude Code and Codex hooks, counted once per call even when project and user hooks both run) | **deny**: the chunks are the whole file in pieces; the reason says how much was read and carries the outline |
+| `Read` with ranges of one long file adding up to over 400 lines in a session (`SESSION_READ_LINES`; Claude Code and Codex hooks, counted once per call even when project and user hooks both run; an edit to the file starts its count over) | **deny**: the chunks are the whole file in pieces; the reason says how much was read and carries the outline |
 | `Read` of a long file with a range over 250 lines, or with no `limit` (`offset` alone reads to the end) | **deny**: it is a whole-file read in two arguments (the eight biggest ranged reads in a day cost ~30k tok); the reason names the 250-line cap and carries the outline |
 | `grep`, `rg`, `ls`, `find`, `Grep` or `Glob` over indexed JSON, YAML or TOML (`.github/workflows`, `package.json`) | **deny** (nudge for `Glob`) → `search` / `outline`: sgx outlines config into keys, so it has an answer |
 | `cat`, `head`, `Read` of a config file | allowed: short, and often needed verbatim |

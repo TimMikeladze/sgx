@@ -7,7 +7,7 @@ import { GIT_ENV, fixtureWithHistory, type TempRepo } from "../../test/helpers/r
 import { main } from "../cli.ts";
 import { openGraph } from "../db/graph.ts";
 import { DEFERRED_LINE, ROUTING_LINE } from "../mcp/instructions.ts";
-import { sessionReads } from "./hook.ts";
+import { forgetReads, sessionReads } from "./hook.ts";
 import { initClaude } from "./init.ts";
 import { CODEX_EDIT_MATCHER, initCodex, mergeCodex } from "./codex.ts";
 import { FX_APPROVAL_NOTE, FX_END, FX_START, initFx, mergeAgents } from "./fx.ts";
@@ -553,6 +553,11 @@ test("sessionReads: one tally per session, a twin hook's copy of a call counted 
   sessionReads(dir, "s1", "call-1").add("src/a.ts", 200);
   expect(sessionReads(dir, "s1", "call-2").seen("src/a.ts")).toBe(200);
   expect(sessionReads(dir, "s2", "call-2").seen("src/a.ts")).toBe(0);
+  // An edit starts the file's tally over; other files keep theirs.
+  sessionReads(dir, "s1", "call-3").add("src/b.ts", 100);
+  forgetReads(dir, "s1", "src/a.ts");
+  expect(sessionReads(dir, "s1", "call-4").seen("src/a.ts")).toBe(0);
+  expect(sessionReads(dir, "s1", "call-4").seen("src/b.ts")).toBe(100);
 });
 
 test("session-start: routing and learned guidance for clients without MCP instructions, not twice under Claude Code", async () => {
