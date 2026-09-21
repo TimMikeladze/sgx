@@ -308,11 +308,11 @@ header.site { position: sticky; top: 0; z-index: 30; background: color-mix(in ok
 .brand a:hover { text-decoration: underline; text-decoration-color: var(--line); }
 .brand .by { color: var(--soft); font: 400 .9rem/1 var(--sans); }
 .brand .by a { color: inherit; }
-.nav-links { display: flex; align-items: center; gap: .1rem; margin-inline: auto; font-size: .875rem; }
+.nav-links { display: flex; align-items: center; gap: .1rem; margin-left: 1.1rem; font-size: .875rem; }
 .nav-links a { padding: .34rem .55rem; border-radius: .4rem; color: var(--soft); text-decoration: none; }
 .nav-links a:hover { color: var(--ink); }
 .nav-links a[aria-current] { color: var(--ink); }
-.nav-end { display: flex; align-items: center; gap: .75rem; font-size: .875rem; }
+.nav-end { display: flex; align-items: center; gap: .75rem; margin-left: auto; font-size: .875rem; }
 .nav-end a:not(.icon-links a) { color: var(--soft); text-decoration: none; }
 .nav-end a:hover { color: var(--ink); }
 .ext { font-size: .75em; opacity: .5; }
