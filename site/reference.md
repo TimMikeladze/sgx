@@ -1465,6 +1465,217 @@ worktree and the index, and the loop handles each:
   scratch in well under a second, and handles are stable across that index, so a
   handle written into the brief resolves there.
 
+## build: a brief to a branch of commits
+
+`sgx loop` is one defect. `sgx build "<brief>"` is the same machinery made
+generic: a planner turns the brief into a task graph, each task runs a **flow**
+of named stages in a worktree of its own, the orchestrator runs **your** checks,
+and each accepted task is one commit that the run branch takes in — so task four
+sees tasks one to three. The working tree and `main` are never written.
+
+```text
+$ sgx build "add a slug helper and use it in the router" --plan
+2 tasks, 2 at a time
+
+t1  add slug()
+    feature  src/slug.ts, tests/slug.test.ts
+    touches src/slug.ts, tests/slug.test.ts
+t2  use slug() in the router
+    code  route — src/router.ts:42
+    after t1
+    touches src/router.ts, tests/router.test.ts
+
+flow: route → hunt → context → work → verify → finish → commit
+checks: tests, drift  ·  human: none
+```
+
+Three things make it more than a loop over `sgx loop`:
+
+- **Work that has no symbol yet is ordinary work.** A task names either a symbol
+  the graph already holds or the files it owns, so creating a module and its test
+  is a task like any other — and the test it declares is what verifies it.
+- **The schedule is a fact.** Dependencies serialize tasks, and so does a shared
+  footprint (`impact() ∩ cochangeOf()`, plus declared files). Everything else runs
+  in parallel. Accepted work joins the run branch one task at a time: a
+  fast-forward, or a `merge-tree` merge made without a checkout.
+- **It finishes without you.** When `sgx-finish` says a question needs an owner,
+  `sgx-owner` decides whether the harness may decide: an engineering detail is
+  answered by the `owner` agent and the assumption is written to the inbox, while
+  a product, costly or outward decision waits there for a person. Other tasks keep
+  running either way.
+
+Everything above is configured in three layers — `~/.sgx/harness.json` (yours, everywhere),
+`sgx.harness.json` at the repo root (the team's, committed) and `.sgx/harness.json` (this machine's,
+gitignored) — then the environment, then flags. Nearer wins; objects merge key by key, lists are
+replaced whole. `sgx build init` writes the project one, `--local` or `--global` the others, and
+`--no-global` leaves your preferences out of a run:
+
+```json
+{
+  "human": "none",
+  "attempts": 3,
+  "parallel": 2,
+  "flow": ["route", "hunt", "context", "work",
+           { "stage": "command", "name": "format", "run": "bun run format" },
+           "verify", "review", "finish", "commit"],
+  "checks": [
+    { "kind": "command", "name": "types", "run": "bun run typecheck" },
+    { "kind": "tests" },
+    { "kind": "drift" }
+  ],
+  "agents": { "worker": { "provider": "fx" }, "review": { "provider": "claude" } },
+  "tiers": { "deep": { "model": "opus", "effort": "high" } }
+}
+```
+
+A flow entry is a stage name or an object; `command` stages need no code at all.
+Checks are run by the orchestrator, never by the worker: a command line, the
+covering tests, or `sgx check`'s contract drift, each restrictable by task kind and
+each optionally non-blocking.
+
+**Flows compose.** Three stages take flows, and all three share the task's
+context — one worktree, one brief, one set of checks:
+
+```json
+{
+  "flow": ["route", "context", { "stage": "flow", "use": "build" }, "finish", "commit"],
+  "flows": {
+    "build":   [{ "stage": "loop", "use": "attempt", "max": 3 }],
+    "attempt": ["work", { "stage": "command", "run": "bun run format" }, "verify"]
+  }
+}
+```
+
+`flow` runs a named flow, `loop` repeats one until the checks pass (a sub-loop:
+no new brief, no new route, no new attempt), and `spawn` runs sub-tasks inside
+one task — each with its own brief and acceptance, all under the parent's single
+commit. A second edit inside one attempt gets its own idempotency claim, so a
+sub-loop's second round is never a replay of the first.
+
+**Which model does what** is resolved per field, in one order:
+`agents.<role>` → `tiers.<tier>` → `tiers.<tier>.kinds.<kind>` → environment → the flow step's own
+fields → `--provider/--model/--budget`. A tier can raise the model without disturbing the provider
+a role chose, `"kinds": {"docs": {"provider": "codex"}}` is the exception a repo keeps making, and
+`{"stage": "work", "model": "opus"}` binds to one step. Unset fields stay unset and jev routes them
+by capability; exact model and effort are sent or rejected, never quietly lowered.
+
+```text
+$ sgx build agents
+                      provider            model                 effort            budget
+
+  workers
+  light               fx (role)           —                     low (tier)        —
+  standard · docs     codex (kind)        gpt-5.6-sol (kind)    medium (tier)     —
+  deep                claude (tier)       opus (tier)           high (tier)       $6 (tier)
+```
+
+**Plugins are how you write a `jev-ship` or a `jev-port` on this.** A plugin adds
+stages, presets, planners, and run-level `prepare`/`report` hooks with a directory
+of their own — nothing else, because nothing else was needed:
+
+```ts
+export default definePlugin({
+  name: "acme",
+  stages:   [{ name: "stamp", async run(ctx) { return { status: "ok" }; } }],
+  presets:  { acme: { description: "…", config: { flow: ["stamp", "work", "verify", "finish", "commit"] } } },
+  planners: { acme: (ctx) => tasksFromTheGraph(ctx.graph) },
+  prepare(ctx) { /* survey */ }, report(ctx, run) { return "what it proved"; },
+});
+```
+
+```text
+$ sgx build presets
+presets
+  ship  plan → route → work → verify → review → finish → commit, with a typecheck
+  fix   one defect: locate, route, bisect on retry, verify, decide
+  port  one task per file in scope, in dependency order, verified against the tests that already cover it
+
+plugins
+  ship  jev-ship's shape: a planned task graph, a reviewer before the decision, one commit per task
+  port  port or migrate files with their existing tests as the oracle; the plan comes from the graph
+      planners: port  ·  prepare  ·  report
+
+stages: command, commit, context, finish, flow, hunt, loop, review, route, spawn, verify, work
+```
+
+The `bun-app` preset is the other kind of plugin: a *prompt*, turned into a loop. The stack rules
+become a scaffold that is written rather than generated (eleven files, identical every run, no
+tokens); the file layout becomes the task graph — `scaffold → schema → server → ui → style` plus a
+README; the standards are sliced so the server task never receives the design bar; and "verify it
+yourself" becomes `typecheck`, `build` and `tests` checks the orchestrator runs.
+
+```text
+$ sgx build "a notes app with tags" --preset bun-app
+```
+
+It builds a *new* project, so the preset is `greenfield: true`: every task worktree is cut from an
+empty commit made in this repository rather than from `HEAD`. The scaffold therefore owns
+`package.json` and `tsconfig.json` even when the run is started from inside another project, and
+the checks run against the app's manifest instead of the host's. The work is still ordinary git —
+`sgx/run-<id>` is a branch here, and `git switch` shows only the new app. The scaffold stage is the
+backstop: a directory that already holds someone else's `package.json` stops the task with that
+sentence rather than interleaving two projects.
+
+Bun + `Bun.serve`, Vite, Drizzle over `bun:sqlite`, plain HTML/CSS and TypeScript modules. Type
+safety is structural: `src/db/schema.ts` is the only place a shape is written, rows are inferred
+from it, `src/shared/api.ts` is the one contract both sides import, and `tsc --noEmit` is a check
+rather than an instruction. The shell was verified by running it — install, type-check, build,
+`drizzle-kit push`, a typed insert and select, and a live request — which is what found that
+`@types/bun`, `skipLibCheck` and `better-sqlite3` are all load-bearing.
+
+A **profile** is the other axis. A preset says *how* a run works — the flow, the checks, the
+planner. A profile says *who does the work*: which provider, model and effort each role and tier
+asks for. They are orthogonal, so `--preset ship --profile codex` is a sentence rather than a
+special case, and moving a whole run onto another CLI is one word rather than an edit.
+
+```text
+$ sgx build profiles
+```
+
+Eight ship with it: `claude`, `codex`, `fx`, `opencode` and `glm` put one provider everywhere;
+`mixed` has claude plan and write, codex take the deep tier and fx take the light one; `cross`
+makes the reviewer someone other than the author; `frugal` keeps the routine tiers cheap and pays
+only for the deep one. A repository adds its own under `profiles` in `sgx.harness.json`, in the
+same shape, and a name it uses replaces a built-in.
+
+A profile is only `agents` and `tiers` — the two keys the resolver already reads — so it adds no
+registry: jev still owns discovery, and a profile naming a CLI jev has no command for fails there,
+by name. It is also only a *default*: the repository's own settings, `SGX_PROFILE`, `--provider`
+and `--model` all beat it, field by field. `"effort": null` is the one subtlety, and it is load
+bearing — it asks for no effort at all, because jev refuses an effort a provider does not advertise
+rather than quietly approximating it, and fx, opencode and GLM-backed CLIs advertise none.
+
+The `port` preset is the argument in miniature. jev-port asks an agent what to
+port and in what order; sgx knows. The survey reads the files in scope, what
+covers each and which of them call which, and the planner emits one task per file,
+**callee before caller**, each carrying its own covering tests as the oracle — the
+whole plan for zero tokens:
+
+```text
+$ sgx build "port these to a pure style" --preset port --files "src/loop/bisect.ts" --files "src/loop/probes.ts" --plan
+2 tasks, 2 at a time
+
+port-src-loop-bisect-ts  port src/loop/bisect.ts
+    feature  src/loop/bisect.ts, src/loop/bisect.test.ts, src/loop/blame.test.ts, …
+port-src-loop-probes-ts  port src/loop/probes.ts
+    after port-src-loop-bisect-ts
+```
+
+```text
+$ sgx build "…"                    # plan, work, verify, commit
+$ sgx build --tasks tasks.txt      # skip the planner
+$ sgx build "…" --dry-run          # every task's brief, no worker called
+$ sgx build agents                 # who serves each role and tier, and why
+$ sgx build runs                   # the runs on disk
+$ sgx build inbox                  # the questions, and how each was settled
+$ sgx build answer q-1 "metric units" && sgx build --resume <run>
+```
+
+A run keeps `state.json`, `log.jsonl` and `inbox.jsonl` under
+`.sgx/harness/<run>/`, so `--resume` restarts with accepted tasks skipped and
+jev's claims mean an interrupted attempt is never paid for twice.
+`docs/harness.md` is the whole design.
+
 ## Structured lookup for Jev loops
 
 `sgx mcp --root <worktree>` also exposes `lookup_candidates` and

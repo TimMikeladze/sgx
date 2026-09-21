@@ -48,8 +48,8 @@ async function twoDefects(): Promise<{ repo: TempRepo; graph: Graph }> {
   return { repo, graph };
 }
 
-/** The file the brief's first line names: `Fix this defect in <path>.` */
-const briefFile = (brief: string): string => brief.split("\n")[0]!.replace(/^Fix this defect in /, "").replace(/\.$/, "").trim();
+/** The file the brief's first line names: `Do this work in <path>.` */
+const briefFile = (brief: string): string => brief.split("\n")[0]!.replace(/^Do this work in /, "").replace(/\.$/, "").trim();
 
 /** A worker that applies the one edit registered for the file the brief is about. */
 const editor = (edits: Record<string, [string, string]>) => async (brief: string, dir: string): Promise<WorkResult> => {
@@ -134,7 +134,7 @@ test("two tasks in one file are serialized, and the second is cut from the first
         const path = join(dir, "src/pair.ts");
         const before = readFileSync(path, "utf8");
         bases.push(before);
-        const symptom = brief.split("## Symptom")[1] ?? "";
+        const symptom = brief.split("## What to do")[1] ?? "";
         const after = symptom.includes("one returns 0")
           ? before.replace("function one(): number {\n  return 0;", "function one(): number {\n  return 1;")
           : before.replace("function two(): number {\n  return 0;", "function two(): number {\n  return 2;");

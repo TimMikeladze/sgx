@@ -486,11 +486,26 @@ embedded assets in the compiled binary). Port: `--port`, else `$PORT`, else
   `?repo=<slug>` and `/api/repos` lists what is being served. `sgx ui --all` opens
   the whole workspace behind one switcher.
 
-### 10b. The harness loop (`src/loop/`)
+### 10b. The harness (`src/harness/`, `src/loop/`)
 
-A leaf module: nothing else in sgx imports it, and it can be lifted out whole. It pairs the graph's
-exact answers with `jevlang`, the portable Jev engine, so that every decision the loop makes is a
-typed policy with example cases rather than a prompt (`docs/jev-harness.md`).
+A leaf pair of modules: nothing else in sgx imports them, and they can be lifted out whole. They
+pair the graph's exact answers with `jevlang`, the portable Jev engine, so that every decision is a
+typed policy with example cases rather than a prompt (`docs/jev-harness.md`, `docs/harness.md`).
+
+`src/harness/` is the engine and it knows nothing about defects: a **task** runs through a **flow**
+of named stages (`route`, `hunt`, `context`, `work`, `verify`, `command`, `finish`, `commit`, plus
+whatever a repository registers), in a worktree of its own, against **checks** the orchestrator runs.
+`src/loop/` is one flow over that engine — the defect one — plus `hunt`, the policies and the
+provider-facing worker.
+
+Flows compose: `flow` runs a named flow, `loop` repeats one until the checks pass, `spawn` runs
+sub-tasks inside one task — all sharing the task's worktree, brief and checks. A **plugin**
+(`src/harness/plugin.ts`) adds stages, presets, planners and run-level `prepare`/`report` hooks,
+loaded by name or from a path in `.sgx/harness.json`. Three ship: `ship` (jev-ship's flow as
+configuration), `port` (jev-port's build, planned from the graph — one task per file in scope,
+callee before caller, the tests that already cover it as the oracle, for no tokens) and `bun-app`
+(a greenfield Bun + Vite + Drizzle app from one line: a written scaffold, a six-task graph, and
+`typecheck`/`build`/`tests` as checks rather than instructions).
 
 - **`sgx hunt <symptom>`** — candidates from what the symptom names (a stack frame, a file, a quoted
   failing test case), what the working tree changed, and what those call; one batched judgement
@@ -500,6 +515,17 @@ typed policy with example cases rather than a prompt (`docs/jev-harness.md`).
 - **`sgx hunt --since <ref>`** — the same bisect over history. The range is filtered to the commits
   that touched candidate files before the search starts, and each probe is a checkout in a temporary
   worktree.
+- **`sgx build <brief>`** — the general case: a planner turns the brief into a task graph (checked,
+  never repaired: unknown deps, cycles and duplicate ids are refused), tasks are scheduled by
+  dependency and by footprint overlap, each accepted task is one commit, and the run branch
+  fast-forwards or merges it in one at a time so later tasks see earlier work. `.sgx/harness.json`
+  (layered: `~/.sgx/harness.json`, the repository's committed `sgx.harness.json`, then the local
+  `.sgx/harness.json`, objects merging key by key and lists replacing whole)
+  configures the flow, the checks, the agents per role, the tiers (with per-task-kind exceptions)
+  and the human mode — resolved per field as role → tier → kind → environment → flow step → flags,
+  and printed with its provenance by `sgx build agents`; `--resume`
+  continues a run from `state.json`; questions go to `sgx-owner`, which answers what is an
+  engineering detail and leaves a product, costly or outward decision in the inbox.
 - **`sgx loop <symptom>`** — locate, route to a tier from `impact()` and the semantic layer's risk,
   let a worker edit in an isolated worktree through jev's provider spine, run the covering tests,
   and decide. The working tree is never touched and nothing is merged automatically. The brief is a
@@ -523,7 +549,7 @@ typed policy with example cases rather than a prompt (`docs/jev-harness.md`).
 ### 11. CLI (`src/cli.ts`)
 
 `sgx <command> [--root <dir>] [--json]`: `init`, `index`, `watch`, `find`,
-`outline`, `show`, `map`, `flavors`, `context`, `impact`, `hunt`, `loop`, `tests`, `check`, `docs`, `source`, `hotspots`,
+`outline`, `show`, `map`, `flavors`, `context`, `impact`, `hunt`, `loop`, `build`, `tests`, `check`, `docs`, `source`, `hotspots`,
 `changes`, `note`, `stats`, `enrich`, `where`, `git`, `github`, `workspace`,
 `project`, `repo`, `mcp`, `usage` (with `--by tool|agent|surface|session|repo|project`,
 the last two under a wide scope), `improve`, `hook`, `ui`, `demo`. `--root` defaults to

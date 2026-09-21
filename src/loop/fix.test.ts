@@ -5,7 +5,9 @@ import type { JSONValue, QuestionSchema } from "jevlang";
 import { openGraph, type Graph } from "../db/graph.ts";
 import { indexRepo } from "../index/indexer.ts";
 import { makeTempRepo, type TempRepo } from "../../test/helpers/repo.ts";
-import { briefFor, fix, seedAgentFiles, suspectsOf } from "./fix.ts";
+import { renderBrief } from "../harness/brief.ts";
+import type { TaskFacts } from "../harness/types.ts";
+import { fix, seedAgentFiles, suspectsOf } from "./fix.ts";
 import type { Asker } from "./jev.ts";
 import { EXAMPLES as FINISH_EXAMPLES, finishPolicy } from "./policies/finish.ts";
 import { EXAMPLES as ROUTE_EXAMPLES, routePolicy } from "./policies/route.ts";
@@ -146,7 +148,7 @@ test("--dry-run prepares the brief and calls no worker", async () => {
   });
   expect(called).toBe(false);
   expect(result.decision.target).toBe("dry-run");
-  expect(result.brief).toContain("## Symptom");
+  expect(result.brief).toContain("## What to do");
   expect(result.brief).toContain("tests/answer.test.ts");
 });
 
@@ -183,11 +185,24 @@ test("the same attempt at the same commit never pays a worker twice", async () =
 });
 
 test("the brief carries the packed context, the coverage, and what a retry's hunt found", () => {
-  const plain = briefFor({
-    symptom: "it returns 41",
-    target: { qualname: "answer", path: "src/answer.ts", line: 1 },
-    context: "context · ~40/3,000 tok\n\nsrc/answer.ts\n@a1b2c fn answer(): number",
+  const facts = (over: Partial<TaskFacts> = {}): TaskFacts => ({
+    target: { handle: "@a1b2c", qualname: "answer", path: "src/answer.ts", line: 1, id: 1 },
+    footprint: ["src/answer.ts"],
+    callers: 1,
+    callerFiles: 1,
     tests: ["tests/answer.test.ts"],
+    drift: 0,
+    risk: 0,
+    source: "",
+    stack: [],
+    ...over,
+  });
+  const task = { id: "t1", title: "it returns 41", kind: "code" as const, brief: "it returns 41" };
+
+  const plain = renderBrief({
+    task,
+    facts: facts(),
+    context: "context · ~40/3,000 tok\n\nsrc/answer.ts\n@a1b2c fn answer(): number",
   });
   expect(plain).toContain("src/answer.ts:1");
   expect(plain).toContain("@a1b2c fn answer(): number");
@@ -195,15 +210,20 @@ test("the brief carries the packed context, the coverage, and what a retry's hun
   expect(plain).not.toContain("The last attempt failed");
   expect(plain).not.toContain("Where the failure points now");
 
-  const retry = briefFor({
-    ...{ symptom: "it returns 41", target: { qualname: "answer", path: "src/answer.ts", line: 1 }, context: "…", tests: [] },
+  const retry = renderBrief({
+    task,
+    facts: facts({ tests: [] }),
+    context: "…",
     previous: { summary: "adjusted it", detail: "expected 42, received 40" },
     suspects: [{ handle: "@z9y8x", qualname: "double", path: "src/double.ts", line: 3, p: 0.62 }],
     suspectTests: ["tests/double.test.ts::doubles"],
+    answers: ["should it be 42? → yes, 42"],
   });
   expect(retry).toContain("The last attempt failed");
   expect(retry).toContain("62%  double — src/double.ts:3");
   expect(retry).toContain("tests/double.test.ts::doubles");
+  // An answer the owner gave earlier in the task is carried into every later attempt.
+  expect(retry).toContain("yes, 42");
 });
 
 test("a symbol nothing covers is never accepted, because nothing could check it", async () => {
@@ -219,7 +239,7 @@ test("a symbol nothing covers is never accepted, because nothing could check it"
     work: worker((dir) => writeFileSync(join(dir, "src/lonely.ts"), "export function lonely(): number {\n  return 2;\n}\n")),
   });
   expect(result.attempts[0]?.passed).toBe(false);
-  expect(result.attempts[0]?.detail).toContain("nothing covers this symbol");
+  expect(result.attempts[0]?.detail).toContain("nothing covers this work");
   expect(result.decision.target).toBe("give-up");
 });
 

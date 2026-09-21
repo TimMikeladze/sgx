@@ -312,6 +312,7 @@ footer.site { border-top: 1px solid var(--line); padding-block: 3rem 3.5rem; col
         <a href="#self-improvement-sgx-improve">Self-improvement: <code>sgx improve</code></a>
         <a href="#hunt-find-the-code-behind-a-symptom">hunt: find the code behind a symptom</a>
         <a href="#loop-from-a-symptom-to-a-verified-fix">loop: from a symptom to a verified fix</a>
+        <a href="#build-a-brief-to-a-branch-of-commits">build: a brief to a branch of commits</a>
         <a href="#structured-lookup-for-jev-loops">Structured lookup for Jev loops</a>
         <a href="#claude-code-codex-fx-and-opencode">Claude Code, Codex, fx and opencode</a>
         <a href="#web-ui-ui-and-demo">Web UI: ui and demo</a>
@@ -1212,6 +1213,156 @@ trust anywhere.</li>
 scratch in well under a second, and handles are stable across that index, so a
 handle written into the brief resolves there.</li>
 </ul>
+</div></section>
+<section class="doc-section" id="build-a-brief-to-a-branch-of-commits"><h2>build: a brief to a branch of commits</h2><div class="prose"><p><code>sgx loop</code> is one defect. <code>sgx build &quot;&lt;brief&gt;&quot;</code> is the same machinery made
+generic: a planner turns the brief into a task graph, each task runs a <strong>flow</strong>
+of named stages in a worktree of its own, the orchestrator runs <strong>your</strong> checks,
+and each accepted task is one commit that the run branch takes in — so task four
+sees tasks one to three. The working tree and <code>main</code> are never written.</p>
+<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx build &quot;add a slug helper and use it in the router&quot; --plan</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>2 tasks, 2 at a time
+
+t1  add slug()
+    feature  src/slug.ts, tests/slug.test.ts
+    touches src/slug.ts, tests/slug.test.ts
+t2  use slug() in the router
+    code  route — src/router.ts:42
+    after t1
+    touches src/router.ts, tests/router.test.ts
+
+flow: route → hunt → context → work → verify → finish → commit
+checks: tests, drift  ·  human: none</code></pre></figure><p>Three things make it more than a loop over <code>sgx loop</code>:</p>
+<ul>
+<li><strong>Work that has no symbol yet is ordinary work.</strong> A task names either a symbol
+the graph already holds or the files it owns, so creating a module and its test
+is a task like any other — and the test it declares is what verifies it.</li>
+<li><strong>The schedule is a fact.</strong> Dependencies serialize tasks, and so does a shared
+footprint (<code>impact() ∩ cochangeOf()</code>, plus declared files). Everything else runs
+in parallel. Accepted work joins the run branch one task at a time: a
+fast-forward, or a <code>merge-tree</code> merge made without a checkout.</li>
+<li><strong>It finishes without you.</strong> When <code>sgx-finish</code> says a question needs an owner,
+<code>sgx-owner</code> decides whether the harness may decide: an engineering detail is
+answered by the <code>owner</code> agent and the assumption is written to the inbox, while
+a product, costly or outward decision waits there for a person. Other tasks keep
+running either way.</li>
+</ul>
+<p>Everything above is configured in three layers — <code>~/.sgx/harness.json</code> (yours, everywhere),
+<code>sgx.harness.json</code> at the repo root (the team&#39;s, committed) and <code>.sgx/harness.json</code> (this machine&#39;s,
+gitignored) — then the environment, then flags. Nearer wins; objects merge key by key, lists are
+replaced whole. <code>sgx build init</code> writes the project one, <code>--local</code> or <code>--global</code> the others, and
+<code>--no-global</code> leaves your preferences out of a run:</p>
+<figure class="panel"><figcaption class="p-bar"><code>json</code></figcaption><pre class="p-body"><code>{
+  &quot;human&quot;: &quot;none&quot;,
+  &quot;attempts&quot;: 3,
+  &quot;parallel&quot;: 2,
+  &quot;flow&quot;: [&quot;route&quot;, &quot;hunt&quot;, &quot;context&quot;, &quot;work&quot;,
+           { &quot;stage&quot;: &quot;command&quot;, &quot;name&quot;: &quot;format&quot;, &quot;run&quot;: &quot;bun run format&quot; },
+           &quot;verify&quot;, &quot;review&quot;, &quot;finish&quot;, &quot;commit&quot;],
+  &quot;checks&quot;: [
+    { &quot;kind&quot;: &quot;command&quot;, &quot;name&quot;: &quot;types&quot;, &quot;run&quot;: &quot;bun run typecheck&quot; },
+    { &quot;kind&quot;: &quot;tests&quot; },
+    { &quot;kind&quot;: &quot;drift&quot; }
+  ],
+  &quot;agents&quot;: { &quot;worker&quot;: { &quot;provider&quot;: &quot;fx&quot; }, &quot;review&quot;: { &quot;provider&quot;: &quot;claude&quot; } },
+  &quot;tiers&quot;: { &quot;deep&quot;: { &quot;model&quot;: &quot;opus&quot;, &quot;effort&quot;: &quot;high&quot; } }
+}</code></pre></figure><p>A flow entry is a stage name or an object; <code>command</code> stages need no code at all.
+Checks are run by the orchestrator, never by the worker: a command line, the
+covering tests, or <code>sgx check</code>&#39;s contract drift, each restrictable by task kind and
+each optionally non-blocking.</p>
+<p><strong>Flows compose.</strong> Three stages take flows, and all three share the task&#39;s
+context — one worktree, one brief, one set of checks:</p>
+<figure class="panel"><figcaption class="p-bar"><code>json</code></figcaption><pre class="p-body"><code>{
+  &quot;flow&quot;: [&quot;route&quot;, &quot;context&quot;, { &quot;stage&quot;: &quot;flow&quot;, &quot;use&quot;: &quot;build&quot; }, &quot;finish&quot;, &quot;commit&quot;],
+  &quot;flows&quot;: {
+    &quot;build&quot;:   [{ &quot;stage&quot;: &quot;loop&quot;, &quot;use&quot;: &quot;attempt&quot;, &quot;max&quot;: 3 }],
+    &quot;attempt&quot;: [&quot;work&quot;, { &quot;stage&quot;: &quot;command&quot;, &quot;run&quot;: &quot;bun run format&quot; }, &quot;verify&quot;]
+  }
+}</code></pre></figure><p><code>flow</code> runs a named flow, <code>loop</code> repeats one until the checks pass (a sub-loop:
+no new brief, no new route, no new attempt), and <code>spawn</code> runs sub-tasks inside
+one task — each with its own brief and acceptance, all under the parent&#39;s single
+commit. A second edit inside one attempt gets its own idempotency claim, so a
+sub-loop&#39;s second round is never a replay of the first.</p>
+<p><strong>Which model does what</strong> is resolved per field, in one order:
+<code>agents.&lt;role&gt;</code> → <code>tiers.&lt;tier&gt;</code> → <code>tiers.&lt;tier&gt;.kinds.&lt;kind&gt;</code> → environment → the flow step&#39;s own
+fields → <code>--provider/--model/--budget</code>. A tier can raise the model without disturbing the provider
+a role chose, <code>&quot;kinds&quot;: {&quot;docs&quot;: {&quot;provider&quot;: &quot;codex&quot;}}</code> is the exception a repo keeps making, and
+<code>{&quot;stage&quot;: &quot;work&quot;, &quot;model&quot;: &quot;opus&quot;}</code> binds to one step. Unset fields stay unset and jev routes them
+by capability; exact model and effort are sent or rejected, never quietly lowered.</p>
+<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx build agents</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>                      provider            model                 effort            budget
+
+  workers
+  light               fx (role)           —                     low (tier)        —
+  standard · docs     codex (kind)        gpt-5.6-sol (kind)    medium (tier)     —
+  deep                claude (tier)       opus (tier)           high (tier)       $6 (tier)</code></pre></figure><p><strong>Plugins are how you write a <code>jev-ship</code> or a <code>jev-port</code> on this.</strong> A plugin adds
+stages, presets, planners, and run-level <code>prepare</code>/<code>report</code> hooks with a directory
+of their own — nothing else, because nothing else was needed:</p>
+<figure class="panel"><figcaption class="p-bar"><code>ts</code></figcaption><pre class="p-body"><code>export default definePlugin({
+  name: &quot;acme&quot;,
+  stages:   [{ name: &quot;stamp&quot;, async run(ctx) { return { status: &quot;ok&quot; }; } }],
+  presets:  { acme: { description: &quot;…&quot;, config: { flow: [&quot;stamp&quot;, &quot;work&quot;, &quot;verify&quot;, &quot;finish&quot;, &quot;commit&quot;] } } },
+  planners: { acme: (ctx) =&gt; tasksFromTheGraph(ctx.graph) },
+  prepare(ctx) { /* survey */ }, report(ctx, run) { return &quot;what it proved&quot;; },
+});</code></pre></figure><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx build presets</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>presets
+  ship  plan → route → work → verify → review → finish → commit, with a typecheck
+  fix   one defect: locate, route, bisect on retry, verify, decide
+  port  one task per file in scope, in dependency order, verified against the tests that already cover it
+
+plugins
+  ship  jev-ship's shape: a planned task graph, a reviewer before the decision, one commit per task
+  port  port or migrate files with their existing tests as the oracle; the plan comes from the graph
+      planners: port  ·  prepare  ·  report
+
+stages: command, commit, context, finish, flow, hunt, loop, review, route, spawn, verify, work</code></pre></figure><p>The <code>bun-app</code> preset is the other kind of plugin: a <em>prompt</em>, turned into a loop. The stack rules
+become a scaffold that is written rather than generated (eleven files, identical every run, no
+tokens); the file layout becomes the task graph — <code>scaffold → schema → server → ui → style</code> plus a
+README; the standards are sliced so the server task never receives the design bar; and &quot;verify it
+yourself&quot; becomes <code>typecheck</code>, <code>build</code> and <code>tests</code> checks the orchestrator runs.</p>
+<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx build &quot;a notes app with tags&quot; --preset bun-app</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code></code></pre></figure><p>It builds a <em>new</em> project, so the preset is <code>greenfield: true</code>: every task worktree is cut from an
+empty commit made in this repository rather than from <code>HEAD</code>. The scaffold therefore owns
+<code>package.json</code> and <code>tsconfig.json</code> even when the run is started from inside another project, and
+the checks run against the app&#39;s manifest instead of the host&#39;s. The work is still ordinary git —
+<code>sgx/run-&lt;id&gt;</code> is a branch here, and <code>git switch</code> shows only the new app. The scaffold stage is the
+backstop: a directory that already holds someone else&#39;s <code>package.json</code> stops the task with that
+sentence rather than interleaving two projects.</p>
+<p>Bun + <code>Bun.serve</code>, Vite, Drizzle over <code>bun:sqlite</code>, plain HTML/CSS and TypeScript modules. Type
+safety is structural: <code>src/db/schema.ts</code> is the only place a shape is written, rows are inferred
+from it, <code>src/shared/api.ts</code> is the one contract both sides import, and <code>tsc --noEmit</code> is a check
+rather than an instruction. The shell was verified by running it — install, type-check, build,
+<code>drizzle-kit push</code>, a typed insert and select, and a live request — which is what found that
+<code>@types/bun</code>, <code>skipLibCheck</code> and <code>better-sqlite3</code> are all load-bearing.</p>
+<p>A <strong>profile</strong> is the other axis. A preset says <em>how</em> a run works — the flow, the checks, the
+planner. A profile says <em>who does the work</em>: which provider, model and effort each role and tier
+asks for. They are orthogonal, so <code>--preset ship --profile codex</code> is a sentence rather than a
+special case, and moving a whole run onto another CLI is one word rather than an edit.</p>
+<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx build profiles</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code></code></pre></figure><p>Eight ship with it: <code>claude</code>, <code>codex</code>, <code>fx</code>, <code>opencode</code> and <code>glm</code> put one provider everywhere;
+<code>mixed</code> has claude plan and write, codex take the deep tier and fx take the light one; <code>cross</code>
+makes the reviewer someone other than the author; <code>frugal</code> keeps the routine tiers cheap and pays
+only for the deep one. A repository adds its own under <code>profiles</code> in <code>sgx.harness.json</code>, in the
+same shape, and a name it uses replaces a built-in.</p>
+<p>A profile is only <code>agents</code> and <code>tiers</code> — the two keys the resolver already reads — so it adds no
+registry: jev still owns discovery, and a profile naming a CLI jev has no command for fails there,
+by name. It is also only a <em>default</em>: the repository&#39;s own settings, <code>SGX_PROFILE</code>, <code>--provider</code>
+and <code>--model</code> all beat it, field by field. <code>&quot;effort&quot;: null</code> is the one subtlety, and it is load
+bearing — it asks for no effort at all, because jev refuses an effort a provider does not advertise
+rather than quietly approximating it, and fx, opencode and GLM-backed CLIs advertise none.</p>
+<p>The <code>port</code> preset is the argument in miniature. jev-port asks an agent what to
+port and in what order; sgx knows. The survey reads the files in scope, what
+covers each and which of them call which, and the planner emits one task per file,
+<strong>callee before caller</strong>, each carrying its own covering tests as the oracle — the
+whole plan for zero tokens:</p>
+<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx build &quot;port these to a pure style&quot; --preset port --files &quot;src/loop/bisect.ts&quot; --files &quot;src/loop/probes.ts&quot; --plan</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>2 tasks, 2 at a time
+
+port-src-loop-bisect-ts  port src/loop/bisect.ts
+    feature  src/loop/bisect.ts, src/loop/bisect.test.ts, src/loop/blame.test.ts, …
+port-src-loop-probes-ts  port src/loop/probes.ts
+    after port-src-loop-bisect-ts</code></pre></figure><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx build &quot;…&quot;                    # plan, work, verify, commit</code><span class="p-tag">7 commands</span></figcaption><pre class="p-body"><code><span class="t-prompt">$ </span>sgx build --tasks tasks.txt      # skip the planner
+<span class="t-prompt">$ </span>sgx build &quot;…&quot; --dry-run          # every task's brief, no worker called
+<span class="t-prompt">$ </span>sgx build agents                 # who serves each role and tier, and why
+<span class="t-prompt">$ </span>sgx build runs                   # the runs on disk
+<span class="t-prompt">$ </span>sgx build inbox                  # the questions, and how each was settled
+<span class="t-prompt">$ </span>sgx build answer q-1 &quot;metric units&quot; &amp;&amp; sgx build --resume &lt;run&gt;</code></pre></figure><p>A run keeps <code>state.json</code>, <code>log.jsonl</code> and <code>inbox.jsonl</code> under
+<code>.sgx/harness/&lt;run&gt;/</code>, so <code>--resume</code> restarts with accepted tasks skipped and
+jev&#39;s claims mean an interrupted attempt is never paid for twice.
+<code>docs/harness.md</code> is the whole design.</p>
 </div></section>
 <section class="doc-section" id="structured-lookup-for-jev-loops"><h2>Structured lookup for Jev loops</h2><div class="prose"><p><code>sgx mcp --root &lt;worktree&gt;</code> also exposes <code>lookup_candidates</code> and
 <code>lookup_materialize</code>. These read-only tools return version 1 JSON in both

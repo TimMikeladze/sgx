@@ -6,7 +6,7 @@ import { COMMANDS, VERSION, helpText, main } from "./cli.ts";
 
 const SPEC_COMMANDS = [
   "init", "index", "watch", "find", "outline", "show", "map", "flavors", "context", "impact",
-  "hunt", "loop", "tests", "check", "docs", "source", "hotspots", "changes", "note", "stats", "enrich", "where", "git", "github", "workspace",
+  "hunt", "loop", "build", "tests", "check", "docs", "source", "hotspots", "changes", "note", "stats", "enrich", "where", "git", "github", "workspace",
   "project", "repo", "mcp", "usage", "improve", "hook", "ui", "demo",
 ];
 

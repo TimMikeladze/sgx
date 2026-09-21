@@ -96,6 +96,12 @@ export interface WorkRequest {
   timeout?: number;
   provider?: string;
   model?: string;
+  /**
+   * The exact effort to ask for. Without one the tier's own level is used; a provider that
+   * advertises no efforts is sent none at all, because jev refuses an exact value rather than
+   * approximating it.
+   */
+  effort?: string;
   /** Hard cap in USD, where the provider supports one. */
   budgetUsd?: number;
 }
@@ -167,7 +173,7 @@ export async function runWorker(req: WorkRequest): Promise<WorkResult> {
     target: spine.targetSpec({
       provider: req.provider ?? null,
       model: req.model ?? null,
-      effort: req.provider && NO_EFFORT.has(req.provider) ? null : TIER_EFFORT[req.tier],
+      effort: req.provider && NO_EFFORT.has(req.provider) ? null : (req.effort ?? TIER_EFFORT[req.tier]),
     }),
     limits: { timeout_seconds: req.timeout ?? 900, ...(req.budgetUsd ? { max_budget_usd: req.budgetUsd } : {}) },
     metadata: { system: SYSTEM },
