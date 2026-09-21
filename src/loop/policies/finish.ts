@@ -46,7 +46,7 @@ export async function finishPolicy(): Promise<CompiledPolicy> {
 
   cached = definePolicy({
     name: "sgx-finish",
-    version: "1",
+    version: "2",
     owner: "sgx",
     state: {
       task: { maxChars: 2000 },
@@ -74,10 +74,26 @@ export async function finishPolicy(): Promise<CompiledPolicy> {
           ),
           assign("accept"),
         ),
+        // Out of attempts with every measured fact in favour: only the judge's reading of the summary
+        // stood in the way. Giving up would discard work that may well be done, so a person decides.
+        rule(
+          all(
+            compare("gte", fact<number>("attempt"), fact<number>("maxAttempts")),
+            fact<boolean>("passed"),
+            compare("lte", fact<number>("newDrift"), 0),
+            compare("gt", fact<number>("changed"), 0),
+            not(eq(fact<string>("status"), "blocked")),
+          ),
+          assign("owner-review", { reason: "out of attempts; the checks pass, but the summary reads as part of the task left undone" }),
+        ),
         rule(compare("gte", fact<number>("attempt"), fact<number>("maxAttempts")), assign("give-up", { reason: "out of attempts" })),
         rule(not(fact<boolean>("passed")), assign("retry", { reason: "the covering tests still fail" })),
         rule(compare("gt", fact<number>("newDrift"), 0), assign("retry", { reason: "the change left contract drift behind it" })),
         rule(compare("lte", fact<number>("changed"), 0), assign("retry", { reason: "nothing changed" })),
+        // Each way past `accept` gets its own reason: "work left undone" for all of them hid which
+        // one it was, and a person reading the run could not tell a blocked worker from the judge.
+        rule(eq(fact<string>("status"), "blocked"), assign("retry", { reason: "the worker reported itself blocked" })),
+        rule(unfinished.yes(threshold("unfinished-min")), assign("retry", { reason: "the checks pass, but the summary reads as part of the task left undone" })),
       ],
       otherwise: assign("retry", { reason: "work left undone" }),
     },
@@ -117,6 +133,18 @@ export const EXAMPLES: Example[] = [
   { name: "a fix that changed nothing is retried", input: input({ changed: 0 }), answers: answers(), expect: { action: "assign", target: "retry" } },
   { name: "out of attempts, give up rather than spend again", input: input({ passed: false, attempt: 3 }), answers: answers(), expect: { action: "assign", target: "give-up" } },
   { name: "a summary that announces the next step is not done", input: input(), answers: answers({ unfinished: 0.9 }), expect: { action: "assign", target: "retry" } },
+  { name: "out of attempts with passing checks, a person decides", input: input({ attempt: 3 }), answers: answers({ unfinished: 0.9 }), expect: { action: "assign", target: "owner-review" } },
+  { name: "a blocked worker is retried, and says so", input: input({ status: "blocked" }), answers: answers(), expect: { action: "assign", target: "retry" } },
+  {
+    // The qh0rm give-up: the schema task noted the server had no routes yet — another task's file.
+    name: "noting another task's missing piece is not unfinished work",
+    input: input({
+      task: "the data model: model the data — this task owns only: src/db/schema.ts, src/shared/api.ts; anything outside them belongs to another task",
+      summary: "replaced the placeholder table; tsc and bun test pass. src/server.ts still serves only /api/health, so the new routes are not served yet.",
+    }),
+    answers: answers({ unfinished: 0.1 }),
+    expect: { action: "assign", target: "accept" },
+  },
   { name: "a question only the owner can answer goes to the owner", input: input(), answers: answers({ owner: 0.85 }), expect: { action: "assign", target: "ask-owner" } },
   { name: "the worker asking for input goes to the owner", input: input({ status: "needs-input" }), answers: answers(), expect: { action: "assign", target: "ask-owner" } },
 ];

@@ -145,6 +145,11 @@ export interface TaskRun {
   /** The question the task is waiting on, when `status` is `waiting`. */
   question: string | null;
   mutated: boolean;
+  /**
+   * Each attempt's `sgx-finish` verdict beside the summary it judged, so a run that gave up can
+   * show what the judge objected to rather than only the policy's reason.
+   */
+  finishes?: { attempt: number; summary: string; target: string | null; reason: string | null; judged?: Record<string, number> }[];
 }
 
 /** Everything a stage may read or write. One per task attempt; the engine owns its lifetime. */
@@ -213,6 +218,8 @@ export interface Verdict {
   target: string | null;
   reason: string | null;
   question?: string;
+  /** The judge's yes-probability per question, when it was asked: what a verdict turned on. */
+  judged?: Record<string, number>;
 }
 
 /** What the graph knows about a task before any model is asked anything. */

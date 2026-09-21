@@ -7,7 +7,7 @@ import { ConfigError, DEFAULTS, checksFor, configSources, configuredKeys, loadCo
 import { driftOf, failureDetail, passed, runCommand, runChecks } from "./checks.ts";
 import { PlanError, topoOrder, validatePlan } from "./plan.ts";
 import { EXAMPLES as OWNER_EXAMPLES, ownerPolicy } from "../loop/policies/owner.ts";
-import { stageNames, stepOf } from "./stages.ts";
+import { finishStage, stageNames, stepOf } from "./stages.ts";
 import type { CheckOutcome, TaskSpec } from "./types.ts";
 
 const repoDir = (): string => mkdtempSync(join(tmpdir(), "sgx-harness-"));
@@ -161,4 +161,30 @@ test("settings layer: global, then the project's committed file, then this machi
   // `--no-global` leaves my preferences out of a run that must depend on the repository alone.
   expect(loadConfig(root, {}, { home, global: false }).agents.worker).toEqual({ model: "opus" });
   expect(configSources(root, { home }).map((s) => s.scope)).toEqual(["global", "project", "local"]);
+});
+
+test("sgx-finish is told what the task owns, and a retry over passing checks is not framed as a failure", async () => {
+  let sent = "";
+  const ctx = {
+    dir: repoDir(),
+    task: { id: "schema", title: "the data model", kind: "feature", brief: "model it", files: ["src/db/schema.ts"] },
+    checks: [{ name: "typecheck", kind: "command", passed: true, optional: false, skipped: false, detail: "tsc --noEmit", ms: 1 }],
+    work: { summary: "done; src/server.ts has no routes yet", status: "done" },
+    run: { attempt: 1 },
+    config: { attempts: 3 },
+    previous: null,
+    log: () => {},
+    ask: async (_policy: unknown, input: { task: string }) => {
+      sent = input.task;
+      return { target: "retry", reason: "work left undone", judged: { unfinished: 0.9 } };
+    },
+  };
+  const outcome = await finishStage.run(ctx as never, {});
+  expect(outcome.status).toBe("retry");
+  // The judge sees the boundary, so another task's file is not "undone" work.
+  expect(sent).toContain("this task owns only: src/db/schema.ts");
+  // The next brief says why, instead of passing check output off as a failure report.
+  expect((ctx.previous as { detail: string } | null)?.detail).toBe("every check passed; not accepted because work left undone");
+  // The run record keeps what was judged beside the summary it was judged on.
+  expect((ctx.run as { finishes?: unknown[] }).finishes).toEqual([{ attempt: 1, summary: "done; src/server.ts has no routes yet", target: "retry", reason: "work left undone", judged: { unfinished: 0.9 } }]);
 });

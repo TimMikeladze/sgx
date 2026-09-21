@@ -415,6 +415,16 @@ What else a greenfield run changes, each found by a run that stopped on it:
 - **only named plugins run their hooks.** Every built-in is loaded for its stages, presets and
   planners, but `prepare` and `report` run only for the plugins in `plugins` — a `bun-app` run no
   longer runs `port`'s survey and coverage report over the host repository.
+- **`sgx-finish` knows what the task owns.** Its `unfinished` judge is given the task's files, so a
+  schema worker noting that the server has no routes yet is not judged to have left work undone. A
+  retry over checks that all passed tells the next worker why it was not accepted, instead of
+  handing it passing output framed as a failure report.
+- **`sgx-finish` gives each refusal its own reason and keeps work that passed.** A blocked worker
+  and an `unfinished` judgement no longer share the fallback "work left undone". On the last
+  attempt, passing checks refused only on judgement go to `owner-review`: straight to the inbox
+  with the worker's summary, never the owner proxy, and the branch is kept with a `wip:` commit (a
+  give-up with passing checks keeps it too). Each attempt's summary, verdict and the judge's
+  probabilities are recorded in `state.json` (`runs.<id>.finishes`) and the `finish` log event.
 
 ## Profiles
 

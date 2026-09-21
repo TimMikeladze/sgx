@@ -151,7 +151,20 @@ export function makeAsk(asker: Asker | null, spend: { requests: number }): Polic
     }
     const decision = compiled.decide(answers, { facts: built.facts, state: built.state });
     const question = (decision.data as { question?: unknown } | null)?.question;
-    return { action: decision.action, target: decision.target, reason: decision.reason, ...(typeof question === "string" ? { question } : {}) };
+    const judged: Record<string, number> = {};
+    if (asker) {
+      for (const [id, answer] of Object.entries(answers)) {
+        const p = (answer as { noul?: unknown } | null)?.noul;
+        if (typeof p === "number") judged[id] = Math.round(p * 1000) / 1000;
+      }
+    }
+    return {
+      action: decision.action,
+      target: decision.target,
+      reason: decision.reason,
+      ...(typeof question === "string" ? { question } : {}),
+      ...(Object.keys(judged).length ? { judged } : {}),
+    };
   };
 }
 
@@ -409,14 +422,22 @@ export async function runTask(graph: Graph, root: string, task: TaskSpec, opts: 
     run.status = accepted ? "accepted" : decision.target === "ask-owner" ? "waiting" : "failed";
     run.reason = decision.reason;
     run.mutated = ctx.mutated;
-    const diffstat = accepted || ctx.mutated ? await gitOk(dir, accepted && run.commit ? ["show", "--stat", "--format=", run.commit] : ["diff", "--stat", "HEAD"]).catch(() => "") : "";
-    if (!accepted && ctx.mutated && diffstat.trim()) {
-      // "May have edited" is the one failure worth looking at: the partial work is committed as a
+    // Work whose checks all passed and that was refused only on judgement is worth a person's look,
+    // exactly like a mid-edit failure: throwing it away with the worktree loses what was paid for.
+    const reviewed = run.finishes?.at(-1)?.target === "owner-review";
+    const passedUnaccepted = (decision.target === "give-up" || reviewed) && !ctx.mutated && ctx.checks.length > 0 && passed(ctx.checks) && (await changedFiles(dir)).length > 0;
+    const diffstat = accepted || ctx.mutated || passedUnaccepted ? await gitOk(dir, accepted && run.commit ? ["show", "--stat", "--format=", run.commit] : ["diff", "--stat", "HEAD"]).catch(() => "") : "";
+    if (!accepted && (ctx.mutated || passedUnaccepted)) {
+      // "May have edited" is the other failure worth looking at: the partial work is committed as a
       // `wip:` and the branch is kept, rather than thrown away with the worktree.
       for (const name of seeded) await rm(join(dir, name), { force: true }).catch(() => {});
       await gitOk(dir, ["add", "-A"]).catch(() => {});
-      await git(dir, ["-c", "commit.gpgsign=false", "commit", "-q", "-m", `wip: ${task.title} — a worker failed mid-edit`]);
-      kept = true;
+      const why = ctx.mutated ? "a worker failed mid-edit" : reviewed ? "its checks passed; waiting on a person" : "its checks passed but it was not accepted";
+      const made = await git(dir, ["-c", "commit.gpgsign=false", "commit", "-q", "-m", `wip: ${task.title} — ${why}`]);
+      if (made.code === 0) {
+        kept = true;
+        if (passedUnaccepted && !reviewed) run.reason = `${run.reason ?? "not accepted"}; its checks passed, so the work is kept on ${branch}`;
+      }
     }
     return {
       task, run, facts, hunt: huntResult, route, decision, attempts,

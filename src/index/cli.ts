@@ -40,7 +40,14 @@ export async function withFreshGraph<T>(ctx: CliContext, fn: (graph: Graph) => P
   try {
     if (!ctx.noRefresh) {
       // The refresh is the only slow step of a short command, so it is the one that animates.
-      await withSpinner("refreshing the graph", () => indexRepo(graph));
+      try {
+        await withSpinner("refreshing the graph", () => indexRepo(graph));
+      } catch (err) {
+        // Another process (a hook, the MCP server) is writing the graph for longer than
+        // busy_timeout. The refresh is best-effort: a one-epoch-stale graph beats a dead command.
+        if ((err as { code?: unknown } | null)?.code !== "SQLITE_BUSY") throw err;
+        console.error("sgx: the graph is busy in another process; using it as last indexed");
+      }
     }
     return await fn(graph);
   } finally {

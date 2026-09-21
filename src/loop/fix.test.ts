@@ -6,6 +6,7 @@ import { openGraph, type Graph } from "../db/graph.ts";
 import { indexRepo } from "../index/indexer.ts";
 import { makeTempRepo, type TempRepo } from "../../test/helpers/repo.ts";
 import { renderBrief } from "../harness/brief.ts";
+import { makeAsk } from "../harness/engine.ts";
 import type { TaskFacts } from "../harness/types.ts";
 import { fix, seedAgentFiles, suspectsOf } from "./fix.ts";
 import type { Asker } from "./jev.ts";
@@ -41,6 +42,16 @@ const calm: Asker = {
   async ask(_state: JSONValue, questions: Record<string, QuestionSchema>) {
     const answers: Record<string, JSONValue> = {};
     for (const id of Object.keys(questions)) answers[id] = { type: "noul", noul: 0.05 };
+    return { answers, model: "test-judge", requestId: null, usage: null };
+  },
+};
+
+/** Calm, except that it reads every summary as unfinished: checks pass, the judge refuses. */
+const doubtful: Asker = {
+  kind: "test",
+  async ask(_state: JSONValue, questions: Record<string, QuestionSchema>) {
+    const answers: Record<string, JSONValue> = {};
+    for (const id of Object.keys(questions)) answers[id] = { type: "noul", noul: id === "unfinished" ? 0.9 : 0.05 };
     return { answers, model: "test-judge", requestId: null, usage: null };
   },
 };
@@ -131,6 +142,31 @@ test("a worker that needs a person goes to a person, whatever the tests say", as
   });
   expect(result.decision.target).toBe("ask-owner");
   expect(result.branch).toBeNull();
+});
+
+test("work whose checks pass but is judged unfinished goes to a person on its last attempt, branch kept", async () => {
+  const { repo, graph } = await brokenRepo();
+  const result = await fix(graph, repo.root, "answer is wrong", {
+    target: "src/answer.ts#answer",
+    asker: doubtful,
+    memoryJournal: true,
+    attempts: 2,
+    work: worker(fixAnswer, { summary: "fixed it; the docs still say 41" }),
+  });
+  // Attempt one retries and says why; the last one is not thrown away.
+  expect(result.attempts[0]?.finish.target).toBe("retry");
+  expect(result.decision.target).toBe("ask-owner");
+  expect(result.decision.reason).toContain("fixed it; the docs still say 41");
+  expect(result.branch).toMatch(/^sgx\/fix-/);
+  expect(await repo.git("show", `${result.branch}:src/answer.ts`)).toContain("42");
+});
+
+test("the judge's probabilities come back with the verdict, for the run record", async () => {
+  const verdict = await makeAsk(doubtful, { requests: 0 })(await finishPolicy(), {
+    task: "t", summary: "s", passed: true, newDrift: 0, changed: 1, attempt: 1, maxAttempts: 3, status: "done",
+  });
+  expect(verdict.reason).toBe("the checks pass, but the summary reads as part of the task left undone");
+  expect(verdict.judged?.unfinished).toBe(0.9);
 });
 
 test("--dry-run prepares the brief and calls no worker", async () => {

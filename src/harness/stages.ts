@@ -225,7 +225,9 @@ export const finishStage: Stage = {
     const changed = await changedFiles(ctx.dir);
     const checksPassed = passed(ctx.checks);
     const input: FinishInput = {
-      task: `${ctx.task.title}: ${ctx.task.brief}${ctx.task.acceptance ? ` — done means: ${ctx.task.acceptance}` : ""}`,
+      // The files the task owns bound what "undone" can mean: a worker that notes the server has no
+      // routes yet, in a schema task that does not own the server, is reporting, not leaving work.
+      task: `${ctx.task.title}: ${ctx.task.brief}${ctx.task.acceptance ? ` — done means: ${ctx.task.acceptance}` : ""}${ctx.task.files?.length ? ` — this task owns only: ${ctx.task.files.join(", ")}; anything outside them belongs to another task` : ""}`,
       summary: ctx.work?.summary ?? "",
       passed: checksPassed,
       newDrift: driftOf(ctx.checks),
@@ -235,7 +237,9 @@ export const finishStage: Stage = {
       status: ctx.work?.status ?? "blocked",
     };
     const verdict = await ctx.ask(await finishPolicy(), input as unknown as JSONValue);
-    ctx.log("finish", { target: verdict.target, reason: verdict.reason, passed: checksPassed });
+    const summary = (ctx.work?.summary ?? "").slice(0, 4000);
+    ctx.log("finish", { target: verdict.target, reason: verdict.reason, passed: checksPassed, summary, ...(verdict.judged ? { judged: verdict.judged } : {}) });
+    (ctx.run.finishes ??= []).push({ attempt: ctx.run.attempt, summary, target: verdict.target, reason: verdict.reason, ...(verdict.judged ? { judged: verdict.judged } : {}) });
     // `ok` carries on to whatever the flow does with accepted work — `commit`, by default. A flow
     // that runs out of stages has accepted the task, which is why this is not `accept` itself.
     if (verdict.target === "accept") return { status: "ok", ...(verdict.reason ? { reason: verdict.reason } : {}) };
@@ -251,8 +255,18 @@ export const finishStage: Stage = {
       }
       return { status: "wait", reason: question, decision: "ask-owner" };
     }
+    if (verdict.target === "owner-review") {
+      // Straight to a person, never the owner proxy: an answer would only buy a retry, and there
+      // are no attempts left. The engine keeps the branch, and the run files the question in the
+      // inbox as it does for every waiting task.
+      const reason = verdict.reason ?? "out of attempts with passing checks";
+      return { status: "wait", reason: `${reason}. The worker said: ${summary.slice(0, 600) || "(nothing)"} — is the task done, or what is missing?`, decision: "ask-owner" };
+    }
     if (verdict.target === "retry") {
-      ctx.previous = { summary: ctx.work?.summary ?? "", detail: failureDetail(ctx.checks) };
+      // Passing checks are not a failure report: handing them over as one sends the next worker
+      // hunting for a failure that does not exist. Say why the attempt was not accepted instead.
+      const detail = checksPassed ? `every check passed; not accepted because ${verdict.reason ?? "the work was judged unfinished"}` : failureDetail(ctx.checks);
+      ctx.previous = { summary: ctx.work?.summary ?? "", detail };
       return { status: "retry", reason: verdict.reason ?? "the checks did not pass" };
     }
     return { status: "stop", reason: verdict.reason ?? "gave up", decision: verdict.target ?? "give-up" };
