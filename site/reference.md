@@ -2071,6 +2071,9 @@ Measured against plain Claude Code: −4% and −7% on two repositories' narrow 
 repository-wide questions, with quality equal and every check passing. The classic mode, MCP tools
 plus routing and a repo map, measured +17%, +13% and −11%. `sgx init --claude --classic` still
 installs it; switching modes rewrites the hooks in place and adds or removes sgx's MCP entry.
+`init` never overwrites an sgx entry otherwise. After an upgrade or a moved checkout, `--reset`
+first takes out every sgx hook, server and AGENTS.md block it finds, then writes them fresh. It
+works with any agent flag and with `--global`, and leaves everything that is not sgx's alone.
 The entry stays when fx is wired, because fx has no hooks and reads the same `.mcp.json`.
 
 ### Transparent mode

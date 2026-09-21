@@ -7,6 +7,7 @@ import { indexRepo } from "../index/indexer.ts";
 import { parseFlags, renderIndexResult } from "../index/cli.ts";
 import { initCodex, type CodexInitResult } from "./codex.ts";
 import { FX_START, initFx, type FxInit } from "./fx.ts";
+import { resetLine, stripClaudeHooks, stripServer } from "./reset.ts";
 import { initGlobal, type GlobalInitResult } from "./global.ts";
 import { initOpencode, type OpencodeInitResult } from "./opencode.ts";
 
@@ -184,7 +185,7 @@ export interface ClaudeInitResult {
 }
 
 /** Merge sgx into the repo's `.mcp.json` and `.claude/settings.json`; never overwrites, never leaves the repo. */
-export async function initClaude(root: string, opts: { syncSources?: boolean; mode?: WiringMode } = {}): Promise<ClaudeInitResult[]> {
+export async function initClaude(root: string, opts: { syncSources?: boolean; mode?: WiringMode; reset?: boolean } = {}): Promise<ClaudeInitResult[]> {
   const mode = opts.mode ?? "auto";
   const mcpPath = join(root, ".mcp.json");
   const settingsPath = join(root, ".claude", "settings.json");
@@ -193,19 +194,23 @@ export async function initClaude(root: string, opts: { syncSources?: boolean; mo
   // Parse both before writing either, so a bad file aborts with nothing changed.
   const mcp = await readJson(mcpPath, ".mcp.json");
   const settings = await readJson(settingsPath, ".claude/settings.json");
+  // `--reset`: sgx's own entries go first, so the merge below writes them fresh.
+  const cleared = opts.reset ? { mcp: stripServer(mcp), settings: stripClaudeHooks(settings) } : { mcp: 0, settings: 0 };
   // Auto and transparent mode are hooks only: the agent is never sent an sgx tool (docs/transparent.md).
   // fx reads the same `.mcp.json` and has no hooks, so an entry it relies on stays.
   const fxWired = existsSync(join(root, "AGENTS.md")) && readFileSync(join(root, "AGENTS.md"), "utf8").includes(FX_START);
+  // A reset that took an entry fx relies on puts it back: fx has no hooks to reach sgx otherwise.
+  const mcpChanges = mode === "classic" || (fxWired && cleared.mcp) ? mergeMcp(mcp) : fxWired ? [] : dropMcp(mcp);
   const results = [
-    { file: ".mcp.json", path: mcpPath, data: mcp, changes: mode === "classic" ? mergeMcp(mcp) : fxWired ? [] : dropMcp(mcp) },
-    { file: ".claude/settings.json", path: settingsPath, data: settings, changes: mergeSettings(settings, selfCommand(), { ...opts, transparent: mode === "transparent", auto: mode === "auto" }) },
+    { file: ".mcp.json", path: mcpPath, data: mcp, changes: [...resetLine(cleared.mcp), ...mcpChanges] },
+    { file: ".claude/settings.json", path: settingsPath, data: settings, changes: [...resetLine(cleared.settings), ...mergeSettings(settings, selfCommand(), { ...opts, transparent: mode === "transparent", auto: mode === "auto" })] },
   ];
   for (const r of results) if (r.changes.length > 0) await writeJson(r.path, r.data);
   return results.map(({ file, changes }) => ({ file, changes }));
 }
 
 export const initCommand: Command = {
-  summary: "create .sgx/, run the first index (--claude, --codex, --fx, --opencode, --global; --sync-sources adds source refresh; Claude Code is wired in auto mode, --classic for the MCP tools)",
+  summary: "create .sgx/, run the first index (--claude, --codex, --fx, --opencode, --global; --sync-sources adds source refresh; Claude Code is wired in auto mode, --classic for the MCP tools; --reset rewrites sgx's entries fresh)",
   owner: "T7",
   async run(ctx) {
     const flags = parseFlags(ctx.args);
@@ -222,7 +227,7 @@ export const initCommand: Command = {
     let opencode: OpencodeInitResult[] | undefined;
     let global: GlobalInitResult[] | undefined;
     try {
-      const wiring = { syncSources: flags.bools.has("--sync-sources"), mode: modeOf(flags) };
+      const wiring = { syncSources: flags.bools.has("--sync-sources"), mode: modeOf(flags), reset: flags.bools.has("--reset") };
       // `--global` writes the agent's own configuration instead of this repository's; the agent
       // flags then say which agents, and none of them means all four.
       if (flags.bools.has("--global")) {

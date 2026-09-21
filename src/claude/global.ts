@@ -21,6 +21,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { mergeCodex } from "./codex.ts";
 import { mergeAgents } from "./fx.ts";
 import { mergeMcp, mergeSettings, readJson, selfCommand, writeJson, type Json, dropMcp, type WiringMode } from "./init.ts";
+import { resetLine, stripAgentsBlock, stripClaudeHooks, stripCodex, stripServer } from "./reset.ts";
 import { mergeOpencode, writeOpencodePlugin } from "./opencode.ts";
 
 export interface GlobalInitResult {
@@ -39,6 +40,8 @@ export interface GlobalOptions extends GlobalTargets {
   syncSources?: boolean;
   /** Claude Code's wiring (docs/transparent.md): auto unless `--classic` or `--transparent`. */
   mode?: WiringMode;
+  /** Take sgx's existing entries out first, so everything is written fresh (`--reset`). */
+  reset?: boolean;
   /** The home directory to write under; the real one unless a test names another. */
   home?: string;
 }
@@ -102,25 +105,35 @@ export async function initGlobal(opts: GlobalOptions = {}): Promise<GlobalInitRe
 
   if (want.claude) {
     // Auto and transparent mode reach Claude Code through hooks alone: no sgx MCP server to load.
-    await jsonMerge(paths.claudeMcp, (data) => (mode === "classic" ? mergeMcp(data, self) : dropMcp(data)));
-    await jsonMerge(paths.claudeSettings, (data) => mergeSettings(data, self, wiring));
+    const reset = (n: number) => (opts.reset ? resetLine(n) : []);
+    await jsonMerge(paths.claudeMcp, (data) => {
+      const cleared = opts.reset ? stripServer(data) : 0;
+      return [...reset(cleared), ...(mode === "classic" ? mergeMcp(data, self) : dropMcp(data))];
+    });
+    await jsonMerge(paths.claudeSettings, (data) => [...reset(opts.reset ? stripClaudeHooks(data) : 0), ...mergeSettings(data, self, wiring)]);
   }
   if (want.codex) {
-    const merged = mergeCodex(await readText(paths.codex), self, { syncSources: opts.syncSources, gitOnly: true });
-    if (merged.changes.length > 0) writes.push({ path: paths.codex, write: () => writeText(paths.codex, merged.toml) });
-    results.push({ file: label(paths.codex), changes: merged.changes });
+    const stripped = opts.reset ? stripCodex(await readText(paths.codex)) : { toml: await readText(paths.codex), removed: 0 };
+    const merged = mergeCodex(stripped.toml, self, { syncSources: opts.syncSources, gitOnly: true });
+    const changes = [...resetLine(stripped.removed), ...merged.changes];
+    if (changes.length > 0) writes.push({ path: paths.codex, write: () => writeText(paths.codex, merged.toml) });
+    results.push({ file: label(paths.codex), changes });
   }
   if (want.fx) {
-    await jsonMerge(paths.fxMcp, (data) => mergeMcp(data, self));
-    const merged = mergeAgents(await readText(paths.fxAgents), self, { syncSources: opts.syncSources });
-    if (merged.changes.length > 0) writes.push({ path: paths.fxAgents, write: () => writeText(paths.fxAgents, merged.text) });
-    results.push({ file: label(paths.fxAgents), changes: merged.changes });
+    await jsonMerge(paths.fxMcp, (data) => [...resetLine(opts.reset ? stripServer(data) : 0), ...mergeMcp(data, self)]);
+    const block = opts.reset ? stripAgentsBlock(await readText(paths.fxAgents)) : { text: await readText(paths.fxAgents), removed: 0 };
+    const merged = mergeAgents(block.text, self, { syncSources: opts.syncSources });
+    const changes = [...resetLine(block.removed), ...merged.changes];
+    if (changes.length > 0) writes.push({ path: paths.fxAgents, write: () => writeText(paths.fxAgents, merged.text) });
+    results.push({ file: label(paths.fxAgents), changes });
   }
   if (want.opencode) {
-    await jsonMerge(paths.opencodeMcp, (data) => mergeOpencode(data, self));
-    const merged = mergeAgents(await readText(paths.opencodeAgents), self, { syncSources: opts.syncSources });
-    if (merged.changes.length > 0) writes.push({ path: paths.opencodeAgents, write: () => writeText(paths.opencodeAgents, merged.text) });
-    results.push({ file: label(paths.opencodeAgents), changes: merged.changes });
+    await jsonMerge(paths.opencodeMcp, (data) => [...resetLine(opts.reset ? stripServer(data, "mcp") : 0), ...mergeOpencode(data, self)]);
+    const block = opts.reset ? stripAgentsBlock(await readText(paths.opencodeAgents)) : { text: await readText(paths.opencodeAgents), removed: 0 };
+    const merged = mergeAgents(block.text, self, { syncSources: opts.syncSources });
+    const changes = [...resetLine(block.removed), ...merged.changes];
+    if (changes.length > 0) writes.push({ path: paths.opencodeAgents, write: () => writeText(paths.opencodeAgents, merged.text) });
+    results.push({ file: label(paths.opencodeAgents), changes });
     // The plugin writes itself, last: it only ever replaces a file that is already sgx's.
     const pluginPath = paths.opencodePlugin;
     writes.push({ path: pluginPath, write: async () => void results.push({ file: label(pluginPath), changes: await writeOpencodePlugin(pluginPath, label(pluginPath), self) }) });

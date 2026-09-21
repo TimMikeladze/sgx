@@ -24,6 +24,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { mergeAgents } from "./fx.ts";
 import { assertWithinRepo, readJson, selfCommand, writeJson, type Json } from "./init.ts";
+import { resetLine, stripAgentsBlock, stripServer } from "./reset.ts";
 
 /** The `mcp` entry sgx writes, and the timeout the Codex installer also allows for startup. */
 export const OPENCODE_TIMEOUT_MS = 30_000;
@@ -98,7 +99,7 @@ export interface OpencodeInitResult {
 }
 
 /** Merge sgx into the repo's `opencode.json` and `AGENTS.md`; never overwrites, never leaves the repo. */
-export async function initOpencode(root: string, opts: { syncSources?: boolean; transparent?: boolean } = {}): Promise<OpencodeInitResult[]> {
+export async function initOpencode(root: string, opts: { syncSources?: boolean; transparent?: boolean; reset?: boolean } = {}): Promise<OpencodeInitResult[]> {
   const configPath = join(root, "opencode.json");
   const agentsPath = join(root, "AGENTS.md");
   const pluginPath = join(root, ".opencode", "plugins", "sgx.js");
@@ -106,10 +107,15 @@ export async function initOpencode(root: string, opts: { syncSources?: boolean; 
   await assertWithinRepo(root, [configPath, agentsPath, dirname(pluginPath), pluginPath]);
   // Parse both before writing either, so a bad file aborts with nothing changed.
   const config = await readJson(configPath, "opencode.json");
-  const agents = existsSync(agentsPath) ? await readFile(agentsPath, "utf8") : "";
+  const current = existsSync(agentsPath) ? await readFile(agentsPath, "utf8") : "";
+  // `--reset`: sgx's server and block go first, so what follows writes them fresh.
+  const block = opts.reset ? stripAgentsBlock(current) : { text: current, removed: 0 };
+  const agents = block.text;
+  const cleared = opts.reset ? stripServer(config, "mcp") : 0;
   // Transparent mode is the plugin alone: no MCP server and no AGENTS.md block to pay for each turn.
-  const configChanges = opts.transparent ? [] : mergeOpencode(config);
-  const merged = opts.transparent ? { text: agents, changes: [] } : mergeAgents(agents, selfCommand(), opts);
+  const configChanges = [...resetLine(cleared), ...(opts.transparent ? [] : mergeOpencode(config))];
+  const merged = opts.transparent ? { text: agents, changes: [] as string[] } : mergeAgents(agents, selfCommand(), opts);
+  merged.changes.unshift(...resetLine(block.removed));
   if (configChanges.length > 0) await writeJson(configPath, config);
   if (merged.changes.length > 0) await writeFile(agentsPath, merged.text);
   const pluginChanges = await writeOpencodePlugin(pluginPath, ".opencode/plugins/sgx.js", selfCommand(), { transparent: opts.transparent === true });

@@ -26,6 +26,7 @@ import { join } from "node:path";
 import { ROUTING_LINE } from "../mcp/instructions.ts";
 import { assertWithinRepo, mergeMcp, readJson, selfCommand, SYNC_ARGS, writeJson } from "./init.ts";
 import { SHIM_DIR, SHIM_VERBS, shimLaunch, writeShims } from "./shims.ts";
+import { resetLine, stripAgentsBlock, stripServer } from "./reset.ts";
 
 /** Markers around the block sgx owns; everything else in `AGENTS.md` is the repository's. */
 export const FX_START = "<!-- sgx:start -->";
@@ -88,16 +89,19 @@ export interface FxInit {
 }
 
 /** Merge sgx into the repo's `.mcp.json` and `AGENTS.md`; never overwrites, never leaves the repo. */
-export async function initFx(root: string, opts: { syncSources?: boolean } = {}): Promise<FxInit> {
+export async function initFx(root: string, opts: { syncSources?: boolean; reset?: boolean } = {}): Promise<FxInit> {
   const mcpPath = join(root, ".mcp.json");
   const agentsPath = join(root, "AGENTS.md");
   // Validate both destinations, including dangling links, before any write.
   await assertWithinRepo(root, [mcpPath, agentsPath]);
   // Parse both before writing either, so a bad file aborts with nothing changed.
   const mcp = await readJson(mcpPath, ".mcp.json");
-  const agents = existsSync(agentsPath) ? await readFile(agentsPath, "utf8") : "";
-  const mcpChanges = mergeMcp(mcp);
-  const merged = mergeAgents(agents, selfCommand(), opts);
+  const current = existsSync(agentsPath) ? await readFile(agentsPath, "utf8") : "";
+  // `--reset`: sgx's server and block go first, so the merge writes them fresh.
+  const block = opts.reset ? stripAgentsBlock(current) : { text: current, removed: 0 };
+  const mcpChanges = [...resetLine(opts.reset ? stripServer(mcp) : 0), ...mergeMcp(mcp)];
+  const merged = mergeAgents(block.text, selfCommand(), opts);
+  merged.changes.unshift(...resetLine(block.removed));
   if (mcpChanges.length > 0) await writeJson(mcpPath, mcp);
   if (merged.changes.length > 0) await writeFile(agentsPath, merged.text);
   // fx runs no hooks, so the guard reaches it only through the PATH shims (docs/guard.md).

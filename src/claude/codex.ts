@@ -16,6 +16,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { assertWithinRepo, selfCommand, SYNC_ARGS } from "./init.ts";
+import { resetLine, stripCodex } from "./reset.ts";
 
 /** The MCP server id and the hook events sgx installs, in the order they are appended. */
 export const CODEX_SERVER = "sgx";
@@ -102,15 +103,17 @@ export interface CodexInitResult {
 }
 
 /** Merge sgx into the repo's `.codex/config.toml`; never overwrites, never leaves the repo. */
-export async function initCodex(root: string, opts: { syncSources?: boolean } = {}): Promise<CodexInitResult[]> {
+export async function initCodex(root: string, opts: { syncSources?: boolean; reset?: boolean } = {}): Promise<CodexInitResult[]> {
   const configPath = join(root, ".codex", "config.toml");
   // Validate the destination, including existing parents and dangling links, before any write.
   await assertWithinRepo(root, [dirname(configPath), configPath]);
-  const existing = existsSync(configPath) ? await readFile(configPath, "utf8") : "";
-  const merged = mergeCodex(existing, selfCommand(), opts);
-  if (merged.changes.length > 0) {
+  const current = existsSync(configPath) ? await readFile(configPath, "utf8") : "";
+  const stripped = opts.reset ? stripCodex(current) : { toml: current, removed: 0 };
+  const merged = mergeCodex(stripped.toml, selfCommand(), opts);
+  const changes = [...resetLine(stripped.removed), ...merged.changes];
+  if (changes.length > 0) {
     await mkdir(dirname(configPath), { recursive: true });
     await writeFile(configPath, merged.toml);
   }
-  return [{ file: ".codex/config.toml", changes: merged.changes }];
+  return [{ file: ".codex/config.toml", changes }];
 }

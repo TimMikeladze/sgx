@@ -1676,6 +1676,9 @@ through the shell. From then on, whole reads over 200 lines get the file&#39;s o
 repository-wide questions, with quality equal and every check passing. The classic mode, MCP tools
 plus routing and a repo map, measured +17%, +13% and −11%. <code>sgx init --claude --classic</code> still
 installs it; switching modes rewrites the hooks in place and adds or removes sgx&#39;s MCP entry.
+<code>init</code> never overwrites an sgx entry otherwise. After an upgrade or a moved checkout, <code>--reset</code>
+first takes out every sgx hook, server and AGENTS.md block it finds, then writes them fresh. It
+works with any agent flag and with <code>--global</code>, and leaves everything that is not sgx&#39;s alone.
 The entry stays when fx is wired, because fx has no hooks and reads the same <code>.mcp.json</code>.</p>
 <h4 class="sub" id="transparent-mode">Transparent mode</h4><p><code>sgx init --claude --transparent</code> is auto mode without the escalation. The agent never learns
 sgx; it greps and reads as it always does, and sgx answers underneath:</p>

@@ -20,6 +20,10 @@ The one exception is `alwaysLoad`: a server-wide `"alwaysLoad": true` that an ea
 on the JSON `sgx` entries (`~/.claude.json`, `~/.fx/mcp.json`) is removed. It loaded all of sgx's
 tools and overrode the server's own per-tool marks, which load `find`, `search`, `outline` and
 `show` at session start and defer the rest. An explicit `"alwaysLoad": false` is left alone.
+`--reset` is the exception to "never overwrite". It first removes every sgx entry in these files:
+hooks and servers that run sgx, the AGENTS.md block, and Codex's `[mcp_servers.sgx]` and sgx hook
+tables. Then it writes them fresh. Use it after an upgrade, a moved checkout, or a switch of Claude
+Code's mode. Entries that are not sgx's are left as they are.
 `--global` and the repo-local flags are independent; `sgx init --global` with no agent flag
 wires all four.
 
