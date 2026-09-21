@@ -555,7 +555,7 @@ test("sessionReads: one tally per session, a twin hook's copy of a call counted 
   expect(sessionReads(dir, "s2", "call-2").seen("src/a.ts")).toBe(0);
 });
 
-test("session-start: learned guidance for clients without MCP instructions, not twice under Claude Code", async () => {
+test("session-start: routing and learned guidance for clients without MCP instructions, not twice under Claude Code", async () => {
   const r = await repo();
   await mkdir(join(r.root, ".sgx"), { recursive: true });
   await writeFile(join(r.root, ".sgx", "instructions.md"), "Learned in this repository:\n\n- Do not grep this repository.\n");
@@ -564,6 +564,9 @@ test("session-start: learned guidance for clients without MCP instructions, not 
   const cc = await runHook(r.root, "session-start", { session_id: "g2", source: "startup" }, [], { CLAUDE_PROJECT_DIR: r.root });
   expect(cc.stdout).toContain("repo map");
   expect(cc.stdout).not.toContain("Do not grep this repository.");
+  // The routing lines are in the MCP server instructions too.
+  expect(cc.stdout).not.toContain(ROUTING_LINE);
+  expect(cc.stdout.startsWith("repo map")).toBe(true);
 });
 
 test("session-start: a database locked by the MCP server's indexing still yields the map", async () => {

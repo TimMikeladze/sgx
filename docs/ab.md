@@ -35,7 +35,11 @@ Every task carries an **answer key**, written with the task. Explore and bug tas
 a right answer has. Edit tasks list what the change must do, and each has a check command
 (typecheck plus the relevant tests) that runs after the agent finishes.
 
-A **judge** (`claude -p --model sonnet`, no tools) scores both answers against the key, 0–10.
+A **judge** (`claude -p --model sonnet`, no tools) answers a checklist, not a grade: for each key
+point and each answer, is it there and right (yes/no), and how many wrong claims does each make.
+Score = 10 × points hit / points − one per wrong claim, floored at 0. A holistic 0–10 moved by up to
+4 points when the same answers were judged again. The checklist moved by 0.0 over 3 re-judgings of
+24 answers (`bun run ab --rejudge 3 --from <jsonl>` measures it).
 
 - The judge is **blind**. Handles (`@a1b2c`), tool names and the word sgx are stripped from both
   answers, and A/B order is random per task.
@@ -48,6 +52,10 @@ A **judge** (`claude -p --model sonnet`, no tools) scores both answers against t
   agent runs and 12 judge calls.
 - Runs go four at a time. Each row is saved as its run finishes, and a rerun skips rows already
   saved, so a failure costs one run, not the batch.
+- `--env K=V` sets the sgx arm's environment, for ablations: `--env SGX_START_MAP_BUDGET=0` ran
+  the sgx arm without the repo map.
+- Repeats are adaptive: after `--repeat 2`, a third run only where the two arms' cost ranges
+  overlap (`--repeat 3 --only …`).
 - `--only <id,...>` reruns selected tasks, and `--judge-only <file>` re-judges saved rows
   without rerunning agents.
 

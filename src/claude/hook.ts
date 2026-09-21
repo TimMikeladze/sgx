@@ -140,6 +140,12 @@ export async function promptSubmit(root: string, input: HookInput): Promise<stri
  */
 export const START_MAP_BUDGET = 750;
 
+/** `SGX_START_MAP_BUDGET` overrides it; 0 leaves the map out (`outline .` is one call away). */
+export const startMapBudget = (env: Record<string, string | undefined> = process.env): number => {
+  const n = Number(env.SGX_START_MAP_BUDGET);
+  return env.SGX_START_MAP_BUDGET !== undefined && Number.isFinite(n) && n >= 0 ? Math.floor(n) : START_MAP_BUDGET;
+};
+
 /** Repo map plus open errors, printed as plain text (SessionStart stdout becomes context); on `compact` the ledger is reset first. */
 export async function sessionStart(root: string, input: HookInput): Promise<string> {
   const graph = openGraph(root);
@@ -150,17 +156,20 @@ export async function sessionStart(root: string, input: HookInput): Promise<stri
     // The session that just ended becomes searchable before this one asks about it (docs/recall.md).
     await ingestRecall(graph).catch((err) => console.error("sgx recall:", err instanceof Error ? err.message : err));
     if (input.source === "compact") resetLedgers(graph);
-    const map = repoMap(graph, { budget: START_MAP_BUDGET });
+    const budget = startMapBudget();
+    const map = budget > 0 ? repoMap(graph, { budget }) : null;
     const errors = (await check(graph, { mode: "diff" })).findings.filter((f) => f.severity === "error");
     // Clients that ignore the MCP server instructions still read this; the map alone does not redirect grep.
     // A client that defers MCP tools has none loaded when the first search happens; say to load them.
-    const lines = [ROUTING_LINE, DEFERRED_LINE, "", map.text];
+    // Claude Code (CLAUDE_PROJECT_DIR is set for its hooks) has both lines in the MCP server instructions.
+    const claude = Boolean(process.env.CLAUDE_PROJECT_DIR);
+    const lines = [...(claude ? [] : [ROUTING_LINE, DEFERRED_LINE]), ...(map ? [...(claude ? [] : [""]), map.text] : [])];
     if (errors.length > 0) lines.push("", `open errors (${errors.length}):`, ...errors.map(findingLine));
     const stale = staleNote(graph);
     if (stale) lines.push("", stale);
     // The same learned block the MCP server carries, for clients that ignore server instructions.
-    // Claude Code (which sets CLAUDE_PROJECT_DIR for hooks) reads them, so there it would arrive twice.
-    const learned = process.env.CLAUDE_PROJECT_DIR ? "" : readGuidance(root);
+    // Claude Code reads them, so there it would arrive twice.
+    const learned = claude ? "" : readGuidance(root);
     if (learned) lines.push("", learned);
     return lines.join("\n");
   } finally {

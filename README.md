@@ -1055,6 +1055,15 @@ symbol by handle and `recall` searches what was said and committed before, for
 | `lookup_candidates` | `query`, `kind`, `limit`, `budget`, `expand` | Structured versioned candidates and provenance |
 | `lookup_materialize` | `expected`, `handle`, `budget` | Source for the selected snapshot, or stale result |
 
+Coding agents (Claude Code, Codex, opencode, fx, by the name they give in `initialize`) are not
+sent `lookup_*`, `flavors`, `docs`, `changes`, `git`, `pr` or `note` in `tools/list`: telemetry shows
+0–2 calls each, and every listed tool is paid for in every session. They still answer when called,
+so Jev's `lookup_*` calls are unaffected; `SGX_MCP_TOOLS=all` lists them again.
+
+When a `search` hits at most two symbols, each one of at most 40 lines comes back whole, with the
+hit lines marked `>`. An agent would otherwise have called `show` next, and every call re-reads the
+session's context.
+
 `sgx mcp --schema-cost` measures the actual SDK `tools/list` response. JSON
 array punctuation is included in the total; estimates are not tokenizer counts.
 
@@ -1253,7 +1262,7 @@ Learned in this repository from 10 sessions:
 
 Two readers pick it up, both already places an agent is told about sgx: the MCP
 server appends it to its `instructions`, and `sgx hook session-start` prints it
-under the repo map. That is the loop — measure the workaround, then change the
+under the repo map for clients that do not read them (not under Claude Code). That is the loop — measure the workaround, then change the
 instruction that allowed it.
 
 Flags: `--since 24h|7d`, `--apply`, `--no-transcripts` (telemetry only), `--json`.
@@ -1794,8 +1803,12 @@ source entry). Existing entries survive; running it again is idempotent. Nothing
 under `$HOME` is touched unless you ask for it with `--global`.
 
 - `sgx hook session-start` is installed for `SessionStart` from every source.
-  It emits the routing line, then the repo map at ≤1,500 estimated tokens plus
-  open errors. On
+  It emits the routing lines, then the repo map at ≤750 estimated tokens (half of
+  `sgx map`'s; `SGX_START_MAP_BUDGET` overrides it, and `0` leaves the map out),
+  plus open errors. Under Claude Code, which reads the MCP server instructions, the
+  routing lines and learned guidance are left out, because they would arrive twice.
+  If the MCP server is indexing at the same moment and the database is locked, the
+  map from the last index is printed. On
   `source: "compact"`, it resets the ledger because the previous bodies were
   removed from the model's context.
 - `sgx hook post-edit` is installed for `PostToolUse` with matcher

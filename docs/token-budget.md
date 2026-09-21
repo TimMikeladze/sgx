@@ -278,3 +278,45 @@ On narrow tasks in a small repository, sgx still costs more. The ~4k tok of fixe
 re-read on every turn, and it is most of the gap. Judge scores move ±4 between re-judgings of the
 same answer (plain `edit-session-cap`: 9 in phase 6, 5 here), so a one-point difference in means is
 noise. Settling quality needs `--repeat 3`.
+
+## Phase 8: fixed context and a judge that repeats (2026-09-21)
+
+- **A checklist judge.** The judge now answers yes or no per key point, plus a count of wrong
+  claims, instead of giving a 0–10 grade. Re-judging the same 24 answers 3 times moved no score
+  (spread 0.0; before, up to 4 points), so one judge call per pair is enough.
+- **The repo map pays for itself.** Running the sgx arm without it (`--env SGX_START_MAP_BUDGET=0`)
+  cost more, +35% against +26% with it, because runs took more turns (edit-schema 14 → 20,
+  refactor 15 → 20). It stays at 750.
+- **Hook output under Claude Code is the map alone.** The routing lines are in the MCP server
+  instructions already, which now also carry the deferred-tools hint, and are shorter.
+- **Coding agents are not sent tools they never call** (`AGENT_HIDDEN`: `lookup_*`, `flavors`,
+  `docs`, `changes`, `git`, `pr`, `note`, at 0–2 calls each in telemetry). Those tools still answer
+  when called. With 12 tools listed, four up front and the rest deferred still costs less than
+  loading all of them (+1.9k against +2.3k tok).
+- **`search` inlines short symbols.** When hits fall in at most two symbols, each one of 40 lines or
+  fewer comes back whole: `show` calls fell from 11 to 5 across the 12 tasks.
+- **`sgx.json` excludes `docs/ab/**`** from this repository's index. Saved answers quote the code,
+  and turned up in every search here.
+
+Fixed context (`--fixed`) is 7.2k tok plain and 10.7k with sgx: +3.5k, against +4.0k in phase 7
+and +5.4k in phase 6.
+
+A/B with adaptive repeats (`docs/ab/2026-09-21-phase8.{jsonl,md}`): two runs of both arms on all 12
+tasks, and a third on the 3 tasks whose cost ranges overlapped.
+
+| | Plain | sgx |
+|---|---|---|
+| Cost, 2 runs × 12 tasks + 3 × 3 | $2.09 | $2.44 (+17%) |
+| Mean score (checklist) | 9.7 | 9.5 |
+| Checks passed (bug, edit, refactor runs) | 17/17 | 17/17 |
+
+sgx cost more on 9 of the 12 tasks in every run, by 4–49%. On the other 3 (explore-guard-read,
+explore-always-load, edit-session-cap) the two arms tied over three runs. Quality is equal: the
+lower sgx scores are two answers, a rename that left one mention in a task description on
+purpose, and an explore answer that missed one key point. By phase: +33%, then +26%, then +15%
+(one run) and +17% (repeated).
+
+What is left is structural. Each turn re-reads 3.5k more tokens of context, and narrow tasks in a
+small repository give sgx little to save: the plain arm's greps are already narrow here. Phase 5's
+wide audits (24–60% cheaper) are where sgx pays. The next measurement is on a large repository, where
+a grep returns pages and whole-file reads cost thousands.

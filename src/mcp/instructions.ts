@@ -19,19 +19,26 @@ export const ROUTING_LINE =
  */
 export const ALWAYS_LOADED = ["find", "search", "outline", "show"];
 
+/**
+ * Tools a coding agent almost never calls (telemetry: 0–2 calls each across this repository's
+ * sessions), left out of `tools/list` for Claude Code, Codex, opencode and fx. Each listed tool is
+ * paid for in every session, deferred or not. They still answer when called, so a client that knows
+ * them (Jev's `lookup_*`) is unaffected; `SGX_MCP_TOOLS=all` lists them again.
+ */
+export const AGENT_HIDDEN = ["lookup_candidates", "lookup_materialize", "flavors", "docs", "changes", "git", "pr", "note"];
+
+/** Whether an MCP client is a coding agent, by the name it gives in `initialize`. */
+export const isCodingAgent = (client: string | undefined): boolean => /claude|codex|opencode|\bfx\b/i.test(client ?? "");
+
 /** For clients that list MCP tools as deferred: without this, the first search happens before any are loaded. */
 export const DEFERRED_LINE =
   "If sgx's tools are listed as deferred, load them before your first search (ToolSearch `select:mcp__sgx__find,mcp__sgx__search,mcp__sgx__outline,mcp__sgx__show`; `where`, `edit`, `impact`, `context` and `hunt` the same way when you need them). A grep over indexed code is blocked by sgx's guard and answered with the sgx equivalent.";
 
 export const INSTRUCTIONS = `${ROUTING_LINE}
 
-- \`find <name>\` / \`where <question>\`: locate code. \`search <text>\`: any string in code and docs, each hit placed in its symbol or section, with its line number — often enough to go straight to a ranged Read or an Edit, without a \`show\`.
-- \`outline <paths>\`: skeletons of files or directories, many per call — instead of reading or listing them.
-- \`show <handles>\`: exact source of a symbol or Markdown section — instead of reading around it or \`sed -n\`. Long bodies are trimmed: \`range\`, \`around\` or \`full\`.
-- \`edit <handle>\`: \`old\`/\`new\` unique inside the symbol, or \`body\` for all of it. Answers with the diff and \`check\`. A mechanical rename across files is one \`sed -i\` over the files \`search\` lists, not an \`edit\` per site.
-- \`context <task>\`: what a task touches, packed to a budget. \`impact\`: callers and blast radius of a symbol, or of your diff.
-- \`hunt <symptom>\`: the code behind a failure — quote the failing test and paste the error. \`status [paths]\`: index freshness and per-file cost.
+- \`find\` / \`where\`: locate code. \`search\`: any text in code and docs; hits carry their symbol and line number, often enough for a ranged Read or an Edit without a \`show\`.
+- \`outline <paths>\`: skeletons, many per call — instead of reading or listing. \`show <handles>\`: exact source of a symbol or section (\`range\`, \`around\`, \`full\`).
+- \`edit <handle>\`: \`old\`/\`new\` unique inside the symbol, or \`body\`. A rename across files is one \`sed -i\` over the files \`search\` lists.
+- \`context\`, \`impact\`, \`hunt\`, \`status\`: a task's code, blast radius, the code behind a failing test, index freshness.
 
-These tools do not dead-end: \`where\` falls back to name search, \`impact\` with no target reads your diff, \`outline\` on an unknown path names the closest ones. A weak answer is not a reason to go back to grep.
-
-Handles (\`@a1b2c\`) are stable ids: pass them back instead of re-searching.`;
+Tools not loaded yet load through ToolSearch (\`select:mcp__sgx__<name>\`). None dead-ends: a weak answer is not a reason to grep. Handles (\`@a1b2c\`) are stable ids.`;

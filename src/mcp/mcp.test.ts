@@ -6,7 +6,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { main } from "../cli.ts";
 import { fixtureWithHistory, GIT_ENV, type TempRepo } from "../../test/helpers/repo.ts";
 import { McpSession } from "./session.ts";
-import { ALWAYS_LOADED, INSTRUCTIONS } from "./instructions.ts";
+import { AGENT_HIDDEN, ALWAYS_LOADED, INSTRUCTIONS } from "./instructions.ts";
 import { createMcpServer, renderSchemaCost, schemaCost } from "./server.ts";
 import { autoEnabled, recover } from "./recover.ts";
 
@@ -30,11 +30,11 @@ async function connectStdio(repo: TempRepo): Promise<Client> {
   return client;
 }
 
-async function connectInMemory(repo: TempRepo): Promise<{ client: Client; session: McpSession }> {
+async function connectInMemory(repo: TempRepo, name = "test"): Promise<{ client: Client; session: McpSession }> {
   const session = new McpSession(repo.root);
   const server = createMcpServer(session);
   const [a, b] = InMemoryTransport.createLinkedPair();
-  const client = new Client({ name: "test", version: "0" });
+  const client = new Client({ name, version: "0" });
   await Promise.all([server.connect(a), client.connect(b)]);
   cleanups.push(async () => {
     await client.close();
@@ -252,4 +252,15 @@ test("auto mode repairs a failed call and records it apart from an error", async
 test("SGX_AUTO=0 turns the repairs off", () => {
   expect(autoEnabled({ SGX_AUTO: "0" })).toBe(false);
   expect(autoEnabled({})).toBe(true);
+});
+
+test("a coding agent is not sent the tools it never calls; they still answer, and other clients see them", async () => {
+  const { client } = await connectInMemory(await fixtureWithHistory(), "claude-code");
+  const listed = (await client.listTools()).tools.map((t) => t.name);
+  for (const name of AGENT_HIDDEN) expect(listed).not.toContain(name);
+  expect(listed).toContain("search");
+  // Jev calls `lookup_*` without listing; a hidden tool is only unlisted.
+  expect((await call(client, "flavors")).isError).toBe(false);
+  const other = await connectInMemory(await fixtureWithHistory(), "jev");
+  expect((await other.client.listTools()).tools.map((t) => t.name)).toContain("lookup_candidates");
 });

@@ -35,6 +35,8 @@ const TOOLS = "Bash,Read,Edit,Write,Grep,Glob,ToolSearch";
 const day = new Date().toISOString().slice(0, 10);
 const OUT = flag("out", join(ROOT, "docs", "ab", `${day}.jsonl`));
 const only = flag("only", "").split(",").filter(Boolean);
+/** `--env K=V,K2=V2`: extra environment for the sgx arm's agent, e.g. an ablation of one piece. */
+const ARM_ENV: Record<string, string> = Object.fromEntries(flag("env", "").split(",").filter(Boolean).map((kv) => [kv.slice(0, kv.indexOf("=")), kv.slice(kv.indexOf("=") + 1)]));
 const tasks = only.length ? TASKS.filter((t) => only.includes(t.id)) : TASKS;
 
 /** The agent's environment: nothing that says it is nested in another Claude Code or an sgx run. */
@@ -111,7 +113,7 @@ interface Row {
   diff?: string;
   checkPassed?: boolean;
   checkOut?: string;
-  judge?: { score: number; notes: string };
+  judge?: { score: number; notes: string; points?: boolean[]; wrong?: number };
 }
 
 const textOf = (content: unknown): string =>
@@ -124,7 +126,7 @@ async function runAgent(task: AbTask, arm: Arm, n: number): Promise<Row> {
     ...(arm === "sgx" ? ["--mcp-config", join(dir, ".mcp.json")] : []),
     "--tools", TOOLS, "--permission-mode", "bypassPermissions", "--max-budget-usd", BUDGET, "--max-turns", MAX_TURNS, "--no-session-persistence", prompt];
   const started = performance.now();
-  const p = Bun.spawn(args, { cwd: dir, env: cleanEnv(), stdout: "pipe", stderr: "pipe", stdin: "ignore" });
+  const p = Bun.spawn(args, { cwd: dir, env: { ...cleanEnv(), ...(arm === "sgx" ? ARM_ENV : {}) }, stdout: "pipe", stderr: "pipe", stdin: "ignore" });
   const timer = setTimeout(() => p.kill(), 20 * 60_000);
   const raw = await new Response(p.stdout).text();
   await p.exited;
@@ -188,6 +190,12 @@ async function runAgent(task: AbTask, arm: Arm, n: number): Promise<Row> {
 const blind = (text: string): string =>
   text.replace(/\s*\(?`@[a-z0-9]{5}`\)?/g, "").replace(/@[a-z0-9]{5}\b/g, "").replace(/mcp__sgx__(\w+)/g, "$1").replace(/· epoch \d+/g, "").replace(/\bsgx (show|outline|search|find|where|context|impact|edit)\b/g, "$1");
 
+/**
+ * The judge answers a checklist, not a grade: for each key point, is it present and right in each
+ * answer, and how many wrong claims each makes. Yes/no per point is what repeats; a holistic 0-10 moved
+ * by up to 4 points when the same answers were judged again (docs/token-budget.md, phase 7).
+ * Score = 10 × points hit / points − one per wrong claim, floored at 0; a FAILED check caps it at 3.
+ */
 async function judge(task: AbTask, a: Row, b: Row): Promise<void> {
   const flip = Math.random() < 0.5;
   const [x, y] = flip ? [b, a] : [a, b];
@@ -196,18 +204,28 @@ async function judge(task: AbTask, a: Row, b: Row): Promise<void> {
       ...(r.diff !== undefined ? [`### Diff ${label}`, "```diff", r.diff.slice(0, 8000), "```", `### Check ${label}: ${r.checkPassed ? "PASSED" : "FAILED"}`] : []),
       ...(r.ok ? [] : [`(run ${label} ended without finishing: capped or errored)`])].join("\n");
   const prompt = [
-    "You grade two answers to the same coding task against an answer key. Score each 0-10: 10 = every key point right and nothing wrong; deduct for missing key points, wrong claims, and (for changes) edits beyond the task. A change whose check FAILED scores at most 3. Length and confidence earn nothing.",
+    "You check two answers to the same coding task against a numbered answer key. For each key point and each answer, decide only: does the answer (or, for a change, its diff) state or do that point correctly? Then count wrong claims: statements about the code that are false, or (for a change) edits the task did not ask for. Do not reward length, style or confidence.",
     `# Task\n${task.prompt}`,
-    `# Answer key\n${task.key.map((k) => `- ${k}`).join("\n")}`,
+    `# Answer key\n${task.key.map((k, i) => `${i + 1}. ${k}`).join("\n")}`,
     part("A", x), part("B", y),
-    'Reply with JSON only: {"A":{"score":n,"notes":"<one line>"},"B":{"score":n,"notes":"<one line>"}}',
+    `Reply with JSON only: {"A":{"points":[${task.key.map(() => "true|false").join(",")}],"wrong":n,"notes":"<one line>"},"B":{...same}}`,
   ].join("\n\n");
-  const p = Bun.spawnSync(["claude", "-p", "--model", JUDGE, "--tools", "", "--setting-sources", "project", "--strict-mcp-config", "--no-session-persistence", "--output-format", "json", prompt], { cwd: WORK, env: cleanEnv(), stdout: "pipe", stderr: "pipe" });
-  const out = JSON.parse(p.stdout.toString() || "{}");
+  const p = Bun.spawn(["claude", "-p", "--model", JUDGE, "--tools", "", "--setting-sources", "project", "--strict-mcp-config", "--no-session-persistence", "--output-format", "json", prompt], { cwd: WORK, env: cleanEnv(), stdout: "pipe", stderr: "pipe", stdin: "ignore" });
+  const out = JSON.parse((await new Response(p.stdout).text()) || "{}");
   const json = String(out.result ?? "").match(/\{[\s\S]*\}/)?.[0];
-  const verdict = json ? JSON.parse(json) : {};
-  x.judge = verdict.A ?? { score: -1, notes: "unparsed" };
-  y.judge = verdict.B ?? { score: -1, notes: "unparsed" };
+  let verdict: Record<string, { points?: boolean[]; wrong?: number; notes?: string }> = {};
+  try {
+    verdict = json ? JSON.parse(json) : {};
+  } catch {}
+  const score = (r: Row, v: { points?: boolean[]; wrong?: number; notes?: string } | undefined): Row["judge"] => {
+    if (!v?.points || v.points.length !== task.key.length) return { score: -1, notes: "unparsed" };
+    const hit = v.points.filter(Boolean).length;
+    let s = Math.max(0, (10 * hit) / task.key.length - (v.wrong ?? 0));
+    if (r.checkPassed === false) s = Math.min(s, 3);
+    return { score: Math.round(s * 10) / 10, notes: v.notes ?? "", points: v.points, wrong: v.wrong ?? 0 };
+  };
+  x.judge = score(x, verdict.A);
+  y.judge = score(y, verdict.B);
   judgeCost += out.total_cost_usd ?? 0;
 }
 let judgeCost = 0;
@@ -278,9 +296,28 @@ async function fixed(): Promise<void> {
   }
 }
 
+/** Judge the same saved rows `times` times and report how far each score moves: the judge's own noise. */
+async function rejudge(times: number, file: string): Promise<void> {
+  const rows: Row[] = readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  const scores = new Map<string, number[]>();
+  for (let k = 0; k < times; k++) {
+    const copy: Row[] = rows.map((r) => ({ ...r }));
+    await pool(tasks.map((t) => () => {
+      const a = copy.find((r) => r.task === t.id && r.arm === "plain");
+      const b = copy.find((r) => r.task === t.id && r.arm === "sgx");
+      return a && b ? judge(t, a, b) : Promise.resolve();
+    }), CONCURRENCY);
+    for (const r of copy) if (r.judge && r.judge.score >= 0) scores.set(`${r.task} ${r.arm}`, [...(scores.get(`${r.task} ${r.arm}`) ?? []), r.judge.score]);
+  }
+  const spreads = [...scores.values()].map((xs) => Math.max(...xs) - Math.min(...xs));
+  for (const [k, xs] of scores) console.log(`${k}: ${xs.join(" / ")}`);
+  console.log(`spread: max ${Math.max(...spreads).toFixed(1)}, mean ${(sum(spreads) / spreads.length).toFixed(2)} over ${spreads.length} answers × ${times} judgings · judge ${usd(judgeCost)}`);
+}
+
 async function main(): Promise<void> {
   if (!existsSync(join(ROOT, "dist", "sgx"))) must("bun run build", ROOT);
   if (has("fixed")) return fixed();
+  if (has("rejudge")) return rejudge(Number(flag("rejudge", "3")), flag("from", OUT));
   if (has("seeds-check")) {
     for (const t of tasks.filter((x) => x.seed)) {
       const dir = prepare(t, "plain", 0);

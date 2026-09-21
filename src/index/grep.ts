@@ -18,6 +18,14 @@ import { searchReach } from "../workspace/reach.ts";
 export const SEARCH_LIMIT = 40;
 /** Lines shown per enclosing symbol before the rest are counted. */
 export const PER_SYMBOL = 4;
+
+/**
+ * When every hit falls in at most this many symbols, those of at most INLINE_LINES come back whole:
+ * the agent's next call would have been `show` on them, and each call re-reads the session's
+ * context (docs/token-budget.md, phase 8).
+ */
+export const INLINE_SYMBOLS = 2;
+export const INLINE_LINES = 40;
 /** A matched line is cut to this many characters. */
 const LINE_MAX = 160;
 /** Files larger than this are not scanned: generated bundles, fixtures, lockfiles. */
@@ -44,6 +52,8 @@ export interface SearchResult {
   total: number;
   files: number;
   error?: string;
+  /** Whole bodies of the hit symbols, by handle, when they are few and short (INLINE_SYMBOLS). */
+  bodies?: Record<string, string[]>;
 }
 
 /**
@@ -110,7 +120,15 @@ export function searchText(graph: Graph, query: string, opts: SearchOptions = {}
       });
     });
   }
-  return { query, hits, total, files: hitFiles.size };
+  const syms = new Map(hits.map((h) => [h.symbol?.handle ?? "", h]));
+  // Few symbols hit: the short ones come back whole (a long one keeps its hit lines).
+  if (total === 0 || hits.length < total || syms.size > INLINE_SYMBOLS) return { query, hits, total, files: hitFiles.size };
+  const bodies: Record<string, string[]> = {};
+  for (const [handle, h] of syms) {
+    if (!h.symbol || h.symbol.endLine - h.symbol.startLine + 1 > INLINE_LINES) continue;
+    bodies[handle] = sources.get(h.path)?.lines.slice(h.symbol.startLine - 1, h.symbol.endLine) ?? [];
+  }
+  return { query, hits, total, files: hitFiles.size, ...(Object.keys(bodies).length ? { bodies } : {}) };
 }
 
 /** Hits grouped by file, then by enclosing symbol; a symbol's extra lines are counted, not printed. */
@@ -141,7 +159,18 @@ export function renderSearch(r: SearchResult): string {
       group = key;
       shown = 0;
       if (h.symbol) out.push(`  ${h.symbol.handle} ${kindLabel(h.symbol.kind)} ${h.symbol.name}  :${h.symbol.startLine}-${h.symbol.endLine}`);
+      const body = r.bodies?.[key];
+      if (body && h.symbol) {
+        // The whole symbol, hit lines marked: nothing left to `show`.
+        const hitLines = new Set(r.hits.filter((x) => x.symbol?.handle === key).map((x) => x.line));
+        const w = String(h.symbol.endLine).length;
+        body.forEach((text, i) => {
+          const n = h.symbol!.startLine + i;
+          out.push(`  ${hitLines.has(n) ? ">" : " "} ${String(n).padStart(w)}  ${text}`);
+        });
+      }
     }
+    if (r.bodies?.[key]) continue;
     if (shown >= PER_SYMBOL) {
       extra++;
       continue;

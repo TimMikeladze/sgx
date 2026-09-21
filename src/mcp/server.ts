@@ -5,7 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import pkg from "../../package.json" with { type: "json" };
 import type { Command } from "../cli.ts";
 import { estimateTokens, fmtInt } from "../render/tokens.ts";
-import { ALWAYS_LOADED, INSTRUCTIONS } from "./instructions.ts";
+import { AGENT_HIDDEN, ALWAYS_LOADED, INSTRUCTIONS, isCodingAgent } from "./instructions.ts";
 import { readGuidance } from "../improve/guidance.ts";
 import { McpSession } from "./session.ts";
 import { TOOLS } from "./tools.ts";
@@ -89,9 +89,10 @@ function slimToolList(server: McpServer): void {
   if (!list) return;
   handlers.set("tools/list", async (request, extra) => {
     const res = await list(request, extra);
+    const hide = isCodingAgent(server.server.getClientVersion()?.name) && process.env.SGX_MCP_TOOLS !== "all";
     return {
       ...res,
-      tools: res.tools.map(({ execution: _, inputSchema, ...t }) => {
+      tools: res.tools.filter((t) => !hide || !AGENT_HIDDEN.includes(String(t.name))).map(({ execution: _, inputSchema, ...t }) => {
         const { $schema: __, ...schema } = (inputSchema ?? {}) as Record<string, unknown>;
         return { ...t, inputSchema: schema };
       }),

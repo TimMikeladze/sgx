@@ -92,4 +92,12 @@ test("search finds any text, places each hit in its symbol, and caps what it pri
   const text = renderSearch(many);
   expect(text.split("\n")[0]).toBe('search "filler" · 200 hits in 1 file (first 30; narrow with paths)');
   expect(text).toContain("+26 more here");
+
+  // Few symbols hit: a short one comes back whole, hit marked, so no `show` is needed; a long one does not.
+  const one = searchText(graph, "v3 = 7 + 3");
+  expect(Object.keys(one.bodies ?? {})).toHaveLength(1);
+  const shown = renderSearch(one);
+  expect(shown).toContain("return 7;");
+  expect(shown).toMatch(/> +\d+  +const v3 = 7 \+ 3;/);
+  expect(searchText(graph, "unique marker").bodies).toBeUndefined();
 });

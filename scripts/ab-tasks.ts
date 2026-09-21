@@ -61,6 +61,7 @@ export const TASKS: AbTask[] = [
       "ALWAYS_LOADED in src/mcp/instructions.ts: find, search, outline, show",
       "createMcpServer (src/mcp/server.ts) marks those tools with _meta anthropic/alwaysLoad",
       "the rest stay deferred behind ToolSearch",
+      "AGENT_HIDDEN tools (lookup_*, flavors, docs, changes, git, pr, note) are left out of tools/list for coding-agent clients unless SGX_MCP_TOOLS=all, but still answer when called",
       "mergeMcp (src/claude/init.ts) removes a server-wide alwaysLoad: true, which would load all tools; alwaysLoad: false is kept",
     ],
   },
@@ -69,7 +70,7 @@ export const TASKS: AbTask[] = [
     kind: "explore",
     prompt: `What does \`sgx hook session-start\` print into the agent's context, in order, and what stops it printing twice when both project and user hooks are installed? ${READ_ONLY}`,
     key: [
-      "ROUTING_LINE, then DEFERRED_LINE",
+      "ROUTING_LINE, then DEFERRED_LINE — both left out under Claude Code (CLAUDE_PROJECT_DIR set), whose MCP server instructions carry them",
       "the repo map (repoMap, START_MAP_BUDGET = 750, half of sgx map's default)",
       "open errors from check on the diff, if any",
       "a stale-semantic-layer note, if any",
