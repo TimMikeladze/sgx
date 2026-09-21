@@ -10,7 +10,7 @@ import { ALWAYS_LOADED, INSTRUCTIONS } from "./instructions.ts";
 import { createMcpServer, renderSchemaCost, schemaCost } from "./server.ts";
 import { autoEnabled, recover } from "./recover.ts";
 
-const TOOL_NAMES = ["changes", "check", "context", "docs", "edit", "find", "flavors", "git", "hunt", "impact", "lookup_candidates", "lookup_materialize", "note", "outline", "pr", "search", "show", "status", "where"];
+const TOOL_NAMES = ["changes", "check", "context", "docs", "edit", "find", "flavors", "git", "hunt", "impact", "lookup_candidates", "lookup_materialize", "note", "outline", "pr", "recall", "search", "show", "status", "where"];
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -67,6 +67,11 @@ test("over stdio: initialize, tools/list returns the registered tools, tools/cal
   expect(marked).toEqual([...ALWAYS_LOADED].filter((n) => TOOL_NAMES.includes(n)).sort());
   expect(marked).toContain("search");
   expect(tools.find((t) => t.name === "note")?._meta).toBeUndefined();
+  // Schema noise no client reads is not sent: it is paid for on every tool, every session.
+  for (const t of tools) {
+    expect(t.inputSchema).not.toHaveProperty("$schema");
+    expect(t).not.toHaveProperty("execution");
+  }
 
   const found = await call(client, "find", { query: "login" });
   expect(found.isError).toBe(false);
@@ -177,14 +182,14 @@ test("schema cost: every tool, sizes measured on the real tools/list, CLI prints
   expect(cost.bytes).toBeGreaterThan(500);
   // ~2k tok a session. `search` earns its ~250 bytes by replacing grep (docs/token-budget.md P2);
   // `edit` its ~400 (~100 tok a session) by replacing heredoc edits, whose output p50 was ~426 tok
-  // an edit at ~5x the price of input (P3). The nine tools marked `anthropic/alwaysLoad` carry ~38
-  // bytes each (~85 tok a session) so a deferring client has them before the first search.
-  expect(cost.bytes).toBeLessThan(8500);
+  // an edit at ~5x the price of input (P3). The four tools marked `anthropic/alwaysLoad` carry ~38
+  // bytes each so a deferring client has them before the first search; the rest load on first use.
+  expect(cost.bytes).toBeLessThan(7000);
   expect(cost.tokens).toBe(Math.ceil(cost.tokens));
   expect(renderSchemaCost(cost)).toContain("tok (est.)");
   const out: string[] = [];
   expect(await main(["mcp", "--schema-cost"], (t) => out.push(t))).toBe(0);
-  expect(out[0]).toMatch(/^sgx mcp schema · 19 tools · [\d,]+ bytes · ~[\d,]+ tok \(est\.\)/);
+  expect(out[0]).toMatch(/^sgx mcp schema · 20 tools · [\d,]+ bytes · ~[\d,]+ tok \(est\.\)/);
   const json: string[] = [];
   await main(["mcp", "--schema-cost", "--json"], (t) => json.push(t));
   expect(JSON.parse(json[0]!).tools).toHaveLength(TOOL_NAMES.length);

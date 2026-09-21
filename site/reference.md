@@ -600,6 +600,45 @@ not recomputed" finds `perEpoch`, which the lexical packer never reached. That i
 a modest gain on the packer; the larger one is `sgx where`, which answers a
 question the graph previously could not.
 
+### recall
+
+A prompt pasted from an earlier session names things the code does not: "the A/B",
+"the show cost question". `where` has nothing to match them against. `sgx recall`
+searches what was *said and done* instead — agent turns from Claude Code, Codex,
+opencode and fx transcripts, the commit log, and unmerged branches — and answers
+with the handles each one touched.
+
+```text
+$ sgx recall "A/B on haiku, 3 heavy tasks, show cost question"
+recall "A/B on haiku, 3 heavy tasks, show cost question" · 5 hits
+
+turn · claude · 2026-09-21 · session c1bbe19c
+  Ranked by payoff. I'd start with 1. 1. **Per-question measurement.** Today the A/B is 3 heavy tasks on haiku. …
+
+turn · claude · 2026-09-21 · session 67ecc661
+  Yes, do 1 and 2 together. They need the same runs: one harness gives each task's cost, turn count and final answer, …
+  touched: @6cnpm @7ae6h @rbz9n @zxfcd @z8rt6 @se2qs @cc3xw @3v47s +48
+```
+
+Only the prose is indexed: the prompt that opened a turn, what the agent wrote,
+and the paths and handles its tool calls named — never tool output or thinking.
+Commits link to the symbols their hunks overlap; a hit whose symbols have all
+changed since says so (`changed since: …`) and ranks lower. `--kind`,
+`--since 14d` and `--limit` narrow it.
+
+It also works without being asked. In Claude Code, a prompt carrying a pasted
+block is checked against earlier sessions by the `UserPromptSubmit` hook, and a
+near-verbatim match adds one line to the context — session, date and handles,
+never the transcript's text. The MCP `where` tool appends the top recall hits when
+no concept matches.
+
+Everything stays in `.sgx/graph.db`, secrets are redacted before they are
+stored, and nothing reaches telemetry. `sgx recall --forget <session>`,
+`--forget-since 1d` and `--forget-all` delete rows; `"recall": {"enabled": false}`
+in `.sgx/config.json` turns it off. See `docs/recall.md`; what comes next
+(embeddings, tool-output digests, branch symbols, and the gaps above) is planned
+in `docs/superpowers/plans/2026-09-20-recall-next.md`.
+
 ## Workspaces, projects and repositories
 
 A workspace holds projects; a project holds repositories. Every repository keeps
@@ -989,8 +1028,9 @@ calling the tool. `SGX_AUTO=0` turns the repairs off.
 The original eight text tools are preserved. Framework flavors add one text tool,
 Jev adds two structured lookup tools, git/GitHub add two, the semantic layer adds
 `where`, documents add `docs`, `hunt` locates the code behind a symptom, and
-`status` reports the index itself, `search` finds any text and `edit` changes a
-symbol by handle, for **19 current tools** (18 with `SGX_EDIT=0`):
+`status` reports the index itself, `search` finds any text, `edit` changes a
+symbol by handle and `recall` searches what was said and committed before, for
+**20 current tools** (19 with `SGX_EDIT=0`):
 
 | Tool | Inputs | Result |
 | --- | --- | --- |
@@ -1008,6 +1048,7 @@ symbol by handle, for **19 current tools** (18 with `SGX_EDIT=0`):
 | `note` | `handle`, `text` | Stored anchored note |
 | `flavors` | `evidence=false` | Ecosystems by package |
 | `where` | `query`, `limit=10`, `route=false` | Symbols by concept with calibrated confidence, falling back to name search; `route` spends one model call |
+| `recall` | `query`, `kind?` (`turn`, `commit`, `branch`), `limit=5` | Past agent turns, commits and unmerged branches matching the words, each with the handles and files it touched and which have changed since |
 | `git` | `what="status"`, `"log"` or `"owners"`, `path`, `limit=20` | Working tree, commit log, or a file's authors |
 | `pr` | `number?`, `state="open"` | Pull request list, or one with its changed symbols, callers, tests and downstream repositories |
 | `status` | `paths=[]` | Epoch, when the index was built, counts, semantic coverage; with paths, per-file lines, symbols and token cost |
@@ -1019,26 +1060,27 @@ array punctuation is included in the total; estimates are not tokenizer counts.
 
 ```text
 $ sgx mcp --schema-cost
-sgx mcp schema · 19 tools · 8,370 bytes · ~2,092 tok (est.)
-lookup_candidates     532 B  ~133 tok
-lookup_materialize    697 B  ~175 tok
-find                  398 B  ~100 tok
-search                494 B  ~123 tok
-flavors               301 B  ~76 tok
-outline               417 B  ~105 tok
-show                  605 B  ~152 tok
-edit                  439 B  ~110 tok
-context               460 B  ~115 tok
-impact                459 B  ~115 tok
-hunt                  414 B  ~104 tok
-docs                  389 B  ~98 tok
-changes               224 B  ~56 tok
-check                 348 B  ~87 tok
-where                 560 B  ~140 tok
-git                   425 B  ~107 tok
-pr                    434 B  ~109 tok
-status                401 B  ~101 tok
-note                  353 B  ~89 tok
+sgx mcp schema · 20 tools · 6,845 bytes · ~1,711 tok (est.)
+lookup_candidates     440 B  ~110 tok
+lookup_materialize    605 B  ~152 tok
+find                  306 B  ~77 tok
+search                402 B  ~100 tok
+flavors               209 B  ~53 tok
+outline               325 B  ~82 tok
+show                  513 B  ~129 tok
+edit                  309 B  ~78 tok
+context               330 B  ~83 tok
+impact                329 B  ~83 tok
+hunt                  322 B  ~81 tok
+docs                  297 B  ~75 tok
+changes               132 B  ~33 tok
+check                 218 B  ~55 tok
+recall                412 B  ~103 tok
+where                 430 B  ~107 tok
+git                   333 B  ~84 tok
+pr                    342 B  ~86 tok
+status                309 B  ~78 tok
+note                  261 B  ~66 tok
 ```
 
 Text-tool responses end with `· epoch N`. `show` and `context` remember sent

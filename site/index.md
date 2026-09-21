@@ -182,26 +182,27 @@ The same answers reach a person and an agent: `sgx <command>`, `sgx mcp`, `sgx h
 
 ```text
 $ sgx mcp --schema-cost
-sgx mcp schema · 19 tools · 8,370 bytes · ~2,092 tok (est.)
-lookup_candidates     532 B  ~133 tok
-lookup_materialize    697 B  ~175 tok
-find                  398 B  ~100 tok
-search                494 B  ~123 tok
-flavors               301 B  ~76 tok
-outline               417 B  ~105 tok
-show                  605 B  ~152 tok
-edit                  439 B  ~110 tok
-context               460 B  ~115 tok
-impact                459 B  ~115 tok
-hunt                  414 B  ~104 tok
-docs                  389 B  ~98 tok
-changes               224 B  ~56 tok
-check                 348 B  ~87 tok
-where                 560 B  ~140 tok
-git                   425 B  ~107 tok
-pr                    434 B  ~109 tok
-status                401 B  ~101 tok
-note                  353 B  ~89 tok
+sgx mcp schema · 20 tools · 6,845 bytes · ~1,711 tok (est.)
+lookup_candidates     440 B  ~110 tok
+lookup_materialize    605 B  ~152 tok
+find                  306 B  ~77 tok
+search                402 B  ~100 tok
+flavors               209 B  ~53 tok
+outline               325 B  ~82 tok
+show                  513 B  ~129 tok
+edit                  309 B  ~78 tok
+context               330 B  ~83 tok
+impact                329 B  ~83 tok
+hunt                  322 B  ~81 tok
+docs                  297 B  ~75 tok
+changes               132 B  ~33 tok
+check                 218 B  ~55 tok
+recall                412 B  ~103 tok
+where                 430 B  ~107 tok
+git                   333 B  ~84 tok
+pr                    342 B  ~86 tok
+status                309 B  ~78 tok
+note                  261 B  ~66 tok
 ```
 
 ## Mirror what you depend on

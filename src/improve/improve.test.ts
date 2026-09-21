@@ -6,7 +6,7 @@ import { openGraph, type Graph } from "../db/graph.ts";
 import { readGuidance } from "./guidance.ts";
 import { budget, categorize } from "./budget.ts";
 import { classify, sgxToolOf } from "./classify.ts";
-import { improve, renderImprove } from "./improve.ts";
+import { improve, renderImprove, FIXED_AFTER } from "./improve.ts";
 import { claudeSlug, scanTranscripts } from "./transcripts.ts";
 import { UsageRecorder } from "../telemetry/record.ts";
 import { copyFixture, type TempRepo } from "../../test/helpers/repo.ts";
@@ -164,6 +164,15 @@ test("telemetry findings: a repeated error and a tool eating the context budget"
   expect(costly.summary).toContain("context");
   // No transcripts were read, so nothing claims to know what the agent did instead.
   expect(report.totals.agentCalls).toBe(0);
+
+  // Once the tool has run clean FIXED_AFTER times since, the failure is history, not guidance.
+  await Bun.sleep(5);
+  read(repo.root, (graph) => {
+    const r = new UsageRecorder("sess2", "mcp");
+    for (let i = 0; i < FIXED_AFTER; i++) r.record(graph, { tool: "impact", ms: 2, outcome: "ok", out: "ok" });
+  });
+  const later = await readAsync(repo.root, (g) => improve(g, repo.root, { noTranscripts: true }));
+  expect(later.findings.find((f) => f.kind === "failing")).toBeUndefined();
 });
 
 test("`sgx improve` runs end to end and exits 1 when there is something to act on", async () => {

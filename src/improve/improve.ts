@@ -24,6 +24,9 @@ export const COSTLY_SHARE = 0.4;
 export const SLOW_MS = 1_500;
 /** Below this many sgx calls, against real agent activity, the wiring is the suspect. */
 export const UNUSED_CALLS = 3;
+
+/** Clean calls of a tool after its last failure that make the failure history, not a finding. */
+export const FIXED_AFTER = 10;
 /** Agent calls in a session before "the agent was busy" is a fair thing to say. */
 export const BUSY_CALLS = 20;
 /** Tokens of shell reads in one other repository before `sgx repo add` is worth suggesting. */
@@ -250,7 +253,9 @@ export async function improve(graph: Graph, root: string, opts: ImproveOptions =
 
   // 3. Errors that keep coming back are an instruction problem, not an agent problem.
   // A reason is what makes this actionable; rows recorded before outcomes existed have none.
-  for (const e of summary.errors.filter((x) => x.count >= 2 && x.error).slice(0, 3)) {
+  // An error that FIXED_AFTER clean calls of its tool have followed is fixed: it stays in `sgx usage`,
+  // but a learned line telling every future session the tool "keeps failing" would now be false.
+  for (const e of summary.errors.filter((x) => x.count >= 2 && x.error && (x.okSince ?? 0) < FIXED_AFTER).slice(0, 3)) {
     findings.push({
       kind: "failing",
       severity: e.count >= 5 ? "high" : "medium",

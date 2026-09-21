@@ -576,6 +576,40 @@ UPDATE tool_calls SET client = coalesce((SELECT s.client FROM tool_sessions s WH
 CREATE INDEX tool_calls_client ON tool_calls(client, ts);
 `;
 
+/**
+ * Recall (docs/recall.md): what was said and done — agent turns, commits, branches — searchable
+ * as text and linked to the files and symbols it touched. Local only; never read by telemetry.
+ */
+const M16_RECALL = `
+CREATE TABLE recall_docs (
+  id      INTEGER PRIMARY KEY,
+  kind    TEXT NOT NULL,
+  ref     TEXT NOT NULL,
+  agent   TEXT NOT NULL DEFAULT '',
+  session TEXT NOT NULL DEFAULT '',
+  ts      INTEGER NOT NULL DEFAULT 0,
+  head    TEXT NOT NULL DEFAULT '',
+  epoch   INTEGER NOT NULL DEFAULT 0,
+  excerpt TEXT NOT NULL DEFAULT '',
+  UNIQUE(kind, ref)
+);
+CREATE INDEX recall_docs_ts ON recall_docs(kind, ts DESC);
+CREATE INDEX recall_docs_session ON recall_docs(session);
+CREATE VIRTUAL TABLE recall_fts USING fts5(body, tokenize='porter unicode61');
+CREATE TABLE recall_links (
+  doc       INTEGER NOT NULL REFERENCES recall_docs(id) ON DELETE CASCADE,
+  path      TEXT NOT NULL,
+  handle    TEXT NOT NULL DEFAULT '',
+  body_hash TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX recall_links_doc ON recall_links(doc);
+CREATE INDEX recall_links_handle ON recall_links(handle);
+CREATE TABLE recall_cursor (
+  source   TEXT PRIMARY KEY,
+  position TEXT NOT NULL
+) WITHOUT ROWID;
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { id: 1, name: "init", sql: M1_INIT },
   { id: 2, name: "imports-exports", sql: M2_IMPORTS },
@@ -592,6 +626,7 @@ export const MIGRATIONS: readonly Migration[] = [
   { id: 13, name: "usage", sql: M13_USAGE },
   { id: 14, name: "usage-outcome", sql: M14_OUTCOME },
   { id: 15, name: "usage-client", sql: M15_CALL_CLIENT },
+  { id: 16, name: "recall", sql: M16_RECALL },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.id;

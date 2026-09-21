@@ -25,6 +25,7 @@ import { openScope, resolveScope, ScopeError, type OpenScope, type ScopeSelector
 import { demoCommand, uiCommand } from "./ui/cli.ts";
 import { changesCommand, noteCommand, watchCommand } from "./watch/cli.ts";
 import { improveCommand } from "./improve/cli.ts";
+import { recallCommand } from "./recall/cli.ts";
 import { buildCommand } from "./harness/cli.ts";
 import { huntCommand } from "./loop/cli.ts";
 import { loopCommand } from "./loop/loop-cli.ts";
@@ -87,6 +88,7 @@ export const COMMANDS: Record<string, Command> = {
   stats: statsCommand,
   enrich: enrichCommand,
   where: whereCommand,
+  recall: recallCommand,
   git: gitCommand,
   github: githubCommand,
   workspace: workspaceCommand,

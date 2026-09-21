@@ -73,7 +73,30 @@ export function createMcpServer(session: McpSession): McpServer {
       }
     });
   }
+  slimToolList(server);
   return server;
+}
+
+type ListTools = (request: unknown, extra: unknown) => Promise<{ tools: Record<string, unknown>[] }>;
+
+/**
+ * `tools/list` as the SDK builds it gives every tool a `$schema` URL and `execution: {taskSupport:
+ * "forbidden"}`. No client acts on either, and the agent pays for both on every tool in every session.
+ */
+function slimToolList(server: McpServer): void {
+  const handlers = (server.server as unknown as { _requestHandlers: Map<string, ListTools> })._requestHandlers;
+  const list = handlers.get("tools/list");
+  if (!list) return;
+  handlers.set("tools/list", async (request, extra) => {
+    const res = await list(request, extra);
+    return {
+      ...res,
+      tools: res.tools.map(({ execution: _, inputSchema, ...t }) => {
+        const { $schema: __, ...schema } = (inputSchema ?? {}) as Record<string, unknown>;
+        return { ...t, inputSchema: schema };
+      }),
+    };
+  });
 }
 
 /** Serve on stdio until the client closes it. Nothing but protocol messages may reach stdout. */

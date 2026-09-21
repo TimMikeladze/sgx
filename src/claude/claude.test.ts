@@ -7,6 +7,7 @@ import { GIT_ENV, fixtureWithHistory, type TempRepo } from "../../test/helpers/r
 import { main } from "../cli.ts";
 import { openGraph } from "../db/graph.ts";
 import { DEFERRED_LINE, ROUTING_LINE } from "../mcp/instructions.ts";
+import { sessionReads } from "./hook.ts";
 import { initClaude } from "./init.ts";
 import { CODEX_EDIT_MATCHER, initCodex, mergeCodex } from "./codex.ts";
 import { FX_APPROVAL_NOTE, FX_END, FX_START, initFx, mergeAgents } from "./fx.ts";
@@ -174,8 +175,8 @@ test("init --claude twice keeps existing .mcp.json and settings entries and adds
   expect(mcp.mcpServers.sgx.type).toBe("stdio");
   expect(mcp.mcpServers.sgx.args.at(-1)).toBe("mcp");
   expect(mcp.mcpServers.sgx.command).toBe(process.execPath);
-  // Claude Code defers MCP tools behind ToolSearch; without this an agent starts with none loaded.
-  expect(mcp.mcpServers.sgx.alwaysLoad).toBe(true);
+  // No server-wide alwaysLoad: it would load all 20 tools and override sgx's own per-tool marks.
+  expect(mcp.mcpServers.sgx.alwaysLoad).toBeUndefined();
   expect(settings.permissions).toEqual(existing.permissions);
   expect(settings.hooks.Stop).toEqual(existing.hooks.Stop);
   expect(settings.hooks.SessionStart[0]).toEqual(existing.hooks.SessionStart[0]);
@@ -204,13 +205,13 @@ test("init --claude on a bare repo creates both files; an existing sgx entry is 
   const r = await repo();
   await main(["init", "--claude", "--root", r.root], () => {});
   const mcp = JSON.parse(await readFile(join(r.root, ".mcp.json"), "utf8"));
-  mcp.mcpServers.sgx = { command: "/custom/sgx", args: ["mcp"] };
+  mcp.mcpServers.sgx = { command: "/custom/sgx", args: ["mcp"], alwaysLoad: true };
   await writeFile(join(r.root, ".mcp.json"), JSON.stringify(mcp));
   await initClaude(r.root);
   const kept = JSON.parse(await readFile(join(r.root, ".mcp.json"), "utf8")).mcpServers.sgx;
   expect(kept.command).toBe("/custom/sgx");
-  // An install from before `alwaysLoad` is upgraded in place on the next init; the command is untouched.
-  expect(kept.alwaysLoad).toBe(true);
+  // An install that earlier versions gave a server-wide `alwaysLoad` loses it; the command is untouched.
+  expect(kept.alwaysLoad).toBeUndefined();
 
   // A user's explicit choice stays.
   mcp.mcpServers.sgx = { command: "/custom/sgx", args: ["mcp"], alwaysLoad: false };
@@ -540,4 +541,16 @@ test("a --git-only hook stays silent outside a git repository and still runs ins
   const served = await runHook(r.root, "session-start", { source: "startup" }, ["--git-only"]);
   expect(served.code).toBe(0);
   expect(served.stdout).toContain(ROUTING_LINE);
+});
+
+test("sessionReads: one tally per session, a twin hook's copy of a call counted once", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "sgx-reads-"));
+  cleanups.push(() => rm(dir, { recursive: true, force: true }));
+  const first = sessionReads(dir, "s1", "call-1");
+  first.add("src/a.ts", 200);
+  // The project and user hooks both see call-1: the twin does not count its own read again.
+  expect(sessionReads(dir, "s1", "call-1").seen("src/a.ts")).toBe(0);
+  sessionReads(dir, "s1", "call-1").add("src/a.ts", 200);
+  expect(sessionReads(dir, "s1", "call-2").seen("src/a.ts")).toBe(200);
+  expect(sessionReads(dir, "s2", "call-2").seen("src/a.ts")).toBe(0);
 });

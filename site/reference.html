@@ -684,6 +684,34 @@ from 75% to 78% and flips one case outright: &quot;caching computed results so t
 not recomputed&quot; finds <code>perEpoch</code>, which the lexical packer never reached. That is
 a modest gain on the packer; the larger one is <code>sgx where</code>, which answers a
 question the graph previously could not.</p>
+<h4 class="sub" id="recall">recall</h4><p>A prompt pasted from an earlier session names things the code does not: &quot;the A/B&quot;,
+&quot;the show cost question&quot;. <code>where</code> has nothing to match them against. <code>sgx recall</code>
+searches what was <em>said and done</em> instead — agent turns from Claude Code, Codex,
+opencode and fx transcripts, the commit log, and unmerged branches — and answers
+with the handles each one touched.</p>
+<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx recall &quot;A/B on haiku, 3 heavy tasks, show cost question&quot;</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>recall &quot;A/B on haiku, 3 heavy tasks, show cost question&quot; · 5 hits
+
+turn · claude · 2026-09-21 · session c1bbe19c
+  Ranked by payoff. I'd start with 1. 1. **Per-question measurement.** Today the A/B is 3 heavy tasks on haiku. …
+
+turn · claude · 2026-09-21 · session 67ecc661
+  Yes, do 1 and 2 together. They need the same runs: one harness gives each task's cost, turn count and final answer, …
+  touched: <span class="t-handle">@6cnpm</span> <span class="t-handle">@7ae6h</span> <span class="t-handle">@rbz9n</span> <span class="t-handle">@zxfcd</span> <span class="t-handle">@z8rt6</span> <span class="t-handle">@se2qs</span> <span class="t-handle">@cc3xw</span> <span class="t-handle">@3v47s</span> +48</code></pre></figure><p>Only the prose is indexed: the prompt that opened a turn, what the agent wrote,
+and the paths and handles its tool calls named — never tool output or thinking.
+Commits link to the symbols their hunks overlap; a hit whose symbols have all
+changed since says so (<code>changed since: …</code>) and ranks lower. <code>--kind</code>,
+<code>--since 14d</code> and <code>--limit</code> narrow it.</p>
+<p>It also works without being asked. In Claude Code, a prompt carrying a pasted
+block is checked against earlier sessions by the <code>UserPromptSubmit</code> hook, and a
+near-verbatim match adds one line to the context — session, date and handles,
+never the transcript&#39;s text. The MCP <code>where</code> tool appends the top recall hits when
+no concept matches.</p>
+<p>Everything stays in <code>.sgx/graph.db</code>, secrets are redacted before they are
+stored, and nothing reaches telemetry. <code>sgx recall --forget &lt;session&gt;</code>,
+<code>--forget-since 1d</code> and <code>--forget-all</code> delete rows; <code>&quot;recall&quot;: {&quot;enabled&quot;: false}</code>
+in <code>.sgx/config.json</code> turns it off. See <code>docs/recall.md</code>; what comes next
+(embeddings, tool-output digests, branch symbols, and the gaps above) is planned
+in <code>docs/superpowers/plans/2026-09-20-recall-next.md</code>.</p>
 </div></section>
 <section class="doc-section" id="workspaces-projects-and-repositories"><h2>Workspaces, projects and repositories</h2><div class="prose"><p>A workspace holds projects; a project holds repositories. Every repository keeps
 its own <code>.sgx/graph.db</code>, so nothing about indexing, watching or the ledger
@@ -928,30 +956,32 @@ calling the tool. <code>SGX_AUTO=0</code> turns the repairs off.</p>
 <p>The original eight text tools are preserved. Framework flavors add one text tool,
 Jev adds two structured lookup tools, git/GitHub add two, the semantic layer adds
 <code>where</code>, documents add <code>docs</code>, <code>hunt</code> locates the code behind a symptom, and
-<code>status</code> reports the index itself, <code>search</code> finds any text and <code>edit</code> changes a
-symbol by handle, for <strong>19 current tools</strong> (18 with <code>SGX_EDIT=0</code>):</p>
-<div class="table-wrap"><table><thead><tr><th>Tool</th><th>Inputs</th><th>Result</th></tr></thead><tbody><tr><td><code>find</code></td><td><code>query</code>, <code>limit=20</code> (1–200)</td><td>L1 symbol lines</td></tr><tr><td><code>outline</code></td><td><code>path</code> or <code>paths[]</code></td><td>Skeletons of files and directories, many per call</td></tr><tr><td><code>search</code></td><td><code>query</code> (literal or <code>/regex/</code>), <code>paths=[]</code>, <code>limit=40</code></td><td>Text hits grouped by enclosing symbol or section</td></tr><tr><td><code>show</code></td><td><code>handles[]</code>, <code>fresh=false</code>, <code>range?</code>, <code>around?</code>, <code>full=false</code></td><td>L3 source with session deduplication; long bodies trimmed</td></tr><tr><td><code>edit</code></td><td><code>handle</code> plus <code>old</code>/<code>new</code> (<code>old</code> unique within the symbol) or <code>body</code> (the whole symbol)</td><td>A short unified diff and <code>check</code>&#39;s findings for the file</td></tr><tr><td><code>context</code></td><td><code>task</code>, <code>budget=4000</code> (200–50000), <code>working_set=false</code></td><td>Packed text, estimates and dropped handles</td></tr><tr><td><code>impact</code></td><td><code>target?</code> (no target means the working diff), <code>depth=3</code> (1–6)</td><td>Callers, tests and co-change</td></tr><tr><td><code>hunt</code></td><td><code>symptom</code>, <code>rounds=6</code> (0–12), <code>dry_run=false</code></td><td>Ranked suspects, the probes it ran, and the verdict; <code>structuredContent</code> carries the culprit</td></tr><tr><td><code>changes</code></td><td>none</td><td>Feed since this session&#39;s last call</td></tr><tr><td><code>check</code></td><td><code>scope=&quot;diff&quot;</code>, <code>&quot;all&quot;</code>, or a path</td><td>Guard findings</td></tr><tr><td><code>docs</code></td><td><code>target?</code>, <code>stale=false</code></td><td>Which documents cover which code, or what has fallen behind</td></tr><tr><td><code>note</code></td><td><code>handle</code>, <code>text</code></td><td>Stored anchored note</td></tr><tr><td><code>flavors</code></td><td><code>evidence=false</code></td><td>Ecosystems by package</td></tr><tr><td><code>where</code></td><td><code>query</code>, <code>limit=10</code>, <code>route=false</code></td><td>Symbols by concept with calibrated confidence, falling back to name search; <code>route</code> spends one model call</td></tr><tr><td><code>git</code></td><td><code>what=&quot;status&quot;</code>, <code>&quot;log&quot;</code> or <code>&quot;owners&quot;</code>, <code>path</code>, <code>limit=20</code></td><td>Working tree, commit log, or a file&#39;s authors</td></tr><tr><td><code>pr</code></td><td><code>number?</code>, <code>state=&quot;open&quot;</code></td><td>Pull request list, or one with its changed symbols, callers, tests and downstream repositories</td></tr><tr><td><code>status</code></td><td><code>paths=[]</code></td><td>Epoch, when the index was built, counts, semantic coverage; with paths, per-file lines, symbols and token cost</td></tr><tr><td><code>lookup_candidates</code></td><td><code>query</code>, <code>kind</code>, <code>limit</code>, <code>budget</code>, <code>expand</code></td><td>Structured versioned candidates and provenance</td></tr><tr><td><code>lookup_materialize</code></td><td><code>expected</code>, <code>handle</code>, <code>budget</code></td><td>Source for the selected snapshot, or stale result</td></tr></tbody></table></div><p><code>sgx mcp --schema-cost</code> measures the actual SDK <code>tools/list</code> response. JSON
+<code>status</code> reports the index itself, <code>search</code> finds any text, <code>edit</code> changes a
+symbol by handle and <code>recall</code> searches what was said and committed before, for
+<strong>20 current tools</strong> (19 with <code>SGX_EDIT=0</code>):</p>
+<div class="table-wrap"><table><thead><tr><th>Tool</th><th>Inputs</th><th>Result</th></tr></thead><tbody><tr><td><code>find</code></td><td><code>query</code>, <code>limit=20</code> (1–200)</td><td>L1 symbol lines</td></tr><tr><td><code>outline</code></td><td><code>path</code> or <code>paths[]</code></td><td>Skeletons of files and directories, many per call</td></tr><tr><td><code>search</code></td><td><code>query</code> (literal or <code>/regex/</code>), <code>paths=[]</code>, <code>limit=40</code></td><td>Text hits grouped by enclosing symbol or section</td></tr><tr><td><code>show</code></td><td><code>handles[]</code>, <code>fresh=false</code>, <code>range?</code>, <code>around?</code>, <code>full=false</code></td><td>L3 source with session deduplication; long bodies trimmed</td></tr><tr><td><code>edit</code></td><td><code>handle</code> plus <code>old</code>/<code>new</code> (<code>old</code> unique within the symbol) or <code>body</code> (the whole symbol)</td><td>A short unified diff and <code>check</code>&#39;s findings for the file</td></tr><tr><td><code>context</code></td><td><code>task</code>, <code>budget=4000</code> (200–50000), <code>working_set=false</code></td><td>Packed text, estimates and dropped handles</td></tr><tr><td><code>impact</code></td><td><code>target?</code> (no target means the working diff), <code>depth=3</code> (1–6)</td><td>Callers, tests and co-change</td></tr><tr><td><code>hunt</code></td><td><code>symptom</code>, <code>rounds=6</code> (0–12), <code>dry_run=false</code></td><td>Ranked suspects, the probes it ran, and the verdict; <code>structuredContent</code> carries the culprit</td></tr><tr><td><code>changes</code></td><td>none</td><td>Feed since this session&#39;s last call</td></tr><tr><td><code>check</code></td><td><code>scope=&quot;diff&quot;</code>, <code>&quot;all&quot;</code>, or a path</td><td>Guard findings</td></tr><tr><td><code>docs</code></td><td><code>target?</code>, <code>stale=false</code></td><td>Which documents cover which code, or what has fallen behind</td></tr><tr><td><code>note</code></td><td><code>handle</code>, <code>text</code></td><td>Stored anchored note</td></tr><tr><td><code>flavors</code></td><td><code>evidence=false</code></td><td>Ecosystems by package</td></tr><tr><td><code>where</code></td><td><code>query</code>, <code>limit=10</code>, <code>route=false</code></td><td>Symbols by concept with calibrated confidence, falling back to name search; <code>route</code> spends one model call</td></tr><tr><td><code>recall</code></td><td><code>query</code>, <code>kind?</code> (<code>turn</code>, <code>commit</code>, <code>branch</code>), <code>limit=5</code></td><td>Past agent turns, commits and unmerged branches matching the words, each with the handles and files it touched and which have changed since</td></tr><tr><td><code>git</code></td><td><code>what=&quot;status&quot;</code>, <code>&quot;log&quot;</code> or <code>&quot;owners&quot;</code>, <code>path</code>, <code>limit=20</code></td><td>Working tree, commit log, or a file&#39;s authors</td></tr><tr><td><code>pr</code></td><td><code>number?</code>, <code>state=&quot;open&quot;</code></td><td>Pull request list, or one with its changed symbols, callers, tests and downstream repositories</td></tr><tr><td><code>status</code></td><td><code>paths=[]</code></td><td>Epoch, when the index was built, counts, semantic coverage; with paths, per-file lines, symbols and token cost</td></tr><tr><td><code>lookup_candidates</code></td><td><code>query</code>, <code>kind</code>, <code>limit</code>, <code>budget</code>, <code>expand</code></td><td>Structured versioned candidates and provenance</td></tr><tr><td><code>lookup_materialize</code></td><td><code>expected</code>, <code>handle</code>, <code>budget</code></td><td>Source for the selected snapshot, or stale result</td></tr></tbody></table></div><p><code>sgx mcp --schema-cost</code> measures the actual SDK <code>tools/list</code> response. JSON
 array punctuation is included in the total; estimates are not tokenizer counts.</p>
-<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx mcp --schema-cost</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>sgx mcp schema · 19 tools · 8,370 bytes · ~2,092 tok (est.)
-lookup_candidates     532 B  ~133 tok
-lookup_materialize    697 B  ~175 tok
-find                  398 B  ~100 tok
-search                494 B  ~123 tok
-flavors               301 B  ~76 tok
-outline               417 B  ~105 tok
-show                  605 B  ~152 tok
-edit                  439 B  ~110 tok
-context               460 B  ~115 tok
-impact                459 B  ~115 tok
-hunt                  414 B  ~104 tok
-docs                  389 B  ~98 tok
-changes               224 B  ~56 tok
-check                 348 B  ~87 tok
-where                 560 B  ~140 tok
-git                   425 B  ~107 tok
-pr                    434 B  ~109 tok
-status                401 B  ~101 tok
-note                  353 B  ~89 tok</code></pre></figure><p>Text-tool responses end with <code>· epoch N</code>. <code>show</code> and <code>context</code> remember sent
+<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx mcp --schema-cost</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>sgx mcp schema · 20 tools · 6,845 bytes · ~1,711 tok (est.)
+lookup_candidates     440 B  ~110 tok
+lookup_materialize    605 B  ~152 tok
+find                  306 B  ~77 tok
+search                402 B  ~100 tok
+flavors               209 B  ~53 tok
+outline               325 B  ~82 tok
+show                  513 B  ~129 tok
+edit                  309 B  ~78 tok
+context               330 B  ~83 tok
+impact                329 B  ~83 tok
+hunt                  322 B  ~81 tok
+docs                  297 B  ~75 tok
+changes               132 B  ~33 tok
+check                 218 B  ~55 tok
+recall                412 B  ~103 tok
+where                 430 B  ~107 tok
+git                   333 B  ~84 tok
+pr                    342 B  ~86 tok
+status                309 B  ~78 tok
+note                  261 B  ~66 tok</code></pre></figure><p>Text-tool responses end with <code>· epoch N</code>. <code>show</code> and <code>context</code> remember sent
 body hashes for this server session: unchanged source becomes a one-line
 <code>≡ unchanged since sent</code> reference; changed bodies are resent and marked changed.
 <code>show</code>&#39;s <code>fresh=true</code> bypasses deduplication. Compaction resets the ledger.

@@ -96,6 +96,8 @@ export interface ErrorUse {
   error: string;
   count: number;
   lastTs: number;
+  /** Errors only: successful calls of the same tool since this error last happened. */
+  okSince?: number;
 }
 
 export interface UsageTotals {
@@ -326,9 +328,12 @@ export function usageSummary(graph: Graph, f: UsageFilter = {}, opts: { traceLim
     `SELECT tool, error, count(*) AS count, max(ts) AS last_ts FROM tool_calls ${w.sql ? `${w.sql} AND` : "WHERE"} outcome = 'recovered'
       GROUP BY tool, error ORDER BY count DESC, last_ts DESC LIMIT 10`,
   ).all(...w.args);
+  // `ok_since`: the tool's successful calls after the error last happened. An error that many clean
+  // calls have followed was fixed, or stopped being made; it is history, not something to warn about.
   const errorRows = graph.stmt<Record<string, any>, any[]>(
-    `SELECT tool, error, count(*) AS count, max(ts) AS last_ts FROM tool_calls ${w.sql ? `${w.sql} AND` : "WHERE"} outcome = 'error'
-      GROUP BY tool, error ORDER BY count DESC, last_ts DESC LIMIT 10`,
+    `SELECT e.*, (SELECT count(*) FROM tool_calls o WHERE o.tool = e.tool AND o.ts > e.last_ts AND o.outcome = 'ok') AS ok_since
+      FROM (SELECT tool, error, count(*) AS count, max(ts) AS last_ts FROM tool_calls ${w.sql ? `${w.sql} AND` : "WHERE"} outcome = 'error'
+      GROUP BY tool, error ORDER BY count DESC, last_ts DESC LIMIT 10) e`,
   ).all(...w.args);
 
   return {
@@ -344,7 +349,7 @@ export function usageSummary(graph: Graph, f: UsageFilter = {}, opts: { traceLim
     buckets: { stepMs, rows: bucketRows },
     transitions: [...transitions.values()].sort((a, b) => b.count - a.count || a.from.localeCompare(b.from)).slice(0, 15),
     args: argRows.map((r) => ({ tool: r.tool, args: r.args, count: r.count, lastTs: r.last_ts, outTokens: r.out_tokens ?? 0 })),
-    errors: errorRows.map((r) => ({ tool: r.tool, error: r.error, count: r.count, lastTs: r.last_ts })),
+    errors: errorRows.map((r) => ({ tool: r.tool, error: r.error, count: r.count, lastTs: r.last_ts, okSince: r.ok_since ?? 0 })),
     recovered: recoveredRows.map((r) => ({ tool: r.tool, error: r.error, count: r.count, lastTs: r.last_ts })),
     recent: trace(graph, f, opts.traceLimit ?? 12),
   };

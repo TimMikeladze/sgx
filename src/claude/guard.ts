@@ -68,6 +68,18 @@ export const READ_LINES = 200;
  */
 export const RANGE_LINES = 250;
 
+/**
+ * The most lines of one long file a session may read in ranges. Past it the reads are a whole-file
+ * read in chunks: each chunk passes `RANGE_LINES`, and together they cost what the whole file does.
+ */
+export const SESSION_READ_LINES = 400;
+
+/** Lines of each file this session has already read in ranges; `add` records an allowed read. */
+export interface ReadTally {
+  seen(file: string): number;
+  add(file: string, lines: number): void;
+}
+
 /** Lines a Read's `offset`/`limit`/`view_range` ask for; `Infinity` when nothing bounds the end. */
 export function spanOf(input: Record<string, unknown>): number {
   const range = input.view_range;
@@ -352,7 +364,7 @@ interface Place {
  * the guard's biggest leak (docs/guard.md). What stays the shell's: segments that write, segments
  * that filter a pipe, and everything that is not a read or a search.
  */
-export function decide(call: GuardCall, root: string, index: CodeIndex, cli = "sgx", cwd = root, siblings?: Siblings): Decision {
+export function decide(call: GuardCall, root: string, index: CodeIndex, cli = "sgx", cwd = root, siblings?: Siblings, reads?: ReadTally): Decision {
   const place = (base: string, path: string): Place | null => {
     const rel = repoRelative(root, base, path);
     if (rel !== null) return { rel, index, shown: rel, sibling: false };
@@ -379,12 +391,22 @@ export function decide(call: GuardCall, root: string, index: CodeIndex, cli = "s
     // A ranged read is targeted, and it is all Claude Code needs before an Edit (checked
     // 2026-09-20), so only an unranged read of a long indexed file is denied.
     // A range wider than RANGE_LINES is not targeted: it is a whole-file read in two arguments.
-    if (!call.path || (call.ranged && (call.span ?? 0) <= RANGE_LINES)) return { action: "allow" };
+    if (!call.path) return { action: "allow" };
+    const targeted = call.ranged && (call.span ?? 0) <= RANGE_LINES;
+    if (targeted && !reads) return { action: "allow" };
     const at = place(cwd, call.path);
     if (at === null || UNINDEXED.test(at.rel)) return { action: "allow" };
     const lines = at.index.file(at.rel) ?? at.index.doc?.(at.rel) ?? null;
     if (lines === null || lines <= READ_LINES) return { action: "allow" };
-    return { action: "deny", reason: readAdvice(at.rel, at.shown, lines, at.index, cli, call.ranged) };
+    if (!targeted) return { action: "deny", reason: readAdvice(at.rel, at.shown, lines, at.index, cli, call.ranged) };
+    // Ranges of one file add up across the session: past SESSION_READ_LINES they are the whole file in chunks.
+    const seen = reads!.seen(at.shown);
+    const span = Math.min(call.span ?? 0, lines);
+    if (seen + span > SESSION_READ_LINES) {
+      return { action: "deny", reason: `This session has read ${seen} lines of ${at.shown} in ranges already; the rest in chunks costs what the whole file does. ${readAdvice(at.rel, at.shown, lines, at.index, cli)}` };
+    }
+    reads!.add(at.shown, span);
+    return { action: "allow" };
   }
   if (call.kind !== "shell" || !call.command) return { action: "allow" };
 
@@ -503,7 +525,7 @@ export function worktreeRoot(cwd: string, root: string): string | null {
 }
 
 /** Decide for a repository on disk. Any failure — no graph, a locked database — is an allow. */
-export function guard(root: string, call: GuardCall, opts: { mode?: GuardMode; cli?: string; cwd?: string } = {}): Decision {
+export function guard(root: string, call: GuardCall, opts: { mode?: GuardMode; cli?: string; cwd?: string; reads?: ReadTally } = {}): Decision {
   const mode = opts.mode ?? guardMode();
   if (mode === "off" || call.kind === "other") return { action: "allow" };
   let index: ReturnType<typeof openIndex> = null;
@@ -524,7 +546,7 @@ export function guard(root: string, call: GuardCall, opts: { mode?: GuardMode; c
     const cwd = opts.cwd ?? root;
     // A harness worker's worktree has no graph of its own; its paths are the main repository's.
     const top = worktreeRoot(cwd, root) ?? root;
-    const decision = decide(call, top, index, opts.cli, cwd, siblings);
+    const decision = decide(call, top, index, opts.cli, cwd, siblings, opts.reads);
     return mode === "nudge" && decision.action === "deny" ? { ...decision, action: "nudge" } : decision;
   } catch {
     return { action: "allow" };

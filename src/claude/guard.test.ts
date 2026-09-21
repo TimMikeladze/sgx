@@ -123,6 +123,21 @@ test("each client's tool names normalise to the same call", () => {
   expect(decide(normalise("Grep", { pattern: "x", path: "src" }), root, index).action).toBe("deny");
 });
 
+test("ranged reads of one long file add up across a session; short files are never counted", () => {
+  const counted = new Map<string, number>();
+  const reads = { seen: (f: string) => counted.get(f) ?? 0, add: (f: string, n: number) => void counted.set(f, (counted.get(f) ?? 0) + n) };
+  const read = (file_path: string, offset: number, limit: number) => decide(normalise("Read", { file_path, offset, limit }), root, index, "sgx", root, undefined, reads);
+  expect(read("src/cli.ts", 1, 250).action).toBe("allow");
+  expect(read("src/cli.ts", 251, 150).action).toBe("allow"); // 400: at the cap
+  const chunk = read("src/cli.ts", 401, 50);
+  expect(chunk.action).toBe("deny");
+  expect(chunk.reason).toContain("read 400 lines of src/cli.ts");
+  expect(chunk.reason).toContain("@abcde fn main");
+  expect(counted.get("src/cli.ts")).toBe(400); // a denied read is not counted
+  for (let i = 0; i < 20; i++) expect(read("src/small.ts", 1, 40).action).toBe("allow");
+  expect(counted.has("src/small.ts")).toBe(false);
+});
+
 test("the mode comes from the flag, then the environment; SGX_DISABLE wins", () => {
   expect(guardMode(undefined, {})).toBe("deny");
   expect(guardMode(undefined, { SGX_GUARD: "nudge" })).toBe("nudge");

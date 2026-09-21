@@ -63,7 +63,7 @@ const real = (path: string): string => {
 };
 
 /** Whether an agent's recorded directory is `root` or inside it, symlinks resolved on both sides. */
-const under = (dir: unknown, root: string): boolean => {
+export const under = (dir: unknown, root: string): boolean => {
   if (typeof dir !== "string") return false;
   if (dir === root || dir.startsWith(`${root}/`)) return true;
   const [d, r] = [real(dir), real(root)];
@@ -422,7 +422,7 @@ export async function scanTranscripts(root: string, opts: { home?: string; since
 }
 
 /** Codex sessions are global; only the ones whose recorded cwd is this repository are evidence. */
-async function mentionsRoot(file: string, root: string): Promise<boolean> {
+export async function mentionsRoot(file: string, root: string): Promise<boolean> {
   try {
     const head = await Bun.file(file).slice(0, 8192).text();
     return head.includes(root);

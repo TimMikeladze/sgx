@@ -27,6 +27,8 @@ import { parseRange, showSymbols } from "../watch/show.ts";
 import { editSymbol } from "../watch/edit.ts";
 import { outlineReach, searchReach, showReach } from "../workspace/reach.ts";
 import { renderSearch, SEARCH_LIMIT, searchText } from "../index/grep.ts";
+import { freshRecall } from "../recall/ingest.ts";
+import { type RecallKind, headOf, liveSession, recall, renderRecall } from "../recall/query.ts";
 import type { McpSession } from "./session.ts";
 
 /** What a tool handler returns: the response text (the epoch footer is added for it) and whether it failed. */
@@ -200,6 +202,17 @@ export const TOOLS: ToolDef[] = [
     },
   }),
   tool({
+    name: "recall",
+    description: "What agents said and what was committed: past sessions, commits, branches, with the handles each touched. For a reference to earlier work the code does not name.",
+    shape: { query: z.string(), kind: z.enum(["turn", "commit", "branch"]).optional(), limit: z.number().int().min(1).max(50).default(5) },
+    async run(session, { query, kind, limit }) {
+      const { graph } = await session.ready();
+      await freshRecall(graph);
+      const hits = recall(graph, query, { limit, ...(kind ? { kind: kind as RecallKind } : {}), excludeSession: liveSession(graph) });
+      return { text: renderRecall(query, hits) };
+    },
+  }),
+  tool({
     name: "where",
     description: "Locate code by concept or by name — always answers, falling back to name search when the repository has no semantic layer. route=true spends one model call on a question with no concept words.",
     shape: { query: z.string(), limit: z.number().int().min(1).max(100).default(DEFAULT_WHERE_LIMIT), route: z.boolean().default(false) },
@@ -208,6 +221,15 @@ export const TOOLS: ToolDef[] = [
       const concepts = route && findApiKey() ? await routeConcepts(graph, query).catch(() => undefined) : undefined;
       // Never a dead end: a question the concept index cannot answer falls through to name search.
       const a = whereAnswer(graph, query, { limit, ...(concepts ? { concepts } : {}) });
+      // No concept matched: the words may name past work, not code. Say what was said or committed about them.
+      if (a.result.hits.length === 0) {
+        await freshRecall(graph).catch(() => undefined);
+        const said = recall(graph, query, { limit: 3, excludeSession: liveSession(graph) });
+        if (said.length > 0) {
+          const more = ["", "also said or committed before (`recall` for more):", ...said.map((h) => `  ${headOf(h)} · ${h.excerpt}`)].join("\n");
+          return { text: a.empty ? more.trimStart() : a.text + "\n" + more };
+        }
+      }
       return a.empty ? fail(a.text) : { text: a.text };
     },
   }),

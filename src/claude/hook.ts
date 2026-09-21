@@ -1,4 +1,6 @@
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, realpathSync, statSync, unlinkSync, utimesSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { ingestRecall } from "../recall/ingest.ts";
+import { pasteLine, recall, sessionLinks } from "../recall/query.ts";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { check, renderCheck, type Finding } from "../analysis/check.ts";
 import type { Command } from "../cli.ts";
@@ -9,7 +11,7 @@ import { DEFAULT_MAP_BUDGET, repoMap } from "../render/map.ts";
 import { DEFERRED_LINE, ROUTING_LINE } from "../mcp/instructions.ts";
 import { readGuidance } from "../improve/guidance.ts";
 import { resetLedgers } from "../watch/ledger.ts";
-import { guard, guardMode, normalise } from "./guard.ts";
+import { guard, guardMode, normalise, type ReadTally } from "./guard.ts";
 import { selfCommand } from "./init.ts";
 import { postTool } from "./trace.ts";
 
@@ -21,11 +23,15 @@ import { postTool } from "./trace.ts";
 interface HookInput {
   source?: string;
   session_id?: string;
+  /** Claude Code: the id of this tool call, the same for both of a twin pair of hooks. */
+  tool_use_id?: string;
   cwd?: string;
   tool_name?: string;
   tool_input?: { file_path?: unknown; notebook_path?: unknown; path?: unknown } & Record<string, unknown>;
   /** PostToolUse only: what the tool returned. MCP results arrive as text or content blocks. */
   tool_response?: unknown;
+  /** UserPromptSubmit only: what the user typed or pasted. */
+  prompt?: string;
 }
 
 /**
@@ -97,11 +103,43 @@ export function claimEvent(root: string, which: string, input: HookInput, target
   }
 }
 
+/** Characters of plain prompt before it is checked against earlier sessions. */
+export const PASTE_PROMPT = 200;
+
+/** The pasted blocks of a prompt, or the whole prompt when it is one long paragraph; empty for a short ask. */
+export function pastedText(prompt: string): string {
+  const blocks = [...prompt.matchAll(/<pasted_content[^>]*>([\s\S]*?)<\/pasted_content[^>]*>/g)].map((m) => m[1]!.trim()).filter(Boolean);
+  if (blocks.length > 0) return blocks.join("\n");
+  return prompt.length >= PASTE_PROMPT ? prompt : "";
+}
+
+/**
+ * UserPromptSubmit: a prompt carrying text pasted from an earlier session gets one line naming that
+ * session and the handles it touched — ids and handles only, never the transcript's text.
+ */
+export async function promptSubmit(root: string, input: HookInput): Promise<string> {
+  const paste = pastedText(String(input.prompt ?? ""));
+  if (!paste) return "";
+  const graph = openGraph(root);
+  try {
+    await ingestRecall(graph, { skip: ["commits", "branches"] });
+    const [best] = recall(graph, paste, { limit: 1, ...(input.session_id ? { excludeSession: input.session_id } : {}) });
+    if (!best || best.similarity < 0.6) return "";
+    // The turn that was pasted is often pure prose; the rest of its session names the code.
+    if (best.links.length === 0 && best.session) best.links = sessionLinks(graph, best.session);
+    return pasteLine(best);
+  } finally {
+    graph.close();
+  }
+}
+
 /** Repo map plus open errors, printed as plain text (SessionStart stdout becomes context); on `compact` the ledger is reset first. */
 export async function sessionStart(root: string, input: HookInput): Promise<string> {
   const graph = openGraph(root);
   try {
     await indexRepo(graph);
+    // The session that just ended becomes searchable before this one asks about it (docs/recall.md).
+    await ingestRecall(graph).catch((err) => console.error("sgx recall:", err instanceof Error ? err.message : err));
     if (input.source === "compact") resetLedgers(graph);
     const map = repoMap(graph, { budget: DEFAULT_MAP_BUDGET });
     const errors = (await check(graph, { mode: "diff" })).findings.filter((f) => f.severity === "error");
@@ -165,8 +203,35 @@ export async function postEdit(root: string, input: HookInput): Promise<string> 
   }
 }
 
-const USAGE = "usage: sgx hook session-start | post-edit | pre-tool | post-tool [--git-only]  (reads Claude Code's hook JSON on stdin)";
-const SUBS = new Set(["session-start", "post-edit", "pre-tool", "post-tool"]);
+const USAGE = "usage: sgx hook session-start | post-edit | pre-tool | post-tool | prompt [--git-only]  (reads Claude Code's hook JSON on stdin)";
+const SUBS = new Set(["session-start", "post-edit", "pre-tool", "post-tool", "prompt"]);
+
+/**
+ * What a session has read of each file in ranges, kept beside the twin-hook markers (and swept with
+ * them an hour after the session goes quiet). Entries are keyed by tool call, so when the project and
+ * user hooks both see the same Read it is counted once. Any failure reads as nothing read yet.
+ */
+export function sessionReads(root: string, session: string, call: string = crypto.randomUUID()): ReadTally {
+  const file = join(root, SGX_DIR, "hooks", `reads-${Bun.hash(session).toString(36)}.json`);
+  const load = (): Record<string, Record<string, number>> => {
+    try {
+      return JSON.parse(readFileSync(file, "utf8"));
+    } catch {
+      return {};
+    }
+  };
+  return {
+    seen: (path) => Object.entries(load()[path] ?? {}).reduce((sum, [id, n]) => (id === call ? sum : sum + n), 0),
+    add: (path, lines) => {
+      try {
+        const all = load();
+        (all[path] ??= {})[call] = lines;
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(file, JSON.stringify(all));
+      } catch {}
+    },
+  };
+}
 
 /**
  * The guard, as a Claude Code / Codex `PreToolUse` hook (docs/guard.md). A deny names the sgx
@@ -176,7 +241,8 @@ const SUBS = new Set(["session-start", "post-edit", "pre-tool", "post-tool"]);
 export function preTool(root: string, input: HookInput, mode?: string): string {
   const call = normalise(input.tool_name ?? "", input.tool_input ?? {});
   const self = selfCommand();
-  const decision = guard(root, call, { mode: guardMode(mode), cli: [self.command, ...self.args].join(" "), cwd: typeof input.cwd === "string" ? input.cwd : root });
+  const reads = call.kind === "read" && input.session_id ? sessionReads(root, input.session_id, input.tool_use_id) : undefined;
+  const decision = guard(root, call, { mode: guardMode(mode), cli: [self.command, ...self.args].join(" "), cwd: typeof input.cwd === "string" ? input.cwd : root, ...(reads ? { reads } : {}) });
   if (decision.action === "deny") {
     return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: decision.reason } });
   }
@@ -212,12 +278,16 @@ export const hookCommand: Command = {
     try {
       const input = await readInput();
       // Project and user settings can both install the hook: only one of the twins answers.
-      const target = which === "post-edit" ? String(input.tool_input?.file_path ?? input.tool_input?.notebook_path ?? input.tool_input?.path ?? "") : "";
-      if ((which === "session-start" || which === "post-edit") && !claimEvent(ctx.root, which, input, target)) return 0;
+      const target =
+        which === "post-edit" ? String(input.tool_input?.file_path ?? input.tool_input?.notebook_path ?? input.tool_input?.path ?? "")
+        : which === "prompt" ? String(Bun.hash(String(input.prompt ?? "")))
+        : "";
+      if ((which === "session-start" || which === "post-edit" || which === "prompt") && !claimEvent(ctx.root, which, input, target)) return 0;
       const text =
         which === "session-start" ? await sessionStart(ctx.root, input)
         : which === "pre-tool" ? preTool(ctx.root, input, mode)
         : which === "post-tool" ? postTool(ctx.root, input)
+        : which === "prompt" ? await promptSubmit(ctx.root, input)
         : await postEdit(ctx.root, input);
       if (text) ctx.out(text);
     } catch (err) {
