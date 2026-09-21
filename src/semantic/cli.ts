@@ -105,7 +105,7 @@ export const enrichCommand: Command = {
         const lines = [
           r.accepted.length > 0 ? `accepted ${r.accepted.map((a) => a.name).join(", ")} into sgx.json — \`sgx enrich --force\` judges every symbol against the new vocabulary` : "nothing ticked, nothing accepted",
           ...r.rejected.map((x) => `rejected ${x.name}: ${x.reason}`),
-          ...(r.pending > 0 ? [`${r.pending} proposals left unticked`] : []),
+          ...(r.pending > 0 ? [`${r.pending} ${r.pending === 1 ? "proposal" : "proposals"} left unticked`] : []),
         ];
         ctx.out(lines.join("\n"));
       }

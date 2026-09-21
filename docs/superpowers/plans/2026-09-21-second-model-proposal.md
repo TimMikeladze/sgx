@@ -15,7 +15,7 @@ is unverified.
 | 3. jev checker for generated claims | not built — gated: only B2 needs it, and B2 is gated |
 | 4. B2a per-symbol `purpose` | not built — gated by B1 |
 | 5. B2b remaining fields | not built — gated by B1 |
-| 6. C concept proposals | evidence gate passed; built and verified |
+| 6. C concept proposals | evidence gate passed; built and verified; 7 of 8 proposals accepted, routing eval re-run |
 
 ## The goal
 
@@ -225,6 +225,32 @@ scaffold question about another repository (jev picked `validation`). **On this
 sample auto-routing is a net −1** against lexical alone; it is built as specified
 (on by default, `"route": "off"` to disable), and whether to keep the default is
 your call. Its clearer value is honest abstention on out-of-repository questions.
+
+### Routing eval after accepting proposals (step 6 follow-through)
+
+On 2026-09-21 a person accepted 7 of the 8 proposals (all but `handles`) and the
+repository was re-judged: `sgx enrich --force`, 2,495 symbols against 56
+concepts, 4,558,656 input tokens, 24 s. Before re-running, the labels were
+extended to the new concepts, again by Claude and again before seeing either
+answer (22 of 53 labels changed: a new concept added to the accepted set, or, for
+the two harness questions, replacing "none"). Per-question rows:
+[2026-09-21-route-eval-v2.tsv](2026-09-21-route-eval-v2.tsv).
+
+| Questions | n | Lexical | jev routing | Auto policy |
+|---|---|---|---|---|
+| Real | 23 | 15 | 16 | 14 |
+| Written to top up | 30 | 23 | 16 | 22 |
+| **All** | **53** | **38 (72%)** (was 30) | **32 (60%)** (was 24) | **36 (68%)** (was 29) |
+| Where auto-routing fires (lexical weak or empty) | 15 | 11 | 9 | — |
+
+"None of these" on questions answerable in this repository fell from 22/40 to
+14/42. The accepted concepts lifted both paths by eight questions. Routing weak
+matches still costs two on this sample: "where is decide defined in guard" and
+"where are architecture rules checked", where the lexical weak guess was right
+and jev abstained. Routing only *empty* matches would have tied lexical at 38
+here (it gains "prove who the caller is", loses the scaffold question); with 15
+questions in that bucket the difference is within noise, so the policy is left
+as the proposal specifies.
 
 ### B1 summary eval (step 2, value gate)
 

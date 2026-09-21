@@ -589,7 +589,8 @@ A routed answer is never weak: the model judged the whole question, and its
 53 `where` questions (23 from real agent calls, 30 written without looking at the
 vocabulary), lexical matching found the concept a person would pick for 30 and
 routing for 24, because jev abstains when the vocabulary is a list of directory
-names. The numbers are in
+names. After accepting seven proposed concepts (below) the same questions scored
+38 and 32. The numbers are in
 [the proposal](docs/superpowers/plans/2026-09-21-second-model-proposal.md#verification).
 
 **Growing the vocabulary.** When routing keeps choosing "none of these", the

@@ -1,3 +1,14 @@
 {
-  "exclude": ["docs/ab/**"]
+  "exclude": [
+    "docs/ab/**"
+  ],
+  "concepts": {
+    "agent-guard": "deciding whether a coding agent's shell or tool call is allowed, denied or answered by sgx instead (grep, cat, ls, find)",
+    "agent-wiring": "installing or configuring sgx inside a coding agent: hooks, MCP server entries, plugins and instruction files",
+    "symbol-resolution": "resolving a name, call, import specifier or binding to the symbol or file it refers to",
+    "context-packing": "choosing, ranking and rendering code to fit a token budget: seeds, PageRank, fidelity levels, repo map",
+    "bug-hunt": "locating the cause of a failure: probes, bisection, blame, belief and likelihood updates",
+    "tool-usage": "recording or reporting which sgx tools an agent called, what they cost and how they ended",
+    "agent-harness": "running a coding agent on a task or brief and scoring the run: engines, viewports, plugins, A/B arms"
+  }
 }
