@@ -389,7 +389,7 @@ cleared when a `ledger_resets` row newer than the session's entries appears.
 
 - `sgx hook session-start` (SessionStart, all sources): prints the routing line
   (the first line of the MCP instructions, for clients that drop server
-  instructions), then the repo map at ≤ 1,500 tokens (est.) plus open `error`
+  instructions), then the repo map at ≤ 750 tokens (est.; `START_MAP_BUDGET`, half of `sgx map`'s default, since it is paid on every turn) plus open `error`
   findings. On source `compact` it
   also writes a `ledger_resets` row, because compaction dropped what the
   ledger thinks the agent holds.

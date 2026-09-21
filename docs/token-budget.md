@@ -246,3 +246,35 @@ What this phase changed:
   not only the call). fx's native `read_file` has no hook, so it is not guarded. Codex could not be
   run live (account usage limit), so its hook payloads (`shell` with an argv array, `exec_command`
   with `cmd`) were replayed through `sgx hook pre-tool` instead: both were denied.
+
+## Phase 7: the three phase-6 fixes, remeasured (2026-09-21)
+
+- **Smaller session-start output.** The map at session start has half the budget of `sgx map`
+  (`START_MAP_BUDGET`, 750 est. tok). Under Claude Code the learned guidance is not repeated,
+  because the MCP server instructions already carry it. The hook adds 1.8k tok, down from 3.4k.
+- **The map is no longer lost to a lock.** When the MCP server indexed the same database while the
+  session started (a fresh clone, or the first session after a pull), `indexRepo` threw
+  `database is locked`, and the hook printed nothing. Indexing and recall failures are now
+  logged, and the map from the last index is printed.
+- **Routing text.** `search` hits carry line numbers, often enough for a ranged Read or an Edit
+  without a `show`. A mechanical rename across files is one `sed -i` over the files `search`
+  lists.
+
+Fixed context with a one-word prompt (`bun run ab --fixed`): 7.2k tok plain, 11.2k with sgx.
+That is +4.0k, down from +5.4k.
+
+The sgx arm was rerun on all 12 tasks (`docs/ab/2026-09-21-phase7.{jsonl,md}`). Plain rows were
+reused except for `explore-session-start`, whose subject code changed. Clones now drop `docs/ab`,
+because saved answers quote the code the tasks ask about.
+
+| | Plain | sgx |
+|---|---|---|
+| Cost, 12 tasks | $0.83 | $1.05 (+26%, was +33%) |
+| Mean judge score | 9.0 | 9.3 |
+| Checks passed | 8/8 | 8/8 |
+| Rename across files | 4 turns | 6 turns (was 13), +35% (was +189%) |
+
+On narrow tasks in a small repository, sgx still costs more. The ~4k tok of fixed context is
+re-read on every turn, and it is most of the gap. Judge scores move ±4 between re-judgings of the
+same answer (plain `edit-session-cap`: 9 in phase 6, 5 here), so a one-point difference in means is
+noise. Settling quality needs `--repeat 3`.

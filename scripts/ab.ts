@@ -69,6 +69,8 @@ function prepare(task: AbTask, arm: Arm, n: number): string {
   symlinkSync(join(ROOT, "node_modules"), join(dir, "node_modules"));
   // `.gitignore` says `node_modules/`, which a symlink does not match: keep it out of the diff.
   appendFileSync(join(dir, ".git", "info", "exclude"), "\nnode_modules\n");
+  // Earlier results quote the code the tasks ask about: an agent in either arm would find them.
+  must("git rm -rq --ignore-unmatch docs/ab && git commit -qm 'chore: drop results' --allow-empty", dir);
   if (arm === "plain") must("git rm -rq .mcp.json .claude && git commit -qm 'chore: local config'", dir);
   if (task.seed) {
     const file = join(dir, task.seed.file);
@@ -266,9 +268,12 @@ async function fixed(): Promise<void> {
     for (const [name, config] of configs) {
       const f = join(dir, `mcp-${name.replace(/\W+/g, "-")}.json`);
       writeFileSync(f, JSON.stringify(config));
-      const p = Bun.spawnSync(["claude", "-p", "--model", MODEL, "--output-format", "json", "--setting-sources", hooks, "--strict-mcp-config", "--mcp-config", f, "--tools", TOOLS, "--no-session-persistence", "Reply with the single word ok."], { cwd: dir, env: cleanEnv(), stdout: "pipe", stderr: "pipe", stdin: "ignore" });
-      const u = JSON.parse(p.stdout.toString() || "{}").usage ?? {};
-      console.log(`${hooks ? "hooks on " : "hooks off"} · ${name}: ${(u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0)} tok`);
+      const p = Bun.spawnSync(["claude", "-p", "--model", MODEL, "--output-format", "stream-json", "--verbose", "--setting-sources", hooks, "--strict-mcp-config", "--mcp-config", f, "--tools", TOOLS, "--no-session-persistence", "Reply with the single word ok."], { cwd: dir, env: cleanEnv(), stdout: "pipe", stderr: "pipe", stdin: "ignore" });
+      const events = p.stdout.toString().split("\n").filter(Boolean).map((l) => JSON.parse(l));
+      const u = events.find((e) => e.type === "result")?.usage ?? {};
+      // What the SessionStart hooks sent, so a row whose hook failed is visible as one.
+      const start = events.filter((e) => e.subtype === "hook_response").map((e) => `${String(e.output ?? "").length} chars${e.stderr ? `, stderr: ${String(e.stderr).slice(0, 120)}` : ""}`).join("; ");
+      console.log(`${hooks ? "hooks on " : "hooks off"} · ${name}: ${(u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0)} tok${start ? ` (SessionStart: ${start})` : ""}`);
     }
   }
 }

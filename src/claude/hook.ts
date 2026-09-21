@@ -7,7 +7,7 @@ import type { Command } from "../cli.ts";
 import { openGraph, SGX_DIR, type Graph } from "../db/graph.ts";
 import { coverage } from "../semantic/store.ts";
 import { indexRepo } from "../index/indexer.ts";
-import { DEFAULT_MAP_BUDGET, repoMap } from "../render/map.ts";
+import { repoMap } from "../render/map.ts";
 import { DEFERRED_LINE, ROUTING_LINE } from "../mcp/instructions.ts";
 import { readGuidance } from "../improve/guidance.ts";
 import { resetLedgers } from "../watch/ledger.ts";
@@ -133,15 +133,24 @@ export async function promptSubmit(root: string, input: HookInput): Promise<stri
   }
 }
 
+/**
+ * The repo map's budget at session start: half of `sgx map`'s. It is paid on every turn of the
+ * session (docs/token-budget.md, phase 6: the SessionStart output was the largest fixed cost), and
+ * `outline` answers the rest when the agent needs it.
+ */
+export const START_MAP_BUDGET = 750;
+
 /** Repo map plus open errors, printed as plain text (SessionStart stdout becomes context); on `compact` the ledger is reset first. */
 export async function sessionStart(root: string, input: HookInput): Promise<string> {
   const graph = openGraph(root);
   try {
-    await indexRepo(graph);
+    // The MCP server indexes the same database while the session starts. A lock here is that indexing,
+    // and the map from the last index beats none: before, the lock threw and the agent got no map.
+    await indexRepo(graph).catch((err) => console.error("sgx index:", err instanceof Error ? err.message : err));
     // The session that just ended becomes searchable before this one asks about it (docs/recall.md).
     await ingestRecall(graph).catch((err) => console.error("sgx recall:", err instanceof Error ? err.message : err));
     if (input.source === "compact") resetLedgers(graph);
-    const map = repoMap(graph, { budget: DEFAULT_MAP_BUDGET });
+    const map = repoMap(graph, { budget: START_MAP_BUDGET });
     const errors = (await check(graph, { mode: "diff" })).findings.filter((f) => f.severity === "error");
     // Clients that ignore the MCP server instructions still read this; the map alone does not redirect grep.
     // A client that defers MCP tools has none loaded when the first search happens; say to load them.
@@ -150,7 +159,8 @@ export async function sessionStart(root: string, input: HookInput): Promise<stri
     const stale = staleNote(graph);
     if (stale) lines.push("", stale);
     // The same learned block the MCP server carries, for clients that ignore server instructions.
-    const learned = readGuidance(root);
+    // Claude Code (which sets CLAUDE_PROJECT_DIR for hooks) reads them, so there it would arrive twice.
+    const learned = process.env.CLAUDE_PROJECT_DIR ? "" : readGuidance(root);
     if (learned) lines.push("", learned);
     return lines.join("\n");
   } finally {

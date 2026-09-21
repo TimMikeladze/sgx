@@ -1822,7 +1822,7 @@ First lines of the session-start output:
 $ sgx hook session-start
 sgx indexes this repo — prefer its MCP tools (where, find, outline, show, context, impact) over grep, find and whole-file reads.
 
-repo map · ~363/1,500 tok · 25 files · 25 symbols · epoch 2
+repo map · ~363/750 tok · 25 files · 25 symbols · epoch 2
 
 entry: go/cmd/main.go · py/app/service.py · src/cli.ts
 ```

@@ -70,10 +70,11 @@ export const TASKS: AbTask[] = [
     prompt: `What does \`sgx hook session-start\` print into the agent's context, in order, and what stops it printing twice when both project and user hooks are installed? ${READ_ONLY}`,
     key: [
       "ROUTING_LINE, then DEFERRED_LINE",
-      "the repo map (repoMap, DEFAULT_MAP_BUDGET)",
+      "the repo map (repoMap, START_MAP_BUDGET = 750, half of sgx map's default)",
       "open errors from check on the diff, if any",
       "a stale-semantic-layer note, if any",
-      "the learned guidance block (readGuidance), if any",
+      "the learned guidance block (readGuidance), if any — skipped under Claude Code (CLAUDE_PROJECT_DIR set), whose MCP server instructions already carry it",
+      "indexing and recall failures (e.g. a database locked by the MCP server) are logged, not fatal: the map still prints",
       "claimEvent in src/claude/hook.ts: first hook of a session/kind/target within TWIN_WINDOW_MS answers, the twin stays quiet (marker files in .sgx/hooks)",
     ],
   },

@@ -28,13 +28,13 @@ async function repo(): Promise<TempRepo> {
 const CLI = join(import.meta.dir, "..", "cli.ts");
 
 /** Run `sgx hook <which>` as a real process with the hook JSON on stdin, as Claude Code does. */
-async function runHook(root: string, which: string, input: unknown, extra: string[] = []): Promise<{ stdout: string; code: number }> {
+async function runHook(root: string, which: string, input: unknown, extra: string[] = [], env: Record<string, string | undefined> = {}): Promise<{ stdout: string; code: number }> {
   const proc = Bun.spawn([process.execPath, CLI, "hook", which, ...extra], {
     cwd: root,
     stdin: new Blob([JSON.stringify(input)]),
     stdout: "pipe",
     stderr: "pipe",
-    env: { ...process.env, ...GIT_ENV },
+    env: { ...process.env, ...GIT_ENV, CLAUDE_PROJECT_DIR: undefined, ...env },
   });
   const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
   return { stdout, code };
@@ -86,7 +86,7 @@ test("session-start hook prints the repo map and, on compact, resets the ledger"
   const start = await runHook(r.root, "session-start", { hook_event_name: "SessionStart", source: "startup" });
   expect(start.code).toBe(0);
   // The routing line comes first: the map orients, but only this redirects grep to the tools.
-  expect(start.stdout).toMatch(new RegExp(`^${[ROUTING_LINE, DEFERRED_LINE].join("\n").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\n\nrepo map · ~[\\d,]+/1,500 tok`));
+  expect(start.stdout).toMatch(new RegExp(`^${[ROUTING_LINE, DEFERRED_LINE].join("\n").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\n\nrepo map · ~[\\d,]+/750 tok`));
   expect(start.stdout).toContain("src/auth/ (3 files)");
   expect(start.stdout).toContain("fn login(user: User, opts: LoginOpts = {}): Session  login.ts:17");
   expect(start.stdout).not.toContain("open errors");
@@ -554,3 +554,32 @@ test("sessionReads: one tally per session, a twin hook's copy of a call counted 
   expect(sessionReads(dir, "s1", "call-2").seen("src/a.ts")).toBe(200);
   expect(sessionReads(dir, "s2", "call-2").seen("src/a.ts")).toBe(0);
 });
+
+test("session-start: learned guidance for clients without MCP instructions, not twice under Claude Code", async () => {
+  const r = await repo();
+  await mkdir(join(r.root, ".sgx"), { recursive: true });
+  await writeFile(join(r.root, ".sgx", "instructions.md"), "Learned in this repository:\n\n- Do not grep this repository.\n");
+  expect((await runHook(r.root, "session-start", { session_id: "g1", source: "startup" })).stdout).toContain("Do not grep this repository.");
+  // Claude Code gets the same block in the MCP server instructions.
+  const cc = await runHook(r.root, "session-start", { session_id: "g2", source: "startup" }, [], { CLAUDE_PROJECT_DIR: r.root });
+  expect(cc.stdout).toContain("repo map");
+  expect(cc.stdout).not.toContain("Do not grep this repository.");
+});
+
+test("session-start: a database locked by the MCP server's indexing still yields the map", async () => {
+  const r = await repo();
+  await main(["index", "--root", r.root], () => {});
+  // The MCP server's first index holds the write lock while the session starts.
+  const { Database } = await import("bun:sqlite");
+  const other = new Database(join(r.root, ".sgx", "graph.db"));
+  other.run("BEGIN IMMEDIATE");
+  try {
+    await writeFile(join(r.root, "src", "added.ts"), "export const added = 1;\n");
+    const out = await runHook(r.root, "session-start", { session_id: "lock1", source: "startup" });
+    expect(out.code).toBe(0);
+    expect(out.stdout).toContain("repo map");
+  } finally {
+    other.run("ROLLBACK");
+    other.close();
+  }
+}, 20_000);

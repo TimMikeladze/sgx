@@ -25,10 +25,10 @@ export const DEFERRED_LINE =
 
 export const INSTRUCTIONS = `${ROUTING_LINE}
 
-- \`find <name>\` / \`where <question>\`: locate code. \`search <text>\`: any string in code and docs, each hit placed in its symbol or section.
+- \`find <name>\` / \`where <question>\`: locate code. \`search <text>\`: any string in code and docs, each hit placed in its symbol or section, with its line number — often enough to go straight to a ranged Read or an Edit, without a \`show\`.
 - \`outline <paths>\`: skeletons of files or directories, many per call — instead of reading or listing them.
 - \`show <handles>\`: exact source of a symbol or Markdown section — instead of reading around it or \`sed -n\`. Long bodies are trimmed: \`range\`, \`around\` or \`full\`.
-- \`edit <handle>\`: \`old\`/\`new\` unique inside the symbol, or \`body\` for all of it. Answers with the diff and \`check\`.
+- \`edit <handle>\`: \`old\`/\`new\` unique inside the symbol, or \`body\` for all of it. Answers with the diff and \`check\`. A mechanical rename across files is one \`sed -i\` over the files \`search\` lists, not an \`edit\` per site.
 - \`context <task>\`: what a task touches, packed to a budget. \`impact\`: callers and blast radius of a symbol, or of your diff.
 - \`hunt <symptom>\`: the code behind a failure — quote the failing test and paste the error. \`status [paths]\`: index freshness and per-file cost.
 
