@@ -19,7 +19,15 @@ import type { CostEstimate, EnrichResult } from "../../../semantic/enrich.ts";
 import type { ConceptHit, ConceptRow, EnrichCoverage } from "../../../semantic/store.ts";
 import type { FederatedWhere, WorkspaceConcept } from "../../../workspace/concepts.ts";
 import type { WorkspaceOverview } from "../../../workspace/federate.ts";
+import type { CallRow, LogLine, Preview, RunDetail, RunSummary } from "../../runs.ts";
+import type { LiveEvent, StreamInfo } from "../../../harness/live.ts";
+import type { Shot } from "../../../harness/capture.ts";
+import type { InboxEntry } from "../../../harness/owner.ts";
+import type { RunState } from "../../../harness/run.ts";
+import type { TaskRun } from "../../../harness/types.ts";
 import { currentRepo } from "./repo";
+
+export type { CallRow, InboxEntry, LiveEvent, LogLine, Preview, RunDetail, RunState, RunSummary, Shot, StreamInfo, TaskRun };
 
 export type { ConceptHit, ConceptRow, CostEstimate, EnrichCoverage, EnrichResult, FederatedWhere, WhereResult, WorkspaceConcept };
 export type { AuthorRow, CheckResult, CommitDetail, CommitRow, ContextResult, FeedResult, FileDetail, FindHit, FlowEdge, FlowLens, FlowNode, FlowView, GhIssue, GitOverview, GraphEdgeKind, GraphNode, GraphStats, GraphView, Hotspot, ImpactResult, ModuleMatrix, NoteRecord, Overview, OwnerRow, PullReview, PullSummary, StoredRepo, SymbolDetail, WorkspaceOverview };
@@ -110,5 +118,15 @@ export const api = {
   notes: (handle?: string) => request<{ notes: NoteRecord[] }>("notes", { handle }),
   addNote: (handle: string, text: string) =>
     request<NoteRecord>("notes", undefined, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ handle, text }) }),
+  runs: () => request<{ runs: RunSummary[] }>("runs"),
+  run: (id: string, log = 200) => request<RunDetail>(`runs/${encodeURIComponent(id)}`, { log }),
+  runStream: (id: string, stream: string, limit = 500) => request<{ stream: string; events: LiveEvent[] }>(`runs/${encodeURIComponent(id)}/live/${encodeURIComponent(stream)}`, { limit }),
+  runCalls: (id: string, task?: string) => request<{ calls: CallRow[] }>(`runs/${encodeURIComponent(id)}/calls`, { task }),
+  runCommit: (id: string, sha: string) => request<{ sha: string; stat: string; patch: string; truncated: boolean }>(`runs/${encodeURIComponent(id)}/commit/${encodeURIComponent(sha)}`),
+  answer: (id: string, question: string, answer: string) =>
+    request<InboxEntry>(`runs/${encodeURIComponent(id)}/inbox`, undefined, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: question, answer }) }),
+  startPreview: (id: string) => request<Preview>(`runs/${encodeURIComponent(id)}/preview/start`, undefined, { method: "POST" }),
+  capture: (id: string, url?: string) =>
+    request<{ shots: Shot[] } | { skipped: string }>(`runs/${encodeURIComponent(id)}/shots`, undefined, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(url ? { url } : {}) }),
   removeNote: (id: number) => request<{ removed: number }>(`notes/${id}`, undefined, { method: "DELETE" }),
 };

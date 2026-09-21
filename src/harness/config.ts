@@ -101,11 +101,13 @@ function readTarget(raw: unknown, where: string): AgentTarget {
 function readCheck(raw: unknown, index: number): CheckSpec {
   if (!isObject(raw)) throw new ConfigError(`checks[${index}] must be an object`);
   const kind = raw.kind ?? "command";
-  if (kind !== "command" && kind !== "tests" && kind !== "drift") throw new ConfigError(`checks[${index}].kind must be command, tests or drift`);
+  if (kind !== "command" && kind !== "tests" && kind !== "drift" && kind !== "shots") throw new ConfigError(`checks[${index}].kind must be command, tests, drift or shots`);
   if (kind === "command" && typeof raw.run !== "string") throw new ConfigError(`checks[${index}] is a command check and needs a 'run' line`);
+  if (kind === "shots" && typeof raw.url !== "string") throw new ConfigError(`checks[${index}] is a shots check and needs a 'url'`);
   const name = typeof raw.name === "string" && raw.name ? raw.name : kind === "command" ? String(raw.run).split(/\s+/)[0]! : kind;
   const spec: CheckSpec = { name, kind };
   if (typeof raw.run === "string") spec.run = raw.run;
+  if (typeof raw.url === "string") spec.url = raw.url;
   if (raw.timeout !== undefined) {
     if (typeof raw.timeout !== "number" || raw.timeout <= 0) throw new ConfigError(`checks[${index}].timeout must be a positive number of seconds`);
     spec.timeout = raw.timeout;
@@ -177,6 +179,21 @@ export function mergeConfig(raw: unknown, base: HarnessConfig = DEFAULTS): Harne
   if (raw.greenfield !== undefined) {
     if (typeof raw.greenfield !== "boolean") throw new ConfigError("greenfield must be true or false");
     out.greenfield = raw.greenfield;
+  }
+  if (raw.preview !== undefined) {
+    const p = raw.preview;
+    if (!isObject(p)) throw new ConfigError("preview must be an object of url, command, port, dir");
+    const preview: NonNullable<HarnessConfig["preview"]> = {};
+    for (const key of ["url", "command", "dir"] as const) {
+      if (p[key] === undefined) continue;
+      if (typeof p[key] !== "string") throw new ConfigError(`preview.${key} must be a string`);
+      preview[key] = p[key] as string;
+    }
+    if (p.port !== undefined) {
+      if (typeof p.port !== "number" || !Number.isInteger(p.port) || p.port < 1 || p.port > 65535) throw new ConfigError("preview.port must be a port number");
+      preview.port = p.port;
+    }
+    out.preview = preview;
   }
   if (raw.plugins !== undefined) {
     if (!Array.isArray(raw.plugins) || raw.plugins.some((p) => typeof p !== "string")) throw new ConfigError("plugins must be a list of names or paths");

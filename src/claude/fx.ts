@@ -25,6 +25,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ROUTING_LINE } from "../mcp/instructions.ts";
 import { assertWithinRepo, mergeMcp, readJson, selfCommand, SYNC_ARGS, writeJson } from "./init.ts";
+import { SHIM_DIR, SHIM_VERBS, shimLaunch, writeShims } from "./shims.ts";
 
 /** Markers around the block sgx owns; everything else in `AGENTS.md` is the repository's. */
 export const FX_START = "<!-- sgx:start -->";
@@ -49,7 +50,7 @@ export function agentsBlock(self = selfCommand(), opts: { syncSources?: boolean 
     "",
     ROUTING_LINE,
     "",
-    `Before you grep, find, ls, cat or sed code in this repository, ask sgx instead — through its tools, or through the shell: \`${run("find")} <name>\`, \`${run("outline")} <path>\`, \`${run("show")} <handle>\`. Under opencode a plugin enforces this; under fx it is this line.`,
+    `Before you grep, find, ls, cat or sed code in this repository, ask sgx instead — through its tools, or through the shell: \`${run("find")} <name>\`, \`${run("search")} <text>\`, \`${run("outline")} <path>\`, \`${run("show")} <handle>\`, and change code with \`${run("edit")} <handle> --old <text> --new <text>\` (\`old\` unique within that symbol; \`--body -\` replaces all of it from stdin) instead of a heredoc. Under opencode a plugin enforces this; under fx it is this line.`,
     "",
     "fx and opencode have no command hooks, so two things sgx does by itself under other agents are shell calls here:",
     `run \`${run("map")}\` when a session starts, for the repo map, and \`${run("check", "--file")} <path>\` after editing a file.`,
@@ -98,11 +99,14 @@ export async function initFx(root: string, opts: { syncSources?: boolean } = {})
   const merged = mergeAgents(agents, selfCommand(), opts);
   if (mcpChanges.length > 0) await writeJson(mcpPath, mcp);
   if (merged.changes.length > 0) await writeFile(agentsPath, merged.text);
+  // fx runs no hooks, so the guard reaches it only through the PATH shims (docs/guard.md).
+  const shims = writeShims(root);
   return {
     files: [
       { file: ".mcp.json", changes: mcpChanges },
       { file: "AGENTS.md", changes: merged.changes },
+      { file: SHIM_DIR, changes: [`wrote ${SHIM_VERBS.join(" ")} (they guard only under SGX_AGENT=1)`] },
     ],
-    note: FX_APPROVAL_NOTE,
+    note: `${FX_APPROVAL_NOTE}\nnote: for the guard under fx, launch it behind the shims (${shims}): ${shimLaunch(root, "fx")}`,
   };
 }

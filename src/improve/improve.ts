@@ -7,10 +7,14 @@
  * reads.
  */
 import { relative, resolve } from "node:path";
+import { decide, openIndex, segments } from "../claude/guard.ts";
 import type { Graph } from "../db/graph.ts";
 import { estimateTokens, fmtInt, fmtTokens } from "../render/tokens.ts";
 import { coverage } from "../semantic/store.ts";
 import { usageSummary, type UsageSummary } from "../telemetry/usage.ts";
+import { budget, EDIT_WAYS, otherRepos, type Budget } from "./budget.ts";
+import { siblingOf } from "../workspace/sibling.ts";
+import { shimTally, type ShimTally } from "../claude/shims.ts";
 import { classify, HABIT, NOUN, sgxToolOf, STOP, type Displacement } from "./classify.ts";
 import { scanTranscripts, type AgentCall } from "./transcripts.ts";
 
@@ -22,9 +26,15 @@ export const SLOW_MS = 1_500;
 export const UNUSED_CALLS = 3;
 /** Agent calls in a session before "the agent was busy" is a fair thing to say. */
 export const BUSY_CALLS = 20;
+/** Tokens of shell reads in one other repository before `sgx repo add` is worth suggesting. */
+export const OTHER_REPO_TOKENS = 5_000;
+/** The agents' shell tools, as their transcripts name them. */
+const SHELL_TOOLS = new Set(["Bash", "shell", "local_shell"]);
+/** Budget rows printed per agent; `--json` has them all. */
+const BUDGET_ROWS = 8;
 
 export type Severity = "high" | "medium" | "low";
-export type FindingKind = "displaced" | "unused" | "failing" | "recovered" | "repeat" | "costly" | "slow" | "stale";
+export type FindingKind = "displaced" | "unguarded" | "reach" | "unused" | "failing" | "recovered" | "repeat" | "costly" | "slow" | "stale";
 
 export interface ImproveFinding {
   kind: FindingKind;
@@ -58,6 +68,10 @@ export interface ImproveReport {
   };
   /** Agents whose transcripts were found at all. */
   agents: string[];
+  /** Where every token went, per agent (docs/token-budget.md P9). */
+  budget: Budget;
+  /** What the PATH shims decided, per agent: fx and harness workers leave no transcript to replay (P8). */
+  shims: ShimTally[];
 }
 
 export interface ImproveOptions {
@@ -148,6 +162,74 @@ export async function improve(graph: Graph, root: string, opts: ImproveOptions =
       tokens,
       guidance: `${STOP[kind]}: ${fmtInt(bucket.calls.length)} ${NOUN[kind]} here cost ~${fmtTokens(tokens)} tok. \`${bucket.covers.join("` / `")}\` ${bucket.covers.length === 1 ? "answers" : "answer"} the same question.`,
     });
+  }
+
+  // 1b. Leaks: displaced shell calls today's guard would still let through (docs/guard.md). The
+  // structured tools need no replay — `Grep` on code is always denied, and so is an unranged `Read`
+  // of a long file.
+  const guardIndex = openIndex(abs);
+  // Without a graph the guard cannot tell code from docs; the budget then counts every read as docs.
+  let spent: Budget = budget(scan.calls, abs, () => false, indexed);
+  if (guardIndex) {
+    // Code as the guard sees it: an indexed file, or a directory holding one, in a programming language.
+    const isCode = (path: string): boolean => {
+      const rel = (path.startsWith("/") ? relative(abs, path) : path).replace(/^\.\//, "").replace(/\/$/, "");
+      return rel !== "" && !rel.startsWith("..") && (guardIndex.file(rel) !== null || guardIndex.dir(rel));
+    };
+    try {
+      spent = budget(scan.calls, abs, isCode, indexed);
+      const leaks = [...byKind.values()]
+        .flatMap((b) => b.calls)
+        // Docs and config are displaced too (`show` serves a Markdown section), but the guard leaves
+        // them to the shell on purpose, so only code counts as a hole in it.
+        .filter((c) => SHELL_TOOLS.has(c.tool) && classify(c, abs, isCode) && decide({ kind: "shell", command: c.input }, abs, guardIndex).action === "allow")
+        // The line passed; find the segment that is itself a read or search of code.
+        .filter((c) =>
+          segments(c.input).some((words) => {
+            if (words.piped || !words.slice(1).some(isCode)) return false;
+            const one = words.map((w) => (/[\s'"|;&<>]/.test(w) ? `'${w.replaceAll("'", "")}'` : w)).join(" ");
+            return classify({ ...c, input: one }, abs, isCode) !== null;
+          }),
+        )
+        .sort((a, b) => b.ts - a.ts);
+      if (leaks.length > 0) {
+        const tokens = estimateTokens("x".repeat(leaks.reduce((n, c) => n + c.resultChars, 0)));
+        findings.push({
+          kind: "unguarded",
+          severity: leaks.length >= 20 ? "high" : leaks.length >= 5 ? "medium" : "low",
+          summary: `${fmtInt(leaks.length)} displaced shell call${leaks.length === 1 ? "" : "s"} would still get past the guard today, costing ~${fmtTokens(tokens)} tok`,
+          action: "close the hole in `decide` (src/claude/guard.ts), or install the hook where the agent ran (`sgx init --claude`)",
+          evidence: leaks.slice(0, 3).map((c) => shorten(c.input)),
+          count: leaks.length,
+          tokens,
+        });
+      }
+    } finally {
+      guardIndex.close();
+    }
+  }
+
+  // 1c. Reach: another repository read through the shell, which `sgx repo add` would put behind
+  // the guard and the tools (docs/token-budget.md P7). Registered and indexed ones are covered.
+  if (scan.calls.length) {
+    const isCode = (p: string) => {
+      const rel = (p.startsWith("/") ? relative(abs, p) : p).replace(/^\.\//, "").replace(/\/$/, "");
+      return rel !== "" && !rel.startsWith("..") && indexed(rel);
+    };
+    const [top] = otherRepos(scan.calls, abs, isCode, indexed).filter((o) => o.tokens >= OTHER_REPO_TOKENS && !siblingOf(abs, o.root));
+    if (top) {
+      const rel = relative(abs, top.root);
+      const shown = rel.startsWith("..") ? rel : top.root;
+      findings.push({
+        kind: "reach",
+        severity: top.tokens >= OTHER_REPO_TOKENS * 4 ? "high" : "medium",
+        summary: `${fmtInt(top.calls)} shell read${top.calls === 1 ? "" : "s"} of ${shown} cost ~${fmtTokens(top.tokens)} tok: it is outside this repository, so no tool or guard covers it`,
+        action: `\`sgx repo add ${shown}\` and \`sgx index --root ${shown}\`: search, show, outline and the guard then answer for it from its own graph`,
+        evidence: top.examples.map((e) => shorten(e)),
+        count: top.calls,
+        tokens: top.tokens,
+      });
+    }
   }
 
   // 2. Wired but unused: the agent was busy and sgx was barely touched.
@@ -269,10 +351,33 @@ export async function improve(graph: Graph, root: string, opts: ImproveOptions =
       sgxWouldCost: wouldCost,
     },
     agents: scan.agents,
+    budget: spent,
+    shims: shimTally(abs, opts.since),
   };
 }
 
 const MARK: Record<Severity, string> = { high: "!", medium: "·", low: " " };
+
+/** Where the tokens went: the largest rows per agent, and `show` priced against the read it replaces. */
+function renderBudget(b: Budget): string[] {
+  if (b.rows.length === 0) return [];
+  const out = ["", "budget · tokens the agent read back, or wrote (✎), by where they went"];
+  const agents = [...new Set(b.rows.map((r) => r.agent))];
+  for (const agent of agents) {
+    const rows = b.rows.filter((r) => r.agent === agent).slice(0, BUDGET_ROWS);
+    const width = Math.max(...rows.map((r) => r.category.length));
+    for (const r of rows) {
+      out.push(`  ${agents.length > 1 ? `${agent.padEnd(7)} ` : ""}${r.category.padEnd(width)}  ${fmtInt(r.calls).padStart(5)} calls  ${`~${fmtTokens(r.tokens)}`.padStart(6)} tok${r.written ? " ✎" : "  "}  p50 ${fmtTokens(r.p50)}`);
+    }
+  }
+  if (b.showPerHandle !== null && b.shellReadP50 !== null) {
+    out.push(`  \`show\` ~${fmtTokens(b.showPerHandle)} tok a handle · a shell read of code ~${fmtTokens(b.shellReadP50)} tok a call`);
+  }
+  // P3's measure: what one edit costs to write, by how it was written (docs/token-budget.md).
+  const ways = EDIT_WAYS.filter((w) => b.editP50[w] !== undefined);
+  if (ways.length) out.push(`  edit output p50 ✎ ${ways.map((w) => `${w} ~${fmtTokens(b.editP50[w]!)}`).join(" · ")} tok`);
+  return out;
+}
 
 /** The report as the CLI prints it. */
 export function renderImprove(r: ImproveReport): string {
@@ -283,6 +388,8 @@ export function renderImprove(r: ImproveReport): string {
   if (t.displacedCalls > 0) {
     head.push(`${fmtInt(t.displacedCalls)} of them were questions sgx answers, costing ~${fmtTokens(t.displacedTokens)} tok of the agent's context`);
   }
+  head.push(...renderBudget(r.budget));
+  if (r.shims.length) head.push(`  shims · ${r.shims.map((s) => `${s.agent} ${fmtInt(s.deny)} denied, ${fmtInt(s.allow)} allowed`).join(" · ")}`);
   if (r.findings.length === 0) {
     head.push("", "nothing to improve in this window — sgx is being used for what it is for");
     return head.join("\n");

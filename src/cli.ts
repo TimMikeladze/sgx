@@ -9,8 +9,11 @@ import { initCommand } from "./claude/init.ts";
 import { contextCommand } from "./context/cli.ts";
 import { mcpCommand } from "./mcp/server.ts";
 import { findCommand, indexCommand, statsCommand } from "./index/cli.ts";
+import { searchCommand } from "./index/grep.ts";
 import { parseCommand } from "./parse/cli.ts";
 import { mapCommand, outlineCommand, showCommand } from "./render/cli.ts";
+import { editCommand } from "./watch/edit.ts";
+import { shimCommand, shimsCommand } from "./claude/shims.ts";
 import { findRoot } from "./root.ts";
 import { flavorsCommand } from "./flavors/cli.ts";
 import { sourceCommand } from "./sources/cli.ts";
@@ -63,8 +66,10 @@ export const COMMANDS: Record<string, Command> = {
   index: indexCommand,
   watch: watchCommand,
   find: findCommand,
+  search: searchCommand,
   outline: outlineCommand,
   show: showCommand,
+  edit: editCommand,
   map: mapCommand,
   flavors: flavorsCommand,
   context: contextCommand,
@@ -92,13 +97,14 @@ export const COMMANDS: Record<string, Command> = {
   improve: improveCommand,
   hook: hookCommand,
   guard: guardCommand,
+  shims: shimsCommand,
   trace: traceCommand,
   ui: uiCommand,
   demo: demoCommand,
 };
 
 /** Developer commands: runnable, but not part of the spec's command table or the help text. */
-export const HIDDEN_COMMANDS: Record<string, Command> = { parse: parseCommand, status: statsCommand };
+export const HIDDEN_COMMANDS: Record<string, Command> = { parse: parseCommand, status: statsCommand, shim: shimCommand };
 
 export function helpText(): string {
   const width = Math.max(...Object.keys(COMMANDS).map((c) => c.length));

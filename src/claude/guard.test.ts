@@ -1,15 +1,17 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { decide, guardMode, normalise, segments, type CodeIndex } from "./guard.ts";
+import { decide, guardMode, normalise, segments, stripHeredocs, type CodeIndex } from "./guard.ts";
 import { postTool, traceLine } from "./trace.ts";
 
 const root = mkdtempSync(join(tmpdir(), "sgx-guard-"));
-/** `src/` holds indexed code; `docs/` and `node_modules/` do not. */
+/** `src/` holds indexed code; `README.md` is a long indexed document and `docs/short.md` a short one. */
 const index: CodeIndex = {
   file: (rel) => ({ "src/cli.ts": 900, "src/small.ts": 40 })[rel] ?? null,
   dir: (rel) => rel === "" || rel === "src" || rel.startsWith("src/"),
+  doc: (rel) => ({ "README.md": 2100, "docs/short.md": 80 })[rel] ?? null,
+  outline: (rel) => (rel === "src/cli.ts" ? ["@abcde fn main  L199-400"] : ["@fghij section Install  L10-60"]),
 };
 const shell = (command: string) => decide({ kind: "shell", command }, root, index).action;
 
@@ -20,8 +22,15 @@ test("a search or read over indexed code is redirected; work and unindexed paths
   expect(shell("ls src && cat src/cli.ts | head -20")).toBe("deny");
   expect(shell(`cd ${root} && find src -name '*.ts'`)).toBe("deny");
 
-  // Anything that is work makes the whole line work.
+  // Work beside a search does not make the search work; work alone is left alone.
+  expect(shell("grep -n runTask src/cli.ts; git log --oneline -3")).toBe("deny");
+  expect(shell("sed -n 1,40p src/cli.ts && bun test src")).toBe("deny");
+  expect(decide({ kind: "shell", command: "cat src/cli.ts; python3 x.py" }, root, index).reason).toContain("Run the rest of the line without it.");
   expect(shell("bun test src && git status")).toBe("allow");
+  // An environment prefix is not the verb; a heredoc body is not a command.
+  expect(shell("LC_ALL=C grep -rn runTask src")).toBe("deny");
+  expect(shell("python3 - <<'EOF'\ngrep -rn runTask src\ncat src/cli.ts\nEOF\ngit status")).toBe("allow");
+  expect(shell("cat > src/new.ts <<EOF\nls src\nEOF")).toBe("allow");
   expect(shell("git ls-files | grep cli")).toBe("allow");
   // A piped grep filters the previous output, not the repository.
   expect(shell("sed -n '1,9p' docs/spec.md | grep hook")).toBe("allow");
@@ -34,11 +43,38 @@ test("a search or read over indexed code is redirected; work and unindexed paths
   expect(shell("grep -r x /tmp")).toBe("allow");
 });
 
+test("a long Markdown document is read by section and searched with search; short, piped and written ones pass", () => {
+  expect(shell("cat README.md")).toBe("deny");
+  expect(shell("sed -n '100,180p' README.md")).toBe("deny");
+  expect(shell("head -50 README.md && git status")).toBe("deny");
+  expect(decide({ kind: "shell", command: "cat README.md" }, root, index).reason).toContain("outline README.md, then show");
+  const search = decide({ kind: "shell", command: "grep -n hook README.md" }, root, index).reason!;
+  expect(search).toContain("search hook README.md");
+  expect(decide(normalise("Grep", { pattern: "hook", path: "README.md" }), root, index).action).toBe("deny");
+
+  expect(shell("cat docs/short.md")).toBe("allow");
+  expect(shell("cat README.md | grep -c hook")).toBe("allow"); // feeds a pipe
+  expect(shell("git show HEAD:README.md | head -20")).toBe("allow");
+  expect(shell("sed -i 's/a/b/' README.md")).toBe("allow");
+  expect(shell("head -5 README.md > top.md")).toBe("allow");
+  expect(shell("ls docs")).toBe("allow"); // listing a docs directory is not a read of one
+});
+
+test("find -exec is judged by the command it runs", () => {
+  expect(shell("find src -name '*.ts' -exec grep -l runTask {} \\;")).toBe("deny");
+  expect(decide({ kind: "shell", command: "find src -name '*.ts' -exec grep -l runTask {} +" }, root, index).reason).toContain("search runTask");
+  expect(shell("find src -name '*.ts' -exec cat {} \\;")).toBe("deny");
+  expect(shell("find src -name '*.orig' -exec rm {} \\;")).toBe("allow");
+  expect(shell("find src -name '*.ts' -exec sed -i 's/a/b/' {} +")).toBe("allow");
+  expect(shell("find src -name '*.tmp' -delete")).toBe("allow");
+  expect(shell("find /tmp -name '*.ts' -exec grep -l x {} +")).toBe("allow");
+});
+
 test("the deny names the sgx equivalent and a CLI form that always gets through", () => {
   const d = decide({ kind: "shell", command: "grep -rn runTask src" }, root, index, "sgx");
-  expect(d.reason).toContain("find runTask");
-  expect(d.reason).toContain("`sgx find runTask`");
-  expect(shell("sgx find runTask")).toBe("allow");
+  expect(d.reason).toContain("search runTask");
+  expect(d.reason).toContain("`sgx search runTask`");
+  expect(shell("sgx search runTask")).toBe("allow");
 });
 
 test("each client's tool names normalise to the same call", () => {
@@ -47,10 +83,15 @@ test("each client's tool names normalise to the same call", () => {
   expect(normalise("grep", { pattern: "x", path: "src" })).toEqual({ kind: "search", path: "src", pattern: "x" });
   expect(normalise("read", { filePath: "src/cli.ts" })).toEqual({ kind: "read", path: "src/cli.ts", ranged: false });
 
-  // A read is never denied — an edit needs one — but a whole large file earns a nudge.
-  expect(decide(normalise("Read", { file_path: "src/cli.ts" }), root, index).action).toBe("nudge");
+  // A whole long file is denied with its outline; a ranged read (enough before an Edit) and a short file pass.
+  const whole = decide(normalise("Read", { file_path: "src/cli.ts" }), root, index);
+  expect(whole.action).toBe("deny");
+  expect(whole.reason).toContain("ranged Read");
+  expect(whole.reason).toContain("@abcde fn main  L199-400");
+  expect(decide(normalise("Read", { file_path: "README.md" }), root, index).reason).toContain("@fghij section Install  L10-60");
   expect(decide(normalise("Read", { file_path: "src/cli.ts", offset: 10, limit: 20 }), root, index).action).toBe("allow");
   expect(decide(normalise("Read", { file_path: "src/small.ts" }), root, index).action).toBe("allow");
+  expect(decide(normalise("Read", { file_path: "docs/short.md" }), root, index).action).toBe("allow");
   expect(decide(normalise("Grep", { pattern: "x", path: "src" }), root, index).action).toBe("deny");
 });
 
@@ -61,6 +102,7 @@ test("the mode comes from the flag, then the environment; SGX_DISABLE wins", () 
   expect(guardMode("deny", { SGX_DISABLE: "1" })).toBe("off");
   expect(segments(`grep "a b" 'c;d' && ls`).map((w) => [...w])).toEqual([["grep", "a b", "c;d"], ["ls"]]);
   expect(segments("ls | grep x || true").map((w) => w.piped ?? false)).toEqual([false, true, false]);
+  expect(stripHeredocs("cat <<-'X' > f\n\tgrep a\n\tX\nls")).toBe("cat <<-'X' > f\nls");
 });
 
 test("the trace names sgx's calls and nothing else, and only when it is on", () => {
@@ -78,4 +120,35 @@ test("the trace names sgx's calls and nothing else, and only when it is on", () 
     if (prev === undefined) delete process.env.SGX_TRACE;
     else process.env.SGX_TRACE = prev;
   }
+});
+
+test("a path in a registered sibling repository is judged against that repository's index", () => {
+  const sibRoot = mkdtempSync(join(tmpdir(), "sgx-sibling-"));
+  const sibIndex: CodeIndex = { file: (rel) => (rel === "src/lang.ts" ? 700 : null), dir: (rel) => rel === "" || rel === "src" };
+  const siblings = (abs: string) => (abs.startsWith(sibRoot) ? { root: sibRoot, index: sibIndex } : null);
+  const d = decide({ kind: "shell", command: `grep -rn parse ${sibRoot}/src` }, root, index, "sgx", root, siblings);
+  expect(d.action).toBe("deny");
+  expect(d.reason).toContain(`search parse ${sibRoot}/src`);
+  expect(decide({ kind: "shell", command: `cat ${sibRoot}/src/lang.ts` }, root, index, "sgx", root, siblings).action).toBe("deny");
+  expect(decide(normalise("Read", { file_path: `${sibRoot}/src/lang.ts` }), root, index, "sgx", root, siblings).reason).toContain(`${sibRoot}/src/lang.ts is 700 lines`);
+  // Unregistered paths outside the repository stay the shell's.
+  expect(decide({ kind: "shell", command: "grep -rn parse /opt/other/src" }, root, index, "sgx", root, siblings).action).toBe("allow");
+});
+
+test("a linked worktree maps back to its repository; the repository itself does not", async () => {
+  const { worktreeRoot } = await import("./guard.ts");
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  const repo = mkdtempSync(join(tmpdir(), "sgx-wt-"));
+  mkdirSync(join(repo, ".git", "worktrees", "t1"), { recursive: true });
+  const wt = mkdtempSync(join(tmpdir(), "sgx-wt-work-"));
+  mkdirSync(join(wt, "src"));
+  writeFileSync(join(wt, ".git"), `gitdir: ${join(repo, ".git", "worktrees", "t1")}\n`);
+  expect(worktreeRoot(join(wt, "src"), repo)).toBe(realpathSync(wt));
+  expect(worktreeRoot(repo, repo)).toBeNull();
+});
+
+test("a grep with no path and no -r reads stdin, not the repository", () => {
+  expect(shell("grep -Ee '^(prefix|globalconfig) *=' < ~/.npmrc")).toBe("allow");
+  expect(shell("grep -rn runTask")).toBe("deny"); // recursive: where the shell stands
+  expect(shell("rg runTask")).toBe("deny");
 });

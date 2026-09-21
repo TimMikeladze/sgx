@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import { Activity, AlignLeft, BarChart3, Boxes, Code2, FileText, GitBranch, GitPullRequest, LayoutGrid, Network, Search, Table2, Tags, Workflow, type LucideIcon } from "lucide-react";
+import { Activity, AlignLeft, Bot, BarChart3, Boxes, Code2, FileText, GitBranch, GitPullRequest, LayoutGrid, Network, Search, Table2, Tags, Workflow, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Dot } from "@/components/bits";
 import { Badge } from "@/components/ui/badge";
@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { languageMeta } from "../../../parse/language-meta";
 
 interface NavItem {
-  to: "/" | "/search" | "/graph" | "/flow" | "/symbol" | "/file" | "/modules" | "/hotspots" | "/usage" | "/context" | "/concepts" | "/workspace" | "/git" | "/github";
+  to: "/" | "/search" | "/graph" | "/flow" | "/symbol" | "/file" | "/modules" | "/hotspots" | "/usage" | "/context" | "/concepts" | "/workspace" | "/git" | "/github" | "/runs";
   label: string;
   icon: LucideIcon;
   keys: string;
@@ -32,6 +32,7 @@ export const NAV: NavItem[] = [
   { to: "/modules", label: "Modules", icon: Table2, keys: "g m", chord: "m" },
   { to: "/hotspots", label: "Hotspots", icon: BarChart3, keys: "g h", chord: "h" },
   { to: "/usage", label: "Usage", icon: Activity, keys: "g u", chord: "u" },
+  { to: "/runs", label: "Runs", icon: Bot, keys: "g r", chord: "r" },
   { to: "/context", label: "Context", icon: AlignLeft, keys: "g c", chord: "c" },
   { to: "/concepts", label: "Concepts", icon: Tags, keys: "g n", chord: "n" },
   { to: "/git", label: "Git", icon: GitBranch, keys: "g t", chord: "t" },
@@ -48,6 +49,7 @@ const TITLES: [prefix: string, title: string][] = [
   ["/modules", "Modules"],
   ["/hotspots", "Hotspots"],
   ["/usage", "Usage"],
+  ["/runs", "Runs"],
   ["/context", "Context"],
   ["/concepts", "Concepts"],
   ["/git", "Git"],

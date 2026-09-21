@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { main } from "../cli.ts";
 import { openGraph, type Graph } from "../db/graph.ts";
 import { readGuidance } from "./guidance.ts";
+import { budget, categorize } from "./budget.ts";
 import { classify, sgxToolOf } from "./classify.ts";
 import { improve, renderImprove } from "./improve.ts";
 import { claudeSlug, scanTranscripts } from "./transcripts.ts";
@@ -83,7 +84,23 @@ test("a grep, a whole-file read and a directory listing are the calls sgx exists
 
   const text = renderImprove(report);
   expect(text).toContain("questions sgx answers");
-  expect(text).toContain("`where` / `find`");
+  expect(text).toContain("`search` / `find`");
+});
+
+test("displaced shell calls the guard would still allow come back as one unguarded finding", async () => {
+  const { repo, home } = await withTranscript([
+    // Denied by today's guard, even chained beside work.
+    { tool: "Bash", input: { command: "grep -rn 'login' src; git status" }, result: "x".repeat(400) },
+    // A tree walk whose `-exec` neither reads nor searches (`status` answers it): the guard lets it
+    // through, a leak worth reporting. `-exec grep` would be denied.
+    { tool: "Bash", input: { command: "find src -name '*.ts' -exec wc -l {} +" }, result: "x".repeat(400) },
+    // A docs grep beside a test run is neither: docs are the shell's by design.
+    { tool: "Bash", input: { command: "bun test src 2>&1 | tail -3; grep -n hook README.md" }, result: "x".repeat(400) },
+  ]);
+  const report = await readAsync(repo.root, (g) => improve(g, repo.root, { home }));
+  const leak = report.findings.find((f) => f.kind === "unguarded");
+  expect(leak?.count).toBe(1);
+  expect(leak?.evidence).toEqual(["find src -name '*.ts' -exec wc -l {} +"]);
 });
 
 test("classification refuses the ambiguous cases", async () => {
@@ -96,6 +113,10 @@ test("classification refuses the ambiguous cases", async () => {
   expect(classify(call("Read", "notes.txt"), "/repo", indexed)).toBeNull();
   expect(classify(call("Bash", "cat /tmp/other.ts"), "/repo", indexed)).toBeNull();
   expect(classify(call("WebFetch", "https://example.com"), "/repo", indexed)).toBeNull();
+  // A heredoc body is data, and a `cd` out of the repository takes the rest of the line with it.
+  expect(classify(call("Bash", "python3 - <<'EOF'\ncat src/a.ts\nEOF"), "/repo", indexed)).toBeNull();
+  expect(classify(call("Bash", "cd /elsewhere && grep -rn x src"), "/repo", indexed)).toBeNull();
+  expect(classify(call("Bash", "LC_ALL=C grep -rn x src"), "/repo", indexed)?.kind).toBe("grep");
   expect(sgxToolOf("mcp__sgx__where")).toBe("where");
   expect(sgxToolOf("Bash")).toBeNull();
 });
@@ -111,7 +132,7 @@ test("`sgx improve --apply` writes guidance that the next session is handed", as
 
   const learned = readGuidance(repo.root);
   expect(learned).toContain("Do not grep this repository");
-  expect(learned).toContain("`where` / `find`");
+  expect(learned).toContain("`search` / `find`");
   // The block is what the MCP server appends to its instructions, so it stays short.
   expect(learned.length).toBeLessThanOrEqual(1200);
 });
@@ -149,4 +170,58 @@ test("`sgx improve` runs end to end and exits 1 when there is something to act o
   const report = JSON.parse(lines.join(""));
   expect(report.totals.agentCalls).toBe(0);
   expect([0, 1]).toContain(code);
+});
+
+test("the budget puts every call somewhere, and counts an edit by what the agent wrote", () => {
+  const isCode = (p: string) => p.startsWith("src/");
+  const indexed = (p: string) => isCode(p) || p.endsWith(".md");
+  const call = (tool: string, input: string, resultChars = 400, inputChars?: number) => ({ agent: "claude" as const, session: "s", ts: 0, tool, input, resultChars, ...(inputChars === undefined ? {} : { inputChars }) });
+  const cat = (tool: string, input: string) => categorize(call(tool, input), "/repo", isCode, indexed);
+  expect(cat("Bash", "sed -n 1,40p src/a.ts")).toBe("shell read: code");
+  expect(cat("Bash", "grep -n hook README.md")).toBe("shell read: docs & config");
+  expect(cat("Bash", "cd ../other && grep -rn x src")).toBe("shell read: other repos");
+  expect(cat("Bash", "python3 - <<'EOF'\nopen('src/a.ts')\nEOF")).toBe("shell edit");
+  expect(cat("Bash", "bun test src/a.test.ts 2>&1 | tail -5")).toBe("tests");
+  expect(cat("Bash", "./dist/sgx show @abc12")).toBe("sgx");
+  expect(cat("mcp__sgx__search", "{}")).toBe("sgx");
+  expect(cat("Edit", "src/a.ts")).toBe("edit tool");
+
+  const b = budget(
+    [call("Edit", "src/a.ts", 20, 800), call("mcp__sgx__show", JSON.stringify({ handles: ["@a", "@b"] }), 800), call("Bash", "cat src/a.ts", 1200)],
+    "/repo",
+    isCode,
+    indexed,
+  );
+  expect(b.rows.find((r) => r.category === "edit tool")).toMatchObject({ tokens: 200, written: true });
+  expect(b.showPerHandle).toBe(100);
+  expect(b.shellReadP50).toBe(300);
+});
+
+test("the budget prices an edit by how it was written, sgx's own edit included", async () => {
+  const { budget } = await import("./budget.ts");
+  const call = (tool: string, input: string, inputChars: number) => ({ agent: "claude" as const, session: "s", ts: 0, tool, input, resultChars: 40, inputChars });
+  const b = budget(
+    [
+      call("mcp__sgx__edit", "{}", 200),
+      call("Bash", "sgx edit @abc12 --old x --new y", 120),
+      call("Bash", "python3 - <<'EOF'\ns.replace(a, b)\nEOF", 1600),
+      call("Edit", "src/a.ts", 800),
+    ],
+    "/repo",
+    () => false,
+    () => false,
+  );
+  expect(b.rows.find((r) => r.category === "sgx edit")).toMatchObject({ calls: 2, written: true });
+  expect(b.editP50).toEqual({ "sgx edit": 50, "shell edit": 400, "edit tool": 200 });
+});
+
+test("shell reads of another repository are traced to its root, for `sgx repo add`", async () => {
+  const { otherRepos } = await import("./budget.ts");
+  const { mkdtempSync, mkdirSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const base = mkdtempSync(join(tmpdir(), "sgx-other-"));
+  for (const d of ["here/.git", "lang/.git", "lang/src"]) mkdirSync(join(base, d), { recursive: true });
+  const call = (input: string, resultChars: number) => ({ agent: "claude" as const, session: "s", ts: 0, tool: "Bash", input, resultChars });
+  const repos = otherRepos([call("grep -rn parse ../lang/src", 4000), call("cd ../lang && cat src/a.ts", 2000), call("bun test", 400)], join(base, "here"), () => false, () => false);
+  expect(repos).toEqual([{ root: join(base, "lang"), calls: 2, tokens: 1500, examples: ["grep -rn parse ../lang/src", "cd ../lang && cat src/a.ts"] }]);
 });

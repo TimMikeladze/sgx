@@ -228,6 +228,8 @@ is `sgx-route`'s `outward` question, unchanged, and it escalates before a worker
 .sgx/harness/<run-id>/state.json   tasks, attempts, stages, decisions, branches
 .sgx/harness/<run-id>/log.jsonl    every stage transition, with timings
 .sgx/harness/<run-id>/inbox.jsonl  questions, answers, automatic assumptions
+.sgx/harness/<run-id>/live/<task>-<attempt>.jsonl  each attempt's stream: {t, kind, text/tool/args}
+.sgx/harness/<run-id>/shots/       screenshots from a `shots` check or the UI
 .sgx/work.jsonl                    one line per worker run (shared with `sgx loop`)
 ```
 
@@ -235,6 +237,8 @@ is `sgx-route`'s `outward` question, unchanged, and it escalates before a worker
 `sgx build --resume <run-id>` restarts with accepted
 tasks skipped and the failed one on its next attempt. Worker calls stay claimed in jev's journal by
 `<task>:<commit>:<attempt>`, so a resumed attempt is never paid for twice.
+
+`sgx ui` shows all of it at `/runs` (docs/ui-runs.md). A `shots` check (`{"kind": "shots", "url": "http://localhost:5173", "optional": true}`) screenshots the app with playwright-core and the system Chrome and fails on console errors; without playwright-core it is skipped. `preview` (`{url | port | command | dir}`) tells the run page what to show in its iframe.
 
 Spend is reported in three buckets that are never summed: reported USD, subscription calls,
 unreported calls. `sgx loop doctor` already reads them, and `sgx build` writes the same records.

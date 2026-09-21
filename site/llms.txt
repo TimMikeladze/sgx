@@ -109,13 +109,15 @@ The same answers reach a person and an agent: `sgx <command>`, `sgx mcp`, `sgx h
 
 ```text
 $ sgx mcp --schema-cost
-sgx mcp schema · 17 tools · 7,052 bytes · ~1,763 tok (est.)
+sgx mcp schema · 19 tools · 8,028 bytes · ~2,006 tok (est.)
 lookup_candidates     532 B  ~133 tok
 lookup_materialize    697 B  ~175 tok
 find                  360 B  ~90 tok
+search                456 B  ~114 tok
 flavors               301 B  ~76 tok
 outline               379 B  ~95 tok
-show                  450 B  ~113 tok
+show                  567 B  ~142 tok
+edit                  401 B  ~101 tok
 context               422 B  ~106 tok
 impact                421 B  ~106 tok
 hunt                  414 B  ~104 tok

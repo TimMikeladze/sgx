@@ -33,7 +33,9 @@ import { loadPlugins, pluginStore, type Loaded, type RunContext } from "./plugin
 import "./presets.ts";
 import type { HarnessConfig, TaskRun, TaskSpec } from "./types.ts";
 
-export const RUN_DIR = ".sgx/harness";
+import { RUN_DIR } from "./live.ts";
+
+export { RUN_DIR };
 
 export const runDir = (root: string, runId: string): string => join(root, RUN_DIR, runId);
 export const statePath = (root: string, runId: string): string => join(runDir(root, runId), "state.json");
@@ -354,6 +356,12 @@ export async function runBuild(graph: Graph, root: string, brief: string, opts: 
       return;
     }
     const located = scheduled.located.get(id);
+    // Written as the task starts, not only when it ends, so a watcher's board moves with the run.
+    if (!opts.dryRun) {
+      const prior = state.runs[id];
+      state.runs[id] = { ...(prior ?? { id, attempt: 1, tier: "standard", branch: null, commit: null, reason: null, checks: [], stages: [], question: null, mutated: false }), status: "running" };
+      writeState(root, state);
+    }
     const result = await runTask(graph, root, entry.task, {
       config,
       asker,

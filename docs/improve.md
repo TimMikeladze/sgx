@@ -37,6 +37,17 @@ Transcripts are found by root, never by scanning the whole home directory:
   `tool_result` blocks in the next `user` message.
 - **Codex** — `~/.codex/sessions/**/*.jsonl`, filtered to sessions whose recorded `cwd` is the
   repository.
+- **opencode** — one SQLite store, `$XDG_DATA_HOME/opencode/opencode.db` (default
+  `~/.local/share/opencode/opencode.db`): `session.directory` picks this repository's sessions, and
+  each `part` whose JSON `type` is `tool` is a call, with `state.input` and `state.output`.
+- **fx** — `~/.fx/sessions/<id>/events.jsonl`, one event log per session. fx 0.0.10+ names the
+  `workspace_root` in `session.json` beside it and logs `tool_call` / `tool_result` events (the shell
+  tool is `shell`); earlier logs named it in a `session_started` event and carried tool steps in
+  `history_turn_committed` turns. Both are read (docs/fx-testing.md keeps a recorded one). fx run by the harness uses `--no-save` and leaves no log; the
+  PATH shims' own log (`.sgx/shims.jsonl`, docs/guard.md) measures those runs instead.
+
+opencode's and fx's tool names are mapped to Claude Code's (`bash`/`run_command` → `Bash`,
+`read`/`read_file` → `Read`, `sgx_outline` → `mcp__sgx__outline`), so one classifier reads all four.
 
 Reading is bounded: the newest `MAX_FILES` (24) sessions, `MAX_BYTES` (32 MiB) each, parsed line by
 line and discarded. A malformed line is skipped, never fatal. Transcripts are read, never written.
@@ -49,15 +60,26 @@ missed one, so anything ambiguous is left alone:
 
 | The agent did | sgx tool | Not counted when |
 | --- | --- | --- |
-| `grep` / `rg` / `ag` / `git grep` over the repo, or the `Grep` tool | `where`, `find` | It greps a file outside the repo, or a build artifact |
+| `grep` / `rg` / `ag` / `git grep` over the repo, or the `Grep` tool | `search`, `where`, `find` | It greps a file outside the repo, or a build artifact |
 | `find <dir> -name` / `Glob` | `find`, `outline` | The pattern is not a source file |
-| `cat` / `head` / `tail` / `sed -n` / `Read` of an indexed source file | `show`, `outline` | The file is not in the index (generated, ignored, binary) |
+| `cat` / `head` / `tail` / `sed -n` / `Read` of an indexed source file | `show`, `outline` | The file is not in the index (generated, ignored, binary), the line sits in a heredoc body, or a `cd` left the repository |
 | `ls` of an indexed source directory | `outline` | The directory holds no indexed files |
 
 Each displaced call carries the size of the result the agent actually received, so the report totals
 real tokens rather than a model of them. Beside it stands what sgx itself charged per call for the
 covering tool over the same window. Both numbers are measured; the report prints them side by side
 and does not compute a saving out of them, because the questions are not identical.
+
+## Budget
+
+Above the findings, `sgx improve` prints where every token went, per agent: shell reads of code, of
+docs and config, of other repositories; sgx's own answers; test output; and the edits the agent had
+to *write* (marked ✎: `Edit`, whole-file `Write`, and heredoc or `sed -i` edits through the shell).
+Rows are per agent, so a leak on one agent shows up on its own. Below them: `show` priced per handle
+against the median shell read of code it replaces; `edit output p50`, the median output tokens of
+one edit by the way it was written (`sgx edit`, shell edit, `Edit`, `Write`: P3's measure); and,
+when the PATH shims have run, what they denied and allowed per agent. `--json` carries every row
+(docs/token-budget.md P9).
 
 ## Findings
 
@@ -66,6 +88,8 @@ One ranked list, worst first. Every finding names the evidence and one concrete 
 | Finding | Raised when | Action it proposes |
 | --- | --- | --- |
 | `displaced` | The agent used grep/read/find where an sgx tool covers it | Tighten the routing line; the guidance block names the exact habit and its measured cost. Where a hook or plugin can run, the guard (docs/guard.md) now blocks the habit outright |
+| `unguarded` | A displaced shell call that today's guard (docs/guard.md) would still let through | Close the hole in `decide` (`src/claude/guard.ts`), or install the hook where the agent ran |
+| `reach` | Shell reads of one other repository cost over 5k tok, and it is not registered with an index | `sgx repo add <path>` and index it there: `search`, `show`, `outline` and the guard then answer for it (docs/token-budget.md P7) |
 | `unused` | The repository is indexed, the agent was busy, and sgx was barely called | Check the MCP server is actually wired (`sgx init`) |
 | `failing` | The same sgx error keeps recurring | Fix the tool's description — a repeated `needs a target` is an instruction problem, not an agent problem |
 | `repeat` | Identical arguments asked more than once in a session | The ledger or the instructions should stop the second ask |

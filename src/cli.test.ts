@@ -5,9 +5,9 @@ import { join } from "node:path";
 import { COMMANDS, VERSION, helpText, main } from "./cli.ts";
 
 const SPEC_COMMANDS = [
-  "init", "index", "watch", "find", "outline", "show", "map", "flavors", "context", "impact",
+  "init", "index", "watch", "find", "search", "outline", "show", "edit", "map", "flavors", "context", "impact",
   "hunt", "loop", "build", "tests", "check", "docs", "source", "hotspots", "changes", "note", "stats", "enrich", "where", "git", "github", "workspace",
-  "project", "repo", "mcp", "usage", "improve", "hook", "guard", "trace", "ui", "demo",
+  "project", "repo", "mcp", "usage", "improve", "hook", "guard", "shims", "trace", "ui", "demo",
 ];
 
 test("command table matches spec section 11", () => {

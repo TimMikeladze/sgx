@@ -59,6 +59,12 @@ export class SessionLedger {
     return row.body_hash === bodyHash ? { state: "unchanged", epoch: row.epoch } : { state: "changed", epoch: row.epoch };
   }
 
+  /** Forget these handles, so the next `show` sends their source instead of a reference. */
+  forget(handles: string[]): void {
+    const del = this.graph.stmt("DELETE FROM ledger WHERE session = ? AND handle = ?");
+    for (const h of handles) del.run(this.session, h);
+  }
+
   /** Remember what was just sent. */
   record(entries: { handle: string; bodyHash: string }[], epoch: number): void {
     this.syncResets();

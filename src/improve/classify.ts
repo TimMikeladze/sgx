@@ -6,6 +6,7 @@
  * ambiguous — a grep outside the repository, a read of a file nothing indexed, a pipeline whose
  * first command is not a search — is left alone.
  */
+import { segments as shellSegments } from "../claude/guard.ts";
 import type { AgentCall } from "./transcripts.ts";
 
 /** The habit, and the tool that replaces it. */
@@ -27,7 +28,7 @@ const LS = /^ls\b/;
 /** Build artefacts and vendored trees: nothing indexes them, so reading them is not displaced. */
 const IGNORED = /(?:^|\/)(?:node_modules|dist|build|coverage|\.git|\.sgx|target|vendor|__pycache__)(?:\/|$)/;
 /** Paths outside the repository — a temp file, a home-directory config — are the agent's own business. */
-const isOutside = (path: string, root: string): boolean => path.startsWith("/") && !path.startsWith(`${root}/`);
+const isOutside = (path: string, root: string): boolean => (path.startsWith("/") && !path.startsWith(`${root}/`)) || path.startsWith("../") || path.startsWith("~");
 
 /** sgx's own MCP tools, however the client namespaced them (`mcp__sgx__where`). */
 export function sgxToolOf(tool: string): string | null {
@@ -41,9 +42,10 @@ export function sgxToolOf(tool: string): string | null {
  * `| grep` filtering another command's output is not a search of the repository.
  */
 function segments(command: string): string[] {
-  return command
-    .split(/&&|\|\||;|\n/)
-    .map((s) => s.trim())
+  // The guard's splitter: quote- and heredoc-aware, so `echo 'a; grep x src'` is one echo.
+  return shellSegments(command)
+    .filter((words) => !words.piped && !words.some((w) => w === ">" || w === ">>" || /^>{1,2}[^&]/.test(w)))
+    .map((words) => words.slice(Math.max(0, words.findIndex((w) => !/^[A-Za-z_]\w*=/.test(w)))).join(" "))
     .filter(Boolean);
 }
 
@@ -64,7 +66,7 @@ export function classify(call: AgentCall, root: string, indexed: (path: string) 
   const kindOf = (kind: Displacement["kind"], covers: string[]): Displacement => ({ kind, covers, call });
 
   // The agent's own structured tools say what they are without parsing.
-  if (call.tool === "Grep") return kindOf("grep", ["where", "find"]);
+  if (call.tool === "Grep") return kindOf("grep", ["search", "find"]);
   if (call.tool === "Glob") return kindOf("glob", ["find", "outline"]);
   if (call.tool === "Read" || call.tool === "NotebookRead") {
     const path = call.input;
@@ -73,11 +75,19 @@ export function classify(call: AgentCall, root: string, indexed: (path: string) 
   }
   if (call.tool !== "Bash" && call.tool !== "shell" && call.tool !== "local_shell") return null;
 
+  // After a `cd` out of the repository, nothing that follows is about it.
+  let away = false;
   for (const segment of segments(call.input)) {
+    const cd = /^cd\s+(\S+)/.exec(segment);
+    if (cd) {
+      away = isOutside(cd[1]!, root);
+      continue;
+    }
+    if (away) continue;
     if (SEARCH.test(segment) || GIT_GREP.test(segment)) {
-      const target = targetOf(segment);
-      if (target && (isOutside(target, root) || IGNORED.test(target))) continue;
-      return kindOf("grep", ["where", "find"]);
+      // Any path in it outside the repository or in a build tree, globbed or not, makes it not ours.
+      if (segment.split(/\s+/).slice(1).some((w) => w !== "/dev/null" && (isOutside(w, root) || IGNORED.test(w)))) continue;
+      return kindOf("grep", ["search", "find"]);
     }
     if (FIND.test(segment)) {
       const target = targetOf(segment);

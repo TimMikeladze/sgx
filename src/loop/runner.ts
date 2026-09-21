@@ -10,6 +10,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Probe } from "./bisect.ts";
 import type { ProbeRun, ProbeRunner } from "./hunt.ts";
+import { unshimmed } from "../claude/shims.ts";
 
 export const DEFAULT_TIMEOUT_MS = 120_000;
 /** Where the probe's file goes in a command template, and where one case's name goes. */
@@ -72,7 +73,7 @@ export function makeRunner(root: string, commands: ProbeCommands, timeoutMs = DE
     const template = probe.test && commands.case ? commands.case : commands.file;
     const args = commandFor(template, probe.file, probe.test);
     const started = performance.now();
-    const child = Bun.spawn(args, { cwd: root, stdout: "pipe", stderr: "pipe", env: { ...process.env, CI: "1" } });
+    const child = Bun.spawn(args, { cwd: root, stdout: "pipe", stderr: "pipe", env: { ...unshimmed(), CI: "1" } });
     const timer = setTimeout(() => child.kill(), timeoutMs);
     const [out, err] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);
     const exitCode = await child.exited;

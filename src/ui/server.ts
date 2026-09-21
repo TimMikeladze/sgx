@@ -23,6 +23,7 @@ import { consumersOf } from "../workspace/registry.ts";
 import { openScope, resolveScope, type OpenRepo, type OpenScope, type ScopeSelector } from "../workspace/scope.ts";
 import { ApiError, context, feed, fileDetail, graphView, modules, overview, search, symbolDetail } from "./api.ts";
 import { flowView } from "./flow.ts";
+import { answerInbox, captureRun, listRunSummaries, liveStream, previewFile, resolvePreview, runCalls, runCommit, runDetail, RunPoller, shotFile, startPreview, stopPreviews } from "./runs.ts";
 import index from "./web/index.html";
 
 export const DEFAULT_PORT = 4817;
@@ -48,6 +49,8 @@ export interface UiOptions {
 /** One repository the server serves, with its watcher. */
 export interface ServedRepo extends OpenRepo {
   watcher?: Watcher;
+  /** Watches `.sgx/harness` for the runs dashboard; made on the first SSE client. */
+  runs?: RunPoller;
 }
 
 export interface UiServer {
@@ -122,6 +125,19 @@ export function apiHandler(server: ServerScope): (req: Request) => Promise<Respo
         if (!Number.isInteger(id) || !removeNote(graph, id)) throw new ApiError(404, "no such note");
         return json({ removed: id });
       }
+      const runRoute = /^runs\/([^/]+)(?:\/(.*))?$/.exec(route);
+      if (req.method === "POST" && runRoute) {
+        const [, runId, rest] = runRoute as unknown as [string, string, string | undefined];
+        if (rest === "inbox") return json(answerInbox(repo.root, runId, await req.json().catch(() => null)), 201);
+        if (rest === "preview/start") return json(await startPreview(repo.root, repo.slug));
+        if (rest === "shots") {
+          const body = (await req.json().catch(() => null)) as { url?: unknown } | null;
+          const preview = resolvePreview(repo.root, repo.slug);
+          const target = typeof body?.url === "string" ? body.url : preview.url ?? "";
+          return json(await captureRun(repo.root, runId, target.startsWith("/") ? new URL(target, url.origin).href : target));
+        }
+        throw new ApiError(404, `no such endpoint: /api/${route}`);
+      }
       if (req.method === "POST" && route === "enrich") {
         try {
           // Bounded by default: a screen button must not start an unbounded paid pass.
@@ -138,6 +154,16 @@ export function apiHandler(server: ServerScope): (req: Request) => Promise<Respo
         }
       }
       if (req.method !== "GET") throw new ApiError(405, "method not allowed");
+      if (route === "runs") return json({ runs: listRunSummaries(repo.root) });
+      if (runRoute) {
+        const [, runId, rest] = runRoute as unknown as [string, string, string | undefined];
+        if (!rest) return json(runDetail(repo.root, runId, { log: num(q.get("log"), 200, 1, 5000), preview: resolvePreview(repo.root, repo.slug) }));
+        if (rest.startsWith("live/")) return json(liveStream(repo.root, runId, decodeURIComponent(rest.slice("live/".length)), num(q.get("limit"), 500, 1, 5000)));
+        if (rest === "calls") return json({ calls: runCalls(graph, repo.root, runId, q.get("task") ?? undefined) });
+        if (rest.startsWith("commit/")) return json(await runCommit(repo.root, runId, decodeURIComponent(rest.slice("commit/".length))));
+        if (rest.startsWith("shots/")) return new Response(Bun.file(shotFile(repo.root, runId, decodeURIComponent(rest.slice("shots/".length)))), { headers: { "cache-control": "no-store" } });
+        throw new ApiError(404, `no such endpoint: /api/${route}`);
+      }
       if (route === "stats") return json(graphStats(graph));
       if (route === "overview") return json(await overview(graph));
       if (route === "workspace") return json(workspaceOverview(server.scope));
@@ -273,6 +299,11 @@ function sse(server: ServerScope, repo: ServedRepo, req: Request): Response {
       send(`retry: 2000\ndata: ${JSON.stringify({ repo: repo.slug, epoch: repo.graph.epoch(), changed: 0 })}\n\n`);
       // Every repository's epochs stream on one connection; the client keeps the one it is showing.
       const unsubscribes = server.repos.map((r) => r.watcher?.feed.subscribe((e) => send(`data: ${JSON.stringify({ repo: r.slug, epoch: e.epoch, changed: e.changed })}\n\n`)));
+      // Harness runs are files, not epochs: a run started from the CLI shows up through these.
+      for (const r of server.repos) {
+        r.runs ??= new RunPoller(r.root);
+        unsubscribes.push(r.runs.subscribe((e) => send(`data: ${JSON.stringify({ type: "run", repo: r.slug, runId: e.runId, what: e.what })}\n\n`)));
+      }
       const beat = setInterval(() => send(": keep-alive\n\n"), HEARTBEAT_MS);
       cleanup = () => {
         clearInterval(beat);
@@ -293,7 +324,7 @@ function sse(server: ServerScope, repo: ServedRepo, req: Request): Response {
 /** Whether this process is the compiled binary (assets embedded) rather than `bun run` from source. */
 const compiled = import.meta.path.startsWith("/$bunfs") || import.meta.path.startsWith("B:/~BUN");
 
-const SPA_ROUTES = ["/", "/search", "/graph", "/flow", "/symbol", "/symbol/*", "/file", "/file/*", "/modules", "/hotspots", "/usage", "/context", "/workspace", "/git", "/github", "/github/*", "/concepts"];
+const SPA_ROUTES = ["/", "/search", "/graph", "/flow", "/symbol", "/symbol/*", "/file", "/file/*", "/modules", "/hotspots", "/usage", "/context", "/workspace", "/git", "/github", "/github/*", "/concepts", "/runs", "/runs/*"];
 
 /**
  * Start the UI: `Bun.serve` on 127.0.0.1 with the HTML import, the JSON API and SSE. Paths that try to
@@ -313,11 +344,23 @@ export async function startUiServer(opts: UiOptions): Promise<UiServer> {
     }
   }
   const stopAll = async () => {
+    stopPreviews();
+    for (const repo of repos) repo.runs?.stop();
     for (const repo of repos) await repo.watcher?.stop();
     scope.close();
   };
   const api = apiHandler({ workspace: scope.workspace, repos, scope });
   const spa = index;
+  /** `/preview/<repo>/…`: a run's static build, for the run page's iframe (docs/ui-runs.md). */
+  const preview = (req: Request): Response => {
+    if (!loopbackHost(req)) return json({ error: "forbidden host" }, 403);
+    const m = /^\/preview\/([^/]+)(\/.*)?$/.exec(new URL(req.url).pathname);
+    const repo = m ? repos.find((r) => r.slug === decodeURIComponent(m[1]!)) : undefined;
+    if (!m || !repo) return json({ error: "no such preview" }, 404);
+    if (!m[2]) return Response.redirect(`/preview/${m[1]}/`, 302);
+    const file = previewFile(repo.root, m[2]);
+    return file ? new Response(Bun.file(file)) : json({ error: "not found" }, 404);
+  };
   const start = opts.port ?? (Number(process.env.PORT) || DEFAULT_PORT);
   let server: Server<unknown> | undefined;
   for (let port = start, tries = 0; !server; port++, tries++) {
@@ -327,7 +370,7 @@ export async function startUiServer(opts: UiOptions): Promise<UiServer> {
         port,
         idleTimeout: IDLE_TIMEOUT_S,
         development: compiled ? false : { hmr: true, console: true },
-        routes: { ...Object.fromEntries(SPA_ROUTES.map((r) => [r, spa])), "/api/*": api },
+        routes: { ...Object.fromEntries(SPA_ROUTES.map((r) => [r, spa])), "/api/*": api, "/preview/*": preview },
         fetch(req) {
           const raw = req.url.slice(req.url.indexOf("//") + 2);
           const path = raw.slice(raw.indexOf("/"));

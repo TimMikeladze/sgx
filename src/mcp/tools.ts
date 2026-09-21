@@ -23,7 +23,10 @@ import { renderFind } from "../render/find.ts";
 import { nearestPaths, outlineAll } from "../render/outline.ts";
 import { renderIndexStatus } from "../index/status.ts";
 import { addNote, renderNote } from "../watch/notes.ts";
-import { showSymbols } from "../watch/show.ts";
+import { parseRange, showSymbols } from "../watch/show.ts";
+import { editSymbol } from "../watch/edit.ts";
+import { outlineReach, searchReach, showReach } from "../workspace/reach.ts";
+import { renderSearch, SEARCH_LIMIT, searchText } from "../index/grep.ts";
 import type { McpSession } from "./session.ts";
 
 /** What a tool handler returns: the response text (the epoch footer is added for it) and whether it failed. */
@@ -60,6 +63,17 @@ export const TOOLS: ToolDef[] = [
     },
   }),
   tool({
+    name: "search",
+    description: "Text search (literal or /regex/) over code and docs, hits grouped by enclosing symbol — instead of grep.",
+    shape: { query: z.string(), paths: z.array(z.string()).default([]), limit: z.number().int().min(1).max(200).default(SEARCH_LIMIT) },
+    async run(session, { query, paths, limit }) {
+      const { graph } = await session.ready();
+      // A path in a registered sibling repository is searched in that repository's graph.
+      const r = searchReach(graph, query, { paths, limit });
+      return r.error ? fail(r.text) : { text: r.text };
+    },
+  }),
+  tool({
     name: "flavors",
     description: "Detected frameworks and ecosystems by package, with optional supporting evidence.",
     shape: { evidence: z.boolean().default(false) },
@@ -76,7 +90,7 @@ export const TOOLS: ToolDef[] = [
       const { graph } = await session.ready();
       const targets = [...(paths ?? []), ...(path === undefined ? [] : [path])];
       if (targets.length === 0) return fail("outline needs a path (or paths)");
-      const { text, missing } = outlineAll(graph, targets);
+      const { text, missing } = outlineReach(graph, targets);
       // A path that matched nothing is answered with the near misses: a bare failure sends the agent to `ls`.
       const notes = missing.map((m) => {
         const near = nearestPaths(graph, m);
@@ -88,13 +102,26 @@ export const TOOLS: ToolDef[] = [
   }),
   tool({
     name: "show",
-    description: "Full source by handle: a function, a class, or a section of a Markdown document. Bodies already sent this session come back as one-line references.",
-    shape: { handles: z.array(z.string()).min(1), fresh: z.boolean().default(false) },
-    async run(session, { handles, fresh }) {
+    description: "Source by handle: function, class or Markdown section. Over 120 lines comes back trimmed: range=\"40-80\", around=\"text\" or full=true. Repeats come back as references.",
+    shape: { handles: z.array(z.string()).min(1), fresh: z.boolean().default(false), full: z.boolean().default(false), range: z.string().optional(), around: z.string().optional() },
+    async run(session, { handles, fresh, full, range, around }) {
       const { graph, ledger } = await session.ready();
-      const { blocks, errors } = showSymbols(graph, handles, { level: 3, ledger, fresh });
+      const lines = range === undefined ? undefined : parseRange(range);
+      if (lines === null) return fail(`range '${range}' is not a line range like 40-80`);
+      const { blocks, errors } = showReach(graph, handles, { level: 3, ledger, fresh, full, ...(lines ? { range: lines } : {}), ...(around ? { around } : {}) });
       const text = [...blocks.map((b) => b.text), ...errors.map((e) => `error: ${e}`)].join("\n\n");
       return blocks.length === 0 ? fail(text) : { text };
+    },
+  }),
+  tool({
+    name: "edit",
+    // Every word here is paid on every turn; the refusals and the diff explain themselves.
+    description: "Edit by handle: {old,new} (old unique within the symbol) or {body} (whole symbol). Returns a diff and check.",
+    shape: { handle: z.string(), old: z.string().optional(), new: z.string().optional(), body: z.string().optional() },
+    async run(session, args) {
+      const { graph, ledger } = await session.ready();
+      const r = await editSymbol(graph, args, { ledger });
+      return r.ok ? { text: r.text } : fail(r.error);
     },
   }),
   tool({

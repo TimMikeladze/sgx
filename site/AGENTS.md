@@ -38,7 +38,9 @@ Handles like `@twtp1` are stable ids: pass one back to `show` instead of searchi
 | --- | --- | --- |
 | `find` | `query`, `limit=20` (1–200) | L1 symbol lines |
 | `outline` | `path` or `paths[]` | Skeletons of files and directories, many per call |
-| `show` | `handles[]`, `fresh=false` | L3 source with session deduplication |
+| `search` | `query` (literal or `/regex/`), `paths=[]`, `limit=40` | Text hits grouped by enclosing symbol or section |
+| `show` | `handles[]`, `fresh=false`, `range?`, `around?`, `full=false` | L3 source with session deduplication; long bodies trimmed |
+| `edit` | `handle` plus `old`/`new` (`old` unique within the symbol) or `body` (the whole symbol) | A short unified diff and `check`'s findings for the file |
 | `context` | `task`, `budget=4000` (200–50000), `working_set=false` | Packed text, estimates and dropped handles |
 | `impact` | `target?` (no target means the working diff), `depth=3` (1–6) | Callers, tests and co-change |
 | `hunt` | `symptom`, `rounds=6` (0–12), `dry_run=false` | Ranked suspects, the probes it ran, and the verdict; `structuredContent` carries the culprit |

@@ -14,7 +14,10 @@ import { check as contractCheck } from "../analysis/check.ts";
 import { gitOk } from "../git/git.ts";
 import type { Graph } from "../db/graph.ts";
 import { commandFor, type ProbeCommands } from "../loop/runner.ts";
+import { join } from "node:path";
+import { capture } from "./capture.ts";
 import type { CheckOutcome, CheckSpec } from "./types.ts";
+import { unshimmed } from "../claude/shims.ts";
 
 export const DEFAULT_TIMEOUT = 300;
 /** Lines of a failing command kept for the next attempt's brief. */
@@ -35,6 +38,8 @@ export interface CheckInput {
    * host repository, not it, so a drift count would measure someone else's working tree.
    */
   greenfield?: boolean;
+  /** Where a `shots` check writes its screenshots: the run's `shots/` directory. */
+  shotsDir?: string;
 }
 
 const tail = (text: string, lines = DETAIL_LINES): string => text.trim().split("\n").slice(-lines).join("\n");
@@ -44,7 +49,7 @@ export async function runCommand(dir: string, line: string, timeoutSeconds = DEF
   const args = line.trim().split(/\s+/).filter(Boolean);
   if (args.length === 0) return { passed: true, detail: "nothing to run" };
   try {
-    const child = Bun.spawn(args, { cwd: dir, stdout: "pipe", stderr: "pipe", env: { ...process.env, CI: "1" } });
+    const child = Bun.spawn(args, { cwd: dir, stdout: "pipe", stderr: "pipe", env: { ...unshimmed(), CI: "1" } });
     const timer = setTimeout(() => child.kill(), timeoutSeconds * 1000);
     const [out, err] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);
     const code = await child.exited;
@@ -81,6 +86,15 @@ export async function runDrift(input: CheckInput): Promise<{ passed: boolean; de
   return { passed: false, detail: `${newDrift} new contract finding${newDrift === 1 ? "" : "s"}\n${named.join("\n")}`, newDrift };
 }
 
+/** Screenshot a page; console errors or a page that will not load fail it, a missing driver skips it. */
+export async function runShots(url: string, outDir: string, root: string): Promise<{ passed: boolean; detail: string; skipped?: boolean }> {
+  const r = await capture({ url, outDir, root });
+  if ("skipped" in r) return { passed: true, detail: `skipped: ${r.skipped}`, skipped: true };
+  const bad = r.shots.filter((s) => !s.ok || s.consoleErrors.length > 0);
+  if (bad.length === 0) return { passed: true, detail: `${r.shots.length} screenshots of ${url}, no console errors` };
+  return { passed: false, detail: tail(bad.map((s) => `${s.viewport}: ${s.error ?? s.consoleErrors.join("\n")}`).join("\n")) };
+}
+
 /** Run every check a task asked for, in order, and report each one. */
 export async function runChecks(specs: CheckSpec[], input: CheckInput): Promise<CheckOutcome[]> {
   const out: CheckOutcome[] = [];
@@ -90,6 +104,7 @@ export async function runChecks(specs: CheckSpec[], input: CheckInput): Promise<
     let result: { passed: boolean; detail: string; skipped?: boolean };
     if (spec.kind === "command") result = await runCommand(input.dir, spec.run ?? "", timeout);
     else if (spec.kind === "tests") result = await runTests(input, timeout);
+    else if (spec.kind === "shots") result = await runShots(spec.url ?? "", input.shotsDir ?? join(input.dir, ".sgx-shots"), input.dir);
     else if (input.greenfield) result = { passed: true, detail: "skipped: a greenfield worktree is not the repository the graph indexes", skipped: true };
     else result = await runDrift(input);
     out.push({

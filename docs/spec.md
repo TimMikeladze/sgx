@@ -555,14 +555,24 @@ callee before caller, the tests that already cover it as the oracle, for no toke
 
 ### 11. CLI (`src/cli.ts`)
 
-`sgx <command> [--root <dir>] [--json]`: `init`, `index`, `watch`, `find`,
-`outline`, `show`, `map`, `flavors`, `context`, `impact`, `hunt`, `loop`, `build`, `tests`, `check`, `docs`, `source`, `hotspots`,
+`sgx <command> [--root <dir>] [--json]`: `init`, `index`, `watch`, `find`, `search`,
+`outline`, `show`, `edit`, `map`, `flavors`, `context`, `impact`, `hunt`, `loop`, `build`, `tests`, `check`, `docs`, `source`, `hotspots`,
 `changes`, `note`, `stats`, `enrich`, `where`, `git`, `github`, `workspace`,
 `project`, `repo`, `mcp`, `usage` (with `--by tool|agent|surface|session|repo|project`,
-the last two under a wide scope), `improve`, `hook`, `ui`, `demo`. `--root` defaults to
+the last two under a wide scope), `improve`, `hook`, `guard`, `shims`, `trace`, `ui`, `demo`. `--root` defaults to
 the nearest ancestor with `.git`, else the cwd. `sgx demo` indexes the
 sgx repository itself (its own source and git history) and serves the UI on
 `$PORT`.
+
+`sgx edit <handle> --old <text> --new <text>` or `--body <text>` (`-` reads the value from stdin)
+is the MCP `edit` tool for agents that reach sgx through the shell (docs/token-budget.md P3). `old`
+has to occur exactly once inside the symbol or Markdown section, not the file; `body` replaces the
+symbol with its doc comment. It refuses, writing nothing: a symbol whose body changed on disk since
+it was indexed (the file is re-indexed first and the body hashes compared), an `old` that is missing
+or ambiguous, a file outside the git worktree, and anything at all under `SGX_EDIT=0`. After writing
+it re-indexes the file, runs `check --file` as the post-edit hook does, forgets the handle in the
+session ledger (`--session`) so a later `show` sends the new body, and prints a short unified diff
+plus the findings. Exit 1 on a refusal.
 
 Scope flags select what a command runs over: `--repo <slug|project/slug|path>`,
 `--project <slug>`, `--workspace <slug>`, `--all` (spelled `--all-repos` where a

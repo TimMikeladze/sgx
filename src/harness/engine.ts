@@ -34,6 +34,7 @@ import { changedFiles, driftOf, failureDetail, passed, runChecks as runCheckSpec
 import { checksFor } from "./config.ts";
 import { resolveTarget } from "./target.ts";
 import { factsFor } from "./facts.ts";
+import { appendLive, RUN_DIR } from "./live.ts";
 import type { Located, Suspect } from "./locate.ts";
 import { readInbox } from "./owner.ts";
 import { runSteps } from "./stages.ts";
@@ -192,6 +193,11 @@ export async function runTask(graph: Graph, root: string, task: TaskSpec, opts: 
     mutated: false,
   };
 
+  /** The attempt's live stream; only a task that belongs to a run has one. */
+  const live = (event: Parameters<NonNullable<StageContext["live"]>>[0]) => {
+    if (opts.runId) appendLive(root, opts.runId, task.id, run.attempt, event);
+  };
+
   const bail = (reason: string, over: Partial<TaskResult> = {}): TaskResult => {
     run.status = "failed";
     run.reason = reason;
@@ -242,6 +248,7 @@ export async function runTask(graph: Graph, root: string, task: TaskSpec, opts: 
         : await runWorker({
             brief,
             directory,
+            root,
             tier: tier as Tier,
             ...workerRequestTarget(config, tier as Tier, task.kind, opts, stepOverride),
           })) as unknown as JSONValue,
@@ -273,7 +280,11 @@ export async function runTask(graph: Graph, root: string, task: TaskSpec, opts: 
     asker,
     ledger,
     spend,
-    log: (event, data) => log(event, { task: task.id, attempt: run.attempt, ...data }),
+    log: (event, data) => {
+      log(event, { task: task.id, attempt: run.attempt, ...data });
+      live({ kind: "event", text: event, data });
+    },
+    live,
     runWork: async (brief, directory, tier, attempt, id, target) => {
       stepOverride = target;
       // The same brief, at the same commit, on the same attempt is the same edit: worth reusing
@@ -288,6 +299,7 @@ export async function runTask(graph: Graph, root: string, task: TaskSpec, opts: 
       asked.set(`${who}:${attempt}`, round);
       const claim = `${who}:${head}:${attempt}${round > 1 ? `#${round}` : ""}`;
       let outcome: Awaited<ReturnType<typeof guard.run>>;
+      live({ kind: "work", text: brief.slice(0, 1200), data: { tier, claim } });
       try {
         outcome = await guard.run({ task: task.id, attempt } as unknown as JSONValue, workDecision({ brief, directory, tier }), claim);
       } catch (err) {
@@ -298,11 +310,20 @@ export async function runTask(graph: Graph, root: string, task: TaskSpec, opts: 
       }
       const work = outcome.result as WorkResult | null;
       if (!work || typeof work.summary !== "string") throw new Error(`the worker did not run: ${outcome.status}`);
+      live({ kind: "result", text: work.summary, data: { status: work.status, provider: work.provider, model: work.model, changed: work.changed } });
+      for (const file of work.changed) live({ kind: "tool", tool: "edit", args: { path: file } });
       return work;
     },
     runChecks: async (directory) => {
-      if (opts.verify) return opts.verify(directory, facts.tests);
-      return runCheckSpecs(specs, { graph, dir: directory, tests: facts.tests, commands, driftBefore: before.findings.length, ...(config.greenfield ? { greenfield: true } : {}) });
+      const outcomes = opts.verify
+        ? await opts.verify(directory, facts.tests)
+        : await runCheckSpecs(specs, {
+            graph, dir: directory, tests: facts.tests, commands, driftBefore: before.findings.length,
+            ...(config.greenfield ? { greenfield: true } : {}),
+            ...(opts.runId ? { shotsDir: join(root, RUN_DIR, opts.runId, "shots") } : {}),
+          });
+      for (const o of outcomes) live({ kind: "check", text: o.name, data: { passed: o.passed, skipped: o.skipped, optional: o.optional, ms: Math.round(o.ms), detail: o.detail.slice(0, 600) } });
+      return outcomes;
     },
     commit: async (message) => {
       // The wiring goes before anything is staged: the branch carries the work, not sgx's plumbing.
@@ -332,6 +353,7 @@ export async function runTask(graph: Graph, root: string, task: TaskSpec, opts: 
   try {
     for (let n = 1; n <= config.attempts; n++) {
       run.attempt = n;
+      live({ kind: "attempt", text: `attempt ${n}`, data: { tier: run.tier } });
       ctx.work = null;
       ctx.checks = [];
       // A flow that runs to its end has accepted the task: every stage that wants otherwise says
@@ -356,6 +378,7 @@ export async function runTask(graph: Graph, root: string, task: TaskSpec, opts: 
           : attemptStatus === "retry" ? verdict("assign", "retry", attemptReason)
           : attemptStatus === "wait" ? verdict("assign", "ask-owner", attemptReason)
           : verdict("escalate", "review", attemptReason);
+        live({ kind: "end", text: finishVerdict.target ?? "", data: { status: attemptStatus, reason: attemptReason, changed } });
         if (work || ctx.mutated || attemptStatus !== "accept") {
           const cost = (work?.cost ?? null) as { mode?: unknown; usd?: unknown } | null;
           attempts.push({

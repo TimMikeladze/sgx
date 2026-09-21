@@ -10,7 +10,7 @@ import { INSTRUCTIONS } from "./instructions.ts";
 import { createMcpServer, renderSchemaCost, schemaCost } from "./server.ts";
 import { autoEnabled, recover } from "./recover.ts";
 
-const TOOL_NAMES = ["changes", "check", "context", "docs", "find", "flavors", "git", "hunt", "impact", "lookup_candidates", "lookup_materialize", "note", "outline", "pr", "show", "status", "where"];
+const TOOL_NAMES = ["changes", "check", "context", "docs", "edit", "find", "flavors", "git", "hunt", "impact", "lookup_candidates", "lookup_materialize", "note", "outline", "pr", "search", "show", "status", "where"];
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -89,6 +89,14 @@ test("tools: show dedupes through the ledger, context, impact, check, note, chan
   const missing = await call(client, "show", { handles: ["@nope0"] });
   expect(missing.isError).toBe(true);
   expect(missing.text).toContain("no symbol matches");
+  const part = await call(client, "show", { handles: [handle], around: "invalid user", fresh: true });
+  expect(part.text).toMatch(/^\S+ fn login .* · \d+ of \d+ lines/);
+  expect(part.text).toMatch(/\n\d+\| +throw new Error\("invalid user"\);/);
+  expect((await call(client, "show", { handles: [handle], range: "late" })).isError).toBe(true);
+
+  const hits = await call(client, "search", { query: "invalid user" });
+  expect(hits.text).toContain(`${handle} fn login`);
+  expect((await call(client, "search", { query: "/(/" })).isError).toBe(true);
 
   const ctx = await call(client, "context", { task: "fix login retries", budget: 1500 });
   expect(ctx.text).toMatch(/^context · ~[\d,]+\/1,500 tok/);
@@ -111,6 +119,37 @@ test("tools: show dedupes through the ledger, context, impact, check, note, chan
   expect((await call(client, "flavors", { evidence: false })).text).toContain("no flavors detected");
 });
 
+test("edit writes by handle, and a later show sends the new body rather than a reference", async () => {
+  const repo = await fixtureWithHistory();
+  const { client } = await connectInMemory(repo);
+  const handle = /^(@\w+) +fn +login\(/m.exec((await call(client, "find", { query: "login" })).text)![1]!;
+  expect((await call(client, "show", { handles: [handle] })).text).toContain("invalid user");
+
+  const r = await call(client, "edit", { handle, old: "invalid user", new: "unknown user" });
+  expect(r.isError).toBe(false);
+  expect(r.text).toContain('+    throw new Error("unknown user");');
+  expect(await Bun.file(join(repo.root, "src/auth/login.ts")).text()).toContain("unknown user");
+  const again = await call(client, "show", { handles: [handle] });
+  expect(again.text).not.toContain("unchanged since sent");
+  expect(again.text).toContain("unknown user");
+
+  const bad = await call(client, "edit", { handle, old: "user", new: "x" });
+  expect(bad.isError).toBe(true);
+  expect(bad.text).toMatch(/appears \d+ times/);
+});
+
+test("SGX_EDIT=0 leaves edit out of tools/list", async () => {
+  const prev = process.env.SGX_EDIT;
+  process.env.SGX_EDIT = "0";
+  try {
+    const cost = await schemaCost();
+    expect(cost.tools.map((t) => t.name)).not.toContain("edit");
+  } finally {
+    if (prev === undefined) delete process.env.SGX_EDIT;
+    else process.env.SGX_EDIT = prev;
+  }
+});
+
 test("changes reports an edit made after the session started, then only what is newer", async () => {
   const repo = await fixtureWithHistory();
   const { client } = await connectInMemory(repo);
@@ -131,12 +170,15 @@ test("schema cost: every tool, sizes measured on the real tools/list, CLI prints
   const cost = await schemaCost();
   expect(cost.tools.map((t) => t.name).sort()).toEqual(TOOL_NAMES);
   expect(cost.bytes).toBeGreaterThan(500);
-  expect(cost.bytes).toBeLessThan(7500);
+  // ~2k tok a session. `search` earns its ~250 bytes by replacing grep (docs/token-budget.md P2);
+  // `edit` its ~400 (~100 tok a session) by replacing heredoc edits, whose output p50 was ~426 tok
+  // an edit at ~5x the price of input (P3).
+  expect(cost.bytes).toBeLessThan(8200);
   expect(cost.tokens).toBe(Math.ceil(cost.tokens));
   expect(renderSchemaCost(cost)).toContain("tok (est.)");
   const out: string[] = [];
   expect(await main(["mcp", "--schema-cost"], (t) => out.push(t))).toBe(0);
-  expect(out[0]).toMatch(/^sgx mcp schema · 17 tools · [\d,]+ bytes · ~[\d,]+ tok \(est\.\)/);
+  expect(out[0]).toMatch(/^sgx mcp schema · 19 tools · [\d,]+ bytes · ~[\d,]+ tok \(est\.\)/);
   const json: string[] = [];
   await main(["mcp", "--schema-cost", "--json"], (t) => json.push(t));
   expect(JSON.parse(json[0]!).tools).toHaveLength(TOOL_NAMES.length);

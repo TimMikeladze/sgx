@@ -263,7 +263,7 @@ function renderShort(s: Sym, level: 0 | 1, opts: RenderOptions): string {
 }
 
 /** Start line of the doc comment directly above a symbol, or its own start when it has none. */
-function docStart(s: Sym, lines: string[]): number {
+export function docStart(s: Sym, lines: string[]): number {
   if (!s.doc || s.lang === "python") return s.startLine;
   let n = s.startLine;
   while (n > 1) {

@@ -322,7 +322,9 @@ export async function runSteps(ctx: StageContext, steps: FlowStep[]): Promise<St
     if (ctx.dryRun && step.stage === "work") return { status: "stop", reason: "the brief was prepared; no worker was called", decision: "dry-run", stage: step.label };
     const started = performance.now();
     const outcome = await stage.run(ctx, step.options);
-    ctx.run.stages.push({ attempt: ctx.run.attempt, stage: step.label, status: outcome.status, reason: outcome.reason ?? null, ms: performance.now() - started });
+    const ms = performance.now() - started;
+    ctx.run.stages.push({ attempt: ctx.run.attempt, stage: step.label, status: outcome.status, reason: outcome.reason ?? null, ms });
+    ctx.live?.({ kind: "stage", text: step.label, data: { status: outcome.status, ms: Math.round(ms), reason: outcome.reason ?? null } });
     if (outcome.status === "ok") {
       if (outcome.reason) reason = outcome.reason;
       continue;

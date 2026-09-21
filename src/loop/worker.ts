@@ -8,6 +8,9 @@
  * The worker never decides whether it succeeded. It returns a summary and the files it touched;
  * the loop runs the checks and `sgx-finish` reads both.
  */
+import { editEnabled } from "../watch/edit.ts";
+import { guardMode } from "../claude/guard.ts";
+import { hasShims, shimEnv, writeShims } from "../claude/shims.ts";
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -105,6 +108,39 @@ export interface WorkRequest {
   effort?: string;
   /** Hard cap in USD, where the provider supports one. */
   budgetUsd?: number;
+  /**
+   * The repository the worktree was cut from. When given, the worker runs behind the PATH shims
+   * (docs/guard.md): `.sgx/bin` first on PATH and `SGX_AGENT=1`, the only guard a hookless worker has.
+   */
+  root?: string;
+}
+
+/** Workers in flight behind the shims, and the environment they replaced. */
+let shimmed = 0;
+let saved: { PATH: string | undefined; SGX_AGENT: string | undefined } | null = null;
+
+/**
+ * Run `fn` with the shims in front. jev's providers spawn with the harness's own environment, so the
+ * change is process-wide while any worker runs; sgx's own test and check runs strip it (`unshimmed`).
+ */
+async function behindShims<T>(root: string | undefined, fn: () => Promise<T>): Promise<T> {
+  if (!root || guardMode() === "off") return fn();
+  if (!hasShims(root)) writeShims(root);
+  if (shimmed++ === 0) {
+    saved = { PATH: process.env.PATH, SGX_AGENT: process.env.SGX_AGENT };
+    Object.assign(process.env, shimEnv(root));
+  }
+  try {
+    return await fn();
+  } finally {
+    if (--shimmed === 0 && saved) {
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+      saved = null;
+    }
+  }
 }
 
 export interface WorkResult {
@@ -146,8 +182,12 @@ const SYSTEM = [
   "Use status 'blocked' when you could not make the change, and 'needs-input' when only a person can decide what the behaviour should be.",
   // A worker is launched with no MCP servers and no hooks (jev isolates it), so the routing rule
   // reaches it only as this line — and the CLI is the one form of sgx every provider's shell can run.
-  `sgx has indexed this repository: to find or read code, run \`${SGX_CLI} find <name>\`, \`${SGX_CLI} where "<question>"\`, \`${SGX_CLI} outline <path>\` or \`${SGX_CLI} show <handle>\` in the shell rather than grep, find, cat or sed.`,
-].join(" ");
+  `sgx has indexed this repository: to find or read code, run \`${SGX_CLI} find <name>\`, \`${SGX_CLI} search "<text>"\`, \`${SGX_CLI} where "<question>"\`, \`${SGX_CLI} outline <path>\` or \`${SGX_CLI} show <handle>\` in the shell rather than grep, find, cat or sed.`,
+  // Off with SGX_EDIT=0, like the MCP tool.
+  editEnabled() ? `To change code, \`${SGX_CLI} edit <handle> --old "<text>" --new "<text>"\` (old unique within that symbol, or \`--body -\` with the whole new symbol on stdin) answers with the diff and a check.` : "",
+]
+  .filter(Boolean)
+  .join(" ");
 
 /**
  * What a failed provider run says about the worktree it was editing. `mutated` rides on jev's
@@ -191,9 +231,11 @@ export async function runWorker(req: WorkRequest): Promise<WorkResult> {
   // about to edit; resolution is cached, so this costs nothing the run was not about to pay.
   const resolved = await spine.resolveProvider(request, config, registry).catch(() => null);
   if (resolved?.target.provider.id === "fx") await ensureFxTrust(req.directory);
-  const result = (await spine.runProviderRequest(request, config, registry, {
-    validate: (output: unknown) => (output && typeof output === "object" && typeof (output as { summary?: unknown }).summary === "string" ? null : "a worker must answer with a summary"),
-  })) as unknown as {
+  const result = (await behindShims(req.root, () =>
+    spine.runProviderRequest(request, config, registry, {
+      validate: (output: unknown) => (output && typeof output === "object" && typeof (output as { summary?: unknown }).summary === "string" ? null : "a worker must answer with a summary"),
+    }),
+  )) as unknown as {
     output: { summary: string; changed?: string[]; status?: string };
     target?: { provider?: { id?: string } };
     model: string | null;

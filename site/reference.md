@@ -119,7 +119,7 @@ $ sgx watch
 watching /var/folders/k3/bvwcdygn053bktwwbzm9c8vc0000gn/T/sgx-mini-HIiPLr · up to date · 25 files · 52 symbols · 68 edges · epoch 3 · 14 ms
 ```
 
-### find, outline, show, map, flavors, context
+### find, search, outline, show, edit, map, flavors, context
 
 `find <query> [--limit 20] [--kind <kind>]` searches names, paths and docs,
 boosting exact and prefix names before applying the result limit.
@@ -129,6 +129,21 @@ $ sgx find login --limit 3
 @twtp1 fn    login(user: User, opts: LoginOpts = {}): Session   src/auth/login.ts:17
 @89nj2 iface interface LoginOpts                                src/auth/types.ts:6
 @jwcqd fn    testLogin(): void                                  tests/login.ts:3
+```
+
+`search <text|/regex/> [paths…] [--limit 40]` is the text search `find` is not: any string —
+an error message, a config key, a phrase in a doc — in indexed code and docs. Lower-case text
+matches either case; `/…/` is a regular expression. Each hit is placed in the symbol or Markdown
+section that holds it (its doc comment included), and one symbol prints at most four lines, so a
+common word cannot flood the context. It is what the guard points a denied grep at.
+
+```text
+$ sgx search "invalid user"
+search "invalid user" · 1 hit in 1 file
+
+src/auth/login.ts
+  @twtp1 fn login  :14-22
+    16  throw new Error("invalid user");
 ```
 
 `outline <file|dir>` prints signatures, handles and anchored notes, eliding bodies:
@@ -150,9 +165,43 @@ member outline, L3 full source (default). `--lines` adds source line numbers.
 Use `--session <id>` to deduplicate L3 bodies across CLI calls and `--fresh` to
 resend them. Without a session, CLI output is self-contained.
 
+A body over 120 lines comes back trimmed and numbered: nested symbols (a class's methods, a
+section's subsections) fold to one line with their handle, then the middle is cut, and every cut
+says how to ask for it. `--range 40-80` returns those file lines of the symbol, `--around "text"`
+the lines near each match, and `--full` the whole body. The MCP tool takes the same as `range`,
+`around` and `full`. A partial view is not recorded in the session ledger, so a later full `show`
+still sends the body.
+
 ```text
 $ sgx show validate --level 1
 @f0daw fn validate(user: User): boolean  src/auth/login.ts:9
+```
+
+`edit <handle> --old <text> --new <text>` changes one symbol or Markdown section in place. `old`
+only has to be unique *within that symbol*, so a few words do where a file-wide match needs several
+lines; `--body <text>` replaces the whole symbol, doc comment included, and `-` reads either value
+from stdin (a heredoc carries any quoting). The file is re-indexed before and after: an edit against
+a symbol that changed on disk since it was indexed is refused, as are an `old` that is missing or
+appears twice, and a file outside the git worktree. The answer is a short diff plus `check`'s
+findings, so there is nothing to read back. It is the MCP `edit` tool, for agents that only have a
+shell; `SGX_EDIT=0` turns both off.
+
+```text
+$ sgx edit login --old '"invalid user"' --new '"unknown user"'
+edited @twtp1 login  src/auth/login.ts:17-25
+--- a/src/auth/login.ts
++++ b/src/auth/login.ts
+@@ -17,5 +17,5 @@
+ export function login(user: User, opts: LoginOpts = {}): Session {
+   if (!validate(user)) {
+-    throw new Error("invalid user");
++    throw new Error("unknown user");
+   }
+   const token = `${formatName(user.name)}-${opts.remember ? "long" : "short"}`;
+check: clean
+
+$ sgx edit login --old user --new x
+sgx edit: old text appears 6 times in @twtp1 (src/auth/login.ts:14-25); add a few words around it so it is unique
 ```
 
 `map [--budget 1500]` ranks central exported symbols and entry points. First lines of a 200-token-estimate map:
@@ -957,13 +1006,16 @@ calling the tool. `SGX_AUTO=0` turns the repairs off.
 The original eight text tools are preserved. Framework flavors add one text tool,
 Jev adds two structured lookup tools, git/GitHub add two, the semantic layer adds
 `where`, documents add `docs`, `hunt` locates the code behind a symptom, and
-`status` reports the index itself, for **17 current tools**:
+`status` reports the index itself, `search` finds any text and `edit` changes a
+symbol by handle, for **19 current tools** (18 with `SGX_EDIT=0`):
 
 | Tool | Inputs | Result |
 | --- | --- | --- |
 | `find` | `query`, `limit=20` (1–200) | L1 symbol lines |
 | `outline` | `path` or `paths[]` | Skeletons of files and directories, many per call |
-| `show` | `handles[]`, `fresh=false` | L3 source with session deduplication |
+| `search` | `query` (literal or `/regex/`), `paths=[]`, `limit=40` | Text hits grouped by enclosing symbol or section |
+| `show` | `handles[]`, `fresh=false`, `range?`, `around?`, `full=false` | L3 source with session deduplication; long bodies trimmed |
+| `edit` | `handle` plus `old`/`new` (`old` unique within the symbol) or `body` (the whole symbol) | A short unified diff and `check`'s findings for the file |
 | `context` | `task`, `budget=4000` (200–50000), `working_set=false` | Packed text, estimates and dropped handles |
 | `impact` | `target?` (no target means the working diff), `depth=3` (1–6) | Callers, tests and co-change |
 | `hunt` | `symptom`, `rounds=6` (0–12), `dry_run=false` | Ranked suspects, the probes it ran, and the verdict; `structuredContent` carries the culprit |
@@ -984,13 +1036,15 @@ array punctuation is included in the total; estimates are not tokenizer counts.
 
 ```text
 $ sgx mcp --schema-cost
-sgx mcp schema · 17 tools · 7,052 bytes · ~1,763 tok (est.)
+sgx mcp schema · 19 tools · 8,028 bytes · ~2,006 tok (est.)
 lookup_candidates     532 B  ~133 tok
 lookup_materialize    697 B  ~175 tok
 find                  360 B  ~90 tok
+search                456 B  ~114 tok
 flavors               301 B  ~76 tok
 outline               379 B  ~95 tok
-show                  450 B  ~113 tok
+show                  567 B  ~142 tok
+edit                  401 B  ~101 tok
 context               422 B  ~106 tok
 impact                421 B  ~106 tok
 hunt                  414 B  ~104 tok
@@ -1123,8 +1177,11 @@ questions it asked twice.
 
 `sgx usage` answers how sgx was used. It cannot answer what the agent did
 *instead* — an agent that never calls sgx looks perfect there. That answer is in
-the agent's own transcript, which Claude Code and Codex both write to disk: every
-`grep -rn`, every `cat src/foo.ts`, with the size of the result it received.
+the agent's own transcript, which Claude Code, Codex, opencode (its SQLite store) and
+fx (its session event logs) all write to disk: every `grep -rn`, every
+`cat src/foo.ts`, with the size of the result it received. Every budget row is per
+agent, so a leak on one agent shows up on its own; the PATH shims' log covers fx
+under the harness, which saves no session.
 
 `sgx improve` joins the two (`docs/improve.md`), ranks what is worth changing,
 and with `--apply` rewrites the guidance the next session is given.
@@ -1148,6 +1205,9 @@ sgx improve · 52 sgx calls · 948 agent tool calls across 10 sessions
 · costly: `check` returned 62% of every token sgx gave the agent (~37k tok over 14 calls)
   → tune its defaults, or give it a smaller budget when the agent calls it
 ```
+
+Shell reads of another repository that no tool covers come back as a `reach`
+finding naming the fix, e.g. `sgx repo add ../jev-lang`.
 
 A call counts as *displaced* only when sgx indexes the file and has a tool for
 the question. A grep outside the repository, a read of something nothing indexed,
@@ -1747,15 +1807,31 @@ $ sgx hook post-edit
 
 sgx's routing rule — ask the graph, not grep — also ships *enforced*. `sgx init` installs a guard
 for each agent: a `PreToolUse` hook for Claude Code and Codex, a plugin for opencode. A search, list
-or read over code sgx has indexed is blocked, and the agent is told the sgx equivalent and the CLI
-form that always gets through; edits, tests, git, dependencies, docs and config are never touched.
-fx and harness workers, which expose no hooks, get the rule in their instructions. `SGX_GUARD=nudge`
+or read over code sgx has indexed is blocked — judged segment by segment, so a grep chained beside
+`git status` or a test run is still a grep — and the agent is told the sgx equivalent and the CLI
+form that always gets through; edits, tests, git, dependencies, short docs and config are never
+touched. A Markdown document over 200 lines is read by section: `cat README.md` points at
+`outline README.md` then `show @section`, and a grep of it at `search`. A whole-file `Read` of a long
+indexed file is denied with the file's outline in the reason, so the next call is a ranged `Read`
+(enough before an `Edit`) or a `show`. `find … -exec` is judged by the command it runs. A path in another repository registered with `sgx
+repo add` (and indexed) is guarded, and answered by `search`, `show` and `outline`, from that
+repository's graph.
+
+fx, harness workers and any other shell-driven agent, which expose no hooks, get the guard through
+PATH shims: `sgx shims` writes `grep rg cat sed head tail find ls` wrappers into `.sgx/bin` that ask
+the guard before running the real binary — but only under `SGX_AGENT=1`, so your own shell is never
+affected. The harness puts them in front of its workers; `sgx init --fx` writes them and prints the
+launch line (`SGX_AGENT=1`, `.sgx/bin` first on PATH, and `ZDOTDIR`/`BASH_ENV` pointing at
+`.sgx/zsh`, so the wrappers stay first when fx's shell sources your `.zshrc`). docs/fx-testing.md has
+how fx is tested without spending credits: a scripted fake fx, recorded session logs, and one
+opt-in live run (`SGX_LIVE_FX=1`). Each decision is logged to
+`.sgx/shims.jsonl`, which `sgx improve` tallies per agent. `SGX_GUARD=nudge`
 turns blocks into advice, and `SGX_GUARD=off` turns the guard off.
 
 ```text
 $ grep -rn preTool src/claude
-PreToolUse:Bash hook error: sgx indexes this code: use its find preTool (a name) or where "<question>"
-instead … or run the CLI through the shell: `sgx find preTool`.
+PreToolUse:Bash hook error: sgx indexes this code: use its search preTool (any text, code and docs)
+or find preTool (a name) instead … or run the CLI through the shell: `sgx search preTool`.
 ```
 
 `sgx trace on` names every sgx call in the agent's own UI, with what it returned — instead of a
@@ -1969,6 +2045,7 @@ The command's real help entry is:
 | `/modules` | Directory dependency matrix; rows depend on columns, cycles highlighted, click a count to see contributing edges |
 | `/hotspots` | TanStack scatter chart and table; churn versus square-root complexity, square-root fan-in radius, directory colors and filters |
 | `/usage` | How agents are using sgx: calls over time, latency against tokens returned, the per-tool table, what follows what, repeated arguments, errors, sessions and the live trace |
+| `/runs` | `sgx build` runs read from `.sgx/harness`, live: `/runs/:id` has the plan board (status, attempts, stages with timings, checks, verdicts), task and commit-diff drawers, each attempt's worker stream, the inbox with an answer form, the log tail, an app preview (phone/desktop, reload, screenshots) and a calls timeline merging telemetry with stream events (`docs/ui-runs.md`) |
 | `/context` | Task and budget (200–64,000 estimated tokens), exact agent-facing output, budget usage and dropped candidates |
 | `/concepts` | The concept vocabulary, how many symbols carry each, a question box answered from the index, and every assignment with its confidence |
 | `/workspace` | Every served repository with counts, branch and published packages, and the cross-repo import links between them |
@@ -1985,8 +2062,8 @@ The typed UI client calls local `/api/*` endpoints for `repos`, `workspace`,
 `stats`, `overview`, `feed`, `changes`, `search`/`find`, `symbol/:handle`,
 `file?path=`, `graph`, `flow`, `modules`, `hotspots`, `context`, `impact`,
 `check`, `notes`, `usage`, `usage/trace`, `usage/sessions`, `git`, `git/commits`, `git/commit/:sha`, `git/authors`,
-`git/owners`, `concepts`, `concept`, `where`, `github`, `github/pr/:number` and `github/touching`; syncing is a
-`POST` to `github/sync`, so no read ever triggers one by accident. SSE uses `/api/events`. Request paths cannot escape the
+`git/owners`, `concepts`, `concept`, `where`, `github`, `github/pr/:number`, `github/touching`, `runs`, `runs/:id`, `runs/:id/live/:stream`, `runs/:id/calls` and `runs/:id/commit/:sha`; answering a run's question is a `POST` to `runs/:id/inbox`; syncing is a
+`POST` to `github/sync`, so no read ever triggers one by accident. SSE uses `/api/events`, which also carries `{type: "run"}` events when a run's files change, so CLI-started runs appear live. Request paths cannot escape the
 repository; notes render as text.
 
 Every endpoint takes `?repo=<slug>`, defaulting to the first repository served;

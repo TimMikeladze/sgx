@@ -10,6 +10,7 @@ import type { Graph } from "../db/graph.ts";
 import type { HuntResult } from "../loop/hunt.ts";
 import type { Asker } from "../loop/jev.ts";
 import type { Tier, WorkResult } from "../loop/worker.ts";
+import type { LiveEvent } from "./live.ts";
 import type { SessionLedger } from "../watch/ledger.ts";
 import type { Suspect } from "./locate.ts";
 
@@ -38,10 +39,15 @@ export interface TaskSpec {
 /** A check the orchestrator runs. The worker's own account of success is never one of these. */
 export interface CheckSpec {
   name: string;
-  /** `command` runs a shell line; `tests` runs what covers the task; `drift` is `sgx check`. */
-  kind: "command" | "tests" | "drift";
+  /**
+   * `command` runs a shell line; `tests` runs what covers the task; `drift` is `sgx check`; `shots`
+   * screenshots `url` and fails on console errors (skipped without playwright-core).
+   */
+  kind: "command" | "tests" | "drift" | "shots";
   /** For `command`: the line to run in the worktree. */
   run?: string;
+  /** For `shots`: the page to capture. */
+  url?: string;
   /** Seconds before the command is killed. */
   timeout?: number;
   /** Restrict the check to these task kinds. */
@@ -87,6 +93,13 @@ export type FlowStep = string | ({ stage: string; name?: string } & Record<strin
 
 export type HumanMode = "none" | "gates" | "all";
 
+export interface PreviewConfig {
+  url?: string;
+  command?: string;
+  port?: number;
+  dir?: string;
+}
+
 export interface HarnessConfig {
   human: HumanMode;
   /** A preset to take defaults from, and the plugins to load before the flow is read. */
@@ -104,6 +117,11 @@ export interface HarnessConfig {
    * repository's own files and nothing it writes can install or type-check.
    */
   greenfield?: boolean;
+  /**
+   * Where `sgx ui`'s run page previews the app being built (docs/ui-runs.md): a `url`, a `port` on
+   * localhost, a `command` that starts a dev server and prints its URL, or a static build `dir`.
+   */
+  preview?: PreviewConfig;
   /**
    * Named flows, so a flow can be composed of flows: `{"stage": "flow", "use": "harden"}`. The
    * task's own flow is `flow`; everything here is something it (or a `loop`) can call.
@@ -206,6 +224,8 @@ export interface StageContext {
    */
   commit: (message: string) => Promise<string | null>;
   log: (event: string, data: Record<string, JSONValue>) => void;
+  /** The attempt's live stream (docs/ui-runs.md), when the task belongs to a run. Best effort. */
+  live?: (event: Omit<LiveEvent, "t">) => void;
   /** Requests spent on policies so far, so a run can report what it asked. */
   spend: { requests: number };
 }

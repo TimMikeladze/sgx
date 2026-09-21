@@ -9,6 +9,7 @@ import { INSTRUCTIONS } from "./instructions.ts";
 import { readGuidance } from "../improve/guidance.ts";
 import { McpSession } from "./session.ts";
 import { TOOLS } from "./tools.ts";
+import { editEnabled } from "../watch/edit.ts";
 import { recover } from "./recover.ts";
 import { remoteNotice } from "../sources/store.ts";
 
@@ -22,6 +23,7 @@ export function createMcpServer(session: McpSession): McpServer {
   const instructions = learned ? `${INSTRUCTIONS}\n\n${learned}` : INSTRUCTIONS;
   const server = new McpServer({ name: "sgx", version: VERSION }, { instructions });
   for (const t of TOOLS) {
+    if (t.name === "edit" && !editEnabled()) continue;
     server.registerTool(t.name, { description: t.description, inputSchema: t.shape }, async (args: unknown) => {
       // This handler is the one place every agent call passes through, so it is where usage is
       // recorded (docs/telemetry.md). Recording never changes what the client receives.

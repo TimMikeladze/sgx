@@ -13,30 +13,78 @@ reads the reason. One decision (`src/claude/guard.ts`) serves every agent; only 
 | Claude Code | `PreToolUse` hook `sgx hook pre-tool` on `Bash\|Grep\|Glob\|Read` | `sgx init --claude` / `--global` |
 | Codex | the same hook (Codex shares the hook JSON), on its shell tool names | `sgx init --codex` / `--global` |
 | opencode | `.opencode/plugins/sgx.js`: `tool.execute.before` asks `sgx guard` and throws on a deny | `sgx init --opencode` / `--global` |
-| fx | no hooks and no plugins: the `AGENTS.md` block states the rule and the CLI forms | `sgx init --fx` / `--global` |
-| harness workers | jev launches them with no MCP servers and no hooks, so the worker's system prompt carries the rule and the CLI forms | always |
+| fx | no hooks and no plugins: the PATH shims, when fx is launched behind them (the line `sgx shims` prints: `SGX_AGENT=1`, `.sgx/bin` first on PATH, `ZDOTDIR` and `BASH_ENV`); the `AGENTS.md` block states the rule and the CLI forms either way | `sgx init --fx` (writes the shims and prints the launch line) / `--global` |
+| harness workers | the PATH shims: the harness puts `.sgx/bin` first on its workers' PATH with `SGX_AGENT=1`, and the worker prompt carries the rule and the CLI forms | always |
+| any shell-driven agent | the PATH shims, launched the same way | `sgx shims` |
 | anything else | `sgx guard` — `{"tool","input","cwd"}` on stdin, a decision as JSON out | — |
 
-fx and harness workers get the rule as an instruction, not enforcement; that is a limit of what
-those launchers expose, said plainly rather than papered over. Every session-start message also
+### PATH shims
+
+`sgx shims` writes `grep rg cat sed head tail find ls` wrappers into `.sgx/bin`. Each is a few lines
+of `sh`: with `SGX_AGENT=1` it asks `sgx shim <verb> -- <argv>` — the same `decide` as every other
+agent — and either runs the real binary (the first one on PATH that is not `.sgx/bin`) or prints the
+redirect on stderr and exits 2. Without `SGX_AGENT=1` a wrapper is a plain pass-through, so a
+person's own shell and scripts are never judged even with `.sgx/bin` on PATH. It is the only guard
+that needs nothing from the client.
+
+- **Cost** (measured on an M-series Mac): pass-through adds ~1 ms; a guarded call ~38 ms, which is
+  the `sgx` process. The fast path skips that process entirely for a filter reading a pipe that names
+  no existing file (`… | grep x`, `… | head -20`), the commonest shell read of all.
+- **The agent's own shell**: fx runs each command in `zsh -i`, which sources your `.zshrc`, and a
+  PATH rebuilt there pushes `.sgx/bin` off the front (seen live, 2026-09-20). So the launch sets
+  `ZDOTDIR` (and `BASH_ENV` for bash) to `.sgx/zsh`, whose startup files source yours with the guard
+  off (`SGX_AGENT=0` while they run: a `.zshrc` that greps `~/.npmrc` is setup, not the agent), then
+  put `.sgx/bin` back in front.
+- **A grep with no path and no `-r`** reads stdin (`grep x < file`), not the repository, and is allowed.
+- **Worktrees**: a harness worker edits in a linked worktree with no graph of its own; the guard
+  reads the worktree's `.git` file, and judges its paths against the main repository's index.
+- **The harness's own processes** (test runs, checks, commits) are spawned with the shims taken out,
+  so a test script's own `cat` is never judged as the agent's. A script the *agent* runs is judged
+  like the agent: prefix it with `SGX_AGENT=0` where that is wrong.
+- **Measured**: each decision is a line in `.sgx/shims.jsonl`; `sgx improve` prints the tally per
+  agent. fx under the harness runs with `--no-save`, so this log is its only record.
+- A shell that defines `grep` or `find` as a function (Claude Code's own shell snapshot does) bypasses
+  PATH; that is why Claude Code gets the hook, not the shims. Every session-start message also
 tells a client that defers MCP tools to load sgx's before its first search.
 
 ## What it decides
 
+A path outside the repository that belongs to another one registered with `sgx repo add`, and indexed
+there, is judged against *that* repository's graph, and the redirect names its absolute path —
+`search`, `show` and `outline` answer across the boundary (docs/token-budget.md P7). An unregistered
+path stays the shell's.
+
 | call | decision |
 | --- | --- |
-| `Grep` inside the repository, on indexed code | **deny** → `find` / `where` |
-| `Bash` whose every segment is a read or search (`grep rg ag ack find fd ls tree cat head tail`, `sed -n`) and which touches indexed code | **deny** → the sgx equivalent for that verb |
+| `Grep` inside the repository, on indexed code | **deny** → `search` (any text) / `find` (a name) |
+| `Bash` with any segment that reads or searches indexed code (`grep rg ag ack find fd ls tree cat head tail nl`, `sed -n`) — even beside `git`, a test run or `python3` on the same line | **deny** → the sgx equivalent for that verb, and "run the rest of the line without it" |
+| `Bash` segment that reads (`cat head tail nl`, `sed -n`) or greps an indexed Markdown document over 200 lines, not reading or feeding a pipe | **deny** → `outline <doc>` then `show @section` (`range=`/`around=` for one part); a grep → `search <text> <doc>` |
+| `Grep` on an indexed Markdown document over 200 lines | **deny** → `search <text> <doc>` |
+| `find … -exec <cmd>` | judged by `<cmd>`: `grep`, `cat`, `head`, `sed -n` are a search or read of what `find` names (**deny** on code); `rm`, `sed -i` and anything else are work (allowed); `-delete` is work |
 | `Glob` on indexed code | nudge → `outline` |
-| `Read` of a whole indexed code file over 200 lines | nudge → `outline` / `show` (never denied: Claude Code requires a Read before an Edit) |
-| anything else — edits, tests, git, pipes into writes, `node_modules`, `/tmp`, docs, JSON, config | allowed, silent |
+| `Read` of a whole indexed code file or Markdown document over 200 lines (no `offset`/`limit`) | **deny**, and the reason carries the file's outline (handles and line ranges), so the next call is a ranged `Read` or a `show` |
+| `Read` with `offset`/`limit` | allowed: it is targeted, and it satisfies Claude Code's read-before-edit rule (checked 2026-09-20) |
+| anything else — edits, tests, git, pipes into writes, `node_modules`, `/tmp`, short docs, JSON, config | allowed, silent |
 
-"Indexed code" means a path in the graph's `files` table whose language is a programming language:
-Markdown, JSON, YAML, HTML, CSS and unknown files are left to the shell, because sgx does not
-outline them into symbols.
+Each segment of a shell line is judged on its own. An earlier version redirected a line only when
+*every* segment was a read, and replaying twenty sessions through it showed where that went: 290
+displaced reads and searches rode through on a `; git log`, `; python3 …` or `&& bun test` chained
+after them. Work around a search does not make the search work. What still passes:
+
+- a segment that reads a pipe (`bun test | grep FAIL`, `git ls-files | grep cli`): it filters output, not the repository;
+- a segment that writes (`grep x src > out.txt`, `sed -i`);
+- a read of a Markdown document that feeds a pipe (`cat README.md | grep -c hook`): the pipe decides what reaches the agent;
+- heredoc bodies (`python3 - <<'EOF' … EOF`, `cat > f <<EOF`): their lines are data, not commands;
+- `VAR=value` prefixes are skipped to find the real verb, so `SGX_GUARD=off grep …` is still a grep —
+  the mode is read from the hook's own environment, not the command line.
+
+"Indexed code" means a path in the graph's `files` table whose language is a programming language.
+Markdown is indexed by section, so a long document (over 200 lines — `README.md` is 2,000) is
+guarded file by file; a short one, and a directory of them, is left to the shell. JSON, YAML, HTML,
+CSS and unknown files are always left to the shell, because sgx does not outline them.
 
 A deny is never a dead end. The reason names the MCP tool, says to load it first if the client
-lists it as deferred, and gives the CLI form (`sgx find <name>` via Bash), which the guard always
+lists it as deferred, and gives the CLI form (`sgx search <text>` via Bash), which the guard always
 lets through.
 
 ## Escape hatches
@@ -60,3 +108,9 @@ sgx find postTool → 4 lines · ~142 tok
 Every line is also appended to `.sgx/trace.log`, which is what opencode (no hook messages) and
 anyone else can read with `sgx trace tail`. `sgx trace off` stops it; `SGX_TRACE=1` or `=0`
 overrides the flag for one session. Off by default: it is for the person watching, not the work.
+
+## Finding what gets past it
+
+`sgx improve` replays every displaced shell call in the agents' transcripts through today's guard.
+Calls it would still allow come back as one `unguarded` finding with real examples: the list of
+holes to close in `decide`, or the sign that the hook is not installed where the agent ran.

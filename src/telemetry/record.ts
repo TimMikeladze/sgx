@@ -223,7 +223,8 @@ export const cliSession = (env: Record<string, string | undefined> = process.env
  * call by call, `usage` and `improve` read these rows, and the servers would each log a single
  * unbounded run.
  */
-const UNRECORDED = new Set(["mcp", "usage", "improve", "ui", "demo", "watch", "parse"]);
+// `shim` runs once per shimmed grep or cat and keeps its own log (.sgx/shims.jsonl).
+const UNRECORDED = new Set(["mcp", "usage", "improve", "ui", "demo", "watch", "parse", "shim"]);
 
 /**
  * Record one CLI run against the repository's graph, when there is one. A fresh checkout has no

@@ -18,6 +18,7 @@ import { git, gitOk } from "../git/git.ts";
 import type { Probe } from "./bisect.ts";
 import type { ProbeRun, ProbeRunner } from "./hunt.ts";
 import { commandFor, type ProbeCommands } from "./runner.ts";
+import { unshimmed } from "../claude/shims.ts";
 
 /** Commits a checkout-and-test probe is quite reliable about, unlike a test file's coverage. */
 export const COMMIT_RATES = { miss: 0.05, flake: 0.02 };
@@ -162,7 +163,7 @@ export function makeCommitRunner(root: string, commands: ProbeCommands, opts: Co
       }
       const template = probe.test && commands.case ? commands.case : commands.file;
       const args = commandFor(template, opts.file, opts.test);
-      const child = Bun.spawn(args, { cwd: dir, stdout: "pipe", stderr: "pipe", env: { ...process.env, CI: "1" } });
+      const child = Bun.spawn(args, { cwd: dir, stdout: "pipe", stderr: "pipe", env: { ...unshimmed(), CI: "1" } });
       const timer = setTimeout(() => child.kill(), opts.timeoutMs ?? 180_000);
       const [out, err] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);
       const exitCode = await child.exited;
