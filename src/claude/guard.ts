@@ -53,6 +53,8 @@ export interface CodeIndex {
   doc?(rel: string): number | null;
   /** An indexed file's outline, one `@handle kind name  L<a>-<b>` line per symbol or section. */
   outline?(rel: string): string[];
+  /** The indexed files under a directory (`""` for the root): a listing has an sgx answer. */
+  list?(rel: string, opts: { depth?: number; include?: string[] }): { path: string; loc: number }[];
 }
 
 /** Languages sgx outlines into symbols. Everything else — docs, JSON, config — stays the shell's. */
@@ -116,9 +118,10 @@ export function openIndex(root: string): (CodeIndex & { close(): void }) | null 
        SELECT s.id, 0 FROM symbols s JOIN files f ON f.id = s.file_id WHERE f.path = ? AND s.parent_id IS NULL
        UNION ALL SELECT s.id, tree.depth + 1 FROM symbols s JOIN tree ON s.parent_id = tree.id WHERE tree.depth < 2
      )
-     SELECT s.handle, s.kind, s.name, s.start_line, s.end_line FROM symbols s JOIN tree ON tree.id = s.id
-     WHERE s.kind != 'module' ORDER BY s.start_line LIMIT ?`,
+      SELECT s.handle, s.kind, s.name, s.start_line, s.end_line FROM symbols s JOIN tree ON tree.id = s.id
+      WHERE s.kind != 'module' ORDER BY s.start_line LIMIT ?`,
   );
+  const listStmt = db.query<{ path: string; loc: number }, [string, number]>("SELECT path, loc FROM files WHERE substr(path, 1, ?2) = ?1 ORDER BY path");
   return {
     file: (rel) => fileStmt.get(rel, ...NOT_CODE)?.loc ?? null,
     dir: (rel) => !!dirStmt.get(rel === "" ? "%" : `${rel.replace(/[%_]/g, "")}/%`, ...NOT_CODE),
@@ -126,6 +129,17 @@ export function openIndex(root: string): (CodeIndex & { close(): void }) | null 
     indexed: (rel) => !!configStmt.get(rel),
     indexedDir: (rel) => !!configDirStmt.get(rel === "" ? "%" : `${rel.replace(/[%_]/g, "")}/%`),
     outline: (rel) => outlineStmt.all(rel, OUTLINE_LINES).map((r) => `${r.handle} ${r.kind} ${r.name}  L${r.start_line}-${r.end_line}`),
+    list: (rel, opts = {}) => {
+      const prefix = rel === "" ? "" : `${rel}/`;
+      const globs = (opts.include ?? []).map((g) => new Bun.Glob(g));
+      const out: { path: string; loc: number }[] = [];
+      for (const r of listStmt.all(prefix, prefix.length)) {
+        if (globs.length && !globs.some((g) => g.match(r.path.slice(prefix.length)))) continue;
+        if (opts.depth !== undefined && r.path.slice(prefix.length).split("/").length > opts.depth) continue;
+        out.push(r);
+      }
+      return out;
+    },
     close: () => db.close(),
   };
 }
@@ -202,7 +216,7 @@ export function segments(line: string): (string[] & { piped?: boolean })[] {
 type What = "search" | "list" | "read";
 
 /** What a verb does to the files it names, or null when it is not a read or a search. */
-function whatOf(verb: string): What | null {
+export function whatOf(verb: string): What | null {
   return SEARCH_VERBS.has(verb) ? "search" : LIST_VERBS.has(verb) ? "list" : READ_VERBS.has(verb) || verb === "sed" ? "read" : null;
 }
 
@@ -210,7 +224,7 @@ function whatOf(verb: string): What | null {
  * The words after the verb that are paths, by what each verb takes. `null` means "this writes".
  * `what` overrides the verb's own kind: `find … -exec grep` is a search, whatever `find` is.
  */
-function pathsOf(verb: string, args: string[]): { paths: string[]; pattern: string | null; what?: What } | null {
+export function pathsOf(verb: string, args: string[]): { paths: string[]; pattern: string | null; what?: What } | null {
   if (args.some((a) => a === ">" || a === ">>" || a.startsWith(">") || a === "tee")) return null;
   const plain: string[] = [];
   let patternGiven = false;
@@ -308,6 +322,47 @@ interface Hit {
   scope?: string;
 }
 
+/** The most files a denied listing carries; past it the redirect names a narrower path. */
+const LIST_FILES = 200;
+
+/**
+ * The indexed files under a directory, rendered as the answer to an `ls` or a Glob: the call is
+ * denied, and the listing arrives in the same turn instead (docs/guard.md). `pattern` is the
+ * glob the call asked for, if it named one; without it the answer is one level deep, like `ls`.
+ */
+export function listing(index: CodeIndex, rel: string, shown: string, pattern: string | null, deep = false): string | null {
+  if (!index.list) return null;
+  const prefix = rel === "" ? "" : `${rel}/`;
+  // A leading `!` excludes what follows, as it does in the clients' own glob inputs.
+  const negate = pattern?.startsWith("!") ?? false;
+  const glob = pattern ? new Bun.Glob(negate ? pattern.slice(1) : pattern) : null;
+  // A pattern carries its own depth (`**/*.ts` walks, `*.ts` reads one level); a bare listing is
+  // one level for `ls` and the whole tree for `find`, whose `-name` filters but does not shallow.
+  const depth = deep || pattern?.includes("**") ? Infinity : 1;
+  const files = index.list(rel, glob ? { include: [negate ? "**/*" : pattern!] } : {}).filter((f) => (glob ? (negate ? !glob.match(f.path.slice(prefix.length)) : true) : true));
+  if (files.length === 0) return null;
+  // A sibling's answer names absolute paths, as the call did; this repository's stay relative.
+  // `f.path` carries the prefix either way, so the absolute form re-roots what follows it.
+  const abs = shown !== rel;
+  const row = (p: string) => (abs ? `${shown}/${p.slice(prefix.length)}` : p);
+  const rows: string[] = [];
+  const dirs = new Set<string>();
+  for (const f of files) {
+    const segs = f.path.slice(prefix.length).split("/");
+    if (segs.length > depth) {
+      // Deeper than the listing reads: its first level still shows, as a directory.
+      dirs.add(segs.slice(0, depth).join("/"));
+      continue;
+    }
+    rows.push(`${row(f.path)} · ${f.loc} lines`);
+  }
+  rows.push(...[...dirs].map((d) => row(`${prefix}${d}/`)));
+  rows.sort();
+  const head = `sgx answered this listing from the graph · ${rows.length} entr${rows.length === 1 ? "y" : "ies"}${pattern ? ` matching ${quoteArg(pattern)}` : ""} under ${shown || "."}:`;
+  const shownRows = rows.slice(0, LIST_FILES);
+  return [head, ...shownRows, ...(rows.length > LIST_FILES ? [`… and ${rows.length - LIST_FILES} more; outline a narrower path`] : [])].join("\n");
+}
+
 /** The redirect, named for what the call was doing. `cli` is how to run sgx from a shell. */
 function advice(hit: Hit, cli: string): string {
   const { what, target, doc, scope } = hit;
@@ -348,12 +403,51 @@ const quoteArg = (s: string): string => (/^[\w./@:-]+$/.test(s) ? s : `'${s.repl
 export type Siblings = (abs: string) => { root: string; index: CodeIndex } | null;
 
 /** Where a path lands: the index that answers for it, the path relative to that index's root, and how to name it. */
-interface Place {
+export interface Place {
   rel: string;
   index: CodeIndex;
   /** What the redirect names: repository-relative here, absolute in a sibling. */
   shown: string;
   sibling: boolean;
+  /** The repository whose graph answers: this one, or the sibling a path landed in. */
+  root: string;
+}
+
+/**
+ * Where a path lands, shared by every decision that names a path: the repository's index when the
+ * path is inside it, the sibling's when another registered repository holds it, null when neither
+ * indexes it. `siblings` is only asked for a path that leaves the repository.
+ */
+export function placePath(root: string, index: CodeIndex, base: string, path: string, siblings?: Siblings): Place | null {
+  const rel = repoRelative(root, base, path);
+  if (rel !== null) return { rel, index, shown: rel, sibling: false, root };
+  const sib = siblings?.(resolve(base, path.replace(/[*?[{].*$/, "") || "."));
+  const srel = sib ? repoRelative(sib.root, base, path) : null;
+  return sib && srel !== null ? { rel: srel, index: sib.index, shown: join(sib.root, srel), sibling: true, root: sib.root } : null;
+}
+
+/**
+ * The sibling resolver `guard` and the transparent decisions share: registered repositories,
+ * looked up lazily and closed by `close`. Any failure — no registry, a locked database — answers
+ * null, which leaves the path unguarded, exactly as `guard` already fails open.
+ */
+export function openSiblings(root: string): { siblings: Siblings; close(): void } {
+  let reg: Registry | null | undefined;
+  const opened = new Map<string, ReturnType<typeof openIndex>>();
+  return {
+    siblings: (abs) => {
+      reg ??= openRegistryIfExists();
+      const sib = reg ? siblingOf(root, abs, reg) : null;
+      if (!sib) return null;
+      if (!opened.has(sib.root)) opened.set(sib.root, openIndex(sib.root));
+      const index = opened.get(sib.root);
+      return index ? { root: sib.root, index } : null;
+    },
+    close: () => {
+      for (const i of opened.values()) i?.close();
+      reg?.close();
+    },
+  };
 }
 
 /**
@@ -366,13 +460,7 @@ interface Place {
  * that filter a pipe, and everything that is not a read or a search.
  */
 export function decide(call: GuardCall, root: string, index: CodeIndex, cli = "sgx", cwd = root, siblings?: Siblings, reads?: ReadTally): Decision {
-  const place = (base: string, path: string): Place | null => {
-    const rel = repoRelative(root, base, path);
-    if (rel !== null) return { rel, index, shown: rel, sibling: false };
-    const sib = siblings?.(resolve(base, path.replace(/[*?[{].*$/, "") || "."));
-    const srel = sib ? repoRelative(sib.root, base, path) : null;
-    return sib && srel !== null ? { rel: srel, index: sib.index, shown: join(sib.root, srel), sibling: true } : null;
-  };
+  const place = (base: string, path: string): Place | null => placePath(root, index, base, path, siblings);
   // A search in a sibling names its path, so the redirect searches that repository.
   const scopeOf = (at: Place) => (at.sibling ? { scope: quoteArg(at.shown) } : {});
   if (call.kind === "search") {
@@ -386,7 +474,11 @@ export function decide(call: GuardCall, root: string, index: CodeIndex, cli = "s
   if (call.kind === "glob") {
     const at = place(cwd, join(call.path ?? ".", call.pattern ?? ""));
     if (at === null || !touchesCode(at.index, at.rel, true)) return { action: "allow" };
-    return { action: "nudge", reason: advice({ what: "list", target: at.shown }, cli) };
+    // The answer carries the listing itself, so a client that blocks on a nudge (opencode) or
+    // attaches it as context (Claude Code) serves the result in the same turn either way.
+    const files = listing(at.index, at.rel, at.shown, typeof call.pattern === "string" && call.pattern ? call.pattern : null);
+    const base = advice({ what: "list", target: at.shown }, cli);
+    return { action: "nudge", reason: files ? `${base}\n\n${files}` : base };
   }
   if (call.kind === "read") {
     // A ranged read is targeted, and it is all Claude Code needs before an Edit (checked
@@ -414,6 +506,8 @@ export function decide(call: GuardCall, root: string, index: CodeIndex, cli = "s
   let base = cwd;
   let hit: Hit | null = null;
   let work = false;
+  // Every path a denied listing named, so a multi-path `ls src docs` answers for both.
+  const lists: { at: Place; deep: boolean }[] = [];
   const segs = segments(call.command);
   for (const [n, all] of segs.entries()) {
     // `VAR=value cmd`: the assignment is not the verb.
@@ -448,13 +542,22 @@ export function decide(call: GuardCall, root: string, index: CodeIndex, cli = "s
     for (const p of paths) {
       const at = place(base, p);
       if (at === null) continue;
-      if (touchesCode(at.index, at.rel, what !== "read")) hit ??= { what, target: target ?? at.shown, ...(target ? scopeOf(at) : {}) };
+      if (touchesCode(at.index, at.rel, what !== "read")) {
+        hit ??= { what, target: target ?? at.shown, ...(target ? scopeOf(at) : {}) };
+        if (what === "list") lists.push({ at, deep: verb === "find" || verb === "tree" });
+      }
       const doc = what !== "list" && !pipes ? longDoc(at.index, at.rel, at.shown) : null;
       if (doc) hit ??= { what, target: target ?? at.shown, doc };
     }
   }
   if (!hit) return { action: "allow" };
-  const reason = advice(hit, cli);
+  let reason = advice(hit, cli);
+  if (hit.what === "list") {
+    // A denied `ls`/`find` answers in place: the files come back in the denial, like the Grep
+    // content mode, so the agent's listing arrives without a second call.
+    const files = lists.map((l) => listing(l.at.index, l.at.rel, l.at.shown, null, l.deep)).filter((x): x is string => x !== null);
+    if (files.length) reason = `${reason}\n\n${files.join("\n\n")}`;
+  }
   return { action: "deny", reason: work ? `${reason} Run the rest of the line without it.` : reason };
 }
 
@@ -531,30 +634,20 @@ export function guard(root: string, call: GuardCall, opts: { mode?: GuardMode; c
   if (mode === "off" || call.kind === "other") return { action: "allow" };
   let index: ReturnType<typeof openIndex> = null;
   // Opened only when a path leaves the repository: most calls never touch the registry.
-  let reg: Registry | null | undefined;
-  const opened = new Map<string, ReturnType<typeof openIndex>>();
-  const siblings: Siblings = (abs) => {
-    reg ??= openRegistryIfExists();
-    const sib = reg ? siblingOf(root, abs, reg) : null;
-    if (!sib) return null;
-    if (!opened.has(sib.root)) opened.set(sib.root, openIndex(sib.root));
-    const sibIndex = opened.get(sib.root);
-    return sibIndex ? { root: sib.root, index: sibIndex } : null;
-  };
+  const sibs = openSiblings(root);
   try {
     index = openIndex(root);
     if (!index) return { action: "allow" };
     const cwd = opts.cwd ?? root;
     // A harness worker's worktree has no graph of its own; its paths are the main repository's.
     const top = worktreeRoot(cwd, root) ?? root;
-    const decision = decide(call, top, index, opts.cli, cwd, siblings, opts.reads);
+    const decision = decide(call, top, index, opts.cli, cwd, sibs.siblings, opts.reads);
     return mode === "nudge" && decision.action === "deny" ? { ...decision, action: "nudge" } : decision;
   } catch {
     return { action: "allow" };
   } finally {
     index?.close();
-    for (const i of opened.values()) i?.close();
-    reg?.close();
+    sibs.close();
   }
 }
 

@@ -12,7 +12,7 @@ reads the reason. One decision (`src/claude/guard.ts`) serves every agent; only 
 | --- | --- | --- |
 | Claude Code | `PreToolUse` hook `sgx hook pre-tool` on `Bash\|Grep\|Glob\|Read`, and `sgx hook post-shell` after `Bash` | `sgx init --claude` / `--global` |
 | Codex | the same hook (Codex shares the hook JSON), on its shell tool names | `sgx init --codex` / `--global` |
-| opencode | `.opencode/plugins/sgx.js`: `tool.execute.before` asks `sgx guard` and throws on a deny | `sgx init --opencode` / `--global` |
+| opencode | `.opencode/plugins/sgx.js`: `tool.execute.before` asks `sgx guard` (naming the bash tool's `workdir` when there is one) and throws on a deny or a nudge — the throw is the only channel the model reliably reads | `sgx init --opencode` / `--global` |
 | fx | no hooks and no plugins: the PATH shims, when fx is launched behind them (the line `sgx shims` prints: `SGX_AGENT=1`, `.sgx/bin` first on PATH, `ZDOTDIR` and `BASH_ENV`); the `AGENTS.md` block states the rule and the CLI forms either way | `sgx init --fx` (writes the shims and prints the launch line) / `--global` |
 | harness workers | the PATH shims: the harness puts `.sgx/bin` first on its workers' PATH with `SGX_AGENT=1`, and the worker prompt carries the rule and the CLI forms | always |
 | any shell-driven agent | the PATH shims, launched the same way | `sgx shims` |
@@ -57,11 +57,11 @@ path stays the shell's.
 | call | decision |
 | --- | --- |
 | `Grep` inside the repository, on indexed code | **deny** → `search` (any text) / `find` (a name) |
-| `Bash` with any segment that reads or searches indexed code (`grep rg ag ack find fd ls tree cat head tail nl`, `sed -n`) — even beside `git`, a test run or `python3` on the same line | **deny** → the sgx equivalent for that verb, and "run the rest of the line without it" |
+| `Bash` with any segment that reads or searches indexed code (`grep rg ag ack find fd ls tree cat head tail nl`, `sed -n`) — even beside `git`, a test run or `python3` on the same line | **deny** → the sgx equivalent for that verb, and "run the rest of the line without it"; a denied `ls`/`find` also carries the listing in its reason |
 | `Bash` segment that reads (`cat head tail nl`, `sed -n`) or greps an indexed Markdown document over 200 lines, not reading or feeding a pipe | **deny** → `outline <doc>` then `show @section` (`range=`/`around=` for one part); a grep → `search <text> <doc>` |
 | `Grep` on an indexed Markdown document over 200 lines | **deny** → `search <text> <doc>` |
 | `find … -exec <cmd>` | judged by `<cmd>`: `grep`, `cat`, `head`, `sed -n` are a search or read of what `find` names (**deny** on code); `rm`, `sed -i` and anything else are work (allowed); `-delete` is work |
-| `Glob` on indexed code | nudge → `outline` |
+| `Glob` on indexed code | nudge → `outline`, and the reason carries the listing itself (paths, line counts, one level unless the pattern walks): a client that blocks on a nudge (opencode's plugin) or attaches it as context (Claude Code) serves the answer in the same turn |
 | `Read` of a whole indexed code file or Markdown document over 200 lines (no `offset`/`limit`) | **deny**, and the reason carries the file's outline (handles and line ranges), so the next call is a ranged `Read` or a `show` |
 | `Read` with `offset`/`limit` of at most 250 lines | allowed: it is targeted, and it satisfies Claude Code's read-before-edit rule (checked 2026-09-20) |
 | `Read` with ranges of one long file adding up to over 400 lines in a session (`SESSION_READ_LINES`; Claude Code and Codex hooks, counted once per call even when project and user hooks both run; an edit to the file starts its count over) | **deny**: the chunks are the whole file in pieces; the reason says how much was read and carries the outline |

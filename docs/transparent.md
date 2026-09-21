@@ -22,9 +22,12 @@ replacement's output.
 | Bash: one grep, rg or `git grep` over indexed code (optionally `\| head -N`, after any `cd`) whose flags sgx can honour, **with more than 40 hits** (`TRANSPARENT_SEARCH_HITS`, `SGX_TRANSPARENT_SEARCH_HITS`) | **rewritten** to `sgx search` with the same pattern, case, `--include`, `-w` and limit, plus a one-line note saying so. Same turn, grouped output. A smaller search runs as written |
 | Bash: a search sgx cannot reproduce (`-l`, `-c`, `-o`, `-v`, other pipes, unknown flags) | allowed, unchanged |
 | Bash: `cat` of one file over 400 lines | rewritten to `sgx outline <file>` with a note; files up to 400 lines are allowed |
+| Bash: a search over a registered sibling's files | rewritten the same way, with `--root` pinned to that repository; its own graph counts the hits |
+| Bash: `ls`, `find`, `tree` over indexed code | **denied, with the file listing as the reason** — the same answer the classic guard's denial carries, so the two modes agree; `-name` filters the walk, and a sibling repository's path is answered from its graph |
 | Bash: `sed -n a,bp`, `head -n`, `tail -n` over at most 250 lines | allowed; a wider span is rewritten to the outline |
 | Built-in Grep, `output_mode: content`, over indexed code, more than 40 hits | **denied, with sgx's search result as the reason**: the answer arrives in the same turn (the tool cannot be swapped for another) |
-| Built-in Grep listing files or counts, Glob, `ls`, `find` | allowed: already cheap |
+| Built-in Grep listing files or counts | allowed: already cheap |
+| Built-in Glob, `ls`, `list_directory` | **denied, with the file listing as the reason** (paths, line counts, the glob's pattern applied): the tool cannot be swapped, so the answer arrives in the same turn, like Grep's content mode |
 | Built-in Read without a range | allowed up to 400 lines (`TRANSPARENT_READ_LINES`); above that, denied with the outline as now |
 | Built-in Read with a range | as in the classic guard: ≤ 250 lines, session tally, reset by an edit |
 | SessionStart | prints nothing (no routing lines; no map unless `SGX_START_MAP_BUDGET` is set) |

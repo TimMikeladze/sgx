@@ -3,6 +3,7 @@ import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decide, guardMode, normalise, segments, stripHeredocs, type CodeIndex } from "./guard.ts";
+import { answerGlob, decideShell } from "./transparent.ts";
 import { postTool, traceLine } from "./trace.ts";
 
 const root = mkdtempSync(join(tmpdir(), "sgx-guard-"));
@@ -12,6 +13,18 @@ const index: CodeIndex = {
   dir: (rel) => rel === "" || rel === "src" || rel.startsWith("src/"),
   doc: (rel) => ({ "README.md": 2100, "docs/short.md": 80 })[rel] ?? null,
   outline: (rel) => (rel === "src/cli.ts" ? ["@abcde fn main  L199-400"] : ["@fghij section Install  L10-60"]),
+  list: (rel, opts = {}) => {
+    const prefix = rel === "" ? "" : `${rel}/`;
+    const globs = (opts.include ?? []).map((g) => new Bun.Glob(g));
+    return [
+      { path: "src/cli.ts", loc: 900 },
+      { path: "src/small.ts", loc: 40 },
+      { path: "src/lang/reader.rkt", loc: 120 },
+    ]
+      .filter((f) => f.path.startsWith(prefix))
+      .filter((f) => (globs.length ? globs.some((g) => g.match(f.path.slice(prefix.length))) : true))
+      .filter((f) => (opts.depth === undefined ? true : f.path.slice(prefix.length).split("/").length <= opts.depth));
+  },
 };
 const shell = (command: string) => decide({ kind: "shell", command }, root, index).action;
 
@@ -41,6 +54,83 @@ test("a search or read over indexed code is redirected; work and unindexed paths
   expect(shell("grep -n foo node_modules/x/index.js")).toBe("allow");
   expect(shell("cat docs/guide.md")).toBe("allow");
   expect(shell("grep -r x /tmp")).toBe("allow");
+});
+
+test("a denied ls or find, and a nudged Glob, carry the listing in the same turn", () => {
+  const ls = decide({ kind: "shell", command: "ls src" }, root, index);
+  expect(ls.action).toBe("deny");
+  expect(ls.reason).toContain("sgx answered this listing from the graph · 3 entries under src:");
+  expect(ls.reason).toContain("src/cli.ts · 900 lines");
+  expect(ls.reason).toContain("src/lang/"); // a deeper file's directory still shows
+  expect(ls.reason).not.toContain("reader.rkt"); // ls reads one level
+
+  const found = decide({ kind: "shell", command: "find src" }, root, index);
+  expect(found.action).toBe("deny");
+  expect(found.reason).toContain("3 entries under src:");
+  expect(found.reason).toContain("src/lang/reader.rkt · 120 lines"); // find walks recursively
+
+  const glob = decide({ kind: "glob", path: "src", pattern: "**/*.ts" }, root, index);
+  expect(glob.action).toBe("nudge");
+  expect(glob.reason).toContain("matching '**/*.ts'");
+  expect(glob.reason).toContain("src/cli.ts · 900 lines");
+  expect(glob.reason).not.toContain("reader.rkt"); // the glob asked for *.ts
+
+  const bare = decide({ kind: "glob", path: "src" }, root, index); // opencode's ls tool
+  expect(bare.action).toBe("nudge");
+  expect(bare.reason).toContain("3 entries under src:");
+
+  // Every path a multi-path ls names is answered, not just the first.
+  const two = decide({ kind: "shell", command: "ls src src/lang" }, root, index);
+  expect(two.reason).toContain("3 entries under src:");
+  expect(two.reason).toContain("under src/lang:");
+
+  // A negated pattern excludes; the rest of the listing still answers.
+  const negated = decide({ kind: "glob", path: "src", pattern: "!**/small.ts" }, root, index);
+  expect(negated.reason).toContain("src/cli.ts · 900 lines");
+  expect(negated.reason).toContain("src/lang/reader.rkt · 120 lines");
+  expect(negated.reason).not.toContain("src/small.ts ·");
+});
+
+test("transparent mode answers a Glob in its denial, like Grep's content mode", () => {
+  const answered = answerGlob({ path: "src", pattern: "**/*.ts" }, root, index);
+  expect(answered.action).toBe("deny");
+  expect(answered.reason).toContain("Glob was answered by sgx's file listing");
+  expect(answered.reason).toContain("src/cli.ts · 900 lines");
+  expect(answered.reason).not.toContain("reader.rkt");
+  // One level deep without a pattern, like ls; unindexed paths run as written.
+  expect(answerGlob({ path: "src" }, root, index).reason).toContain("3 entries under src:");
+  expect(answerGlob({ path: "/tmp" }, root, index).action).toBe("allow");
+
+  // A sibling repository's path is answered from that repository's graph, as an absolute listing.
+  const sibIndex: CodeIndex = {
+    file: () => null,
+    dir: (rel) => rel === "" || rel === "src",
+    list: () => [{ path: "src/other/x.ts", loc: 10 }],
+  };
+  const siblings = () => ({ root: "/sib", index: sibIndex });
+  const sib = answerGlob({ path: "/sib/src" }, root, index, root, siblings);
+  expect(sib.action).toBe("deny");
+  expect(sib.reason).toContain("under /sib/src:");
+  expect(sib.reason).toContain("/sib/src/other/"); // one level, like ls; the prefix is not doubled
+});
+
+test("transparent mode answers a shell ls or find in its denial, as the classic guard denies it", () => {
+  const ls = decideShell("ls src", root, index, ["sgx"], root);
+  expect(ls.action).toBe("deny");
+  expect(ls.reason).toContain("ls was answered by sgx's file listing");
+  expect(ls.reason).toContain("src/cli.ts · 900 lines");
+  expect(ls.reason).toContain("src/lang/");
+  expect(ls.reason).not.toContain("reader.rkt"); // one level
+
+  // find stays deep, and its -name filters the walk.
+  const found = decideShell("find src -name '*.rkt'", root, index, ["sgx"], root);
+  expect(found.action).toBe("deny");
+  expect(found.reason).toContain("find was answered");
+  expect(found.reason).toContain("src/lang/reader.rkt · 120 lines");
+  expect(found.reason).not.toContain("src/cli.ts");
+
+  // What sgx does not index runs as written.
+  expect(decideShell("ls /tmp", root, index, ["sgx"], root).action).toBe("allow");
 });
 
 test("a long Markdown document is read by section and searched with search; short, piped and written ones pass", () => {

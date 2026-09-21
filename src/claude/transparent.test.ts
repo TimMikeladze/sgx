@@ -167,7 +167,27 @@ test("sgx guard --transparent, as the opencode plugin calls it: a rewrite, and g
   const grep = await ask("grep", { pattern: "validate", path: "src", include: "*.ts" });
   expect(grep.action).toBe("deny");
   expect(grep.reason).toMatch(/search "validate" · \d+ hits?/);
-  expect((await ask("glob", { pattern: "**/*.ts" })).action).toBe("allow");
+  // A Glob is answered the same way: the listing arrives as the denial's reason.
+  const glob = await ask("glob", { pattern: "**/*.ts" });
+  expect(glob.action).toBe("deny");
+  expect(glob.reason).toContain("Glob was answered by sgx's file listing");
+  expect(glob.reason).toMatch(/src\/[a-z]+\.ts · \d+ lines/);
   expect(opencodePlugin(undefined, { transparent: true })).toContain('"guard","--transparent"');
   expect(opencodePlugin(undefined, { transparent: true })).toContain("output.args.command = decision.command");
+});
+
+test("the opencode plugin blocks on a nudge, and names the bash tool's workdir as the guard's cwd", async () => {
+  const r = await repo();
+  await main(["index", "--root", r.root], () => {});
+  // A glob over indexed code is the guard's one nudge — advice the plugin must not drop.
+  const proc = Bun.spawn([process.execPath, CLI, "guard", "--root", r.root], {
+    stdin: new Blob([JSON.stringify({ tool: "glob", input: { pattern: "**/*.ts" }, cwd: r.root })]),
+    stdout: "pipe",
+    env: { ...process.env, ...GIT_ENV },
+  });
+  const decision = JSON.parse(await new Response(proc.stdout).text());
+  expect(decision.action).toBe("nudge");
+  const plugin = opencodePlugin();
+  expect(plugin).toContain('decision.action === "deny" || decision.action === "nudge"');
+  expect(plugin).toContain("output.args.workdir");
 });

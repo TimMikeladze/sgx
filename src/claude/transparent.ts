@@ -8,10 +8,10 @@
  * tool, is answered inside its denial, so the result arrives in the same turn either way. Whatever
  * sgx cannot reproduce faithfully runs as the agent wrote it.
  */
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { openGraph } from "../db/graph.ts";
 import { renderSearch, searchText, type SearchOptions } from "../index/grep.ts";
-import { guard, guardMode, openIndex, RANGE_LINES, READ_LINES, repoRelative, segments, touchesCode, type CodeIndex, type Decision, type GuardCall, type ReadTally } from "./guard.ts";
+import { guard, guardMode, listing, openIndex, openSiblings, placePath, pathsOf, touchesCode, whatOf, RANGE_LINES, READ_LINES, repoRelative, segments, type CodeIndex, type Decision, type GuardCall, type Place, type ReadTally, type Siblings } from "./guard.ts";
 
 /** A whole-file read below this is left alone: the refactors in docs/token-budget.md (phase 9) paid more for chunks. */
 export const TRANSPARENT_READ_LINES = 400;
@@ -259,9 +259,11 @@ export function spanOfShellRead(words: string[]): { span: number; file: string }
 
 /**
  * Decide a shell line. Rewritten: one search (after any `cd`s, optionally `| head -N`) over
- * indexed files, and a whole read of a long file (its outline instead). Everything else runs.
+ * indexed files, and a whole read of a long file (its outline instead). Answered in place, as the
+ * classic guard denies it: a listing (`ls`, `find`, `tree`) whose files come back in the denial.
+ * Everything else runs.
  */
-export function decideShell(command: string, root: string, index: CodeIndex, cli: string[], cwd = root, count?: CountHits): TransparentDecision {
+export function decideShell(command: string, root: string, index: CodeIndex, cli: string[], cwd = root, count?: CountHits, siblings?: Siblings): TransparentDecision {
   const segs = segments(command).map((s) => Object.assign(s.filter((w) => !/^\d?>(\/dev\/null|&\d)$/.test(w)), { piped: s.piped }));
   let base = cwd;
   let i = 0;
@@ -280,18 +282,56 @@ export function decideShell(command: string, root: string, index: CodeIndex, cli
   if (plan) {
     const paths = plan.paths.length ? plan.paths : ["."];
     if (paths.some((p) => /[*?[{]/.test(p))) return { action: "allow" };
-    const rels = paths.map((p) => repoRelative(root, base, p));
-    if (rels.some((r) => r === null)) return { action: "allow" };
-    if (!rels.some((r) => touchesCode(index, r!, true) || index.doc?.(r!) != null)) return { action: "allow" };
-    // A small search runs raw: only a large one is worth replacing.
-    const cap = Math.min(limit ?? Infinity, count ? count(plan, rels as string[]) : Infinity);
-    if (cap <= searchHitsThreshold()) return { action: "allow" };
-    const text = noteFor(SEARCH_NOTE);
-    return { action: "rewrite", reason: text, command: `printf '%s\\n' ${sq(text)}; ${searchCommand(cli, root, { ...plan, ...(limit ? { limit } : {}) }, rels as string[])}` };
+    // One rewrite names one repository: a sibling's path is searched with its root pinned.
+    const places = paths.map((p) => placePath(root, index, base, p, siblings));
+    if (places.some((p) => p === null)) return { action: "allow" };
+    if (!places.some((p) => touchesCode(p!.index, p!.rel, true) || p!.index.doc?.(p!.rel) != null)) return { action: "allow" };
+    if (new Set(places.map((p) => p!.root)).size > 1) return { action: "allow" };
+    const at = places[0]!;
+    const rels = places.map((p) => p!.rel);
+    // A small search runs raw: only a large one is worth replacing. The counter is bound to the
+    // repository that answers, so a sibling counts against its own graph.
+    const searchDecision = (c: CountHits | undefined): TransparentDecision => {
+      const cap = Math.min(limit ?? Infinity, c ? c(plan, rels) : Infinity);
+      if (cap <= searchHitsThreshold()) return { action: "allow" };
+      const text = noteFor(SEARCH_NOTE);
+      return { action: "rewrite", reason: text, command: `printf '%s\\n' ${sq(text)}; ${searchCommand(cli, at.root, { ...plan, ...(limit ? { limit } : {}) }, rels)}` };
+    };
+    if (at.root === root) return searchDecision(count);
+    const own = graphCounter(at.root);
+    try {
+      return searchDecision(own);
+    } finally {
+      own.close();
+    }
+  }
+  const verb = (first[0] ?? "").split("/").pop()!;
+  // A listing over indexed code is answered in place, exactly as the classic guard denies it:
+  // the files come back in the denial, in the same turn. `find`'s `-name` filters, but its walk
+  // stays deep; a sibling repository's path is answered from that repository's graph.
+  if (whatOf(verb) === "list") {
+    const parsed = pathsOf(verb, first.slice(1));
+    if (parsed) {
+      const nameAt = first.findIndex((a) => a === "-name" || a === "-iname");
+      // The value arrives as the shell read it; strip the quotes a glob would otherwise match.
+      // `-name` matches basenames at any depth, so the glob is rooted to walk.
+      const raw = nameAt >= 0 ? (first[nameAt + 1] ?? null) : null;
+      const pattern = raw ? `**/${raw.replace(/^'(.*)'$/, "$1").replace(/^"(.*)"$/, "$1")}` : parsed.pattern;
+      const deep = verb === "find" || verb === "tree";
+      const files = (parsed.paths.length ? parsed.paths : ["."])
+        .map((p) => placePath(root, index, base, p, siblings))
+        .filter((at): at is Place => at !== null && touchesCode(at.index, at.rel, true))
+        .map((at) => listing(at.index, at.rel, at.sibling ? at.shown : at.rel, pattern, deep))
+        .filter((x): x is string => x !== null);
+      if (files.length) {
+        const note = `${verb} was answered by sgx's file listing (paths and line counts, straight from the graph). Nothing else to run for it.`;
+        return { action: "deny", reason: `${note}\n\n${files.join("\n\n")}` };
+      }
+    }
+    return { action: "allow" };
   }
   if (second) return { action: "allow" };
   // A whole read of a long file becomes its outline; a short one, or a small range, runs.
-  const verb = (first[0] ?? "").split("/").pop()!;
   const range = spanOfShellRead(first);
   const file = verb === "cat" && first.length === 2 ? first[1]! : range && range.span > RANGE_LINES ? range.file : null;
   if (!file) return { action: "allow" };
@@ -308,14 +348,15 @@ export function decideShell(command: string, root: string, index: CodeIndex, cli
  * returned as the reason of a denial, since the tool itself cannot be swapped. Listing files and
  * counting are cheap already, and run.
  */
-export function answerGrep(input: Record<string, unknown>, root: string, index: CodeIndex, cwd = root, contentByDefault = false): TransparentDecision {
+export function answerGrep(input: Record<string, unknown>, root: string, index: CodeIndex, cwd = root, contentByDefault = false, siblings?: Siblings): TransparentDecision {
   // Claude Code's Grep lists files unless asked for content; opencode's always returns lines.
   const content = input.output_mode === "content" || (input.output_mode === undefined && contentByDefault);
   if (!content || input.multiline === true) return { action: "allow" };
   const pattern = typeof input.pattern === "string" ? input.pattern : "";
   if (!pattern) return { action: "allow" };
-  const rel = repoRelative(root, cwd, typeof input.path === "string" && input.path ? input.path : ".");
-  if (rel === null || !(touchesCode(index, rel, true) || index.doc?.(rel) != null)) return { action: "allow" };
+  // A path in a registered sibling repository is answered from that repository's graph.
+  const at = placePath(root, index, cwd, typeof input.path === "string" && input.path ? input.path : ".", siblings);
+  if (at === null || !(touchesCode(at.index, at.rel, true) || at.index.doc?.(at.rel) != null)) return { action: "allow" };
   const js = META.test(pattern) ? ereToJs(pattern) : null;
   if (META.test(pattern) && js === null) return { action: "allow" };
   const include: string[] = [];
@@ -330,22 +371,38 @@ export function answerGrep(input: Record<string, unknown>, root: string, index: 
     include.push(...t);
   }
   const opts: SearchOptions = {
-    paths: rel ? [rel] : [],
+    paths: [at.rel],
     caseSensitive: input["-i"] === true ? false : true,
     include,
     ...(typeof input.head_limit === "number" && input.head_limit > 0 ? { limit: input.head_limit } : {}),
   };
-  const graph = openGraph(root);
+  const graph = openGraph(at.root);
   try {
     const r = searchText(graph, js === null ? literal(pattern) : `/${js}/`, opts);
     if (r.error) return { action: "allow" };
     // A small search runs as the agent asked: only a large one is worth answering differently.
     if (Math.min(r.total, opts.limit ?? Infinity) <= searchHitsThreshold()) return { action: "allow" };
-    const note = `Grep was answered by ${SEARCH_NOTE}. Nothing else to run for it.`;
+    const note = `Grep was answered by ${SEARCH_NOTE}${at.sibling ? ` (in ${at.shown})` : ""}. Nothing else to run for it.`;
     return { action: "deny", reason: `${note}\n\n${renderSearch(r)}` };
   } finally {
     graph.close();
   }
+}
+
+/**
+ * The built-in Glob, `ls` and `list_directory`, answered: the listing is run against the graph
+ * here and returned as the reason of a denial, since the tool itself cannot be swapped — exactly
+ * as Grep's content mode is. Without a pattern the answer is one level deep, like `ls`.
+ */
+export function answerGlob(input: Record<string, unknown>, root: string, index: CodeIndex, cwd = root, siblings?: Siblings): TransparentDecision {
+  const path = typeof input.path === "string" && input.path ? input.path : ".";
+  const pattern = typeof input.pattern === "string" && input.pattern ? input.pattern : null;
+  const at = placePath(root, index, cwd, join(path, pattern ?? ""), siblings);
+  if (at === null || !touchesCode(at.index, at.rel, true)) return { action: "allow" };
+  const files = listing(at.index, at.rel, at.sibling ? at.shown : at.rel, pattern);
+  if (!files) return { action: "allow" };
+  const note = `Glob was answered by sgx's file listing (paths and line counts, straight from the graph). Nothing else to run for it.`;
+  return { action: "deny", reason: `${note}\n\n${files}` };
 }
 
 /**
@@ -374,14 +431,16 @@ export function decideTransparent(tool: string, input: Record<string, unknown>, 
     }
     return guard(root, call, { cli: opts.cli.join(" "), cwd, ...(opts.mode ? { mode: guardMode(opts.mode) } : {}), ...(opts.reads ? { reads: opts.reads } : {}) });
   }
-  if (call.kind !== "shell" && !(call.kind === "search" && tool.toLowerCase() === "grep")) return { action: "allow" };
+  if (call.kind !== "shell" && !(call.kind === "search" && tool.toLowerCase() === "grep") && call.kind !== "glob") return { action: "allow" };
   const index = openIndex(root);
   if (!index) return { action: "allow" };
+  const sibs = openSiblings(root);
   try {
-    if (call.kind === "search") return answerGrep(input, root, index, cwd, opts.grepContent);
+    if (call.kind === "glob") return answerGlob(input, root, index, cwd, sibs.siblings);
+    if (call.kind === "search") return answerGrep(input, root, index, cwd, opts.grepContent, sibs.siblings);
     const count = graphCounter(root);
     try {
-      return call.command ? decideShell(call.command, root, index, opts.cli, cwd, count) : { action: "allow" };
+      return call.command ? decideShell(call.command, root, index, opts.cli, cwd, count, sibs.siblings) : { action: "allow" };
     } finally {
       count.close();
     }
@@ -389,5 +448,6 @@ export function decideTransparent(tool: string, input: Record<string, unknown>, 
     return { action: "allow" };
   } finally {
     index.close();
+    sibs.close();
   }
 }
