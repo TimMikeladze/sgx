@@ -9,6 +9,7 @@
  *   bun run eval:context --json           machine-readable
  *   bun run eval:context --min-recall 0.8 exit 1 below that overall recall
  *   bun run eval:context --no-semantic    skip the recorded semantic layer, to measure what it adds
+ *   bun run eval:context --summaries      prepend the narrator's stored summaries at the same budget (B1 gate)
  *
  * Recall counts an expected symbol as found when it is packed at or above its level, or when an ancestor
  * carries it (a method inside its class's L3 source, or inside its class's L2 outline for L0-L2).
@@ -91,7 +92,7 @@ function shownLevel(graph: Graph, byHandle: Map<string, number>, row: SymRow): n
 }
 
 function runCase(graph: Graph, c: Case): CaseResult {
-  const r: ContextResult = packContext(graph, c.task, { budget: c.budget, semantic: !noSemantic });
+  const r: ContextResult = packContext(graph, c.task, { budget: c.budget, semantic: !noSemantic, summaries: withSummaries });
   const byHandle = new Map(r.symbols.map((s) => [s.handle, s.level as number]));
   const missed: string[] = [];
   let found = 0;
@@ -116,6 +117,8 @@ function runCase(graph: Graph, c: Case): CaseResult {
 const args = process.argv.slice(2);
 /** Measure the packer without the semantic layer, to show what concept seeds are worth. */
 const noSemantic = args.includes("--no-semantic");
+/** Generated summaries in the pack, paid for from the same budget: the narrator's value gate. */
+const withSummaries = args.includes("--summaries");
 const flag = (name: string) => {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : undefined;

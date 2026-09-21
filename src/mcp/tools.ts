@@ -9,10 +9,8 @@ import { renderPullList, renderReview, reviewPull } from "../github/review.ts";
 import { listPulls } from "../github/store.ts";
 import { ensureSynced } from "../github/sync.ts";
 import { findSymbols } from "../index/search.ts";
-import { whereAnswer } from "../semantic/answer.ts";
+import { answerWhere } from "../semantic/answer.ts";
 import { DEFAULT_WHERE_LIMIT } from "../semantic/query.ts";
-import { routeConcepts } from "../semantic/route.ts";
-import { findApiKey } from "../semantic/jev.ts";
 import { DEFAULT_ROUNDS, hunt } from "../loop/hunt.ts";
 import { huntSummary, renderHunt } from "../loop/render.ts";
 import { recordHunt } from "../loop/record.ts";
@@ -214,13 +212,12 @@ export const TOOLS: ToolDef[] = [
   }),
   tool({
     name: "where",
-    description: "Locate code by concept or by name — always answers, falling back to name search when the repository has no semantic layer. route=true spends one model call on a question with no concept words.",
+    description: "Locate code by concept or by name — always answers, falling back to name search when the repository has no semantic layer. A weak concept match is routed through the model once and cached; route=true forces that.",
     shape: { query: z.string(), limit: z.number().int().min(1).max(100).default(DEFAULT_WHERE_LIMIT), route: z.boolean().default(false) },
     async run(session, { query, limit, route }) {
       const { graph } = await session.ready();
-      const concepts = route && findApiKey() ? await routeConcepts(graph, query).catch(() => undefined) : undefined;
-      // Never a dead end: a question the concept index cannot answer falls through to name search.
-      const a = whereAnswer(graph, query, { limit, ...(concepts ? { concepts } : {}) });
+      // Same policy as the CLI: lexical first, the model on a weak or empty match, never a dead end.
+      const a = await answerWhere(graph, query, { limit, route });
       // No concept matched: the words may name past work, not code. Say what was said or committed about them.
       if (a.result.hits.length === 0) {
         await freshRecall(graph).catch(() => undefined);

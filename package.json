@@ -21,8 +21,8 @@
     "ab": "bun run scripts/ab.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.125.0",
     "@cosmos.gl/graph": "^3.4.1",
-    "jevlang": "file:../jev-lang/packages/jevlang",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "@radix-ui/react-slot": "^1.3.3",
     "@tanstack/charts": "^0.18.0",
@@ -35,6 +35,7 @@
     "clsx": "^2.1.1",
     "d3-scale": "^4.0.2",
     "elkjs": "0.12.0",
+    "jevlang": "file:../jev-lang/packages/jevlang",
     "lucide-react": "^1.45.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",

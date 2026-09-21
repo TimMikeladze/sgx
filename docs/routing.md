@@ -79,6 +79,10 @@ auto mode* — which names the tool to fix without telling anyone to stop using 
   tokens over five real queries).
 - `enrich` — judgements stored in batches as they arrive, so an interrupted pass is resumable;
   default concurrency 8 → 16.
+- `where` a third time — a weak or empty lexical match is routed through jev once and cached per
+  question and vocabulary (CLI and MCP alike, `"route": "off"` to stop it). This is the one query
+  path that may reach a model; docs/spec.md §14 states the whole boundary. The model choosing
+  "none of these" still falls through to name search, so the no-dead-end rule holds.
 
 ## The latency half
 

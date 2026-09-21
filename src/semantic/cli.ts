@@ -1,23 +1,28 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { CliContext, Command } from "../cli.ts";
 import { openGraph } from "../db/graph.ts";
 import { parseFlags, withFreshGraph } from "../index/cli.ts";
-import { setEnrichMode } from "../index/config.ts";
+import { loadConfig, setEnrichMode } from "../index/config.ts";
+import { PULSE_FRAMES, withSpinner } from "../render/term.ts";
+import { conceptNeighbours, federatedWhere, renderConceptNeighbours, renderFederatedWhere } from "../workspace/concepts.ts";
+import { answerWhere } from "./answer.ts";
 import { acquireEnrichLock, releaseEnrichLock } from "./auto.ts";
 import { enrich, estimateCost, hasApiKey, isOffline, resolveJudge } from "./enrich.ts";
 import { edgePrecision, enrichEdges, type EdgeSource } from "./edges.ts";
+import { fixtureJudge } from "./fixture.ts";
 import { JudgeError } from "./jev.ts";
-import { renderConcepts, renderWhere, where } from "./query.ts";
-import { whereAnswer } from "./answer.ts";
-import { routeConcepts } from "./route.ts";
+import { narratorFixturePath, narratorGate, NARRATOR_EFFORT, RecordingNarrator } from "./narrator.ts";
+import { acceptProposals, DEFAULT_PROPOSALS, proposalMaterials, SUGGEST_FILE } from "./proposals.ts";
+import { renderConcepts } from "./query.ts";
 import { coverage, listConcepts } from "./store.ts";
+import { countSummaries, estimateSummaries, pendingSummaries, summarize, summarySubjects } from "./summaries.ts";
 import { buildVocabulary, renderVocabulary } from "./taxonomy.ts";
-import { PULSE_FRAMES, withSpinner } from "../render/term.ts";
-import { conceptNeighbours, federatedWhere, renderConceptNeighbours, renderFederatedWhere } from "../workspace/concepts.ts";
 
 const n = (x: number) => x.toLocaleString("en-US");
 
 export const enrichCommand: Command = {
-  summary: "judge symbols into concepts, and edges for precision (--edges, --precision); --auto leaves it to index and watch",
+  summary: "judge symbols into concepts, and edges for precision (--edges, --precision); --auto leaves it to index and watch; --propose/--accept grow the vocabulary",
   owner: "T18",
   async federated(ctx, scope) {
     // Enrichment is per repository by construction: each one judges its own symbols against its own
@@ -35,7 +40,7 @@ export const enrichCommand: Command = {
     return failed > 0 ? 1 : 0;
   },
   async run(ctx: CliContext) {
-    const flags = parseFlags(ctx.args, ["--limit", "--concurrency", "--auto"]);
+    const flags = parseFlags(ctx.args, ["--limit", "--concurrency", "--auto", "--propose", "--accept"]);
     const number = (name: string): number | undefined | "error" => {
       if (!flags.values.has(name)) return undefined;
       const v = Number(flags.values.get(name));
@@ -71,6 +76,15 @@ export const enrichCommand: Command = {
       try {
         const r = await enrich(graph, {});
         console.error(`[auto ${new Date().toISOString()}] judged ${n(r.judged)} of ${n(r.sent)} · ${n(r.inputTokens)} input tokens`);
+        // `"narrator": { "summaries": "auto" }` rides on the same pass: summaries whose members the
+        // judgements just changed are rewritten, and nothing else is sent.
+        if (loadConfig(ctx.root).narrator.summaries === "auto") {
+          const gate = narratorGate(ctx.root);
+          if (gate.run) {
+            const s = await summarize(graph, gate.narrator);
+            console.error(`[auto ${new Date().toISOString()}] summaries: wrote ${n(s.written)} of ${n(s.sent)} · ${s.model} · $${s.usd.toFixed(4)}`);
+          }
+        }
         return r.judged === 0 && r.sent > 0 ? 1 : 0;
       } finally {
         graph.close();
@@ -78,7 +92,36 @@ export const enrichCommand: Command = {
       }
     }
 
+    // `--accept` reads the proposals a person ticked and edits sgx.json; it needs no graph.
+    if (flags.values.has("--accept")) {
+      const file = flags.values.get("--accept") || join(ctx.root, SUGGEST_FILE);
+      if (!existsSync(file)) {
+        console.error(`sgx enrich --accept: no proposals at ${file} — \`sgx enrich --propose\` prints what an agent needs to write them`);
+        return 1;
+      }
+      const r = acceptProposals(ctx.root, readFileSync(file, "utf8"));
+      if (ctx.json) ctx.out(JSON.stringify(r));
+      else {
+        const lines = [
+          r.accepted.length > 0 ? `accepted ${r.accepted.map((a) => a.name).join(", ")} into sgx.json — \`sgx enrich --force\` judges every symbol against the new vocabulary` : "nothing ticked, nothing accepted",
+          ...r.rejected.map((x) => `rejected ${x.name}: ${x.reason}`),
+          ...(r.pending > 0 ? [`${r.pending} proposals left unticked`] : []),
+        ];
+        ctx.out(lines.join("\n"));
+      }
+      return r.rejected.length > 0 ? 1 : 0;
+    }
+
     return withFreshGraph(ctx, async (graph) => {
+      if (flags.values.has("--propose")) {
+        const max = Number(flags.values.get("--propose") || DEFAULT_PROPOSALS);
+        if (!Number.isInteger(max) || max < 1) {
+          console.error("sgx enrich --propose: takes a positive number of proposals");
+          return 2;
+        }
+        ctx.out(proposalMaterials(graph, { max }));
+        return 0;
+      }
       if (flags.bools.has("--vocabulary")) {
         const v = buildVocabulary(graph);
         ctx.out(ctx.json ? JSON.stringify({ concepts: [...v.concepts].map(([name, detail]) => ({ name, detail, kind: v.kinds.get(name) })) }) : renderVocabulary(v));
@@ -165,7 +208,7 @@ export const enrichCommand: Command = {
 };
 
 export const whereCommand: Command = {
-  summary: "symbols by concept, with the judge's confidence (--route asks the model)",
+  summary: "symbols by concept, with the judge's confidence; a weak match is routed through the model and cached (--route forces it)",
   owner: "T18",
   run(ctx: CliContext) {
     const flags = parseFlags(ctx.args, ["--limit", "--min"]);
@@ -186,21 +229,18 @@ export const whereCommand: Command = {
     }
     const route = flags.bools.has("--route");
     return withFreshGraph(ctx, async (graph) => {
-      // `--route` spends one model call to map a question with no concept words onto a concept.
-      let concepts;
-      if (route) {
-        if (!hasApiKey()) {
-          console.error("sgx where --route: no TypeSafe API key ($SGX_TYPESAFE_API_KEY or $TYPESAFE_API_KEY)");
-          return 1;
-        }
-        try {
-          concepts = await withSpinner("routing the question to concepts", () => routeConcepts(graph, query));
-        } catch (err) {
-          console.error(`sgx where: routing failed (${err instanceof Error ? err.message : String(err)}); matching words instead`);
-        }
+      // `--route` always spends the model call; without it, only a weak or empty lexical match does.
+      if (route && !isOffline() && !hasApiKey() && !fixtureJudge(graph.root)) {
+        console.error("sgx where --route: no TypeSafe API key ($SGX_TYPESAFE_API_KEY or $TYPESAFE_API_KEY)");
+        return 1;
       }
       // Same promise as the MCP tool: a question the concept index cannot answer falls through to name search.
-      const a = whereAnswer(graph, query, { limit, min, concepts });
+      const a = await answerWhere(graph, query, {
+        limit,
+        min,
+        route,
+        onRouteError: (err) => console.error(`sgx where: routing failed (${err instanceof Error ? err.message : String(err)}); matching words instead`),
+      });
       ctx.out(ctx.json ? JSON.stringify({ ...a.result, fallback: a.fallback }) : a.text);
       return a.empty ? 1 : 0;
     });
@@ -221,5 +261,56 @@ export const whereCommand: Command = {
     const r = federatedWhere(scope, query, { limit, min: flags.values.has("--min") ? Number(flags.values.get("--min")) : undefined });
     ctx.out(ctx.json ? JSON.stringify(r) : renderFederatedWhere(r));
     return r.hits.length === 0 ? 1 : 0;
+  },
+};
+
+/** Why the narrator will not run, and what to do about it. */
+const NARRATOR_BLOCKED = {
+  off: 'summaries are off — set "narrator": { "summaries": "ask" } in sgx.json to allow them',
+  offline: "SGX_OFFLINE=1 is set, so sgx will not reach the narrator. Unset it, or put recorded texts in .sgx/narrator.json.",
+  "no-provider": 'no narrator: set $ANTHROPIC_API_KEY, or "narrator": { "provider": "claude-cli" } in sgx.json to use the claude CLI\'s login',
+} as const;
+
+export const narrateCommand: Command = {
+  summary: "generated one-sentence summaries of concepts and directories, for context packs (--estimate, --status)",
+  owner: "T18",
+  async run(ctx: CliContext) {
+    const flags = parseFlags(ctx.args, ["--limit", "--record"]);
+    const limit = flags.values.has("--limit") ? Number(flags.values.get("--limit")) : undefined;
+    if (limit !== undefined && (!Number.isFinite(limit) || limit < 1)) {
+      console.error("sgx narrate: --limit needs a positive number");
+      return 2;
+    }
+    const force = flags.bools.has("--force");
+    return withFreshGraph(ctx, async (graph) => {
+      if (flags.bools.has("--status")) {
+        const subjects = summarySubjects(graph).length;
+        const stored = countSummaries(graph);
+        const pending = pendingSummaries(graph).length;
+        const st = { subjects, fresh: subjects - pending, pending, stored, mode: loadConfig(ctx.root).narrator.summaries };
+        ctx.out(ctx.json ? JSON.stringify(st) : `${n(st.fresh)} of ${n(subjects)} summaries fresh · ${n(pending)} pending · summaries ${st.mode}`);
+        return 0;
+      }
+      if (flags.bools.has("--estimate") || flags.bools.has("--dry-run")) {
+        const e = estimateSummaries(graph, { force, limit });
+        ctx.out(ctx.json ? JSON.stringify(e) : e.subjects === 0 ? "nothing to summarise — every summary matches its members" : `~${n(e.subjects)} summaries ≈ ${n(e.inputTokens)} input + ${n(e.outputTokens)} output tokens ≈ $${e.usd.toFixed(3)} (estimates)`);
+        return 0;
+      }
+      const gate = narratorGate(ctx.root);
+      if (!gate.run) {
+        console.error(`sgx narrate: ${NARRATOR_BLOCKED[gate.reason]}`);
+        return 1;
+      }
+      const record = flags.values.get("--record");
+      const narrator = record ? new RecordingNarrator(gate.narrator, record === "fixture" ? narratorFixturePath(ctx.root) : record) : gate.narrator;
+      const r = await withSpinner("writing summaries", (sp) => summarize(graph, narrator, { force, limit, onProgress: (p) => sp.label(`writing summaries · ${n(p.written)} of ${n(p.sent)} stored`) }), { frames: PULSE_FRAMES });
+      const failed = r.failed.length > 0 ? `\n${r.failed.length} failed: ${r.failed.slice(0, 3).map((f) => `${f.subject} (${f.reason})`).join(", ")}${r.failed.length > 3 ? " …" : ""}` : "";
+      ctx.out(
+        ctx.json
+          ? JSON.stringify({ ...r, effort: NARRATOR_EFFORT, transport: narrator.kind })
+          : `${r.model} (${NARRATOR_EFFORT}, ${narrator.kind}) · wrote ${n(r.written)} of ${n(r.sent)} pending (${n(r.subjects)} subjects) · ${n(r.inputTokens)} input + ${n(r.outputTokens)} output tokens · $${r.usd.toFixed(4)} · ${Math.round(r.ms / 1000)} s${failed}`,
+      );
+      return r.written === 0 && r.sent > 0 ? 1 : 0;
+    });
   },
 };

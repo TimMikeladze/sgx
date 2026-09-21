@@ -3,6 +3,7 @@
  * nothing has to be generated and the result is reproducible from the graph alone.
  */
 import type { Graph } from "../db/graph.ts";
+import { loadConfig } from "../index/config.ts";
 import type { Vocabulary } from "./types.ts";
 
 /** `choice` takes at most 255 options; this is the practical cap for one request. */
@@ -70,13 +71,21 @@ export function repoConcepts(graph: Graph, minFiles = 3): Map<string, string> {
   return out;
 }
 
-/** Base roles plus what the repository named, deduplicated, capped, deterministic. */
+/**
+ * Base roles, then the concepts a person accepted into sgx.json (`sgx enrich --accept`), then what
+ * the repository named — deduplicated, capped, deterministic.
+ */
 export function buildVocabulary(graph: Graph): Vocabulary {
   const concepts = new Map<string, string>();
   const kinds = new Map<string, "role" | "repo">();
   for (const [name, detail] of BASE_ROLES) {
     concepts.set(name, detail);
     kinds.set(name, "role");
+  }
+  for (const [name, detail] of Object.entries(loadConfig(graph.root).concepts).sort(([a], [b]) => (a < b ? -1 : 1))) {
+    if (concepts.size >= MAX_CONCEPTS || concepts.has(name)) continue;
+    concepts.set(name, detail);
+    kinds.set(name, "repo");
   }
   for (const [name, detail] of repoConcepts(graph)) {
     if (concepts.size >= MAX_CONCEPTS) break;

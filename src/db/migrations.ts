@@ -610,6 +610,44 @@ CREATE TABLE recall_cursor (
 ) WITHOUT ROWID;
 `;
 
+/**
+ * Routed `where` questions (docs/superpowers/plans/2026-09-21-second-model-proposal.md §A1). One jev
+ * `choice` per question per vocabulary: the key carries a fingerprint of the vocabulary the question
+ * was routed against, so an enrichment pass that changes the concepts invalidates old routes by
+ * construction. `concepts` is the whole ranking (JSON), `abstain` the "none of these" probability.
+ */
+const M17_ROUTE_CACHE = `
+CREATE TABLE route_cache (
+  question TEXT NOT NULL,
+  vocab    TEXT NOT NULL,
+  text     TEXT NOT NULL,
+  concepts TEXT NOT NULL,
+  abstain  REAL NOT NULL DEFAULT 0,
+  model    TEXT NOT NULL DEFAULT '',
+  ts       INTEGER NOT NULL,
+  PRIMARY KEY (question, vocab)
+) WITHOUT ROWID;
+`;
+
+/**
+ * Generated summaries (B1 of the second-model proposal): one sentence per concept or directory,
+ * written by the narrator. Keyed by subject; `source_hash` is the member-set hash it was written
+ * from, so a summary whose members changed is hidden rather than served stale. Never an input to
+ * concept judgements, edge precision or routing — generated text is payload, not signal.
+ */
+const M18_SUMMARIES = `
+CREATE TABLE summaries (
+  subject       TEXT PRIMARY KEY,
+  source_hash   TEXT NOT NULL,
+  text          TEXT NOT NULL,
+  model         TEXT NOT NULL,
+  ts            INTEGER NOT NULL,
+  input_tokens  INTEGER NOT NULL DEFAULT 0,
+  output_tokens INTEGER NOT NULL DEFAULT 0,
+  usd           REAL NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { id: 1, name: "init", sql: M1_INIT },
   { id: 2, name: "imports-exports", sql: M2_IMPORTS },
@@ -627,6 +665,8 @@ export const MIGRATIONS: readonly Migration[] = [
   { id: 14, name: "usage-outcome", sql: M14_OUTCOME },
   { id: 15, name: "usage-client", sql: M15_CALL_CLIENT },
   { id: 16, name: "recall", sql: M16_RECALL },
+  { id: 17, name: "route-cache", sql: M17_ROUTE_CACHE },
+  { id: 18, name: "summaries", sql: M18_SUMMARIES },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.id;

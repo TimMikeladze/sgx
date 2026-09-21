@@ -19,7 +19,7 @@ import { flavorsCommand } from "./flavors/cli.ts";
 import { sourceCommand } from "./sources/cli.ts";
 import { gitCommand } from "./git/cli.ts";
 import { githubCommand } from "./github/cli.ts";
-import { enrichCommand, whereCommand } from "./semantic/cli.ts";
+import { enrichCommand, narrateCommand, whereCommand } from "./semantic/cli.ts";
 import { projectCommand, repoCommand, workspaceCommand } from "./workspace/cli.ts";
 import { openScope, resolveScope, ScopeError, type OpenScope, type ScopeSelector } from "./workspace/scope.ts";
 import { demoCommand, uiCommand } from "./ui/cli.ts";
@@ -88,6 +88,7 @@ export const COMMANDS: Record<string, Command> = {
   stats: statsCommand,
   enrich: enrichCommand,
   where: whereCommand,
+  narrate: narrateCommand,
   recall: recallCommand,
   git: gitCommand,
   github: githubCommand,

@@ -294,7 +294,9 @@ $ sgx check --all
 warn cycle src/core/a.ts import cycle src/core/a.ts -> src/core/b.ts -> src/core/a.ts
 ```
 
-Architecture rules and file/test globs live in repository-local `sgx.json`:
+Architecture rules, file/test globs and the semantic layer's switches live in
+repository-local `sgx.json` (`enrich`, `route`, `narrator` and accepted `concepts`
+are described under [enrich and where](#enrich-and-where)):
 
 ```json
 {
@@ -536,18 +538,33 @@ lexical search the same way, and `sgx enrich --concepts` and `--status` show the
 vocabulary in use and how much of the repository has been judged.
 
 Concept matching is lexical, and a word is weighted by how many concept
-descriptions share it — "sessions" routes to `auth`, "service" routes nowhere. A
-question that matches nothing says so rather than guessing:
+descriptions share it — "sessions" routes to `auth`, "service" routes nowhere.
+When the words match no concept, or only weakly, `where` asks jev once to route
+the question onto the vocabulary, caches the answer in SQLite, and says the model
+chose the concepts:
 
 ```text
 $ sgx where "where do we prove who the caller is before talking to a hosted service"
-no concept matches '…' — try `--route` to ask the model
+auth (8) · 8 symbols
+concepts chosen by the model (jev-1.13.0, cached), not by the question's words
+@7nxv1  99% requireToken    src/github/token.ts:35
+@pzvtw  95% TokenError      src/github/token.ts:15
+@8hrb7  93% TokenSource     src/github/token.ts:9
+@fzx1a  93% fromGhCli       src/github/token.ts:18
+```
 
-$ sgx where "where do we prove who the caller is before talking to a hosted service" --route
-auth (7) · 3 symbols
-@fzx1a 100% fromGhCli     src/github/token.ts:18
-@7nxv1 100% requireToken  src/github/token.ts:35
-@8hrb7  98% TokenSource   src/github/token.ts:9
+The cache is keyed on the question and a fingerprint of the vocabulary, so an
+enrichment pass that adds or rewords a concept invalidates old routes and one
+that only re-judges symbols does not. A strong lexical match never pays for a
+call; `--route` forces one; `"route": "off"` in `sgx.json` leaves routing to
+`--route` alone. Routing is allowed to answer *nothing* — the vocabulary it is
+given carries an explicit "none of these" option, because a `choice` question
+always picks something:
+
+```text
+$ sgx where "kubernetes sidecar injection"
+no concept covers 'kubernetes sidecar injection' (the model, jev-1.13.0, chose none of these) — matching names instead
+@z19hz fn repoMap(graph: Graph, opts: { budget?: number } = {}): RepoMap   src/render/map.ts:61
 ```
 
 **Two confidences, never merged.** The percentage on a symbol line is the judge's
@@ -557,28 +574,74 @@ goes in the header. Every description word unique to one concept scores the same
 which means the score alone cannot tell a good detail match from a bad one:
 `sessions` and `session ledger resending bodies` both reach `auth` with exactly
 1.5. What separates them is how much of the question the match explains, so a
-lone word inside a longer question is reported as weak rather than rendered like
-a verdict:
+lone word inside a longer question is weak — routed when routing can run, and
+labelled as weak when it cannot:
 
 ```text
-$ sgx where "session ledger resending bodies"
-auth (7) · 7 symbols
+$ SGX_OFFLINE=1 sgx where "session ledger resending bodies"
+auth (8) · 8 symbols
 weak match: 1 of 4 question words reached 'auth' — `--route` asks the model instead
-@fzx1a 100% auth           fromGhCli      src/github/token.ts:18
+@7nxv1  99% requireToken    src/github/token.ts:35
 ```
 
-Lexical matching genuinely cannot decide that case, and `--route` is what can.
 A routed answer is never weak: the model judged the whole question, and its
-`choice` probability is calibrated. Routing is also allowed to answer *nothing* —
-the vocabulary it is given carries an explicit "none of these" option, because a
-`choice` question always picks something, and without somewhere to put "the
-repository has no concept for this" the model is forced to name one anyway.
+`choice` probability is calibrated. Routing does not always beat the words: over
+53 `where` questions (23 from real agent calls, 30 written without looking at the
+vocabulary), lexical matching found the concept a person would pick for 30 and
+routing for 24, because jev abstains when the vocabulary is a list of directory
+names. The numbers are in
+[the proposal](docs/superpowers/plans/2026-09-21-second-model-proposal.md#verification).
 
-**Key**: `$SGX_TYPESAFE_API_KEY` or `$TYPESAFE_API_KEY`. **Network**: `sgx enrich`
-and `sgx where --route` are the only commands that reach the model; `SGX_OFFLINE=1`
-stops both. Recorded judgements in `.sgx/semantic.json` replace the model entirely
-and are how the test suite and `bun run e2e` run — regenerate them with
-`bun run scripts/record-semantic.ts`.
+**Growing the vocabulary.** When routing keeps choosing "none of these", the
+vocabulary is thin. `sgx enrich --propose [n]` prints what a coding agent needs to
+propose up to *n* concepts — the vocabulary, the questions no concept covered, the
+symbols whose best concept is weak, and every directory's names — and the format
+to write them in, `.sgx/concepts.suggest.md`:
+
+```text
+$ sgx enrich --propose 6
+# Concept proposals · sgx · epoch 1352
+
+Propose up to 6 new concepts for this repository's vocabulary, where the evidence below shows it is thin.
+```
+
+A person ticks the proposals to keep; `sgx enrich --accept` copies only ticked,
+well-formed ones into `sgx.json` under `"concepts"`, where the vocabulary treats
+them like the concepts it derives from directories. Nothing is accepted by
+itself, and `sgx enrich --force` re-judges against the new vocabulary.
+
+**Generated summaries.** `sgx narrate` asks a second model, Claude Haiku 4.5, for
+one sentence per concept and per directory, stored with the hash of the member
+set it was written from — a summary whose members changed is hidden, never served
+stale — and served only by `sgx context --summaries`, labelled `generated: <model> <date>`.
+It is off by default: `"narrator": { "summaries": "ask" }` allows `sgx narrate`,
+`"auto"` also runs it after each auto-enrichment pass. The transport is the
+Anthropic API (`$ANTHROPIC_API_KEY`), or the `claude` CLI's login with
+`"provider": "claude-cli"`; thinking is off and the model never changes silently.
+`--estimate` prices a pass and `--status` counts fresh ones. On this repository:
+
+```text
+$ sgx narrate
+claude-haiku-4-5-20251001 (thinking off, claude-cli) · wrote 74 of 74 pending (74 subjects) · 139,247 input + 3,341 output tokens · $0.1560 · 54 s
+```
+
+Summaries have not earned a place in packs by default: at a fixed token budget,
+`bun run eval:context --summaries` recalls the same 48 of 68 expected symbols as
+without them, and packs 1.9 fewer symbols on average. So a pack carries them only
+when asked, and `sgx narrate` settings govern writing them, not serving them.
+
+**Keys and the network.** jev needs `$SGX_TYPESAFE_API_KEY` or `$TYPESAFE_API_KEY`;
+the narrator needs `$ANTHROPIC_API_KEY` or the `claude-cli` provider. The
+semantic layer reaches a model three ways and no others: jev judges symbols in
+`sgx enrich` (run by hand, or by `sgx index` and `sgx watch` in the background
+under `"enrich": "auto"`); jev routes a `where` question whose lexical match is
+weak or empty, or any question under `--route`, once per question and vocabulary;
+and the narrator writes summaries on `sgx narrate` (or after an auto-enrichment
+pass under `"summaries": "auto"`). `SGX_OFFLINE=1` stops all three, and every
+query otherwise reads SQLite. Recorded answers in `.sgx/semantic.json`
+(judgements and routes) and `.sgx/narrator.json` replace the models entirely and
+are how the test suite and `bun run e2e` run — regenerate judgements with
+`bun run scripts/record-semantic.ts` and summaries with `sgx narrate --record fixture`.
 
 **Precision, not just recall.** `sgx enrich --edges` asks about the edges the
 graph already admits it is guessing at. On this repository that is 1,366 ambiguous
@@ -932,7 +995,7 @@ file has no commits of its own, so its last fetch stands in for the timestamp.
 | `https://…` serving HTML | refused, naming tier 2 as the change that would support it |
 | `git+https://…` | refused, naming tier 4 |
 
-`sgx source add|sync` are the only commands in sgx that touch the network.
+`sgx source add|sync` are the only commands in the sources layer that touch the network.
 `check`, `context`, `find`, the MCP server and the hooks all read the mirror, so a
 source that is unreachable today still answers, and a flaky CDN can never block
 an edit-time guard. A failed sync keeps the previous snapshot and records why.
@@ -2313,10 +2376,11 @@ the composition.
 ## Boundaries and spec reconciliation
 
 Not in v0.1: type-accurate LSP/SCIP resolution, external-package nodes,
-embeddings, hosted/team servers, or UI authentication. Two things leave the
-machine and nothing else does: the GitHub sync and `sgx enrich` (with
-`where --route`). Both are explicit, both are stopped by `SGX_OFFLINE=1`, and both
-replay from recorded files in tests. Concept assignments are one model's judgement
+embeddings, hosted/team servers, or UI authentication. What leaves the machine:
+the GitHub sync, remote sources (`sgx source add|sync`), and the semantic layer's
+two models — jev for `sgx enrich` and for `where` questions the words cannot
+place, the narrator for `sgx narrate` — each config-gated or explicit, all stopped
+by `SGX_OFFLINE=1`, all replayed from recorded files in tests. Concept assignments are one model's judgement
 with its own confidence, reported as such — not ground truth. Cross-repo links are package-name matches, not resolution: sgx says
 which repository imports the package, never which symbol in it resolves where. The UI is local only. Unknown languages remain file nodes;
 structural extractors do not imply deep semantic analysis. Edges are syntactic

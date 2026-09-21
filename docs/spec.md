@@ -158,7 +158,8 @@ Tables (columns may grow; these are the contract):
 - **File set:** `git ls-files -co --exclude-standard` when the root is a git
   repo; otherwise a walk that skips `node_modules`, `.git`, `dist`, `build`,
   `.sgx`, `vendor`, `target`. `sgx.json` `include`/`exclude` globs apply
-  on top. Files over 1 MB and binary files are skipped.
+  on top. The same file carries the semantic layer's switches (§14): `enrich`,
+  `route`, `narrator` and accepted `concepts`. Files over 1 MB and binary files are skipped.
 - **Freshness:** mtime + size fast path, then `Bun.hash` of the content; an
   unchanged hash is a no-op. Each batch of changes commits in one
   transaction and bumps the epoch once.
@@ -561,7 +562,7 @@ callee before caller, the tests that already cover it as the oracle, for no toke
 
 `sgx <command> [--root <dir>] [--json]`: `init`, `index`, `watch`, `find`, `search`,
 `outline`, `show`, `edit`, `map`, `flavors`, `context`, `impact`, `hunt`, `loop`, `build`, `tests`, `check`, `docs`, `source`, `hotspots`,
-`changes`, `note`, `stats`, `enrich`, `where`, `git`, `github`, `workspace`,
+`changes`, `note`, `stats`, `enrich`, `where`, `narrate`, `git`, `github`, `workspace`,
 `project`, `repo`, `mcp`, `usage` (with `--by tool|agent|surface|session|repo|project`,
 the last two under a wide scope), `improve`, `hook`, `guard`, `shims`, `trace`, `ui`, `demo`. `--root` defaults to
 the nearest ancestor with `.git`, else the cwd. `sgx demo` indexes the
@@ -677,16 +678,35 @@ three questions — concept (`choice`), public API (`noul`) and change risk
 so the top five concepts are stored as ranked rows. Measured: ~250 ms per request,
 1,694 symbols in 21 s at concurrency 16, ~2.3 M input tokens.
 
-**The boundary.** `sgx enrich` is the only command that reaches the model, and
-`SGX_OFFLINE=1` blocks it; recorded judgements in `.sgx/semantic.json` are not a
-network call and are how the tests run. Enrichment is incremental by body hash, so
-only symbols whose bodies changed are re-sent, and judgements for symbols that
-stopped being eligible are pruned. The one exception is `sgx where --route`
-(and the MCP `where` tool's `route`), which spends a single call to map a question
-with no concept words onto a concept; it is never on by default. The vocabulary it
-sends carries an explicit "none of these" option: a `choice` question always picks
-something, so without one the model must name a concept for a question about none
-of them. When that option outranks every real concept, routing returns nothing.
+**The boundary.** The semantic layer reaches a model three ways and no others,
+each config-gated or explicit, all blocked by `SGX_OFFLINE=1`:
+
+1. jev judges symbols in `sgx enrich` — run by hand, or by `sgx index` and
+   `sgx watch` in a background child under `"enrich": "auto"`;
+2. jev routes a `where` question (CLI and MCP alike) whose lexical match is weak
+   or empty, or any question under `--route`, once per question and vocabulary;
+3. the narrator writes summaries on `sgx narrate`, or after an auto-enrichment
+   pass under `"narrator": { "summaries": "auto" }`.
+
+Every other query reads SQLite. Recorded answers — judgements and routes in
+`.sgx/semantic.json`, summaries in `.sgx/narrator.json` — are not a network call
+and are how the tests run. Enrichment is incremental by body hash, so only
+symbols whose bodies changed are re-sent, and judgements for symbols that stopped
+being eligible are pruned.
+
+**Routing.** Routing is one `choice` over the stored vocabulary plus an explicit
+"none of these" option: a `choice` question always picks something, so without
+one the model must name a concept for a question about none of them. When that
+option outranks every real concept, routing returns no concept and `where` falls
+through to name search, saying the model found none. Answers are cached in
+`route_cache`, keyed on the normalised question's hash and a fingerprint of the
+vocabulary (names and criteria of the concepts in use), with the whole ranking
+and the "none of these" probability — so an enrichment pass that changes the
+vocabulary invalidates old routes, and one that only re-judges symbols does not.
+`--route` forces the call and uses the same cache. Routing is skipped — and the
+lexical answer returned unchanged — under `"route": "off"`, offline, with nothing
+enriched, with no judge, or when the call fails. A routed answer is labelled
+`concepts chosen by the model (<model>[, cached])`.
 
 **Auto-enrichment.** `sgx enrich --auto` writes `"enrich": "auto"` into
 `sgx.json`; `sgx index` and `sgx watch` then enrich pending symbols in a detached
@@ -704,7 +724,8 @@ match from a stray one — `sessions` and `session ledger resending bodies` both
 `auth` at exactly 1.5. What separates them is coverage: a match is `strong` when it
 hits the concept's own name, matches more than one word, or covers at least half the
 question's topic words, and `weak` otherwise. Weak matches are still answered, but
-labelled with the word count and pointed at `--route`; a routed match is never weak.
+routed when routing can run and otherwise labelled with the word count and pointed
+at `--route`; a routed match is never weak.
 Concept seeds in the packer take strong matches only.
 
 **Precision pass.** `sgx enrich --edges` asks about the edges the graph already
@@ -716,6 +737,38 @@ dropped). Verdicts are stored by handle in `edge_judgements`, so they survive
 re-indexing and are re-applied after every pass. `sgx enrich --precision` reports
 how much of the graph is still guessing.
 
+**Vocabulary proposals.** `sgx enrich --propose [n]` prints materials for the
+host agent — the vocabulary with its counts, the questions routing found no
+concept for, symbols whose top concept is below 0.5, and every directory's
+top-level names — and the format to answer in: unticked `- [ ] **name** —
+criteria · evidence: paths` lines in `.sgx/concepts.suggest.md`. A person ticks;
+`sgx enrich --accept [file]` copies ticked, well-formed proposals (one lowercase
+or kebab-case word, not a base role, with criteria) into `sgx.json` `concepts`,
+which `buildVocabulary` places after the base roles and before directory
+concepts. Nothing is accepted automatically; sgx pays for no model call here.
+
+**The narrator.** A second model beside the judge, for text the source does not
+state (`src/semantic/narrator.ts`): Claude Haiku 4.5
+(`claude-haiku-4-5-20251001`), thinking off, temperature 0, pinned — never changed
+silently. Transports: the Messages API through the official SDK
+(`$ANTHROPIC_API_KEY`, the default), or `"provider": "claude-cli"` for the local
+`claude` CLI in print mode with no tools, settings, MCP servers or session file.
+Every entry point checks config, then `SGX_OFFLINE`, then the cache, then calls
+and stores model, date and source hash. The one job so far is **summaries**: one
+sentence per concept in use and per directory with three or more code files,
+written from up to 30 members' signatures and docs and three clipped bodies,
+stored in `summaries` with the member-set hash (handles and body hashes). A
+summary whose hash no longer matches is hidden, not served. `sgx context
+--summaries` (and `packContext`'s `summaries` option, off by default) prepends the fresh summaries of their first seeds' directories and of a concept
+the task names strongly, as `<subject>: <text> (generated: <model> <date>)`, paid
+for out of the same budget. `"narrator": { "summaries": "off" | "ask" | "auto" }`,
+default `off`; `sgx narrate [--estimate] [--status] [--limit n] [--force]
+[--record fixture|<file>]`. Generated text is never an input to concept
+judgements, edge precision or routing. Measured on this repository: 74 summaries,
+139,247 input and 3,341 output tokens, $0.156, 54 s; at a fixed budget they did
+not raise `eval:context` recall (48/68 either way), so per-symbol facts were not
+built (docs/superpowers/plans/2026-09-21-second-model-proposal.md).
+
 **Across a workspace.** Each repository judges its own symbols against its own
 vocabulary, so `sgx where --all` answers from every repository and
 `sgx where --all --shared` lists the concepts two or more of them share — the
@@ -723,7 +776,8 @@ relatedness no import records. Repositories with no semantic layer are named, no
 silently skipped.
 
 **Queries.** `sgx where`, `sgx find --concept`, MCP `where`, the `/concepts`
-screen, and concept seeds in the context packer. All of them read SQLite only.
+screen, and concept seeds in the context packer. All of them read SQLite, except
+that `where` may spend its one cached routing call (above).
 `sgx enrich --estimate` prices a pass before it runs, and the SessionStart hook
 says when concepts have gone stale.
 Assignments below 0.35 confidence are stored but not shown, a question matching no
@@ -796,8 +850,9 @@ without the ledger. These are estimates and are printed as such.
 ## Not in v0.1
 
 Type-accurate resolution (LSP/SCIP), external package nodes, embeddings,
-remote/team servers, auth on the UI (it binds 127.0.0.1 only). Two subsystems
-reach the network and nothing else does: the GitHub sync, and `sgx enrich` (plus
-`where --route`). Both are explicit and both are stopped by `SGX_OFFLINE=1`. Cross-repo resolution is
+remote/team servers, auth on the UI (it binds 127.0.0.1 only). What reaches
+the network: the GitHub sync, remote sources, and the semantic layer's two models
+(§14 lists the three ways in). Each is explicit or config-gated and all are
+stopped by `SGX_OFFLINE=1`. Cross-repo resolution is
 package-name based, not type-accurate — sgx says which repository imports the
 package, not which symbol in it resolves where.

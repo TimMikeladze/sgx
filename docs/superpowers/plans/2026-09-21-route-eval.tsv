@@ -1,0 +1,54 @@
+source	question	label (model-written)	lexical top	jev top (after abstention)	jev none-of-these p	lexical hit	jev hit	auto hit
+real	how does telemetry record calls	telemetry/logging	telemetry	telemetry	0.26	1	1	1
+real	how does telemetry record a tool call	telemetry/logging	telemetry	telemetry	0.24	1	1	1
+real	where does the UI serve the API	ui/http-route	—	—	0.80	0	0	0
+real	caching	cache	cache	cache	0.01	1	1	1
+real	readme	NONE	—	—	0.98	1	1	1
+real	session ledger	telemetry	auth	auth	0.32	0	0	0
+real	kubernetes sidecar injection	NONE	—	—	0.88	1	1	1
+real	packContext	context/NONE	—	context	0.32	1	1	1
+real	where do we prove who the caller is before talking to a hosted service	auth	—	auth	0.06	0	1	1
+real	estimateTokens	context/NONE	—	—	0.66	1	1	1
+real	jev-lang reserved target names validation	NONE	validation	validation	0.00	0	0	0
+real	decide() guard deny allow	claude	—	auth	0.17	0	0	0
+real	jev-lang validate reserved target names	NONE	validation	validation	0.00	0	0	0
+real	callers of estimateTokens	context/NONE	—	—	0.75	1	1	1
+real	A/B benchmark harness comparing sgx vs non-sgx agent runs token cost	NONE	sgx-sh	testing	0.32	0	0	0
+real	scaffold refuses when package.json already exists, greenfield directory	NONE	—	validation	0.17	1	0	0
+real	how does checkout work	NONE	workspace	—	0.92	0	1	0
+real	estimateTokens callers	context/NONE	—	—	0.58	1	1	1
+real	where is context packed to a token budget	context	context	—	0.63	1	0	1
+real	session ledger resending bodies	mcp/claude/telemetry	auth(weak)	resilience	0.21	0	0	0
+real	where is decide defined in guard	claude	—	—	0.94	0	0	0
+real	claude code hook wiring	claude	claude	claude	0.36	1	1	1
+real	how do we retry failed calls	resilience	resilience(weak)	resilience	0.04	1	1	1
+written	how are symbols parsed with tree-sitter	parsing/parse	parsing	parsing	0.23	1	1	1
+written	where do we resolve imports between modules	index	serialization(weak)	—	0.62	0	0	0
+written	how does the file watcher detect changes	watch	watch	watch	0.33	1	1	1
+written	where is the SQLite schema migrated	migration/persistence	migration	migration	0.23	1	1	1
+written	how are git blame owners computed	git	git	—	0.59	1	0	1
+written	where do we sync GitHub pull requests	github	github	—	0.74	1	0	1
+written	how does the MCP server register tools	mcp	mcp	mcp	0.32	1	1	1
+written	where does the guard block grep commands	claude	—	—	0.88	0	0	0
+written	how is the repo map ranked by importance	context/analysis	—	—	0.96	0	0	0
+written	where are edits applied to a symbol by handle	watch/lookup/index	—	—	0.81	0	0	0
+written	how does impact analysis walk callers	analysis	analysis	analysis	0.36	1	1	1
+written	where are architecture rules checked	analysis/validation	validation(weak)	—	0.76	1	0	0
+written	how is the web UI bundled	build/ui	web	build	0.16	0	1	0
+written	where do we detect frameworks like Next.js	flavors	nextjs	—	0.69	0	0	0
+written	how does hunt find the cause of a bug	loop	—	—	0.88	0	0	0
+written	where is token usage reported to the user	telemetry	rendering(weak)	—	0.78	0	0	0
+written	how are handles generated for symbols	index	—	—	0.91	0	0	0
+written	where are python files parsed	parse/parsing/extract	parse	—	0.62	1	0	1
+written	how does workspace federation merge repos	workspace	workspace	—	0.64	1	0	1
+written	where do we record agent transcripts for recall	NONE/persistence	—	persistence	0.46	1	1	1
+written	how is the landing site built	site/build	site	—	0.82	1	0	1
+written	where are opencode plugins installed	claude	—	—	0.98	0	0	0
+written	how does sgx init write agent instructions	claude	persistence(weak)	—	0.81	0	0	0
+written	where are test files recognized	config/index	testing	—	0.54	0	0	0
+written	what renders the terminal spinner	render/rendering	rendering	rendering	0.17	1	1	1
+written	how does the harness run an agent task	NONE	—	—	0.98	1	1	1
+written	where is the context pack budget enforced	context	context	—	0.83	1	0	1
+written	how are call edges resolved when names are ambiguous	index/semantic	—	—	0.61	0	0	0
+written	where is the config file sgx.json read	config	config	config	0.28	1	1	1
+written	how does improve read agent transcripts	improve	improve	improve	0.45	1	1	1

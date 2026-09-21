@@ -15,6 +15,30 @@ export interface sgxConfig {
   rules: ArchRule[];
   /** `"auto"`: index and watch enrich pending symbols in the background (docs/spec.md §14). */
   enrich?: "auto";
+  /**
+   * `"auto"` (the default): a `where` question the lexical matcher answers weakly or not at all is
+   * routed through jev once and cached. `"off"`: only an explicit `--route` reaches the model.
+   */
+  route: "auto" | "off";
+  /** The second model (src/semantic/narrator.ts). Off unless asked for: it costs money per pass. */
+  narrator: NarratorConfig;
+  /**
+   * Concepts a person accepted from `sgx enrich --propose` (name → criteria). The vocabulary treats
+   * them like the concepts it derives from directories, and they win over a directory concept's
+   * generic criteria when the names meet.
+   */
+  concepts: Record<string, string>;
+}
+
+/**
+ * `summaries`: `"off"` never generates; `"ask"` generates on `sgx narrate`; `"auto"` also generates
+ * after each auto-enrichment pass. Serving is separate: a pack carries them only under
+ * `sgx context --summaries`. `provider` picks the
+ * transport: the Anthropic API (the default, `$ANTHROPIC_API_KEY`) or the local `claude` CLI.
+ */
+export interface NarratorConfig {
+  summaries: "off" | "ask" | "auto";
+  provider: "anthropic" | "claude-cli";
 }
 
 export const DEFAULT_TESTS = [
@@ -36,7 +60,7 @@ const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is
 
 /** Read sgx.json; a missing or malformed file yields the defaults. */
 export function loadConfig(root: string): sgxConfig {
-  const cfg: sgxConfig = { include: [], exclude: [], tests: DEFAULT_TESTS, rules: [] };
+  const cfg: sgxConfig = { include: [], exclude: [], tests: DEFAULT_TESTS, rules: [], route: "auto", narrator: { summaries: "off", provider: "anthropic" }, concepts: {} };
   const file = join(root, "sgx.json");
   if (!existsSync(file)) return cfg;
   let raw: unknown;
@@ -60,6 +84,15 @@ export function loadConfig(root: string): sgxConfig {
     }
   }
   if (o.enrich === "auto") cfg.enrich = "auto";
+  if (o.route === "off") cfg.route = "off";
+  if (typeof o.narrator === "object" && o.narrator !== null) {
+    const n = o.narrator as Record<string, unknown>;
+    if (n.summaries === "ask" || n.summaries === "auto") cfg.narrator.summaries = n.summaries;
+    if (n.provider === "claude-cli") cfg.narrator.provider = "claude-cli";
+  }
+  if (typeof o.concepts === "object" && o.concepts !== null && !Array.isArray(o.concepts)) {
+    for (const [name, detail] of Object.entries(o.concepts as Record<string, unknown>)) if (typeof detail === "string" && detail) cfg.concepts[name] = detail;
+  }
   return cfg;
 }
 

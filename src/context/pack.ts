@@ -6,6 +6,8 @@ import { dedupeBody, type Dedup, type SessionLedger } from "../watch/ledger.ts";
 import { getCsr, pageRank } from "./csr.ts";
 import { findSeeds, personalization } from "./seeds.ts";
 import { isSourcePath } from "../sources/store.ts";
+import { matchConcepts } from "../semantic/query.ts";
+import { freshSummaries, renderSummary } from "../semantic/summaries.ts";
 
 export interface ContextOptions {
   /** An already validated source snapshot for code lookup. */
@@ -38,7 +40,17 @@ export interface ContextOptions {
    * it may take at most `REMOTE_SHARE` of the budget.
    */
   remote?: boolean;
+  /**
+   * Prepend the narrator's generated summaries of the directories and concept the pack is about,
+   * each labelled `generated: <model> <date>`. Off unless asked for: they are paid for out of the
+   * same budget, and at a fixed budget they displaced symbols without raising recall (B1's gate in
+   * docs/superpowers/plans/2026-09-21-second-model-proposal.md).
+   */
+  summaries?: boolean;
 }
+
+/** Summaries a pack may carry: the directories of its first seeds, and the concept the task names. */
+const SUMMARY_DIRS = 2;
 
 export interface ContextSymbol {
   handle: string;
@@ -247,6 +259,10 @@ export function packContext(graph: Graph, task: string, opts: ContextOptions = {
     .sort((a, b) => (seeds.weights.get(b.sym.id) ?? 0) - (seeds.weights.get(a.sym.id) ?? 0) || b.score - a.score || (a.sym.handle < b.sym.handle ? -1 : 1))
     .slice(0, PRIMARY_MAX);
 
+  // Generated summaries go first and are paid for first: a fixed budget means they displace symbols.
+  const summaryLines = opts.summaries ? packSummaries(graph, task, primaries.map((c) => c.sym.path)) : [];
+  const summaryBlock = summaryLines.join("\n");
+
   const sources = opts.sources ?? new Sources(graph.root);
   const fileKids = new Map<number, Map<number, Sym[]>>();
   const kidsFor = (s: Sym) => {
@@ -375,15 +391,16 @@ export function packContext(graph: Graph, task: string, opts: ContextOptions = {
     const body = [...(sections.length ? [sections.join("\n\n")] : ["no relevant symbols found"]), ...(footer ? [footer] : [])].join("\n\n");
     const head = (tokens: number) => `context · ~${fmtInt(tokens)}/${fmtInt(budget)} tok · ${plural(shown.length, "symbol")} in ${plural(files, "file")} · epoch ${epoch}`;
     // The header quotes the size of the whole text, itself included: iterate to a fixed point.
-    let text = `${head(0)}\n\n${body}`;
-    for (let i = 0; i < 3; i++) text = `${head(estimateTokens(text))}\n\n${body}`;
+    const withSummaries = summaryBlock ? `${summaryBlock}\n\n${body}` : body;
+    let text = `${head(0)}\n\n${withSummaries}`;
+    for (let i = 0; i < 3; i++) text = `${head(estimateTokens(text))}\n\n${withSummaries}`;
     return { text, shown, files, dropped };
   };
 
   // The footer and header are not known until the pack is: pack, measure, and reserve the overshoot.
   // Small budgets list fewer dropped handles: the footer must not eat the pack.
   const footerEntries = Math.min(DROPPED_LISTED, Math.floor(budget / 80));
-  let reserve = HEADER_RESERVE;
+  let reserve = HEADER_RESERVE + (summaryBlock ? summaryBlock.length + 2 : 0);
   let out = { text: "", shown: [] as Cand[], files: 0, dropped: [] as { handle: string; score: number }[] };
   for (let round = 0; round < 6; round++) {
     pack(Math.max(0, limit - reserve));
@@ -414,4 +431,12 @@ export function packContext(graph: Graph, task: string, opts: ContextOptions = {
     dropped: out.dropped.slice(0, DROPPED_LISTED),
     ...(ledger ? { ledger } : {}),
   };
+}
+
+/** The summary lines for a pack: its seeds' directories, then the concept its task names, fresh ones only. */
+function packSummaries(graph: Graph, task: string, seedPaths: string[]): string[] {
+  const dirs = [...new Set(seedPaths.map((p) => p.slice(0, Math.max(0, p.lastIndexOf("/")))).filter(Boolean))].slice(0, SUMMARY_DIRS);
+  const concept = matchConcepts(graph, task).find((m) => m.strength === "strong");
+  const subjects = [...dirs.map((d) => `dir:${d}`), ...(concept ? [`concept:${concept.concept}`] : [])];
+  return freshSummaries(graph, subjects).map(renderSummary);
 }

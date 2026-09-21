@@ -1,4 +1,4 @@
-/** Concept lookup. Everything here is SQLite: no query ever calls the model. */
+/** Concept lookup. Everything here is SQLite: the one model call `where` can make lives in route.ts. */
 import { stem } from "../terms.ts";
 import type { Graph } from "../db/graph.ts";
 import { listConcepts, symbolsOfConcept, MIN_CONFIDENCE, type ConceptHit, type ConceptRow } from "./store.ts";
@@ -120,10 +120,16 @@ export interface WhereResult {
   hits: ConceptHit[];
   /** True when the repository has no semantic layer yet. */
   unenriched: boolean;
+  /**
+   * Set when the concepts came from routing the question through the model rather than from its
+   * words: which model, whether the answer was cached, and its "none of these" probability. With
+   * `concepts` empty it is the model abstaining — no concept covers the question.
+   */
+  routed?: { model: string; cached: boolean; abstain: number };
 }
 
 /** Symbols for a concept question, best confidence first, deduplicated across matched concepts. */
-export function where(graph: Graph, query: string, opts: { limit?: number; min?: number; concepts?: ConceptMatch[] } = {}): WhereResult {
+export function where(graph: Graph, query: string, opts: { limit?: number; min?: number; concepts?: ConceptMatch[]; routed?: WhereResult["routed"] } = {}): WhereResult {
   const unenriched = graph.stmt<{ n: number }, []>("SELECT count(*) AS n FROM symbol_concepts").get()!.n === 0;
   const limit = Math.max(1, Math.min(opts.limit ?? DEFAULT_WHERE_LIMIT, 200));
   // `concepts` is the routed answer when the caller spent a model call; otherwise match lexically.
@@ -138,10 +144,12 @@ export function where(graph: Graph, query: string, opts: { limit?: number; min?:
     }
   }
   hits.sort((a, b) => b.confidence - a.confidence || (a.path < b.path ? -1 : 1) || a.line - b.line);
-  return { query, concepts: matched, hits: hits.slice(0, limit), unenriched };
+  return { query, concepts: matched, hits: hits.slice(0, limit), unenriched, ...(opts.routed ? { routed: opts.routed } : {}) };
 }
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
+/** Who routed a question: the model, and whether this answer is the cached one. */
+const routedBy = (r: NonNullable<WhereResult["routed"]>): string => `${r.model}${r.cached ? ", cached" : ""}`;
 const RISK = ["trivial", "moderate", "dangerous"];
 
 /**
@@ -152,13 +160,18 @@ const RISK = ["trivial", "moderate", "dangerous"];
  */
 export function renderWhere(r: WhereResult): string {
   if (r.unenriched) return "no semantic layer yet — run `sgx enrich`";
+  if (r.concepts.length === 0 && r.routed) return `no concept covers '${r.query}' — the model (${routedBy(r.routed)}) chose none of these`;
   if (r.concepts.length === 0) return `no concept matches '${r.query}' — try \`--route\` to ask the model`;
   if (r.hits.length === 0) return `${r.concepts.map((c) => c.concept).join(", ")} · no symbol above the confidence threshold`;
   const best = r.concepts[0]!;
   const weak = r.concepts.every((c) => c.strength === "weak");
   const header = `${r.concepts.map((c) => `${c.concept} (${c.symbols})`).join(" · ")} · ${r.hits.length} symbols`;
   // A lone description word inside a longer question is the one case lexical matching cannot judge.
-  const caveat = weak ? `weak match: ${best.words} of ${best.of} question words reached '${best.concept}' — \`--route\` asks the model instead` : "";
+  const caveat = r.routed
+    ? `concepts chosen by the model (${routedBy(r.routed)}), not by the question's words`
+    : weak
+      ? `weak match: ${best.words} of ${best.of} question words reached '${best.concept}' — \`--route\` asks the model instead`
+      : "";
   const width = Math.max(...r.hits.map((h) => (h.qualname || h.name).length));
   // The concept column repeats a word the header already carries. It only earns its tokens when the
   // hits came from more than one concept and the reader needs to know which — `where` was returning
