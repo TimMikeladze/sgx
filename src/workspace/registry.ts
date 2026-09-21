@@ -272,18 +272,26 @@ export function addRepo(reg: Registry, input: AddRepoInput): RepoEntry {
   const root = resolve(input.root);
   const ws = input.workspace ? ensureWorkspace(reg, input.workspace) : activeWorkspace(reg);
   const project = ensureProject(reg, ws.id, input.project ?? DEFAULT_WORKSPACE);
-  const slug = slugify(input.slug ?? input.name ?? basename(root));
   const existing = findRepoByRoot(reg, root);
   if (existing) {
     reg.db.query("UPDATE repos SET project_id = ?, slug = ?, name = ?, remote = ?, default_branch = ? WHERE id = ?").run(
       project.id,
-      slug,
+      input.slug ?? existing.slug,
       input.name ?? existing.name,
       input.remote ?? existing.remote,
       input.defaultBranch ?? existing.defaultBranch,
       existing.id,
     );
     return findRepoByRoot(reg, root)!;
+  }
+  // Two repositories may share a basename (a fork beside its original, `landing-page` twice in
+  // one project): the slug is unique per project, so the later one takes the next suffix rather
+  // than failing the whole scan.
+  const taken = (slug: string) => !!reg.db.query<{ n: number }, [number, string]>("SELECT 1 AS n FROM repos WHERE project_id = ? AND slug = ?").get(project.id, slug);
+  let slug = slugify(input.slug ?? input.name ?? basename(root));
+  if (taken(slug)) {
+    let n = 2;
+    while (taken((slug = `${slugify(input.slug ?? input.name ?? basename(root))}-${n}`))) n++;
   }
   reg.db
     .query("INSERT INTO repos (project_id, slug, name, root, remote, default_branch, added_ts) VALUES (?, ?, ?, ?, ?, ?, ?)")

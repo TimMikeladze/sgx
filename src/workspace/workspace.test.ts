@@ -170,6 +170,19 @@ test("scan finds git checkouts and does not descend into one", async () => {
   expect(scanRepos(app.root, 0)).toEqual([app.root]);
 });
 
+test("a slug collision between two roots is suffixed, not a failed scan", async () => {
+  const { ui, app } = await twoRepos();
+  setActiveWorkspace(reg, "acme");
+  const first = addRepo(reg, { root: ui.root, project: "platform", slug: "ui" });
+  const second = addRepo(reg, { root: app.root, project: "platform", slug: "ui" });
+  expect(first.slug).toBe("ui");
+  expect(second.slug).toBe("ui-2");
+  expect(listRepos(reg).filter((r) => r.project === "platform").map((r) => r.slug).sort()).toEqual(["ui", "ui-2"]);
+  // Re-adding by root still moves rather than duplicating.
+  expect(addRepo(reg, { root: app.root, project: "tools" }).root).toBe(app.root);
+  expect(listRepos(reg).filter((r) => r.root === app.root)).toHaveLength(1);
+});
+
 test("concepts merge across a workspace, and a question is answered from every repository", async () => {
   const { ui, app } = await twoRepos();
   const ws = setActiveWorkspace(reg, "acme");
