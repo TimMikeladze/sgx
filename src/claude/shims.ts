@@ -11,8 +11,9 @@ import { join } from "node:path";
 import type { Command } from "../cli.ts";
 import { SGX_DIR } from "../db/graph.ts";
 import { detectAgent } from "../telemetry/agent.ts";
-import { guard, guardMode } from "./guard.ts";
+import { guard, guardMode, openIndex } from "./guard.ts";
 import { selfCommand } from "./init.ts";
+import { decideShell, graphCounter } from "./transparent.ts";
 
 export const SHIM_VERBS = ["grep", "rg", "cat", "sed", "head", "tail", "find", "ls"] as const;
 /** Where the wrappers live, under the repository. */
@@ -29,8 +30,14 @@ const sq = (s: string): string => `'${s.replaceAll("'", `'\\''`)}'`;
  * reading a pipe that names no existing path (`… | grep x`, `… | head -20`), the real binary runs
  * directly. Everything else costs one `sgx shim` call.
  */
-export function shimScript(verb: string, root: string, cli: string[]): string {
+export function shimScript(verb: string, root: string, cli: string[], opts: { transparent?: boolean } = {}): string {
   const dir = join(root, SHIM_DIR);
+  // Transparent (docs/transparent.md): sgx may answer in the command's place. Exit 3 is "answered,
+  // found", 4 "answered, nothing found" (grep's 0 and 1); 2 is a refusal, as in the classic shim.
+  const ask = opts.transparent
+    ? `${cli.map(sq).join(" ")} shim ${verb} --root ${sq(root)} --transparent -- "$@"
+    case $? in 0) ;; 3) exit 0 ;; 4) exit 1 ;; *) exit 2 ;; esac`
+    : `${cli.map(sq).join(" ")} shim ${verb} --root ${sq(root)} -- "$@" || exit 2`;
   return `#!/bin/sh
 # sgx shim for ${verb}, written by \`sgx shims\` (docs/guard.md). Active only when SGX_AGENT=1.
 self_dir=${sq(dir)}
@@ -47,7 +54,7 @@ ${
 `
     : ""
 }  if [ -z "$fast" ]; then
-    ${cli.map(sq).join(" ")} shim ${verb} --root ${sq(root)} -- "$@" || exit 2
+    ${ask}
   fi
 fi
 IFS=:
@@ -95,12 +102,12 @@ function shellFiles(root: string): { dir: string; bashEnv: string } {
 }
 
 /** Write every wrapper, and the shell startup files that keep them in front; returns the directory. */
-export function writeShims(root: string, cli: string[] = [selfCommand().command, ...selfCommand().args]): string {
+export function writeShims(root: string, cli: string[] = [selfCommand().command, ...selfCommand().args], opts: { transparent?: boolean } = {}): string {
   const dir = join(root, SHIM_DIR);
   mkdirSync(dir, { recursive: true });
   for (const verb of SHIM_VERBS) {
     const path = join(dir, verb);
-    writeFileSync(path, shimScript(verb, root, cli));
+    writeFileSync(path, shimScript(verb, root, cli, opts));
     chmodSync(path, 0o755);
   }
   shellFiles(root);
@@ -158,6 +165,33 @@ const word = (s: string): string => (/^[\w./@:=,+%-]+$/.test(s) ? s : sq(s));
  * `sgx shim <verb> [--root r] -- <args…>`: one wrapper's question. Exit 0 lets the real binary run;
  * exit 2 has printed the redirect on stderr. Never reads stdin — it belongs to the real command.
  */
+/**
+ * The transparent shim's question: when sgx can answer the command (docs/transparent.md), it runs
+ * sgx's read-only equivalent here, in the command's place, and says so by exit code (3 found, 4 not).
+ */
+function answerInPlace(root: string, verb: string, command: string, cli: string[]): number {
+  if (guardMode() === "off") return 0;
+  const index = openIndex(root);
+  if (!index) return 0;
+  let decision;
+  const count = graphCounter(root);
+  try {
+    decision = decideShell(command, root, index, cli, process.cwd(), count);
+  } catch {
+    return 0;
+  } finally {
+    count.close();
+    index.close();
+  }
+  try {
+    appendFileSync(join(root, SHIM_LOG), `${JSON.stringify({ ts: Date.now(), agent: detectAgent().name, verb, command, cwd: process.cwd(), action: decision.action })}\n`);
+  } catch {}
+  if (decision.action !== "rewrite") return 0;
+  // Run with the shims out of PATH: the answer is sgx's, and must not come back through a wrapper.
+  const ran = Bun.spawnSync(["sh", "-c", decision.command], { stdin: "ignore", stdout: "inherit", stderr: "inherit", env: unshimmed() as Record<string, string> });
+  return ran.exitCode === 0 ? 3 : ran.exitCode === 1 ? 4 : 2;
+}
+
 export const shimCommand: Command = {
   summary: "the guard for one shimmed command (used by the wrappers `sgx shims` writes)",
   owner: "P8",
@@ -176,6 +210,7 @@ export const shimCommand: Command = {
     // A filter over a pipe reads the pipe, not the repository: judge it as the tail of a pipeline.
     const command = `${piped && FILTERS.has(verb) ? "true | " : ""}${[verb, ...argv].map(word).join(" ")}`;
     const self = selfCommand();
+    if (ctx.args.slice(0, sep).includes("--transparent")) return answerInPlace(ctx.root, verb, command, [self.command, ...self.args]);
     const decision = guard(ctx.root, { kind: "shell", command }, { mode: guardMode(), cli: [self.command, ...self.args].join(" "), cwd: process.cwd() });
     try {
       const line = { ts: Date.now(), agent: detectAgent().name, verb, command, cwd: process.cwd(), action: decision.action };
@@ -194,7 +229,7 @@ export const shimCommand: Command = {
 
 /** `sgx shims [--remove]`: write (or remove) the wrappers, and say how to put them in front. */
 export const shimsCommand: Command = {
-  summary: "write grep/rg/cat/sed/head/tail/find/ls wrappers into .sgx/bin that ask the guard (active with SGX_AGENT=1)",
+  summary: "write grep/rg/cat/sed/head/tail/find/ls wrappers into .sgx/bin that ask the guard (active with SGX_AGENT=1; --transparent: sgx answers in place)",
   owner: "P8",
   run(ctx) {
     const dir = join(ctx.root, SHIM_DIR);
@@ -203,7 +238,7 @@ export const shimsCommand: Command = {
       ctx.out(`removed ${dir}`);
       return 0;
     }
-    writeShims(ctx.root);
+    writeShims(ctx.root, undefined, { transparent: ctx.args.includes("--transparent") });
     ctx.out(
       [
         `wrote ${SHIM_VERBS.length} wrappers to ${dir}: ${SHIM_VERBS.join(" ")}`,

@@ -66,6 +66,10 @@ interface HookSpec {
   event: string;
   matcher?: string;
   sub: string;
+  /** Takes `--transparent` in transparent mode (docs/transparent.md). */
+  modal?: boolean;
+  /** Only useful with the MCP server, so left out in transparent mode. */
+  mcpOnly?: boolean;
   /** The command's arguments; `hook <sub>` unless given. */
   args?: string[];
   /** Installed only when `sgx init --sync-sources` asks for it. */
@@ -85,12 +89,12 @@ export const GUARD_MATCHER = "Bash|Grep|Glob|Read";
 export const TRACE_MATCHER = "mcp__sgx__.*";
 
 const HOOKS: HookSpec[] = [
-  { event: "SessionStart", sub: "session-start" },
+  { event: "SessionStart", sub: "session-start", modal: true },
   { event: "PostToolUse", matcher: "Edit|Write|MultiEdit", sub: "post-edit" },
   // The routing rule, enforced: a grep over indexed code is redirected to sgx (docs/guard.md).
-  { event: "PreToolUse", matcher: GUARD_MATCHER, sub: "pre-tool" },
+  { event: "PreToolUse", matcher: GUARD_MATCHER, sub: "pre-tool", modal: true },
   // Silent unless `sgx trace on`: then each sgx call is named in the UI with what it returned.
-  { event: "PostToolUse", matcher: TRACE_MATCHER, sub: "post-tool" },
+  { event: "PostToolUse", matcher: TRACE_MATCHER, sub: "post-tool", mcpOnly: true },
   { event: "SessionStart", sub: "source-sync", args: SYNC_ARGS, optional: true },
   // A prompt pasted from an earlier session is traced back to it (docs/recall.md).
   { event: "UserPromptSubmit", sub: "prompt" },
@@ -100,17 +104,27 @@ const commandsOf = (entry: unknown): string[] =>
   isObject(entry) && Array.isArray(entry.hooks) ? entry.hooks.flatMap((h) => (isObject(h) && typeof h.command === "string" ? [h.command] : [])) : [];
 
 /** Add the two hooks to `.claude/settings.json` data. A hook already running `sgx hook <sub>` is left alone. */
-export function mergeSettings(config: Json, self = selfCommand(), opts: { syncSources?: boolean; gitOnly?: boolean } = {}): string[] {
+export function mergeSettings(config: Json, self = selfCommand(), opts: { syncSources?: boolean; gitOnly?: boolean; transparent?: boolean } = {}): string[] {
   const hooks = config.hooks ?? (config.hooks = {});
   if (!isObject(hooks)) throw new Error(".claude/settings.json: hooks is not an object; left untouched");
   const changes: string[] = [];
   for (const spec of HOOKS) {
     if (spec.optional && !opts.syncSources) continue;
+    if (spec.mcpOnly && opts.transparent) continue;
     const list = hooks[spec.event] ?? (hooks[spec.event] = []);
     if (!Array.isArray(list)) throw new Error(`.claude/settings.json: hooks.${spec.event} is not an array; left untouched`);
-    const args = spec.args ?? ["hook", spec.sub, ...(opts.gitOnly ? ["--git-only"] : [])];
+    const transparent = opts.transparent && spec.modal ? ["--transparent"] : [];
+    const args = spec.args ?? ["hook", spec.sub, ...(opts.gitOnly ? ["--git-only"] : []), ...transparent];
     const marker = spec.args ? "source sync --stale" : `hook ${spec.sub}`;
-    if (list.some((e) => commandsOf(e).some((c) => c.includes(marker) && /sgx|cli\.ts/.test(c)))) continue;
+    const existing = list.flatMap((e) => (isObject(e) && Array.isArray(e.hooks) ? e.hooks : [])).find((h) => isObject(h) && typeof h.command === "string" && h.command.includes(marker) && /sgx|cli\.ts/.test(h.command)) as Json | undefined;
+    // An sgx hook already there is kept, except that `--transparent` switches its mode in place.
+    if (existing) {
+      if (transparent.length && !String(existing.command).includes("--transparent")) {
+        existing.command = `${existing.command} --transparent`;
+        changes.push(`hooks.${spec.event}${spec.matcher ? ` (${spec.matcher})` : ""}: switched to transparent mode`);
+      }
+      continue;
+    }
     const command = [self.command, ...self.args, ...args].map(shellQuote).join(" ");
     list.push({ ...(spec.matcher ? { matcher: spec.matcher } : {}), hooks: [{ type: "command", command }] });
     changes.push(`added hooks.${spec.event}${spec.matcher ? ` (${spec.matcher})` : ""} → ${command}`);
@@ -143,7 +157,7 @@ export interface ClaudeInitResult {
 }
 
 /** Merge sgx into the repo's `.mcp.json` and `.claude/settings.json`; never overwrites, never leaves the repo. */
-export async function initClaude(root: string, opts: { syncSources?: boolean } = {}): Promise<ClaudeInitResult[]> {
+export async function initClaude(root: string, opts: { syncSources?: boolean; transparent?: boolean } = {}): Promise<ClaudeInitResult[]> {
   const mcpPath = join(root, ".mcp.json");
   const settingsPath = join(root, ".claude", "settings.json");
   // Validate both destinations, including existing parents and dangling links, before any write.
@@ -151,8 +165,9 @@ export async function initClaude(root: string, opts: { syncSources?: boolean } =
   // Parse both before writing either, so a bad file aborts with nothing changed.
   const mcp = await readJson(mcpPath, ".mcp.json");
   const settings = await readJson(settingsPath, ".claude/settings.json");
+  // Transparent mode is hooks only: the agent never sees an sgx tool (docs/transparent.md).
   const results = [
-    { file: ".mcp.json", path: mcpPath, data: mcp, changes: mergeMcp(mcp) },
+    ...(opts.transparent ? [] : [{ file: ".mcp.json", path: mcpPath, data: mcp, changes: mergeMcp(mcp) }]),
     { file: ".claude/settings.json", path: settingsPath, data: settings, changes: mergeSettings(settings, selfCommand(), opts) },
   ];
   for (const r of results) if (r.changes.length > 0) await writeJson(r.path, r.data);
@@ -160,7 +175,7 @@ export async function initClaude(root: string, opts: { syncSources?: boolean } =
 }
 
 export const initCommand: Command = {
-  summary: "create .sgx/, run the first index (--claude, --codex, --fx, --opencode, --global; --sync-sources adds source refresh)",
+  summary: "create .sgx/, run the first index (--claude, --codex, --fx, --opencode, --global; --sync-sources adds source refresh; --transparent: hooks only, no MCP)",
   owner: "T7",
   async run(ctx) {
     const flags = parseFlags(ctx.args);
@@ -177,7 +192,7 @@ export const initCommand: Command = {
     let opencode: OpencodeInitResult[] | undefined;
     let global: GlobalInitResult[] | undefined;
     try {
-      const wiring = { syncSources: flags.bools.has("--sync-sources") };
+      const wiring = { syncSources: flags.bools.has("--sync-sources"), transparent: flags.bools.has("--transparent") };
       // `--global` writes the agent's own configuration instead of this repository's; the agent
       // flags then say which agents, and none of them means all four.
       if (flags.bools.has("--global")) {

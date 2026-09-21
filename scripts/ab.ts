@@ -26,6 +26,8 @@ const flag = (name: string, fallback: string): string => {
 /** `--repo <path>`: the repository the tasks run in (default: this one); `--tasks <file>`: its tasks. */
 const ROOT = resolve(flag("repo", HERE));
 const SGX = join(HERE, "dist", "sgx");
+/** `--sgx-mode transparent`: the sgx arm is wired hooks-only (docs/transparent.md) instead of with the MCP server. */
+const SGX_MODE = flag("sgx-mode", "classic");
 const { TASKS } = (await import(resolve(flag("tasks", join(HERE, "scripts", "ab-tasks.ts"))))) as { TASKS: AbTask[] };
 const has = (name: string) => argv.includes(`--${name}`);
 
@@ -81,7 +83,9 @@ function prepare(task: AbTask, arm: Arm, n: number): string {
   if (arm === "plain") must("git rm -rq --ignore-unmatch .mcp.json .claude && git commit -qm 'chore: local config' --allow-empty", dir);
   // A repository sgx is not wired into gets what `sgx init --claude` writes, committed, so both arms
   // start from a clean `git status`.
-  if (arm === "sgx" && !existsSync(join(dir, ".mcp.json"))) must(`${JSON.stringify(SGX)} init --claude --root . >/dev/null && git add -A && git commit -qm 'chore: local config'`, dir);
+  if (arm === "sgx" && SGX_MODE === "transparent") {
+    must(`git rm -rq --ignore-unmatch .mcp.json .claude && ${JSON.stringify(SGX)} init --claude --transparent --root . >/dev/null && git add -A && git commit -qm 'chore: local config'`, dir);
+  } else if (arm === "sgx" && !existsSync(join(dir, ".mcp.json"))) must(`${JSON.stringify(SGX)} init --claude --root . >/dev/null && git add -A && git commit -qm 'chore: local config'`, dir);
   if (task.seed) {
     const file = join(dir, task.seed.file);
     const text = readFileSync(file, "utf8");
@@ -106,6 +110,8 @@ interface Row {
   arm: Arm;
   n: number;
   model: string;
+  /** The sgx arm's wiring: `classic` (MCP server, routing, map) or `transparent`. */
+  mode?: string;
   ok: boolean;
   capped: boolean;
   costUsd: number;
@@ -117,6 +123,8 @@ interface Row {
   returned: Record<string, number>;
   /** Calls the guard refused, by tool: each one is a turn spent learning the rule. */
   denied?: Record<string, number>;
+  /** Every call in order, `Tool: input` cut short, with `!` when the guard refused or answered it. */
+  trace?: string[];
   answer: string;
   /** Characters the SessionStart hooks put into context (the repo map, for the sgx arm). */
   startChars: number;
@@ -133,7 +141,7 @@ async function runAgent(task: AbTask, arm: Arm, n: number): Promise<Row> {
   const dir = prepare(task, arm, n);
   const prompt = promptOf(task, dir);
   const args = ["claude", "-p", "--model", MODEL, "--output-format", "stream-json", "--verbose", "--setting-sources", "project", "--strict-mcp-config",
-    ...(arm === "sgx" ? ["--mcp-config", join(dir, ".mcp.json")] : []),
+    ...(arm === "sgx" && existsSync(join(dir, ".mcp.json")) ? ["--mcp-config", join(dir, ".mcp.json")] : []),
     "--tools", TOOLS, "--permission-mode", "bypassPermissions", "--max-budget-usd", BUDGET, "--max-turns", MAX_TURNS, "--no-session-persistence", prompt];
   const started = performance.now();
   const p = Bun.spawn(args, { cwd: dir, env: { ...cleanEnv(), ...(arm === "sgx" ? ARM_ENV : {}) }, stdout: "pipe", stderr: "pipe", stdin: "ignore" });
@@ -146,6 +154,8 @@ async function runAgent(task: AbTask, arm: Arm, n: number): Promise<Row> {
   const calls: Record<string, number> = {};
   const returned: Record<string, number> = {};
   const denied: Record<string, number> = {};
+  const trace: string[] = [];
+  const traceIdx = new Map<string, number>();
   const nameOf = new Map<string, string>();
   let result: Record<string, any> | null = null;
   let startChars = 0;
@@ -161,6 +171,9 @@ async function runAgent(task: AbTask, arm: Arm, n: number): Promise<Row> {
       for (const c of ev.message?.content ?? []) {
         if (c.type !== "tool_use") continue;
         nameOf.set(c.id, c.name);
+        const shown = String(c.input?.command ?? c.input?.pattern ?? c.input?.file_path ?? c.input?.query ?? c.input?.handles ?? c.input?.paths ?? "").replace(/\s+/g, " ");
+        trace.push(`${c.name.replace("mcp__sgx__", "sgx:")}: ${shown.slice(0, 100)}`);
+        traceIdx.set(c.id, trace.length - 1);
         calls[c.name] = (calls[c.name] ?? 0) + 1;
       }
     } else if (ev.type === "user") {
@@ -168,7 +181,11 @@ async function runAgent(task: AbTask, arm: Arm, n: number): Promise<Row> {
         if (c.type !== "tool_result") continue;
         const name = nameOf.get(c.tool_use_id) ?? "?";
         returned[name] = (returned[name] ?? 0) + textOf(c.content).length;
-        if (c.is_error && /sgx (indexes|guard)|This session has read/.test(textOf(c.content))) denied[name] = (denied[name] ?? 0) + 1;
+        if (c.is_error && /sgx (indexes|guard)|This session has read|was answered by|is \d+ lines: read/.test(textOf(c.content))) {
+          denied[name] = (denied[name] ?? 0) + 1;
+          const at = traceIdx.get(c.tool_use_id);
+          if (at !== undefined) trace[at] = `! ${trace[at]}`;
+        }
       }
     } else if (ev.type === "system" && ev.subtype === "hook_response" && String(ev.hook_name ?? "").startsWith("SessionStart")) {
       startChars += String(ev.output ?? ev.stdout ?? "").length;
@@ -176,14 +193,14 @@ async function runAgent(task: AbTask, arm: Arm, n: number): Promise<Row> {
   }
   const u = result?.usage ?? {};
   const row: Row = {
-    task: task.id, kind: task.kind, arm, n, model: MODEL,
+    task: task.id, kind: task.kind, arm, n, model: MODEL, ...(arm === "sgx" ? { mode: SGX_MODE } : {}),
     ok: result?.subtype === "success" && !result?.is_error,
     capped: /max_turns|budget/.test(String(result?.subtype ?? "")),
     costUsd: result?.total_cost_usd ?? 0,
     turns: result?.num_turns ?? 0,
     ms,
     tokens: { input: u.input_tokens ?? 0, cacheCreate: u.cache_creation_input_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0, output: u.output_tokens ?? 0 },
-    calls, returned, denied,
+    calls, returned, denied, trace,
     answer: String(result?.result ?? ""),
     startChars,
   };
@@ -288,11 +305,16 @@ function report(rows: Row[]): string {
  */
 async function fixed(): Promise<void> {
   const dir = prepare({ id: "fixed", kind: "explore", prompt: "", key: [] }, "sgx", 0);
-  const mcp = JSON.parse(readFileSync(join(dir, ".mcp.json"), "utf8"));
+  // Transparent mode has no MCP server: its hooks are the whole of it.
+  const mcp = SGX_MODE === "transparent" ? null : JSON.parse(readFileSync(join(dir, ".mcp.json"), "utf8"));
   const configs: [string, unknown][] = [
     ["no MCP", { mcpServers: {} }],
-    ["sgx, four tools up front", mcp],
-    ["sgx, every tool up front", { mcpServers: { sgx: { ...mcp.mcpServers.sgx, alwaysLoad: true } } }],
+    ...(mcp
+      ? ([
+          ["sgx, four tools up front", mcp],
+          ["sgx, every tool up front", { mcpServers: { sgx: { ...mcp.mcpServers.sgx, alwaysLoad: true } } }],
+        ] as [string, unknown][])
+      : []),
   ];
   for (const hooks of ["", "project"]) {
     for (const [name, config] of configs) {

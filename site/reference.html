@@ -1663,6 +1663,28 @@ default is five.</p>
 <p>Any other MCP client works from the generic form above; without hooks you get the
 tools but not the automatic orientation or the edit-time checks — though <code>sgx guard</code>
 (JSON in, decision out) lets any wrapper enforce the routing rule.</p>
+<h4 class="sub" id="transparent-mode">Transparent mode</h4><p><code>sgx init --claude --transparent</code> wires sgx with hooks only: no MCP server, no routing text, no
+map. The agent never learns sgx; it greps and reads as it always does, and sgx answers underneath
+(docs/transparent.md):</p>
+<ul>
+<li><strong>Large Bash searches are rewritten.</strong> A grep, rg or <code>git grep</code> over indexed code with more than
+40 hits (<code>SGX_TRANSPARENT_SEARCH_HITS</code>) becomes <code>sgx search</code> before it runs (Claude Code&#39;s
+<code>updatedInput</code>), with the same pattern, case, <code>-w</code>, <code>--include</code>/<code>-t</code> and <code>| head -N</code>. Smaller
+searches, and anything sgx cannot reproduce faithfully (<code>-l</code>, <code>-c</code>, <code>-v</code>, other pipes), run as
+written: on a narrow task grep&#39;s raw lines are what the agent needs.</li>
+<li><strong>A large built-in Grep in content mode is answered in its denial,</strong> in the same turn. File
+lists, Glob, <code>ls</code> and <code>find</code> run: they are cheap already.</li>
+<li><strong>Reads:</strong> whole files up to 400 lines run; a longer <code>Read</code> or <code>cat</code> gets the file&#39;s outline, and
+ranged reads follow the classic rules.</li>
+</ul>
+<p>The same mode exists for opencode (<code>sgx init --opencode --transparent</code>: the plugin swaps the
+command, and answers its grep) and fx (<code>sgx shims --transparent</code>: the wrappers print sgx&#39;s answer
+with grep&#39;s exit codes). <code>sgx guard --transparent</code> returns <code>{&quot;action&quot;:&quot;rewrite&quot;,&quot;command&quot;:…}</code> for
+any other client. Codex keeps the classic guard.</p>
+<p>Measured (docs/transparent.md): transparent mode costs what plain Claude Code does on narrow
+tasks (+1% and −5% on two repositories, against +17% and +13% for the classic mode). The classic
+mode is 11% cheaper than plain on repository-wide questions, where transparent is 10% dearer. The
+classic mode stays the default.</p>
 </div></section>
 <section class="doc-section" id="web-ui-ui-and-demo"><h2>Web UI: ui and demo</h2><div class="prose"><p><code>sgx ui [--root &lt;dir&gt;] [--port &lt;n&gt;]</code> indexes, watches and serves the current
 repository; with a scope flag (<code>--all</code>, <code>--project</code>, <code>--workspace</code>) it indexes,

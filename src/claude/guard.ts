@@ -180,7 +180,8 @@ export function segments(line: string): (string[] & { piped?: boolean })[] {
     const c = command[i]!;
     if (quote) {
       if (c === quote) quote = null;
-      else if (c === "\\" && quote === '"' && i + 1 < command.length) word += command[++i];
+      // In double quotes bash drops a backslash only before $ ` " \ and a newline: `"a\|b"` keeps it.
+      else if (c === "\\" && quote === '"' && i + 1 < command.length) word += '$`"\\\n'.includes(command[i + 1]!) ? command[++i] : c;
       else word += c;
     } else if (c === "'" || c === '"') {
       quote = c;
@@ -259,7 +260,7 @@ function pathsOf(verb: string, args: string[]): { paths: string[]; pattern: stri
 }
 
 /** A path, relative to the repository and cut at its first glob; null when it leaves the repository. */
-function repoRelative(root: string, base: string, path: string): string | null {
+export function repoRelative(root: string, base: string, path: string): string | null {
   // `src/**/*.ts` searches `src`: keep what precedes the first glob, minus its partial segment.
   const glob = path.search(/[*?[{]/);
   const cut = glob < 0 ? path : path.slice(0, glob).replace(/[^/]*$/, "");
@@ -291,7 +292,7 @@ function longDoc(index: CodeIndex, rel: string, shown = rel): { path: string; li
  * counts config (JSON, YAML, TOML): a search or a listing of it has an sgx answer, whereas a
  * plain read of a short config file is left to the shell.
  */
-function touchesCode(index: CodeIndex, rel: string, wide = false): boolean {
+export function touchesCode(index: CodeIndex, rel: string, wide = false): boolean {
   if (UNINDEXED.test(rel)) return false;
   if (index.file(rel) !== null || index.dir(rel)) return true;
   return wide && (index.indexed?.(rel) === true || index.indexedDir?.(rel) === true);
@@ -579,7 +580,16 @@ export const guardCommand: Command = {
       payload = {};
     }
     const self = selfCommand();
-    const decision = guard(ctx.root, normalise(payload.tool ?? "", payload.input ?? {}), {
+    const call = normalise(payload.tool ?? "", payload.input ?? {});
+    // `--transparent` (docs/transparent.md): a rewrite comes back as `{action: "rewrite", command}`
+    // for the caller to run instead; a search tool that returns lines is answered in the reason.
+    if (ctx.args.includes("--transparent")) {
+      const { decideTransparent } = await import("./transparent.ts");
+      const mode = at("--mode");
+      ctx.out(JSON.stringify(decideTransparent(payload.tool ?? "", payload.input ?? {}, call, ctx.root, { cli: [self.command, ...self.args], ...(payload.cwd ? { cwd: payload.cwd } : {}), ...(mode ? { mode } : {}), grepContent: true })));
+      return 0;
+    }
+    const decision = guard(ctx.root, call, {
       mode: guardMode(at("--mode")),
       cli: [self.command, ...self.args].join(" "),
       ...(payload.cwd ? { cwd: payload.cwd } : {}),

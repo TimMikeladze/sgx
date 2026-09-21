@@ -1,0 +1,80 @@
+# Transparent mode: sgx without a footprint
+
+## Why
+
+The A/B (docs/token-budget.md, phases 6–9) found that sgx answers as well as plain Claude Code but
+costs 13–17% more on narrow tasks. Per run, the tools return *less* than grep and Read (−7 to −12%).
+The extra spend is context re-read on every turn: +59–63% cache reads. That is the ~3.5k tok of
+schemas, routing text and repo map, times 9–12 turns (≈ +32k tok, ~¾ of the gap), plus ~1.7 extra
+turns spent learning the tools and recovering from denials.
+
+The cost comes from sgx asking the agent to learn it. In transparent mode the agent doesn't have
+to: it keeps its own habits, and sgx answers underneath.
+
+## What it does
+
+Claude Code's PreToolUse hook can rewrite a call (`updatedInput`), not only deny it. That was
+checked with `claude -p` 2.1.278: a Bash command was replaced before it ran, and the agent saw the
+replacement's output.
+
+| Call | Transparent mode |
+|---|---|
+| Bash: one grep, rg or `git grep` over indexed code (optionally `\| head -N`, after any `cd`) whose flags sgx can honour, **with more than 40 hits** (`TRANSPARENT_SEARCH_HITS`, `SGX_TRANSPARENT_SEARCH_HITS`) | **rewritten** to `sgx search` with the same pattern, case, `--include`, `-w` and limit, plus a one-line note saying so. Same turn, grouped output. A smaller search runs as written |
+| Bash: a search sgx cannot reproduce (`-l`, `-c`, `-o`, `-v`, other pipes, unknown flags) | allowed, unchanged |
+| Bash: `cat` of one file over 400 lines | rewritten to `sgx outline <file>` with a note; files up to 400 lines are allowed |
+| Bash: `sed -n a,bp`, `head -n`, `tail -n` over at most 250 lines | allowed; a wider span is rewritten to the outline |
+| Built-in Grep, `output_mode: content`, over indexed code, more than 40 hits | **denied, with sgx's search result as the reason**: the answer arrives in the same turn (the tool cannot be swapped for another) |
+| Built-in Grep listing files or counts, Glob, `ls`, `find` | allowed: already cheap |
+| Built-in Read without a range | allowed up to 400 lines (`TRANSPARENT_READ_LINES`); above that, denied with the outline as now |
+| Built-in Read with a range | as in the classic guard: ≤ 250 lines, session tally, reset by an edit |
+| SessionStart | prints nothing (no routing lines; no map unless `SGX_START_MAP_BUDGET` is set) |
+| MCP server | not installed. `sgx init --claude --transparent` writes hooks only |
+
+A pattern is carried over only when its meaning survives the move:
+- **Fixed strings** (`-F`, or a pattern with no metacharacters) become literal queries.
+- **Extended and ripgrep patterns** (`-E`, `egrep`, `rg`, `grep -P`) become `/re/`.
+- **Basic grep patterns** are translated: `\|`, `\(`, `\)`, `\{`, `\}` gain their extended meaning, and a bare `+ ? | ( ) { }` is escaped.
+- **Case** follows the tool: grep is case-sensitive unless `-i`, and rg is too unless `-i` or `-S`.
+- Anything else is left alone.
+
+## Other agents
+
+- **opencode:** `sgx init --opencode --transparent` writes the plugin alone, with no MCP server and
+  no AGENTS.md block. The plugin calls `sgx guard --transparent`, swaps `output.args.command` on a
+  rewrite, and throws the answer for its grep, which always returns lines.
+- **fx:** `sgx shims --transparent` writes wrappers that print sgx's answer in the command's place.
+  Exit 3 and 4 from `sgx shim` become grep's 0 and 1.
+- **Codex:** keeps the classic guard. Its hooks were not checked for `updatedInput`, because the
+  account was at its usage limit.
+
+## What was measured (2026-09-21)
+
+| Cost against plain Claude Code | sgx, 12 narrow tasks | shop-mcp, 12 narrow tasks | sgx, 4 wide tasks |
+|---|---|---|---|
+| Classic (MCP tools, routing, map, deny-with-advice) | +17% | +13% | **−11%** |
+| Transparent, every search rewritten | +16% | +3% | — |
+| Transparent, searches over 40 hits | **+1%** | **−5%** | +10% |
+
+Each cell is 24 matched runs (2 per task per arm; the wide set 8). Quality was equal or better
+in every configuration, and every check passed.
+
+- **Rewriting every search did not pay.** The agent needs grep's raw lines on a narrow task. sgx's
+  grouped output, capped at a few lines per symbol, sent it to Read the files instead: 58 Reads
+  against 46. Only searches large enough for their raw output to be the expensive part are
+  replaced now.
+- **With the threshold, transparent mode is neutral on narrow tasks.** It adds no context, and
+  only 4 calls across 48 runs were changed.
+- **Classic wins wide tasks because the agent uses sgx on purpose.** There, `show` replaced
+  nearly every Read: 2 Reads against 53. Transparent mode cannot do that, since the agent keeps
+  its own Reads. So the two modes are complementary: transparent does no harm on everyday work,
+  and classic is where sgx pays for repository-wide questions.
+
+The classic mode stays the default; `--transparent` is the choice for sessions of small edits and
+fixes. The untested combination is transparent hooks plus the MCP tools without the map. That
+would test whether the wide-task savings survive without the fixed context.
+
+## How it is measured
+
+`bun run ab --sgx-mode transparent`: the sgx arm's clone is wired with
+`sgx init --claude --transparent` instead of the MCP server. `--tasks scripts/ab-tasks-wide.ts`
+runs the wide set. Rows are in `docs/ab/2026-09-21-{transparent,transparent-v2,shop-mcp-transparent,shop-mcp-transparent-v2,wide-transparent,wide-classic}.jsonl`.

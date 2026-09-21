@@ -348,3 +348,36 @@ The picture matches this repository. Quality is equal, and sgx costs 13–17% mo
 in repositories of a few hundred files. The per-turn fixed context (~3.5k tok) is most of it.
 Phase 5's audits, where it cost 24–60% less, remain the case sgx is built for, and neither
 repository is large enough to show that across a whole task set.
+
+## Phase 10: transparent mode (2026-09-21)
+
+The phase 6–9 runs showed where the classic mode's extra cost comes from. It is not tool output:
+per run, sgx's tools returned 7–12% less than grep and Read. It is context re-read on every turn
+(+59–63% cache reads), the ~3.5k tok of schemas, routing text and map, plus ~1.7 turns spent
+learning the tools. Transparent mode (docs/transparent.md) removes both. The agent is told
+nothing, and sgx answers under its own calls: Claude Code's PreToolUse `updatedInput` rewrites a
+Bash grep into `sgx search` before it runs, and a content-mode Grep is answered inside its denial.
+It adds no fixed context: 7,174 tok with a one-word prompt, the same as plain.
+
+| Cost against plain | sgx narrow | shop-mcp narrow | wide (4 tasks) |
+|---|---|---|---|
+| Classic | +17% | +13% | −11% |
+| Transparent, every search | +16% | +3% | — |
+| Transparent, searches over 40 hits | +1% | −5% | +10% |
+
+- **Rewriting every search cost turns.** sgx's grouped, capped output hid hits the agent needed
+  for mechanical edits, so it read the files: a rename took 19 turns against 5. Now only searches
+  with more than 40 hits are replaced.
+- **Transparent mode with the threshold is neutral on narrow tasks:** +1% and −5%, with quality
+  equal and all checks passing.
+- **Classic is the only mode that wins wide tasks** (−11%), because an agent that knows `show`
+  stops reading whole files: 2 Reads against 53. Transparent cannot get that.
+
+The wide set (`scripts/ab-tasks-wide.ts`) is new: four repository-wide questions (environment
+variables, openGraph callers, the .sgx layout, child processes), with keys computed from the
+source. Classic sgx won three of the four. That confirms phase 5's claim on sonnet with repeats,
+at a smaller margin: −11%, against 24–60% on haiku with one run each.
+
+Classic stays the default. `--transparent` (Claude Code, opencode, fx) is for sessions of small
+edits, where it costs what plain does. What is still unmeasured: transparent hooks with the MCP
+tools but no map, which is whether wide-task savings can be had without the fixed context.

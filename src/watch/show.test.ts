@@ -100,4 +100,16 @@ test("search finds any text, places each hit in its symbol, and caps what it pri
   expect(shown).toContain("return 7;");
   expect(shown).toMatch(/> +\d+  +const v3 = 7 \+ 3;/);
   expect(searchText(graph, "unique marker").bodies).toBeUndefined();
+
+  // grep's own switches, for a rewritten grep: exact case, any case, whole words, basename globs.
+  expect(searchText(graph, "unique marker", { caseSensitive: true }).total).toBe(0);
+  expect(searchText(graph, "UNIQUE MARKER", { caseSensitive: false }).total).toBe(1);
+  expect(searchText(graph, "/uNiQuE/", { caseSensitive: false }).total).toBe(1);
+  // `line1` alone is one declaration; as a substring it is also line10–line199.
+  expect(searchText(graph, "line1 =", { word: true }).total).toBe(1);
+  expect(searchText(graph, "line1 =").total).toBe(1);
+  expect(searchText(graph, "line1", { word: true }).total).toBe(1);
+  expect(searchText(graph, "line1").total).toBeGreaterThan(100);
+  expect(searchText(graph, "Unique Marker", { include: ["*.py"] }).total).toBe(0);
+  expect(searchText(graph, "Unique Marker", { include: ["*.py", "*.ts"] }).total).toBe(1);
 });

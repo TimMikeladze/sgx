@@ -35,6 +35,12 @@ export interface SearchOptions {
   /** Repository-relative files or directories to search under; all indexed files when empty. */
   paths?: string[];
   limit?: number;
+  /** `true` exact case, `false` any case; unset is smart case (a capital makes it exact). */
+  caseSensitive?: boolean;
+  /** Whole words only, as `grep -w`. */
+  word?: boolean;
+  /** Basename globs a file must match, as `grep --include` (`*.ts`); any of them. */
+  include?: string[];
 }
 
 export interface SearchHit {
@@ -60,18 +66,25 @@ export interface SearchResult {
  * The matcher for a query. `/re/flags` is a regular expression; anything else is literal text,
  * matched case-insensitively when it has no capital letter (smart case, as rg does).
  */
-export function matcher(query: string): ((line: string) => boolean) | string {
+export function matcher(query: string, opts: Pick<SearchOptions, "caseSensitive" | "word"> = {}): ((line: string) => boolean) | string {
   const re = /^\/(.+)\/([a-z]*)$/.exec(query);
-  if (re) {
+  const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // A whole-word or explicitly case-insensitive literal is a regular expression underneath.
+  const source = re ? re[1]! : opts.word || opts.caseSensitive === false ? escape(query) : null;
+  if (source !== null) {
+    let flags = (re?.[2] ?? "").replace(/[gy]/g, "");
+    if (opts.caseSensitive === false && !flags.includes("i")) flags += "i";
+    if (opts.caseSensitive === true) flags = flags.replace("i", "");
     try {
-      const rx = new RegExp(re[1]!, re[2]!.replace(/[gy]/g, ""));
+      // grep -w: not preceded or followed by a word character (JavaScript's \b fails on `x =`).
+      const rx = new RegExp(opts.word ? `(?<![\\w])(?:${source})(?![\\w])` : source, flags);
       return (line) => rx.test(line);
     } catch (e) {
       return `bad regular expression: ${(e as Error).message}`;
     }
   }
   if (query === "") return "search needs some text";
-  if (query === query.toLowerCase()) return (line) => line.toLowerCase().includes(query);
+  if (opts.caseSensitive !== true && query === query.toLowerCase()) return (line) => line.toLowerCase().includes(query);
   return (line) => line.includes(query);
 }
 
@@ -89,11 +102,14 @@ function enclosing(syms: Sym[], lines: string[], line: number): Sym | undefined 
 }
 
 export function searchText(graph: Graph, query: string, opts: SearchOptions = {}): SearchResult {
-  const match = matcher(query);
+  const match = matcher(query, opts);
   if (typeof match === "string") return { query, hits: [], total: 0, files: 0, error: match };
   const limit = opts.limit ?? SEARCH_LIMIT;
   const scopes = (opts.paths ?? []).map((p) => p.replace(/^\.\//, "").replace(/\/$/, "")).filter((p) => p && p !== ".");
-  const within = (path: string) => scopes.length === 0 || scopes.some((p) => path === p || path.startsWith(`${p}/`));
+  const globs = (opts.include ?? []).map((g) => new Bun.Glob(g));
+  const within = (path: string) =>
+    (scopes.length === 0 || scopes.some((p) => path === p || path.startsWith(`${p}/`))) &&
+    (globs.length === 0 || globs.some((g) => g.match(path.slice(path.lastIndexOf("/") + 1)) || g.match(path)));
   const files = graph.stmt<{ id: number; path: string; size: number }, []>("SELECT id, path, size FROM files WHERE source_id IS NULL ORDER BY path").all();
   const sources = new Sources(graph.root);
   const hits: SearchHit[] = [];
@@ -186,7 +202,7 @@ export const searchCommand: Command = {
   summary: "text search over indexed code and docs, hits placed in their symbol or section",
   owner: "T4",
   run(ctx) {
-    const flags = parseFlags(ctx.args, ["--limit"]);
+    const flags = parseFlags(ctx.args, ["--limit", "--include"]);
     const [query, ...paths] = flags.positional;
     if (query === undefined) {
       console.error("sgx search: needs text (or /regex/), then optional paths, e.g. `sgx search 'no symbol matches' src`");
@@ -208,7 +224,14 @@ export const searchCommand: Command = {
         ctx.out(reach.text);
         return reach.total === 0 ? 1 : 0;
       }
-      const r = searchText(graph, query, { paths, limit });
+      const r = searchText(graph, query, {
+        paths,
+        limit,
+        // grep's own switches, so a rewritten grep (docs/transparent.md) keeps its meaning.
+        ...(flags.bools.has("--ignore-case") ? { caseSensitive: false } : flags.bools.has("--case-sensitive") ? { caseSensitive: true } : {}),
+        ...(flags.bools.has("--word") ? { word: true } : {}),
+        ...(flags.values.get("--include") ? { include: flags.values.get("--include")!.split(",") } : {}),
+      });
       if (r.error) {
         console.error(`sgx search: ${r.error}`);
         return 2;

@@ -12,6 +12,7 @@ import { DEFERRED_LINE, ROUTING_LINE } from "../mcp/instructions.ts";
 import { readGuidance } from "../improve/guidance.ts";
 import { resetLedgers } from "../watch/ledger.ts";
 import { guard, guardMode, normalise, type ReadTally } from "./guard.ts";
+import { decideTransparent } from "./transparent.ts";
 import { selfCommand } from "./init.ts";
 import { postTool } from "./trace.ts";
 
@@ -147,7 +148,7 @@ export const startMapBudget = (env: Record<string, string | undefined> = process
 };
 
 /** Repo map plus open errors, printed as plain text (SessionStart stdout becomes context); on `compact` the ledger is reset first. */
-export async function sessionStart(root: string, input: HookInput): Promise<string> {
+export async function sessionStart(root: string, input: HookInput, opts: { transparent?: boolean } = {}): Promise<string> {
   const graph = openGraph(root);
   try {
     // The MCP server indexes the same database while the session starts. A lock here is that indexing,
@@ -156,16 +157,17 @@ export async function sessionStart(root: string, input: HookInput): Promise<stri
     // The session that just ended becomes searchable before this one asks about it (docs/recall.md).
     await ingestRecall(graph).catch((err) => console.error("sgx recall:", err instanceof Error ? err.message : err));
     if (input.source === "compact") resetLedgers(graph);
-    const budget = startMapBudget();
+    // Transparent mode (docs/transparent.md) adds nothing the agent did not ask for: no map unless set.
+    const budget = opts.transparent ? (process.env.SGX_START_MAP_BUDGET === undefined ? 0 : startMapBudget()) : startMapBudget();
     const map = budget > 0 ? repoMap(graph, { budget }) : null;
     const errors = (await check(graph, { mode: "diff" })).findings.filter((f) => f.severity === "error");
     // Clients that ignore the MCP server instructions still read this; the map alone does not redirect grep.
     // A client that defers MCP tools has none loaded when the first search happens; say to load them.
     // Claude Code (CLAUDE_PROJECT_DIR is set for its hooks) has both lines in the MCP server instructions.
-    const claude = Boolean(process.env.CLAUDE_PROJECT_DIR);
+    const claude = Boolean(process.env.CLAUDE_PROJECT_DIR) || opts.transparent === true;
     const lines = [...(claude ? [] : [ROUTING_LINE, DEFERRED_LINE]), ...(map ? [...(claude ? [] : [""]), map.text] : [])];
     if (errors.length > 0) lines.push("", `open errors (${errors.length}):`, ...errors.map(findingLine));
-    const stale = staleNote(graph);
+    const stale = opts.transparent ? "" : staleNote(graph);
     if (stale) lines.push("", stale);
     // The same learned block the MCP server carries, for clients that ignore server instructions.
     // Claude Code reads them, so there it would arrive twice.
@@ -274,6 +276,27 @@ export function sessionReads(root: string, session: string, call: string = crypt
  * equivalent; a nudge rides along as context; an allow prints nothing, so the client carries on as
  * if there were no hook — the guard never grants a permission, it only withholds one.
  */
+/**
+ * The transparent guard (docs/transparent.md): a search sgx can reproduce is rewritten into
+ * `sgx search` before it runs, the built-in Grep is answered inside its denial, and the rest runs.
+ * A rewrite is only ever into sgx's own read-only commands, so it is allowed without a prompt.
+ */
+export function preToolTransparent(root: string, input: HookInput, mode?: string): string {
+  const tool = input.tool_name ?? "";
+  const toolInput = input.tool_input ?? {};
+  const call = normalise(tool, toolInput);
+  const self = selfCommand();
+  const reads = call.kind === "read" && input.session_id ? sessionReads(root, input.session_id, input.tool_use_id) : undefined;
+  const cwd = typeof input.cwd === "string" ? input.cwd : root;
+  const d = decideTransparent(tool, toolInput, call, root, { cli: [self.command, ...self.args], cwd, ...(reads ? { reads } : {}), ...(mode ? { mode } : {}) });
+  if (d.action === "rewrite") {
+    return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: d.reason, updatedInput: { ...toolInput, command: d.command } } });
+  }
+  if (d.action === "deny") return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: d.reason } });
+  if (d.action === "nudge") return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: d.reason } });
+  return "";
+}
+
 export function preTool(root: string, input: HookInput, mode?: string): string {
   const call = normalise(input.tool_name ?? "", input.tool_input ?? {});
   const self = selfCommand();
@@ -304,6 +327,7 @@ export const hookCommand: Command = {
   async run(ctx) {
     const [which = ""] = ctx.args;
     const gitOnly = ctx.args.includes("--git-only");
+    const transparent = ctx.args.includes("--transparent");
     const modeAt = ctx.args.indexOf("--mode");
     const mode = modeAt >= 0 ? ctx.args[modeAt + 1] : undefined;
     if (!SUBS.has(which)) {
@@ -320,8 +344,8 @@ export const hookCommand: Command = {
         : "";
       if ((which === "session-start" || which === "post-edit" || which === "prompt") && !claimEvent(ctx.root, which, input, target)) return 0;
       const text =
-        which === "session-start" ? await sessionStart(ctx.root, input)
-        : which === "pre-tool" ? preTool(ctx.root, input, mode)
+        which === "session-start" ? await sessionStart(ctx.root, input, { transparent })
+        : which === "pre-tool" ? (transparent ? preToolTransparent(ctx.root, input, mode) : preTool(ctx.root, input, mode))
         : which === "post-tool" ? postTool(ctx.root, input)
         : which === "prompt" ? await promptSubmit(ctx.root, input)
         : await postEdit(ctx.root, input);
