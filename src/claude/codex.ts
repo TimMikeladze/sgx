@@ -21,6 +21,8 @@ import { assertWithinRepo, selfCommand, SYNC_ARGS } from "./init.ts";
 export const CODEX_SERVER = "sgx";
 /** Codex's own edit tool plus Claude's names, so one repository can be opened by either agent. */
 export const CODEX_EDIT_MATCHER = "apply_patch|Edit|Write|MultiEdit";
+/** Codex's shell tool under the names it has used, plus Claude's, for the guard. */
+export const CODEX_GUARD_MATCHER = "shell|exec_command|local_shell|Bash|Grep|Glob|Read";
 
 const tomlString = (s: string): string => `"${s.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
 const tomlArray = (xs: string[]): string => `[${xs.map(tomlString).join(", ")}]`;
@@ -65,6 +67,20 @@ export function mergeCodex(toml: string, self = selfCommand(), opts: { syncSourc
       ["[[hooks.PostToolUse]]", `matcher = ${tomlString(CODEX_EDIT_MATCHER)}`, "", "[[hooks.PostToolUse.hooks]]", 'type = "command"', `command = ${tomlString(hook("post-edit").join(" "))}`, 'statusMessage = "sgx check"'].join("\n"),
     );
     changes.push(`added hooks.PostToolUse (${CODEX_EDIT_MATCHER}) → ${hook("post-edit").join(" ")}`);
+  }
+
+  if (!hasHook(toml, "pre-tool")) {
+    blocks.push(
+      ["[[hooks.PreToolUse]]", `matcher = ${tomlString(CODEX_GUARD_MATCHER)}`, "", "[[hooks.PreToolUse.hooks]]", 'type = "command"', `command = ${tomlString(hook("pre-tool").join(" "))}`, 'statusMessage = "sgx guard"'].join("\n"),
+    );
+    changes.push(`added hooks.PreToolUse (${CODEX_GUARD_MATCHER}) → ${hook("pre-tool").join(" ")}`);
+  }
+
+  if (!hasHook(toml, "post-tool")) {
+    blocks.push(
+      ["[[hooks.PostToolUse]]", 'matcher = "mcp__sgx__.*"', "", "[[hooks.PostToolUse.hooks]]", 'type = "command"', `command = ${tomlString(hook("post-tool").join(" "))}`, 'statusMessage = "sgx trace"'].join("\n"),
+    );
+    changes.push(`added hooks.PostToolUse (mcp__sgx__.*) → ${hook("post-tool").join(" ")}`);
   }
 
   // Opt-in, and the only wiring here that reaches the network (see `SYNC_ARGS`).

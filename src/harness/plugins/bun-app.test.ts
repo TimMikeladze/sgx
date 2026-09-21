@@ -122,7 +122,7 @@ test("the scaffold stage writes into the worktree and the run plans without aski
   const dir = mkdtempSync(join(tmpdir(), "sgx-bunapp-stage-"));
   const logged: string[] = [];
   const outcome = await scaffoldStage.run(
-    { dir, task: { id: "scaffold", title: "x", kind: "setup", brief: "a notes app" }, log: (e: string) => logged.push(e) } as never,
+    { dir, config: {}, task: { id: "scaffold", title: "x", kind: "setup", brief: "a notes app" }, log: (e: string) => logged.push(e) } as never,
     { install: false },
   );
   expect(outcome.status).toBe("ok");
@@ -134,13 +134,29 @@ test("the scaffold refuses a directory that already belongs to another project",
   const dir = mkdtempSync(join(tmpdir(), "sgx-bunapp-occupied-"));
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "sgx" }));
   const outcome = await scaffoldStage.run(
-    { dir, task: { id: "scaffold", title: "x", kind: "setup", brief: "a notes app" }, log: () => {} } as never,
+    { dir, config: {}, task: { id: "scaffold", title: "x", kind: "setup", brief: "a notes app" }, log: () => {} } as never,
     { install: false },
   );
   expect(outcome.status).toBe("stop");
   expect(outcome.reason).toContain("'sgx' already has a package.json here");
   // Nothing of the app was written beside it.
   expect(existsSync(join(dir, "drizzle.config.ts"))).toBe(false);
+});
+
+test("a greenfield retry finds its own scaffold and carries on, named after the app", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "sgx-bunapp-retry-"));
+  const scaffold = appTasks("a pick-em football game")[0]!;
+  // The scaffold task has a check that counts: `setup` is no check's kind, and with only the
+  // optional drift check left it could never pass.
+  expect(scaffold.checks).toEqual(["typecheck"]);
+  const ctx = { dir, config: { greenfield: true }, task: scaffold, log: () => {} } as never;
+  expect((await scaffoldStage.run(ctx, { install: false })).status).toBe("ok");
+  // The name is the app's, not the task's own wording.
+  expect((JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { name: string }).name).toBe("a-pick-em");
+  // Attempt two: the worktree holds attempt one's package.json, which is not someone else's.
+  const again = await scaffoldStage.run(ctx, { install: false });
+  expect(again.status).toBe("ok");
+  expect(again.reason).toBe("already scaffolded");
 });
 
 test("a greenfield run bases its branch on an empty commit", async () => {

@@ -12,6 +12,7 @@ import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { JSONValue } from "jevlang";
+import { selfCommand } from "../claude/init.ts";
 import { loadJevProvider } from "./jev.ts";
 
 /** Tiers, as `sgx-route` names them. */
@@ -134,12 +135,18 @@ export const WORK_SCHEMA = {
   additionalProperties: false,
 } as const;
 
+/** How a worker's shell reaches sgx: this very process, so the worker needs nothing installed. */
+const SGX_CLI = [selfCommand().command, ...selfCommand().args].map((a) => (/^[\w./@:-]+$/.test(a) ? a : `'${a}'`)).join(" ");
+
 const SYSTEM = [
   "You are fixing one defect in a repository, in a worktree of your own.",
   "Make the smallest change that fixes it. Do not reformat, do not refactor around it, do not fix anything you were not asked about.",
   "The tests are run for you afterwards; do not report success you have not seen.",
   "Answer with the structured output: a summary of what you changed and why, the files you changed, and a status.",
   "Use status 'blocked' when you could not make the change, and 'needs-input' when only a person can decide what the behaviour should be.",
+  // A worker is launched with no MCP servers and no hooks (jev isolates it), so the routing rule
+  // reaches it only as this line — and the CLI is the one form of sgx every provider's shell can run.
+  `sgx has indexed this repository: to find or read code, run \`${SGX_CLI} find <name>\`, \`${SGX_CLI} where "<question>"\`, \`${SGX_CLI} outline <path>\` or \`${SGX_CLI} show <handle>\` in the shell rather than grep, find, cat or sed.`,
 ].join(" ");
 
 /**

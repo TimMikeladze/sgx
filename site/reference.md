@@ -1632,10 +1632,11 @@ special case, and moving a whole run onto another CLI is one word rather than an
 $ sgx build profiles
 ```
 
-Eight ship with it: `claude`, `codex`, `fx`, `opencode` and `glm` put one provider everywhere;
+Nine ship with it: `claude`, `codex`, `fx`, `opencode` and `glm` put one provider everywhere;
 `mixed` has claude plan and write, codex take the deep tier and fx take the light one; `cross`
-makes the reviewer someone other than the author; `frugal` keeps the routine tiers cheap and pays
-only for the deep one. A repository adds its own under `profiles` in `sgx.harness.json`, in the
+makes the reviewer someone other than the author; `cheap` stays on claude with sonnet at low/medium
+for routine work and opus at medium only for the deep tier and the plan; `frugal` keeps the routine
+tiers on opencode and pays only for the deep one. A repository adds its own under `profiles` in `sgx.harness.json`, in the
 same shape, and a name it uses replaces a built-in.
 
 A profile is only `agents` and `tiers` — the two keys the resolver already reads — so it adds no
@@ -1741,6 +1742,25 @@ on stdin and produced this real response:
 $ sgx hook post-edit
 {"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"sgx check src/auth/login.ts\nwarn signature-changed src/auth/login.ts:17 @twtp1 login: signature changed (was login(user: User, opts: LoginOpts = {}): Session; now login(user: User, opts: LoginOpts = {}, required: boolean): Session); 2 call sites in unchanged files: src/cli.ts:5, tests/login.ts:4\n0 errors · 1 warning · 0 info"}}
 ```
+
+### The guard and the trace
+
+sgx's routing rule — ask the graph, not grep — also ships *enforced*. `sgx init` installs a guard
+for each agent: a `PreToolUse` hook for Claude Code and Codex, a plugin for opencode. A search, list
+or read over code sgx has indexed is blocked, and the agent is told the sgx equivalent and the CLI
+form that always gets through; edits, tests, git, dependencies, docs and config are never touched.
+fx and harness workers, which expose no hooks, get the rule in their instructions. `SGX_GUARD=nudge`
+turns blocks into advice, and `SGX_GUARD=off` turns the guard off.
+
+```text
+$ grep -rn preTool src/claude
+PreToolUse:Bash hook error: sgx indexes this code: use its find preTool (a name) or where "<question>"
+instead … or run the CLI through the shell: `sgx find preTool`.
+```
+
+`sgx trace on` names every sgx call in the agent's own UI, with what it returned — instead of a
+bare "Calling sgx…" — and logs it to `.sgx/trace.log` (`sgx trace tail`). docs/guard.md has the
+full decision table.
 
 ### Every repository at once
 
@@ -1880,11 +1900,17 @@ natively as its rules file, so `--opencode` appends the same marked block
 once. Weaker than a hook, and said plainly. `docs/opencode.md` records what was
 verified against the opencode docs and config schema.
 
+The guard is the exception: blocking needs no channel to the model, because a
+plugin's `tool.execute.before` that throws stops the call and the error is what
+the model reads. So `--opencode` also writes `.opencode/plugins/sgx.js`, which
+asks `sgx guard` about each call and feeds sgx's own calls to `sgx trace`.
+
 ```text
 $ sgx init --opencode
-initialised .sgx/ in /tmp/sgx-mini-9JFXL2 · indexed 23 of 23 files (+23 ~0 -0) · 23 files · 44 symbols · 68 edges · epoch 1 · 71 ms · history mined
+initialised .sgx/ in /private/tmp/sgx-mini-kYAiYc · indexed 1 of 1 files (+1 ~0 -0) · 1 files · 1 symbols · 0 edges · epoch 1 · 40 ms · history mined
 opencode.json: added mcp.sgx → /Users/tim/workspace/sgx/dist/sgx mcp
 AGENTS.md: added the sgx block (repo map and check, which fx and opencode have no hook for)
+.opencode/plugins/sgx.js: wrote .opencode/plugins/sgx.js (guard before each tool call, trace after sgx's)
 ```
 
 ```json
@@ -1904,7 +1930,8 @@ The timeout is the 30 seconds the Codex installer also allows; opencode's own
 default is five.
 
 Any other MCP client works from the generic form above; without hooks you get the
-tools but not the automatic orientation or the edit-time guard.
+tools but not the automatic orientation or the edit-time checks — though `sgx guard`
+(JSON in, decision out) lets any wrapper enforce the routing rule.
 
 ## Web UI: ui and demo
 

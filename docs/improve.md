@@ -65,7 +65,7 @@ One ranked list, worst first. Every finding names the evidence and one concrete 
 
 | Finding | Raised when | Action it proposes |
 | --- | --- | --- |
-| `displaced` | The agent used grep/read/find where an sgx tool covers it | Tighten the routing line; the guidance block names the exact habit and its measured cost |
+| `displaced` | The agent used grep/read/find where an sgx tool covers it | Tighten the routing line; the guidance block names the exact habit and its measured cost. Where a hook or plugin can run, the guard (docs/guard.md) now blocks the habit outright |
 | `unused` | The repository is indexed, the agent was busy, and sgx was barely called | Check the MCP server is actually wired (`sgx init`) |
 | `failing` | The same sgx error keeps recurring | Fix the tool's description — a repeated `needs a target` is an instruction problem, not an agent problem |
 | `repeat` | Identical arguments asked more than once in a session | The ledger or the instructions should stop the second ask |

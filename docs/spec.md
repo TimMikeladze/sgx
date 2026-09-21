@@ -393,6 +393,13 @@ cleared when a `ledger_resets` row newer than the session's entries appears.
   findings. On source `compact` it
   also writes a `ledger_resets` row, because compaction dropped what the
   ledger thinks the agent holds.
+- `sgx hook pre-tool` (PreToolUse, matcher `Bash|Grep|Glob|Read`; Codex's shell names too): the
+  guard. A search, list or read over indexed code is denied with the sgx equivalent and its CLI form;
+  work, unindexed paths and piped filters are allowed. `SGX_GUARD=nudge|off`. opencode gets the same
+  decision through `.opencode/plugins/sgx.js` calling `sgx guard` (docs/guard.md).
+- `sgx hook post-tool` (PostToolUse, matcher `mcp__sgx__.*`): silent unless `sgx trace on` or
+  `SGX_TRACE=1`, then a `systemMessage` naming the sgx call and what it returned, logged to
+  `.sgx/trace.log`.
 - `sgx hook post-edit` (PostToolUse, matcher `Edit|Write|MultiEdit` for Claude
   Code, `apply_patch|Edit|Write|MultiEdit` for Codex): reads
   the hook JSON from stdin, re-indexes the edited file, runs

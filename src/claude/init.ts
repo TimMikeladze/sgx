@@ -69,9 +69,18 @@ interface HookSpec {
  */
 export const SYNC_ARGS = ["source", "sync", "--stale", "--quiet", "--deadline", "10"];
 
+/** The tools the guard decides: the shell, and the built-in search, list and read tools. */
+export const GUARD_MATCHER = "Bash|Grep|Glob|Read";
+/** sgx's own MCP tools, for the trace. */
+export const TRACE_MATCHER = "mcp__sgx__.*";
+
 const HOOKS: HookSpec[] = [
   { event: "SessionStart", sub: "session-start" },
   { event: "PostToolUse", matcher: "Edit|Write|MultiEdit", sub: "post-edit" },
+  // The routing rule, enforced: a grep over indexed code is redirected to sgx (docs/guard.md).
+  { event: "PreToolUse", matcher: GUARD_MATCHER, sub: "pre-tool" },
+  // Silent unless `sgx trace on`: then each sgx call is named in the UI with what it returned.
+  { event: "PostToolUse", matcher: TRACE_MATCHER, sub: "post-tool" },
   { event: "SessionStart", sub: "source-sync", args: SYNC_ARGS, optional: true },
 ];
 

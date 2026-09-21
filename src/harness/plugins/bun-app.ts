@@ -309,8 +309,10 @@ export function writeScaffold(dir: string, name: string): string[] {
 export const scaffoldStage: Stage = {
   name: "scaffold",
   async run(ctx, options) {
-    const name = typeof options.name === "string" ? options.name : appName(ctx.task.brief);
-    const blocker = scaffoldBlocker(ctx.dir);
+    const name = typeof options.name === "string" ? options.name : appName(ctx.task.brief.split("\n")[0]!.replace(SCAFFOLD_BRIEF, ""));
+    // A greenfield worktree started empty, so a package.json in it is this run's own scaffold — a
+    // retry finds the previous attempt's, and blocking on it would stop the run on itself.
+    const blocker = ctx.config.greenfield ? null : scaffoldBlocker(ctx.dir);
     if (blocker) return { status: "stop", reason: blocker, decision: "ask-owner" };
     const written = writeScaffold(ctx.dir, name);
     ctx.log("scaffold", { files: written.length });
@@ -320,6 +322,9 @@ export const scaffoldStage: Stage = {
     return { status: "ok", reason: `${written.length} files written, dependencies installed` };
   },
 };
+
+/** The scaffold task's brief, before the app's own. The stage strips it to name the app. */
+const SCAFFOLD_BRIEF = "Scaffold a typed Bun + Vite + Drizzle app for: ";
 
 /** A directory-safe name from the brief: the first few words, hyphenated. */
 export function appName(brief: string): string {
@@ -349,9 +354,11 @@ export function appTasks(brief: string): TaskSpec[] {
       id: "scaffold",
       title: "scaffold the project",
       kind: "setup",
-      brief: `Scaffold a typed Bun + Vite + Drizzle app for: ${brief}`,
+      brief: `${SCAFFOLD_BRIEF}${brief}`,
       files: ["package.json", "tsconfig.json", "vite.config.ts", "drizzle.config.ts", "index.html", "src/style.css", "src/server.ts", "src/db/client.ts", "src/db/schema.ts", "src/shared/api.ts"],
-      checks: [],
+      // Named, because `setup` is no check's kind: with only the optional drift check left, nothing
+      // would count and the task could never pass.
+      checks: ["typecheck"],
       acceptance: "the project installs and type-checks on the empty shell",
     }),
     task({

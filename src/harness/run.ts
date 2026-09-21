@@ -245,6 +245,7 @@ export async function runBuild(graph: Graph, root: string, brief: string, opts: 
   };
 
   const loaded = opts.plugins ?? (await loadPlugins(root, config.plugins ?? []));
+  const hooked = loaded.active ?? loaded.plugins;
   const pluginContext = (name: string): RunContext => ({
     graph,
     root,
@@ -273,9 +274,9 @@ export async function runBuild(graph: Graph, root: string, brief: string, opts: 
   else if (config.planner) {
     const planner = loaded.planners.get(config.planner);
     if (!planner) throw new Error(`sgx build: no planner called '${config.planner}' (have ${[...loaded.planners.keys()].join(", ") || "none"})`);
-    // Every plugin gets its `prepare` before the plan: that is jev-port's SURVEY, and it is what
-    // a graph-driven planner reads instead of asking a model what to do.
-    for (const plugin of loaded.plugins) {
+    // Every plugin the run named gets its `prepare` before the plan: that is jev-port's SURVEY, and
+    // it is what a graph-driven planner reads instead of asking a model what to do.
+    for (const plugin of hooked) {
       const prepared = await plugin.prepare?.(pluginContext(plugin.name));
       if (prepared?.tasks?.length) tasks = prepared.tasks;
     }
@@ -437,7 +438,7 @@ export async function runBuild(graph: Graph, root: string, brief: string, opts: 
   };
   // The last word is the plugins': jev-port's REPORT is a hook, not a stage, because it is about
   // the run rather than about any one task.
-  for (const plugin of loaded.plugins) {
+  for (const plugin of hooked) {
     const text = await plugin.report?.(pluginContext(plugin.name), {
       runId, branch, accepted: result.accepted, waiting: result.waiting, failed: result.failed, commits: state.commits, requests,
     });

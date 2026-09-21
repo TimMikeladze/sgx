@@ -71,6 +71,8 @@ test("an attempt passes only when every check that counts passed", () => {
   expect(passed([check({ skipped: true })])).toBe(false);
   expect(failureDetail([check({ name: "types", passed: false, detail: "TS2339" })])).toContain("[types]");
   expect(driftOf([check({ kind: "drift", passed: false, detail: "3 new contract findings" })])).toBe(3);
+  // Optional drift reports without gating: sgx-finish retries on any drift it is handed.
+  expect(driftOf([check({ kind: "drift", passed: false, optional: true, detail: "6 new contract findings" })])).toBe(0);
 });
 
 test("a command check runs in the worktree and keeps the tail of what failed", async () => {
@@ -89,6 +91,11 @@ test("a command check runs in the worktree and keeps the tail of what failed", a
     driftBefore: 0,
   });
   expect(outcomes[0]?.passed).toBe(true);
+
+  // A greenfield worktree is not what the graph indexes, so drift is skipped rather than measured
+  // against the host repository's working tree.
+  const green = await runChecks([{ name: "drift", kind: "drift" }], { graph: null as never, dir: root, tests: [], commands: null, driftBefore: 0, greenfield: true });
+  expect(green[0]?.skipped).toBe(true);
 });
 
 test("a plan is checked before it is run: ids, kinds, dependencies and cycles", () => {

@@ -6,9 +6,12 @@ import { openGraph, SGX_DIR, type Graph } from "../db/graph.ts";
 import { coverage } from "../semantic/store.ts";
 import { indexRepo } from "../index/indexer.ts";
 import { DEFAULT_MAP_BUDGET, repoMap } from "../render/map.ts";
-import { ROUTING_LINE } from "../mcp/instructions.ts";
+import { DEFERRED_LINE, ROUTING_LINE } from "../mcp/instructions.ts";
 import { readGuidance } from "../improve/guidance.ts";
 import { resetLedgers } from "../watch/ledger.ts";
+import { guard, guardMode, normalise } from "./guard.ts";
+import { selfCommand } from "./init.ts";
+import { postTool } from "./trace.ts";
 
 /**
  * The JSON a hook receives on stdin; every field is optional because hooks must never fail on shape.
@@ -19,7 +22,9 @@ interface HookInput {
   source?: string;
   cwd?: string;
   tool_name?: string;
-  tool_input?: { file_path?: unknown; notebook_path?: unknown; path?: unknown };
+  tool_input?: { file_path?: unknown; notebook_path?: unknown; path?: unknown } & Record<string, unknown>;
+  /** PostToolUse only: what the tool returned. MCP results arrive as text or content blocks. */
+  tool_response?: unknown;
 }
 
 /**
@@ -60,7 +65,8 @@ export async function sessionStart(root: string, input: HookInput): Promise<stri
     const map = repoMap(graph, { budget: DEFAULT_MAP_BUDGET });
     const errors = (await check(graph, { mode: "diff" })).findings.filter((f) => f.severity === "error");
     // Clients that ignore the MCP server instructions still read this; the map alone does not redirect grep.
-    const lines = [ROUTING_LINE, "", map.text];
+    // A client that defers MCP tools has none loaded when the first search happens; say to load them.
+    const lines = [ROUTING_LINE, DEFERRED_LINE, "", map.text];
     if (errors.length > 0) lines.push("", `open errors (${errors.length}):`, ...errors.map(findingLine));
     const stale = staleNote(graph);
     if (stale) lines.push("", stale);
@@ -118,7 +124,24 @@ export async function postEdit(root: string, input: HookInput): Promise<string> 
   }
 }
 
-const USAGE = "usage: sgx hook session-start | post-edit [--git-only]  (reads Claude Code's hook JSON on stdin)";
+const USAGE = "usage: sgx hook session-start | post-edit | pre-tool | post-tool [--git-only]  (reads Claude Code's hook JSON on stdin)";
+const SUBS = new Set(["session-start", "post-edit", "pre-tool", "post-tool"]);
+
+/**
+ * The guard, as a Claude Code / Codex `PreToolUse` hook (docs/guard.md). A deny names the sgx
+ * equivalent; a nudge rides along as context; an allow prints nothing, so the client carries on as
+ * if there were no hook — the guard never grants a permission, it only withholds one.
+ */
+export function preTool(root: string, input: HookInput, mode?: string): string {
+  const call = normalise(input.tool_name ?? "", input.tool_input ?? {});
+  const self = selfCommand();
+  const decision = guard(root, call, { mode: guardMode(mode), cli: [self.command, ...self.args].join(" "), cwd: typeof input.cwd === "string" ? input.cwd : root });
+  if (decision.action === "deny") {
+    return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: decision.reason } });
+  }
+  if (decision.action === "nudge") return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: decision.reason } });
+  return "";
+}
 
 /**
  * Whether the hook should run here at all. Globally installed hooks (`sgx init --global`) fire in
@@ -136,16 +159,22 @@ export const hookCommand: Command = {
   summary: "Claude Code hooks: session-start, post-edit",
   owner: "T7",
   async run(ctx) {
-    const [which] = ctx.args;
+    const [which = ""] = ctx.args;
     const gitOnly = ctx.args.includes("--git-only");
-    if (which !== "session-start" && which !== "post-edit") {
+    const modeAt = ctx.args.indexOf("--mode");
+    const mode = modeAt >= 0 ? ctx.args[modeAt + 1] : undefined;
+    if (!SUBS.has(which)) {
       console.error(USAGE);
       return 2;
     }
     if (!hookApplies(ctx.root, gitOnly)) return 0;
     try {
       const input = await readInput();
-      const text = which === "session-start" ? await sessionStart(ctx.root, input) : await postEdit(ctx.root, input);
+      const text =
+        which === "session-start" ? await sessionStart(ctx.root, input)
+        : which === "pre-tool" ? preTool(ctx.root, input, mode)
+        : which === "post-tool" ? postTool(ctx.root, input)
+        : await postEdit(ctx.root, input);
       if (text) ctx.out(text);
     } catch (err) {
       // A hook must never break the agent's turn: report on stderr and succeed.

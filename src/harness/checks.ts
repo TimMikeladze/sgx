@@ -30,6 +30,11 @@ export interface CheckInput {
   commands: ProbeCommands | null;
   /** Contract findings before the attempt, so only *new* drift counts against it. */
   driftBefore: number;
+  /**
+   * The worktree is a new project cut from an empty commit (`greenfield`). The graph indexes the
+   * host repository, not it, so a drift count would measure someone else's working tree.
+   */
+  greenfield?: boolean;
 }
 
 const tail = (text: string, lines = DETAIL_LINES): string => text.trim().split("\n").slice(-lines).join("\n");
@@ -85,6 +90,7 @@ export async function runChecks(specs: CheckSpec[], input: CheckInput): Promise<
     let result: { passed: boolean; detail: string; skipped?: boolean };
     if (spec.kind === "command") result = await runCommand(input.dir, spec.run ?? "", timeout);
     else if (spec.kind === "tests") result = await runTests(input, timeout);
+    else if (input.greenfield) result = { passed: true, detail: "skipped: a greenfield worktree is not the repository the graph indexes", skipped: true };
     else result = await runDrift(input);
     out.push({
       name: spec.name,
@@ -130,10 +136,13 @@ export function failureDetail(outcomes: CheckOutcome[]): string {
   return failed.map((o) => `[${o.name}]${o.optional ? " (optional)" : ""}\n${o.detail}`).join("\n\n");
 }
 
-/** New contract findings the `drift` check counted, for `sgx-finish`. */
+/**
+ * New contract findings the `drift` check counted, for `sgx-finish`. An optional drift check is
+ * reported but never counted: `sgx-finish` retries on drift, and optional means it may not gate.
+ */
 export function driftOf(outcomes: CheckOutcome[]): number {
   const drift = outcomes.find((o) => o.kind === "drift");
-  if (!drift || drift.passed) return 0;
+  if (!drift || drift.passed || drift.optional || drift.skipped) return 0;
   const n = Number(drift.detail.split(" ")[0]);
   return Number.isFinite(n) ? n : 1;
 }

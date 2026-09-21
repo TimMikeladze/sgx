@@ -11,6 +11,10 @@
 export const ROUTING_LINE =
   "sgx indexes this repo — prefer its MCP tools (where, find, outline, show, context, impact, hunt, status) over grep, find, ls and whole-file reads.";
 
+/** For clients that list MCP tools as deferred: without this, the first search happens before any are loaded. */
+export const DEFERRED_LINE =
+  "If your client lists sgx's tools as deferred, load them before your first search (e.g. ToolSearch `select:mcp__sgx__find,mcp__sgx__where,mcp__sgx__outline,mcp__sgx__show,mcp__sgx__context,mcp__sgx__impact`). A grep over indexed code is blocked by sgx's guard and answered with the sgx equivalent.";
+
 export const INSTRUCTIONS = `${ROUTING_LINE}
 
 - \`where <question>\` / \`find <name>\`: locate code — instead of grep.

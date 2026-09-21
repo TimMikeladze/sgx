@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { GIT_ENV, fixtureWithHistory, type TempRepo } from "../../test/helpers/repo.ts";
 import { main } from "../cli.ts";
 import { openGraph } from "../db/graph.ts";
-import { ROUTING_LINE } from "../mcp/instructions.ts";
+import { DEFERRED_LINE, ROUTING_LINE } from "../mcp/instructions.ts";
 import { initClaude } from "./init.ts";
 import { CODEX_EDIT_MATCHER, initCodex, mergeCodex } from "./codex.ts";
 import { FX_APPROVAL_NOTE, FX_END, FX_START, initFx, mergeAgents } from "./fx.ts";
@@ -70,7 +70,7 @@ test("session-start hook prints the repo map and, on compact, resets the ledger"
   const start = await runHook(r.root, "session-start", { hook_event_name: "SessionStart", source: "startup" });
   expect(start.code).toBe(0);
   // The routing line comes first: the map orients, but only this redirects grep to the tools.
-  expect(start.stdout).toMatch(new RegExp(`^${ROUTING_LINE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\n\nrepo map · ~[\\d,]+/1,500 tok`));
+  expect(start.stdout).toMatch(new RegExp(`^${[ROUTING_LINE, DEFERRED_LINE].join("\n").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\n\nrepo map · ~[\\d,]+/1,500 tok`));
   expect(start.stdout).toContain("src/auth/ (3 files)");
   expect(start.stdout).toContain("fn login(user: User, opts: LoginOpts = {}): Session  login.ts:17");
   expect(start.stdout).not.toContain("open errors");
@@ -165,9 +165,14 @@ test("init --claude twice keeps existing .mcp.json and settings entries and adds
   expect(settings.hooks.SessionStart).toHaveLength(2);
   expect(settings.hooks.SessionStart[1].hooks[0].command).toMatch(/hook session-start$/);
   expect(settings.hooks.PostToolUse[0]).toEqual(existing.hooks.PostToolUse[0]);
-  expect(settings.hooks.PostToolUse).toHaveLength(2);
+  expect(settings.hooks.PostToolUse).toHaveLength(3);
   expect(settings.hooks.PostToolUse[1].matcher).toBe("Edit|Write|MultiEdit");
   expect(settings.hooks.PostToolUse[1].hooks[0].command).toMatch(/hook post-edit$/);
+  // The guard before a search, and the trace after an sgx call (docs/guard.md).
+  expect(settings.hooks.PreToolUse[0].matcher).toBe("Bash|Grep|Glob|Read");
+  expect(settings.hooks.PreToolUse[0].hooks[0].command).toMatch(/hook pre-tool$/);
+  expect(settings.hooks.PostToolUse[2].matcher).toBe("mcp__sgx__.*");
+  expect(settings.hooks.PostToolUse[2].hooks[0].command).toMatch(/hook post-tool$/);
 
   // Second run: nothing to add, files byte-identical.
   outputs.length = 0;
@@ -273,9 +278,9 @@ test("init --codex on a bare repo writes a whole file, and refuses to leave the 
 test("mergeCodex detects an existing sgx hook however it was written", () => {
   const self = { command: "/bin/sgx", args: [] };
   const fresh = mergeCodex("", self);
-  expect(fresh.changes).toHaveLength(3);
+  expect(fresh.changes).toHaveLength(5);
   // Hand-written, differently formatted, but running the same thing: left alone.
-  const handWritten = '[mcp_servers.sgx]\ncommand="/bin/sgx"\nargs=["mcp"]\n\n[[hooks.SessionStart.hooks]]\ncommand = "/bin/sgx hook session-start"\n\n[[hooks.PostToolUse.hooks]]\ncommand = "/bin/sgx hook post-edit"\n';
+  const handWritten = '[mcp_servers.sgx]\ncommand="/bin/sgx"\nargs=["mcp"]\n\n[[hooks.SessionStart.hooks]]\ncommand = "/bin/sgx hook session-start"\n\n[[hooks.PostToolUse.hooks]]\ncommand = "/bin/sgx hook post-edit"\n\n[[hooks.PreToolUse.hooks]]\ncommand = "/bin/sgx hook pre-tool"\n\n[[hooks.PostToolUse.hooks]]\ncommand = "/bin/sgx hook post-tool"\n';
   expect(mergeCodex(handWritten, self).changes).toEqual([]);
   expect(mergeCodex(handWritten, self).toml).toBe(handWritten);
 });
@@ -444,6 +449,7 @@ test("init --global wires all four agents under HOME with --git-only hooks, and 
     "~/.fx/AGENTS.md",
     "~/.config/opencode/opencode.json",
     "~/.config/opencode/AGENTS.md",
+    "~/.config/opencode/plugins/sgx.js",
   ]);
   expect(first.every((r) => r.changes.length > 0)).toBe(true);
 
@@ -485,7 +491,11 @@ test("init --global --opencode writes only opencode's config", async () => {
   cleanups.push(() => rm(home, { recursive: true, force: true }));
 
   const only = await initGlobal({ home, opencode: true });
-  expect(only.map((r) => r.file)).toEqual(["~/.config/opencode/opencode.json", "~/.config/opencode/AGENTS.md"]);
+  expect(only.map((r) => r.file)).toEqual(["~/.config/opencode/opencode.json", "~/.config/opencode/AGENTS.md", "~/.config/opencode/plugins/sgx.js"]);
+  // The guard for opencode is a plugin: it asks `sgx guard` and throws on a deny.
+  const plugin = await readFile(join(home, ".config", "opencode", "plugins", "sgx.js"), "utf8");
+  expect(plugin).toContain('"tool.execute.before"');
+  expect(plugin).toContain('run(["guard"]');
   expect(existsSync(join(home, ".claude.json"))).toBe(false);
   expect(existsSync(join(home, ".codex"))).toBe(false);
   expect(existsSync(join(home, ".fx"))).toBe(false);

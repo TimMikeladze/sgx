@@ -62,6 +62,22 @@ export const PROFILES: Record<string, Profile> = {
     agents: { plan: { provider: "claude", effort: "high" }, review: { provider: "codex", effort: "xhigh" }, owner: { provider: "claude", effort: "low" }, worker: { provider: "claude" } },
     tiers: { light: { provider: "claude", effort: "low" }, standard: { provider: "claude", effort: "medium" }, deep: { provider: "claude", effort: "high" } },
   },
+  // Claude, kept cheap: sonnet does the routine tiers, opus only the deep one and the plan, and
+  // nothing asks for more than `medium` — the effort, not the model, is most of a call's cost.
+  cheap: {
+    description: "claude on a budget: sonnet low/medium for routine work, opus medium for the deep tier and the plan",
+    agents: {
+      plan: { provider: "claude", model: "opus", effort: "medium" },
+      review: { provider: "claude", model: "sonnet", effort: "medium" },
+      owner: { provider: "claude", model: "sonnet", effort: "low" },
+      worker: { provider: "claude", model: "sonnet" },
+    },
+    tiers: {
+      light: { provider: "claude", model: "sonnet", effort: "low" },
+      standard: { provider: "claude", model: "sonnet", effort: "medium" },
+      deep: { provider: "claude", model: "opus", effort: "medium" },
+    },
+  },
   frugal: {
     description: "opencode does light and standard work, claude only the deep tier",
     agents: { plan: { provider: "opencode" }, review: { provider: "opencode" }, owner: { provider: "opencode" }, worker: { provider: "opencode" } },

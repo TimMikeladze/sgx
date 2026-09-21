@@ -91,6 +91,12 @@ export function builtInPlugins(): HarnessPlugin[] {
 /** Everything a run needs from its plugins, resolved once. */
 export interface Loaded {
   plugins: HarnessPlugin[];
+  /**
+   * The plugins this run named in `plugins`: only these get `prepare` and `report`. Every built-in
+   * is loaded for its stages, presets and planners, but a `bun-app` run must not also run
+   * `port`'s survey of the host repository. Absent means all of `plugins`.
+   */
+  active?: HarnessPlugin[];
   presets: Map<string, Preset>;
   planners: Map<string, Planner>;
 }
@@ -111,9 +117,14 @@ export async function loadPlugins(root: string, names: string[] = []): Promise<L
     for (const [name, preset] of Object.entries(plugin.presets ?? {})) presets.set(name, preset);
     for (const [name, planner] of Object.entries(plugin.planners ?? {})) planners.set(name, planner);
   };
+  const active: HarnessPlugin[] = [];
   for (const plugin of builtIn.values()) take(plugin);
   for (const name of names) {
-    if (builtIn.has(name)) continue;
+    const known = builtIn.get(name);
+    if (known) {
+      if (!active.includes(known)) active.push(known);
+      continue;
+    }
     const path = name.startsWith(".") || isAbsolute(name) ? resolve(root, name) : name;
     let module: { default?: unknown; plugin?: unknown };
     try {
@@ -124,8 +135,9 @@ export async function loadPlugins(root: string, names: string[] = []): Promise<L
     const plugin = (module.default ?? module.plugin) as HarnessPlugin | undefined;
     if (!plugin || typeof plugin.name !== "string") throw new PluginError(`'${name}' does not export a plugin (export default definePlugin({ name, … }))`);
     take(plugin);
+    active.push(plugin);
   }
-  return { plugins, presets, planners };
+  return { plugins, active, presets, planners };
 }
 
 /**

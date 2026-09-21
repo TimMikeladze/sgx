@@ -49,6 +49,8 @@ export function agentsBlock(self = selfCommand(), opts: { syncSources?: boolean 
     "",
     ROUTING_LINE,
     "",
+    `Before you grep, find, ls, cat or sed code in this repository, ask sgx instead — through its tools, or through the shell: \`${run("find")} <name>\`, \`${run("outline")} <path>\`, \`${run("show")} <handle>\`. Under opencode a plugin enforces this; under fx it is this line.`,
+    "",
     "fx and opencode have no command hooks, so two things sgx does by itself under other agents are shell calls here:",
     `run \`${run("map")}\` when a session starts, for the repo map, and \`${run("check", "--file")} <path>\` after editing a file.`,
     ...(opts.syncSources

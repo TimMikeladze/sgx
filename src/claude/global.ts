@@ -21,7 +21,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { mergeCodex } from "./codex.ts";
 import { mergeAgents } from "./fx.ts";
 import { mergeMcp, mergeSettings, readJson, selfCommand, writeJson, type Json } from "./init.ts";
-import { mergeOpencode } from "./opencode.ts";
+import { mergeOpencode, writeOpencodePlugin } from "./opencode.ts";
 
 export interface GlobalInitResult {
   file: string;
@@ -76,6 +76,7 @@ export async function initGlobal(opts: GlobalOptions = {}): Promise<GlobalInitRe
     fxAgents: join(home, ".fx", "AGENTS.md"),
     opencodeMcp: join(home, ".config", "opencode", "opencode.json"),
     opencodeAgents: join(home, ".config", "opencode", "AGENTS.md"),
+    opencodePlugin: join(home, ".config", "opencode", "plugins", "sgx.js"),
   };
   for (const [key, path] of Object.entries(paths)) {
     if (!want.claude && key.startsWith("claude")) continue;
@@ -116,6 +117,9 @@ export async function initGlobal(opts: GlobalOptions = {}): Promise<GlobalInitRe
     const merged = mergeAgents(await readText(paths.opencodeAgents), self, { syncSources: opts.syncSources });
     if (merged.changes.length > 0) writes.push({ path: paths.opencodeAgents, write: () => writeText(paths.opencodeAgents, merged.text) });
     results.push({ file: label(paths.opencodeAgents), changes: merged.changes });
+    // The plugin writes itself, last: it only ever replaces a file that is already sgx's.
+    const pluginPath = paths.opencodePlugin;
+    writes.push({ path: pluginPath, write: async () => void results.push({ file: label(pluginPath), changes: await writeOpencodePlugin(pluginPath, label(pluginPath), self) }) });
   }
 
   for (const w of writes) await w.write();

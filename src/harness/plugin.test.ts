@@ -71,6 +71,9 @@ export default definePlugin({
   // The built-ins are there too, without being asked for.
   expect([...loaded.presets.keys()]).toContain("ship");
   expect([...loaded.planners.keys()]).toContain("port");
+  // …but only the named ones run their hooks: a bun-app run must not also survey for `port`.
+  expect(loaded.active?.map((p) => p.name)).toEqual(["acme"]);
+  expect((await loadPlugins(r.root, ["bun-app"])).active?.map((p) => p.name)).toEqual(["bun-app"]);
 
   await expect(loadPlugins(r.root, ["./nope.ts"])).rejects.toThrow(PluginError);
 });

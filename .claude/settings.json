@@ -19,6 +19,26 @@
             "command": "/Users/tim/workspace/sgx/dist/sgx hook post-edit"
           }
         ]
+      },
+      {
+        "matcher": "mcp__sgx__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/Users/tim/workspace/sgx/dist/sgx hook post-tool"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Grep|Glob|Read",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/Users/tim/workspace/sgx/dist/sgx hook pre-tool"
+          }
+        ]
       }
     ]
   }

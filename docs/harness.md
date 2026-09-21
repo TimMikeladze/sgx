@@ -400,9 +400,21 @@ from that, so:
 - the work still lives in the host repository's git: `sgx/run-<id>` is a normal branch, `land`
   merges tasks onto it, and `git switch` shows only the new app.
 
-The scaffold stage is the backstop: if its directory already holds a `package.json` it did not
-write, it stops the task with an explanation rather than interleaving an app into someone's
-repository.
+The scaffold stage is the backstop: outside a greenfield run, if its directory already holds a
+`package.json`, it stops the task with an explanation rather than interleaving an app into someone's
+repository. In a greenfield run the worktree started empty, so a `package.json` there is the run's
+own — a retry finds the previous attempt's scaffold and carries on instead of stopping on itself.
+
+What else a greenfield run changes, each found by a run that stopped on it:
+
+- **drift is skipped.** The graph indexes the host repository, not the new app, so a drift count
+  would measure whatever is happening in the host's working tree. An *optional* drift check never
+  gates `sgx-finish` in any run: it is reported, not counted.
+- **the scaffold task checks `typecheck`.** `setup` is no check's kind, so without a named check
+  only the optional drift check applied, nothing counted, and the task could never pass.
+- **only named plugins run their hooks.** Every built-in is loaded for its stages, presets and
+  planners, but `prepare` and `report` run only for the plugins in `plugins` — a `bun-app` run no
+  longer runs `port`'s survey and coverage report over the host repository.
 
 ## Profiles
 
@@ -430,6 +442,7 @@ Built-ins (`src/harness/profiles.ts`):
 | `glm` | glm everywhere, for a GLM-backed CLI declared in `.jev/providers.json` |
 | `mixed` | claude plans and writes, codex takes the deep tier, fx takes the light one |
 | `cross` | claude writes, codex reviews — the reviewer is never the author |
+| `cheap` | claude on a budget: sonnet low/medium for routine tiers, opus medium for deep and the plan |
 | `frugal` | opencode does light and standard work, claude only the deep tier |
 
 Precedence is unchanged and still one field at a time: a profile sits *under* the repository's own

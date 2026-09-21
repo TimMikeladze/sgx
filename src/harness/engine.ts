@@ -289,7 +289,7 @@ export async function runTask(graph: Graph, root: string, task: TaskSpec, opts: 
     },
     runChecks: async (directory) => {
       if (opts.verify) return opts.verify(directory, facts.tests);
-      return runCheckSpecs(specs, { graph, dir: directory, tests: facts.tests, commands, driftBefore: before.findings.length });
+      return runCheckSpecs(specs, { graph, dir: directory, tests: facts.tests, commands, driftBefore: before.findings.length, ...(config.greenfield ? { greenfield: true } : {}) });
     },
     commit: async (message) => {
       // The wiring goes before anything is staged: the branch carries the work, not sgx's plumbing.

@@ -3,6 +3,8 @@ import pkg from "../package.json" with { type: "json" };
 import { resolve } from "node:path";
 import { checkCommand, docsCommand, hotspotsCommand, impactCommand, testsCommand } from "./analysis/cli.ts";
 import { hookCommand } from "./claude/hook.ts";
+import { guardCommand } from "./claude/guard.ts";
+import { traceCommand } from "./claude/trace.ts";
 import { initCommand } from "./claude/init.ts";
 import { contextCommand } from "./context/cli.ts";
 import { mcpCommand } from "./mcp/server.ts";
@@ -89,6 +91,8 @@ export const COMMANDS: Record<string, Command> = {
   usage: usageCommand,
   improve: improveCommand,
   hook: hookCommand,
+  guard: guardCommand,
+  trace: traceCommand,
   ui: uiCommand,
   demo: demoCommand,
 };

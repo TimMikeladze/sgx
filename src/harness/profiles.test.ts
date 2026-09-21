@@ -27,6 +27,11 @@ test("a profile sets the cast for every tier and role, and clears an effort a CL
   expect(workerTarget(mixed, "light").provider).toBe("fx");
   expect(workerTarget(mixed, "deep").provider).toBe("codex");
   expect(targetOf(mixed, { role: "review" }).provider).toBe("codex");
+
+  // `cheap` stays on claude and never asks for more than medium: sonnet routinely, opus when deep.
+  const cheap = applyProfile(PROFILES.cheap!, loadConfig(repoDir()));
+  expect(workerTarget(cheap, "light")).toEqual({ provider: "claude", model: "sonnet", effort: "low" });
+  expect(workerTarget(cheap, "deep")).toEqual({ provider: "claude", model: "opus", effort: "medium" });
 });
 
 test("a repository's own agents and tiers beat the profile, field by field", () => {
