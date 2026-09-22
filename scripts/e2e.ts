@@ -10,9 +10,10 @@ const repo = await fixtureWithHistory();
 const run = (args: string[], input?: string) => command([binary, ...args, "--root", repo.root], repo.root, input);
 const pass = (step: string) => console.log(`PASS ${step}`);
 try {
-  await run(["init", "--claude"]);
+  // Classic wiring: the run below drives the MCP server over stdio, which auto mode does not install.
+  await run(["init", "--claude", "--classic"]);
   assert((await Bun.file(join(repo.root, ".mcp.json")).json()).mcpServers.sgx, "init did not install MCP config");
-  pass("init --claude");
+  pass("init --claude --classic");
   const indexed = JSON.parse(await run(["index", "--json"]));
   assert(indexed.files > 0 && indexed.symbols > 0, "empty index");
   pass("index");
