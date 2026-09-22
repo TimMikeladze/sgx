@@ -235,7 +235,7 @@ test("the transcript says what ran, what it showed and what it covered", () => {
 
 test("the probe command comes from the repository, with a template for one case", async () => {
   const { repo } = await repoWithEdit();
-  expect(detectProbeCommand(repo.root)).toEqual({ file: "npm test -- {file}", case: "npm test -- {file} -t {test}" });
+  expect(detectProbeCommand(repo.root)).toEqual({ file: "bun test {file}", case: "bun test {file} -t {test}" });
   expect(commandFor("bun test {file}", "tests/login.ts")).toEqual(["bun", "test", "tests/login.ts"]);
   expect(commandFor("bun test {file} -t {test}", "tests/login.ts", "logs in")).toEqual(["bun", "test", "tests/login.ts", "-t", "logs in"]);
   // A template that names a case, run without one, drops the empty filter rather than passing "".

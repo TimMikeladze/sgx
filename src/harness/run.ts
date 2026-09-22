@@ -186,6 +186,9 @@ export async function planSchedule(graph: Graph, root: string, tasks: TaskSpec[]
   return { plan, located, requests };
 }
 
+/** The author of sgx's own plumbing commits: the empty base and the merges that land accepted work. */
+const SGX_IDENTITY = { GIT_AUTHOR_NAME: "sgx", GIT_AUTHOR_EMAIL: "sgx@localhost", GIT_COMMITTER_NAME: "sgx", GIT_COMMITTER_EMAIL: "sgx@localhost" };
+
 /**
  * Land one accepted task on the run branch, one at a time.
  *
@@ -206,7 +209,8 @@ export async function land(root: string, branch: string, commit: string): Promis
   const tree = merged.stdout.split("\n")[0]?.trim() ?? "";
   if (merged.code !== 0 || !tree) return { sha: null, conflict: true };
   const subject = (await gitOk(root, ["log", "-1", "--format=%s", commit]).catch(() => "work")).trim();
-  const made = await git(root, ["commit-tree", tree, "-p", head, "-p", commit, "-m", subject]);
+  // A merge commit needs an author like any other; a machine with none configured gets sgx's.
+  const made = await git(root, ["commit-tree", tree, "-p", head, "-p", commit, "-m", subject], { env: SGX_IDENTITY });
   const sha = made.stdout.trim();
   if (made.code !== 0 || !sha) return { sha: null, conflict: true };
   await git(root, ["branch", "--force", branch, sha]);
@@ -219,9 +223,7 @@ export async function land(root: string, branch: string, commit: string): Promis
  */
 export async function emptyBase(root: string): Promise<string> {
   const tree = (await gitOk(root, ["hash-object", "-t", "tree", "-w", "--stdin"], { stdin: "" })).trim();
-  const commit = await git(root, ["commit-tree", tree, "-m", "sgx: empty base"], {
-    env: { GIT_AUTHOR_NAME: "sgx", GIT_AUTHOR_EMAIL: "sgx@localhost", GIT_COMMITTER_NAME: "sgx", GIT_COMMITTER_EMAIL: "sgx@localhost" },
-  });
+  const commit = await git(root, ["commit-tree", tree, "-m", "sgx: empty base"], { env: SGX_IDENTITY });
   if (commit.code !== 0 || !commit.stdout.trim()) throw new Error(`sgx build: could not create an empty base: ${commit.stderr.trim().slice(0, 160)}`);
   return commit.stdout.trim();
 }

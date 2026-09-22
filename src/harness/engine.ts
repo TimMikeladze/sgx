@@ -170,6 +170,17 @@ export function makeAsk(asker: Asker | null, spend: { requests: number }): Polic
 }
 
 /** Run one task through its flow. The repository's working tree is never touched. */
+/**
+ * `git -c` flags for a commit the harness makes: signing off, and an identity of its own when the
+ * machine has none configured — a CI runner or a fresh container — since a worker's commit is not
+ * the person's commit and must not fail for want of `user.email`.
+ */
+async function commitConfig(dir: string): Promise<string[]> {
+  const flags = ["-c", "commit.gpgsign=false"];
+  const email = (await git(dir, ["config", "user.email"])).stdout.trim();
+  return email ? flags : [...flags, "-c", "user.name=sgx", "-c", "user.email=sgx@localhost"];
+}
+
 export async function runTask(graph: Graph, root: string, task: TaskSpec, opts: EngineOptions): Promise<TaskResult> {
   const config = opts.config;
   const asker = opts.asker === undefined ? (judgeAvailable() ? typesafeAsker() : null) : opts.asker;
@@ -332,7 +343,7 @@ export async function runTask(graph: Graph, root: string, task: TaskSpec, opts: 
       const changed = (await gitOk(dir, ["status", "--porcelain"]).catch(() => "")).trim();
       if (!changed) return null;
       await gitOk(dir, ["add", "-A"]).catch(() => {});
-      const committed = await git(dir, ["-c", "commit.gpgsign=false", "commit", "-q", "-m", message]);
+      const committed = await git(dir, [...(await commitConfig(dir)), "commit", "-q", "-m", message]);
       if (committed.code !== 0) return null;
       const sha = (await gitOk(dir, ["rev-parse", "HEAD"]).catch(() => "")).trim();
       run.commit = sha || null;
@@ -456,7 +467,7 @@ export async function runTask(graph: Graph, root: string, task: TaskSpec, opts: 
       for (const name of seeded) await rm(join(dir, name), { force: true }).catch(() => {});
       await gitOk(dir, ["add", "-A"]).catch(() => {});
       const why = ctx.mutated ? "a worker failed mid-edit" : reviewed ? "its checks passed; waiting on a person" : "its checks passed but it was not accepted";
-      const made = await git(dir, ["-c", "commit.gpgsign=false", "commit", "-q", "-m", `wip: ${task.title} — ${why}`]);
+      const made = await git(dir, [...(await commitConfig(dir)), "commit", "-q", "-m", `wip: ${task.title} — ${why}`]);
       if (made.code === 0) {
         kept = true;
         if (passedUnaccepted && !reviewed) run.reason = `${run.reason ?? "not accepted"}; its checks passed, so the work is kept on ${branch}`;

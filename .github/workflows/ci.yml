@@ -13,6 +13,8 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.4.2"
+      # The shim tests drive a fake fx through /bin/zsh, as the real one runs; the runner image has no zsh.
+      - run: sudo apt-get install -y -qq zsh
       - run: bun install --frozen-lockfile
 
       - name: typecheck

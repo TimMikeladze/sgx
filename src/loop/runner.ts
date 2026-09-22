@@ -34,6 +34,9 @@ export function detectProbeCommand(root: string): ProbeCommands | null {
     try {
       const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts?: Record<string, string> };
       if (pkg.scripts?.test) {
+        // A `test` script that is bun's own runner is run as bun runs it: a repository without a
+        // lockfile yet is still a bun repository, and `npm` is not on every machine sgx runs on.
+        if (/^bun\s+test\b/.test(pkg.scripts.test)) return { file: `bun test ${FILE_TOKEN}`, case: `bun test ${FILE_TOKEN} -t ${TEST_TOKEN}` };
         const run = has("pnpm-lock.yaml") ? `pnpm test ${FILE_TOKEN}` : has("yarn.lock") ? `yarn test ${FILE_TOKEN}` : `npm test -- ${FILE_TOKEN}`;
         // Jest, Vitest and bun all select a case with -t; a project whose `test` script is
         // something else will simply see that filter ignored, and the probe stays honest because
