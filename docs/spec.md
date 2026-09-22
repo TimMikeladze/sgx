@@ -339,6 +339,14 @@ src/auth/login.ts · 212 lines · outline ~240 tok (full ~1.9k)
 - `hotspots [--limit 20]`: score = normalised churn_90d × complexity ×
   log(1 + fan-in); one line per file with the three factors.
 
+- `verify-edit`: `check` on the diff, the repository's type-check (`typecheck` script or
+  `tsc --noEmit`; errors in untouched files are named as broken callers), then only the covering
+  tests (`testsFor` on the changed symbols), first failure first, log in `.sgx/verify.log`. MCP
+  `verify_edit`. The pre-edit hook (`src/claude/signature.ts`) compares what a declaration
+  requires before and after an Edit — required positional parameters, required keys of a
+  destructured options object, the export — and names the call sites (edges of kind `calls`,
+  with confidence) that no longer fit; never refuses the edit.
+
 ### 7. Live updates (`src/watch/`)
 
 - `fs.watch(root, { recursive: true })`, filtered by the file set rules,
@@ -561,7 +569,7 @@ callee before caller, the tests that already cover it as the oracle, for no toke
 ### 11. CLI (`src/cli.ts`)
 
 `sgx <command> [--root <dir>] [--json]`: `init`, `index`, `watch`, `find`, `search`,
-`outline`, `show`, `edit`, `map`, `flavors`, `context`, `impact`, `hunt`, `loop`, `build`, `tests`, `check`, `docs`, `source`, `hotspots`,
+`outline`, `show`, `edit`, `map`, `flavors`, `context`, `impact`, `hunt`, `loop`, `build`, `tests`, `check`, `verify-edit`, `docs`, `source`, `hotspots`,
 `changes`, `note`, `stats`, `enrich`, `where`, `narrate`, `git`, `github`, `workspace`,
 `project`, `repo`, `mcp`, `usage` (with `--by tool|agent|surface|session|repo|project`,
 the last two under a wide scope), `improve`, `hook`, `guard`, `shims`, `trace`, `ui`, `demo`. `--root` defaults to

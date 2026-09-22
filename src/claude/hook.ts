@@ -245,7 +245,7 @@ const SUBS = new Set(["session-start", "post-edit", "pre-tool", "post-tool", "po
 function preEdit(root: string, input: HookInput): string {
   const graph = openGraph(root);
   try {
-    const text = preEditBrief(root, graph, { session: input.session_id, path: input.tool_input?.file_path ?? input.tool_input?.notebook_path ?? input.tool_input?.path, oldString: input.tool_input?.old_string, edits: input.tool_input?.edits });
+    const text = preEditBrief(root, graph, { session: input.session_id, path: input.tool_input?.file_path ?? input.tool_input?.notebook_path ?? input.tool_input?.path, oldString: input.tool_input?.old_string, newString: input.tool_input?.new_string, edits: input.tool_input?.edits });
     return text ? JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: text } }) : "";
   } finally {
     graph.close();

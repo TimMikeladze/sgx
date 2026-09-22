@@ -10,6 +10,7 @@ import { listPulls } from "../github/store.ts";
 import { ensureSynced } from "../github/sync.ts";
 import { findSymbols } from "../index/search.ts";
 import { answerWhere } from "../semantic/answer.ts";
+import { renderVerify, verifyEdit } from "../analysis/verify.ts";
 import { DEFAULT_WHERE_LIMIT } from "../semantic/query.ts";
 import { DEFAULT_ROUNDS, hunt } from "../loop/hunt.ts";
 import { huntSummary, renderHunt } from "../loop/render.ts";
@@ -197,6 +198,16 @@ export const TOOLS: ToolDef[] = [
       const { graph } = await session.ready();
       const result = await check(graph, scope === "all" ? { mode: "all" } : scope === "diff" ? { mode: "diff" } : { mode: "diff", file: scope });
       return { text: renderCheck(result) };
+    },
+  }),
+  tool({
+    name: "verify_edit",
+    description: "One verdict on your change: check, type-check, covering tests.",
+    shape: {},
+    async run(session) {
+      const { graph } = await session.ready();
+      const r = await verifyEdit(graph);
+      return r.ok ? { text: renderVerify(r) } : fail(renderVerify(r));
     },
   }),
   tool({

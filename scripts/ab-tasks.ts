@@ -24,6 +24,12 @@ export interface AbTask {
   failing?: string;
   /** Edit, refactor and bug tasks: must exit 0 after the agent is done. */
   check?: string;
+  /**
+   * A type-check to run after the agent is done, whose `path(line,col): error TS…` lines are
+   * counted as defects — the ones in files the diff did not touch are callers the change broke
+   * (docs/superpowers/plans/2026-09-22-next-prompts.md §A).
+   */
+  typecheck?: string;
 }
 
 const READ_ONLY = "Answer from the code; do not change any file.";

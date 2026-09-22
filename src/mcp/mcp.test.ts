@@ -10,7 +10,7 @@ import { AGENT_HIDDEN, ALWAYS_LOADED, INSTRUCTIONS } from "./instructions.ts";
 import { createMcpServer, renderSchemaCost, schemaCost } from "./server.ts";
 import { autoEnabled, recover } from "./recover.ts";
 
-const TOOL_NAMES = ["changes", "check", "context", "docs", "edit", "find", "flavors", "git", "hunt", "impact", "lookup_candidates", "lookup_materialize", "note", "outline", "pr", "recall", "search", "show", "status", "where"];
+const TOOL_NAMES = ["changes", "check", "context", "docs", "edit", "find", "flavors", "git", "hunt", "impact", "lookup_candidates", "lookup_materialize", "note", "outline", "pr", "recall", "search", "show", "status", "verify_edit", "where"];
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -184,12 +184,13 @@ test("schema cost: every tool, sizes measured on the real tools/list, CLI prints
   // `edit` its ~400 (~100 tok a session) by replacing heredoc edits, whose output p50 was ~426 tok
   // an edit at ~5x the price of input (P3). The four tools marked `anthropic/alwaysLoad` carry ~38
   // bytes each so a deferring client has them before the first search; the rest load on first use.
-  expect(cost.bytes).toBeLessThan(7000);
+  // `verify_edit` (2026-09-22) is the 21st tool: ~100 bytes, no arguments, for one verdict on an edit.
+  expect(cost.bytes).toBeLessThan(7100);
   expect(cost.tokens).toBe(Math.ceil(cost.tokens));
   expect(renderSchemaCost(cost)).toContain("tok (est.)");
   const out: string[] = [];
   expect(await main(["mcp", "--schema-cost"], (t) => out.push(t))).toBe(0);
-  expect(out[0]).toMatch(/^sgx mcp schema · 20 tools · [\d,]+ bytes · ~[\d,]+ tok \(est\.\)/);
+  expect(out[0]).toMatch(/^sgx mcp schema · 21 tools · [\d,]+ bytes · ~[\d,]+ tok \(est\.\)/);
   const json: string[] = [];
   await main(["mcp", "--schema-cost", "--json"], (t) => json.push(t));
   expect(JSON.parse(json[0]!).tools).toHaveLength(TOOL_NAMES.length);

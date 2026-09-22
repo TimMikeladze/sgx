@@ -257,6 +257,39 @@ tests/login.ts
 not shown (12): @atvdc 0.32 · @b0q5q 0.29 · … — expand: sgx show <handle>
 ```
 
+### verify-edit
+
+`verify-edit` is one verdict on the working tree's change, in the order that finds the cheapest
+failure first: `check` on the diff, then the repository's own type-check (a `typecheck` script,
+else `tsc --noEmit`), then only the tests the graph says cover the changed symbols, each on its
+own so the first failure names the file. Type errors in files the change did not touch are the
+callers it broke, and are named. The failing line comes first; the whole log is in
+`.sgx/verify.log`. The MCP tool `verify_edit` is the same call, for an agent finishing an edit
+instead of running the whole suite and reading the tail.
+
+```text
+$ sgx verify-edit
+not verified · 15 files, 36 symbols changed
+FAIL tests src/mcp/mcp.test.ts: (fail) schema cost: every tool, sizes measured on the real tools/list, CLI prints them (62 s)
+ok   check 20 findings, no errors (0 s)
+ok   types clean (0 s)
+full log: .sgx/verify.log
+```
+
+Before an edit lands, the pre-edit hook already says what it will break: when an Edit changes
+what a function requires — a parameter without a default, a required key of its options object,
+or the export itself — every call site the graph knows is read and the ones that no longer fit
+are listed with their confidence, in the same turn (`src/claude/signature.ts`). Sites that pass a
+variable or a spread are reported as unchecked: the type-check decides those.
+
+```text
+$ sgx hook pre-edit   # stdin: an Edit making `opts` required on login(user, opts = {})
+signature: login(user: User, opts: LoginOpts = {}) → login(user: User, opts: LoginOpts)
+call sites that no longer fit (2 of 2):
+  src/cli.ts:5 1 argument, 2 required
+  tests/login.ts:4 1 argument, 2 required
+```
+
 ### impact, tests, check, hotspots
 
 `impact <target|--diff> [--depth 3]` combines static callers/importers, tests

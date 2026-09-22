@@ -501,7 +501,26 @@ export interface LoginOpts {
 tests/login.ts
 <span class="t-handle">@jwcqd</span> export function testLogin(): void { … 5 lines }
 
-not shown (12): <span class="t-handle">@atvdc</span> 0.32 · <span class="t-handle">@b0q5q</span> 0.29 · … — expand: sgx show &lt;handle&gt;</code></pre></figure><h4 class="sub" id="impact-tests-check-hotspots">impact, tests, check, hotspots</h4><p><code>impact &lt;target|--diff&gt; [--depth 3]</code> combines static callers/importers, tests
+not shown (12): <span class="t-handle">@atvdc</span> 0.32 · <span class="t-handle">@b0q5q</span> 0.29 · … — expand: sgx show &lt;handle&gt;</code></pre></figure><h4 class="sub" id="verify-edit">verify-edit</h4><p><code>verify-edit</code> is one verdict on the working tree&#39;s change, in the order that finds the cheapest
+failure first: <code>check</code> on the diff, then the repository&#39;s own type-check (a <code>typecheck</code> script,
+else <code>tsc --noEmit</code>), then only the tests the graph says cover the changed symbols, each on its
+own so the first failure names the file. Type errors in files the change did not touch are the
+callers it broke, and are named. The failing line comes first; the whole log is in
+<code>.sgx/verify.log</code>. The MCP tool <code>verify_edit</code> is the same call, for an agent finishing an edit
+instead of running the whole suite and reading the tail.</p>
+<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx verify-edit</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>not verified · 15 files, 36 symbols changed
+<span class="t-fail">FAIL</span> tests src/mcp/mcp.test.ts: (fail) schema cost: every tool, sizes measured on the real tools/list, CLI prints them (62 s)
+ok   check 20 findings, no errors (0 s)
+ok   types clean (0 s)
+full log: .sgx/verify.log</code></pre></figure><p>Before an edit lands, the pre-edit hook already says what it will break: when an Edit changes
+what a function requires — a parameter without a default, a required key of its options object,
+or the export itself — every call site the graph knows is read and the ones that no longer fit
+are listed with their confidence, in the same turn (<code>src/claude/signature.ts</code>). Sites that pass a
+variable or a spread are reported as unchecked: the type-check decides those.</p>
+<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx hook pre-edit   # stdin: an Edit making `opts` required on login(user, opts = {})</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>signature: login(user: User, opts: LoginOpts = {}) → login(user: User, opts: LoginOpts)
+call sites that no longer fit (2 of 2):
+  src/cli.ts:5 1 argument, 2 required
+  tests/login.ts:4 1 argument, 2 required</code></pre></figure><h4 class="sub" id="impact-tests-check-hotspots">impact, tests, check, hotspots</h4><p><code>impact &lt;target|--diff&gt; [--depth 3]</code> combines static callers/importers, tests
 and git co-change evidence. Inferred relationships print <code>~</code>; syntactic
 resolution is not a complete, type-checked call graph.</p>
 <figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx impact login --depth 1</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>impact <span class="t-handle">@twtp1</span> login · src/auth/login.ts:17

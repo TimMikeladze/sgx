@@ -13,6 +13,7 @@ import { impact } from "../analysis/impact.ts";
 import type { SymLite } from "../analysis/diff.ts";
 import { loadFileSyms, type Sym } from "../render/symbols.ts";
 import { loadState, saveState, type AutoState } from "./adaptive.ts";
+import { renderSignatureReport, signatureReport } from "./signature.ts";
 
 /** Callers named in a brief; the rest are counted. */
 const CALLERS = 5;
@@ -90,7 +91,7 @@ function targetsOf(root: string, rel: string, syms: Sym[], needle: string | unde
  * tests that cover it, the files that change with it. One line each, empty when nothing is known,
  * and never twice for the same body in one session.
  */
-export function preEditBrief(root: string, graph: Graph, input: { session?: string; path: unknown; oldString?: unknown; edits?: unknown }): string {
+export function preEditBrief(root: string, graph: Graph, input: { session?: string; path: unknown; oldString?: unknown; newString?: unknown; edits?: unknown }): string {
   const rel = relPath(root, input.path);
   if (!rel) return "";
   const found = fileSyms(graph, rel);
@@ -99,9 +100,13 @@ export function preEditBrief(root: string, graph: Graph, input: { session?: stri
   const targets = targetsOf(root, rel, found.syms, needle);
   if (targets.length === 0) return "";
 
+  // A change to what callers must pass is checked on every edit, briefed or not: the callers that
+  // no longer fit are the one thing the agent cannot see from the file in front of it.
+  const signature = signatureLines(root, graph, rel, targets, needle, input);
+
   const state = input.session ? (loadState(root, input.session) as BriefState) : null;
   const keys = targets.map((t) => `${t.handle}:${t.bodyHash}`);
-  if (state?.briefed && keys.every((k) => state.briefed!.includes(k))) return "";
+  if (state?.briefed && keys.every((k) => state.briefed!.includes(k))) return signature.join("\n");
 
   const r = impact(graph, targets.map(lite), 1);
   const direct = r.callers.filter((c) => c.kind !== "module" && c.depth === 1);
@@ -125,7 +130,26 @@ export function preEditBrief(root: string, graph: Graph, input: { session?: stri
     state.briefed = [...(state.briefed ?? []), ...keys].slice(-200);
     saveState(root, input.session, state);
   }
-  return lines.join("\n");
+  return [...lines, ...signature].join("\n");
+}
+
+/**
+ * The verified-edit lines: apply the edit to the symbol's source in memory and compare what the
+ * declaration requires before and after. Only an Edit (old and new text) can be checked; a Write
+ * replaces the whole file and is the type-checker's job.
+ */
+function signatureLines(root: string, graph: Graph, rel: string, targets: Sym[], needle: string | undefined, input: { newString?: unknown; edits?: unknown }): string[] {
+  const replacement = typeof input.newString === "string" ? input.newString : Array.isArray(input.edits) && typeof (input.edits[0] as { new_string?: unknown })?.new_string === "string" ? ((input.edits[0] as { new_string: string }).new_string) : undefined;
+  if (needle === undefined || replacement === undefined || targets.length !== 1) return [];
+  const abs = resolve(root, rel);
+  if (!existsSync(abs)) return [];
+  const text = readFileSync(abs, "utf8");
+  const sym = targets[0]!;
+  const before = text.slice(sym.startByte, sym.endByte);
+  if (!before.includes(needle)) return [];
+  const after = before.replace(needle, replacement);
+  const report = signatureReport(root, graph, sym, before, after);
+  return report ? renderSignatureReport(report) : [];
 }
 
 /**

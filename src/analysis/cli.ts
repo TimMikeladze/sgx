@@ -1,4 +1,5 @@
 import type { Command } from "../cli.ts";
+import { renderVerify, verifyEdit } from "./verify.ts";
 import { withSpinner } from "../render/term.ts";
 import type { Graph } from "../db/graph.ts";
 import { parseFlags, withFreshGraph } from "../index/cli.ts";
@@ -156,6 +157,20 @@ export const docsCommand: Command = {
       }
       ctx.out(ctx.json ? JSON.stringify({ target, covering, covers }) : renderDocumentsOf(target, covering, covers));
       return 0;
+    });
+  },
+};
+
+/** `sgx verify-edit`: check, types, covering tests — one verdict on the working tree's change. */
+export const verifyCommand: Command = {
+  summary: "one verdict on the working tree's change: check, the type-check, then only the covering tests (--no-types, --no-tests)",
+  owner: "T5",
+  run(ctx) {
+    const flags = parseFlags(ctx.args, []);
+    return withFreshGraph(ctx, async (graph) => {
+      const r = await verifyEdit(graph, { typecheck: !flags.bools.has("--no-types"), tests: !flags.bools.has("--no-tests") });
+      ctx.out(ctx.json ? JSON.stringify(r) : renderVerify(r));
+      return r.ok ? 0 : 1;
     });
   },
 };

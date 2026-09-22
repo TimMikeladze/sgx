@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import pkg from "../package.json" with { type: "json" };
 import { resolve } from "node:path";
-import { checkCommand, docsCommand, hotspotsCommand, impactCommand, testsCommand } from "./analysis/cli.ts";
+import { checkCommand, docsCommand, hotspotsCommand, impactCommand, testsCommand, verifyCommand } from "./analysis/cli.ts";
 import { hookCommand } from "./claude/hook.ts";
 import { guardCommand } from "./claude/guard.ts";
 import { traceCommand } from "./claude/trace.ts";
@@ -80,6 +80,7 @@ export const COMMANDS: Record<string, Command> = {
   build: buildCommand,
   tests: testsCommand,
   check: checkCommand,
+  "verify-edit": verifyCommand,
   docs: docsCommand,
   source: sourceCommand,
   hotspots: hotspotsCommand,

@@ -5,6 +5,7 @@
  *   bun run ab --harvest [--repo <path>] [--since 30] [--limit 20]   candidate tasks from recent commits, for a person to write up
  *   bun run ab                       all tasks, one run per arm
  *   bun run ab --only a,b            some tasks
+ *   bun run ab --arms plain          one arm only (a baseline; `--arms sgx` reruns the treatment against saved plain rows)
  *   bun run ab --repeat 2            more runs per arm
  *   bun run ab --judge-only <jsonl>  re-judge saved rows, no agent runs
  *   bun run ab --seeds-check         confirm each seeded bug fails its test (free)
@@ -43,6 +44,8 @@ const TOOLS = "Bash,Read,Edit,Write,Grep,Glob,ToolSearch";
 const day = new Date().toISOString().slice(0, 10);
 const OUT = resolve(flag("out", join(HERE, "docs", "ab", `${day}.jsonl`)));
 const only = flag("only", "").split(",").filter(Boolean);
+/** `--arms plain` or `--arms sgx` runs one arm only: a baseline, or a rerun of the treatment against saved plain rows. */
+const ARMS = (flag("arms", "plain,sgx").split(",").filter(Boolean) as Arm[]);
 /** `--env K=V,K2=V2`: extra environment for the sgx arm's agent, e.g. an ablation of one piece. */
 const ARM_ENV: Record<string, string> = Object.fromEntries(flag("env", "").split(",").filter(Boolean).map((kv) => [kv.slice(0, kv.indexOf("=")), kv.slice(kv.indexOf("=") + 1)]));
 const tasks = only.length ? TASKS.filter((t) => only.includes(t.id)) : TASKS;
@@ -153,6 +156,8 @@ interface Row {
   diff?: string;
   checkPassed?: boolean;
   checkOut?: string;
+  /** Correctness after the fact: type errors the change left behind, and how many sit in files it never touched. */
+  defects?: { typeErrors: number; untouchedFiles: number; files: string[] };
   judge?: { score: number; notes: string; points?: boolean[]; wrong?: number };
 }
 
@@ -234,6 +239,17 @@ async function runAgent(task: AbTask, arm: Arm, n: number): Promise<Row> {
     row.checkPassed = c.code === 0;
     row.checkOut = tail(c.out, 15);
   }
+  if (task.typecheck) {
+    if (row.diff === undefined) {
+      sh("git add -A", dir);
+      row.diff = sh("git diff --cached HEAD -- . ':(exclude)node_modules'", dir).out;
+    }
+    const touched = new Set([...row.diff.matchAll(/^\+\+\+ b\/(.+)$/gm)].map((m) => m[1]!));
+    const t = sh(task.typecheck, dir, 900_000);
+    const errors = [...new Set([...t.out.matchAll(/^(\S+?)\(\d+,\d+\): error TS\d+/gm)].map((m) => m[1]!.replace(/^\.\//, "")))];
+    const untouched = errors.filter((f) => ![...touched].some((p) => p.endsWith(f) || f.endsWith(p)));
+    row.defects = { typeErrors: (t.out.match(/error TS\d+/g) ?? []).length, untouchedFiles: untouched.length, files: untouched.slice(0, 10) };
+  }
   return row;
 }
 
@@ -303,7 +319,9 @@ function report(rows: Row[]): string {
   const lines = ["| Task | Kind | Plain: cost · turns · score | sgx: cost · turns · score | sgx vs plain cost |", "|---|---|---|---|---|"];
   for (const t of tasks) {
     const of = (arm: Arm) => rows.filter((r) => r.task === t.id && r.arm === arm);
-    const cell = (rs: Row[]) => rs.length === 0 ? "—" : `${usd(sum(rs.map((r) => r.costUsd)) / rs.length)} · ${(sum(rs.map((r) => r.turns)) / rs.length).toFixed(0)} · ${rs.map((r) => (r.judge ? r.judge.score : "?") + (r.checkPassed === false ? "✗" : "")).join("/")}`;
+    // Defects, when a task type-checks: `d2` is two type errors left behind, `!1` one of them in a file the change never touched.
+    const defects = (r: Row) => (r.defects ? ` d${r.defects.typeErrors}${r.defects.untouchedFiles ? `!${r.defects.untouchedFiles}` : ""}` : "");
+    const cell = (rs: Row[]) => rs.length === 0 ? "—" : `${usd(sum(rs.map((r) => r.costUsd)) / rs.length)} · ${(sum(rs.map((r) => r.turns)) / rs.length).toFixed(0)} · ${rs.map((r) => (r.judge ? r.judge.score : "?") + (r.checkPassed === false ? "✗" : "") + defects(r)).join("/")}`;
     const p = of("plain"), s = of("sgx");
     const pc = sum(p.map((r) => r.costUsd)), sc = sum(s.map((r) => r.costUsd));
     lines.push(`| ${t.id} | ${t.kind} | ${cell(p)} | ${cell(s)} | ${pc > 0 ? `${(((sc - pc) / pc) * 100).toFixed(0)}%` : "—"} |`);
@@ -405,7 +423,7 @@ async function main(): Promise<void> {
   let rows: Row[] = has("judge-only") ? load(flag("judge-only", "")) : load(OUT).filter((r) => TASKS.some((t) => t.id === r.task));
   if (!has("judge-only")) {
     const done = (id: string, arm: Arm, n: number) => rows.some((r) => r.task === id && r.arm === arm && r.n === n);
-    const jobs = tasks.flatMap((t) => Array.from({ length: REPEAT }, (_, n) => (["plain", "sgx"] as Arm[]).filter((arm) => !done(t.id, arm, n)).map((arm) => async () => {
+    const jobs = tasks.flatMap((t) => Array.from({ length: REPEAT }, (_, n) => ARMS.filter((arm) => !done(t.id, arm, n)).map((arm) => async () => {
       try {
         const r = await runAgent(t, arm, n);
         appendFileSync(OUT, `${JSON.stringify(r)}\n`);
