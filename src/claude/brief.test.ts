@@ -26,7 +26,9 @@ test("the pre-edit brief names the symbol under the edit, its callers, tests and
   expect(text).toContain("sgx: before editing login (src/auth/login.ts:");
   expect(text).toMatch(/callers \(\d+\): .*testLogin tests\/login\.ts:\d+/);
   expect(text).toContain("tests: tests/login.ts");
-  expect(text.split("\n").length).toBeLessThanOrEqual(5);
+  // `login` is exported: whoever imports the file is named too, for a move or a rename.
+  expect(text).toMatch(/imported by: .*tests\/login\.ts/);
+  expect(text.split("\n").length).toBeLessThanOrEqual(6);
 
   // The same body in the same session is not briefed twice; another session is.
   expect(preEditBrief(repo.root, graph, edit)).toBe("");

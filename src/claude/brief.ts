@@ -6,7 +6,7 @@
  * predicts is read next). Both are short, both are given once per session per subject, and both
  * are logged so `improve` can measure whether they were used.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import type { Graph } from "../db/graph.ts";
 import { impact } from "../analysis/impact.ts";
@@ -36,17 +36,36 @@ const lite = (s: Sym): SymLite => ({ id: s.id, handle: s.handle, name: s.name, q
 /** A path from a hook, relative to the root, or null when it is outside the repository. */
 export function relPath(root: string, raw: unknown): string | null {
   if (typeof raw !== "string" || raw === "") return null;
-  const rel = relative(root, isAbsolute(raw) ? raw : resolve(root, raw)).replaceAll("\\", "/");
+  // `/var/…` and `/private/var/…` are the same file on macOS; compare real paths so a symlinked root is not "outside".
+  const real = (p: string): string => {
+    try {
+      return realpathSync(p);
+    } catch {
+      return p;
+    }
+  };
+  const rel = relative(real(root), real(isAbsolute(raw) ? raw : resolve(root, raw))).replaceAll("\\", "/");
   return rel === "" || rel === ".." || rel.startsWith("../") ? null : rel;
 }
 
-function fileSyms(graph: Graph, rel: string): { fileId: number; syms: Sym[]; top: Sym[] } | null {
+function fileSyms(graph: Graph, rel: string): { fileId: number; syms: Sym[]; top: Sym[]; all: Sym[] } | null {
   const file = graph.stmt<{ id: number; is_test: number }, [string]>("SELECT id, is_test FROM files WHERE path = ?").get(rel);
   if (!file) return null;
-  const syms = loadFileSyms(graph, file.id).filter((s) => s.kind !== "module");
+  const all = loadFileSyms(graph, file.id);
+  const syms = all.filter((s) => s.kind !== "module");
   // Top level: no parent, or a parent that is the file's module node rather than one of these.
   const ids = new Set(syms.map((s) => s.id));
-  return { fileId: file.id, syms, top: syms.filter((s) => s.parentId === null || !ids.has(s.parentId)) };
+  return { fileId: file.id, syms, top: syms.filter((s) => s.parentId === null || !ids.has(s.parentId)), all };
+}
+
+/** Files that import from this one, most edges first: what a move or a rename of its exports must visit. */
+function importers(graph: Graph, all: Sym[], fileId: number, limit = 6): { path: string; n: number }[] {
+  return graph
+    .stmt<{ path: string; n: number }, [string, number, number]>(
+      `SELECT f.path, count(*) AS n FROM edges e JOIN symbols s ON s.id = e.src JOIN files f ON f.id = s.file_id
+       WHERE e.kind = 'imports' AND e.dst IN (SELECT value FROM json_each(?)) AND f.id != ? GROUP BY f.id ORDER BY n DESC, f.path LIMIT ?`,
+    )
+    .all(JSON.stringify(all.map((s) => s.id)), fileId, limit);
 }
 
 /** The innermost symbol whose body contains `needle` in the file's current text; the file's own top-level symbols when nothing does. */
@@ -96,6 +115,11 @@ export function preEditBrief(root: string, graph: Graph, input: { session?: stri
   if (r.tests.length > 0) lines.push(`tests: ${r.tests.slice(0, 5).join(" ")}`);
   else lines.push("tests: none reach this");
   if (r.cochange.length > 0) lines.push(`changes with: ${r.cochange.slice(0, PARTNERS).map((c) => `${c.path} (${c.support})`).join(" · ")}`);
+  // Callers are the symbol's; a move or a rename of what the file exports needs the file's importers,
+  // which the shop-mcp refactor task showed the agent grepping for four times with the callers in hand.
+  const exported = targets.some((t) => t.exported);
+  const imp = exported ? importers(graph, found.all, found.fileId) : [];
+  if (imp.length > 0) lines.push(`imported by: ${imp.map((i) => i.path).join(" ")}`);
 
   if (state && input.session) {
     state.briefed = [...(state.briefed ?? []), ...keys].slice(-200);
