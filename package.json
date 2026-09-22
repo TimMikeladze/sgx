@@ -18,7 +18,8 @@
     "dev": "bun --hot src/cli.ts ui",
     "eval:context": "bun run scripts/eval-context.ts",
     "site": "bun run scripts/build-site.ts",
-    "ab": "bun run scripts/ab.ts"
+    "ab": "bun run scripts/ab.ts",
+    "sync:jevlang": "bun run scripts/sync-jevlang.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.125.0",
@@ -35,7 +36,7 @@
     "clsx": "^2.1.1",
     "d3-scale": "^4.0.2",
     "elkjs": "0.12.0",
-    "jevlang": "file:../jev-lang/packages/jevlang",
+    "jevlang": "file:vendor/jevlang",
     "lucide-react": "^1.45.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",

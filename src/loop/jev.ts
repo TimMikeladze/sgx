@@ -28,7 +28,7 @@ export async function loadJev(): Promise<Jev> {
     loaded = (await import("jevlang")) as Jev;
   } catch (err) {
     throw new JevUnavailable(
-      `sgx: jevlang is not installed. It lives beside this repository at ../jev-lang/packages/jevlang; run 'bun install' with that checkout present (${err instanceof Error ? err.message : String(err)}).`,
+      `sgx: jevlang is not installed. It is vendored at vendor/jevlang; run 'bun install' (${err instanceof Error ? err.message : String(err)}).`,
     );
   }
   return loaded;

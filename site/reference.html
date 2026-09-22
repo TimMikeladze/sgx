@@ -1266,8 +1266,8 @@ with jev&#39;s named redactors; the loop keeps the unredacted text for itself.</
 still runs: it ranks on the graph alone, says <code>facts only: no judge answered</code>,
 and escalates rather than naming anything — though on the benchmark above it
 still put the culprit first five times out of six. It needs <code>jevlang</code>, the
-portable Jev engine, which lives beside this repository at
-<code>../jev-lang/packages/jevlang</code>.</p>
+portable Jev engine, vendored at <code>vendor/jevlang</code> and refreshed from the
+sibling JevLang checkout with <code>bun run sync:jevlang</code>.</p>
 </div></section>
 <section class="doc-section" id="loop-from-a-symptom-to-a-verified-fix"><h2>loop: from a symptom to a verified fix</h2><div class="prose"><p><code>sgx loop &quot;&lt;symptom&gt;&quot;</code> takes the next step: locate, route, let an agent fix it in
 an isolated worktree, run the covering tests, and decide.</p>

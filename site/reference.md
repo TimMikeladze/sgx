@@ -1504,8 +1504,8 @@ Without a TypeSafe key (`$SGX_TYPESAFE_API_KEY` or `$TYPESAFE_API_KEY`) a hunt
 still runs: it ranks on the graph alone, says `facts only: no judge answered`,
 and escalates rather than naming anything — though on the benchmark above it
 still put the culprit first five times out of six. It needs `jevlang`, the
-portable Jev engine, which lives beside this repository at
-`../jev-lang/packages/jevlang`.
+portable Jev engine, vendored at `vendor/jevlang` and refreshed from the
+sibling JevLang checkout with `bun run sync:jevlang`.
 
 ## loop: from a symptom to a verified fix
 
