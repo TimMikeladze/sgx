@@ -1,6 +1,6 @@
 # The agent harness: sgx as the thing that makes Claude faster than Claude
 
-Status: **steps 1 and 4 built (2026-09-22); step 4's gate not met on one run.** Written 2026-09-21 after the second-model work
+Status: **steps 1 and 4 built (2026-09-22). Step 4's gate not met at n = 3 on either repository; push mode is the default because it is the only sgx wiring that does not lose turns.** Written 2026-09-21 after the second-model work
 (`2026-09-21-second-model-proposal.md`) and a look at 5,700 real calls and two
 A/B runs. Everything below is a bet with a gate; nothing ships without its A/B
 delta.
@@ -231,6 +231,30 @@ shop-mcp runs and with the traces (a denial is a turn; unrequested structure is 
 Decision: the guard is the wrong default for turn count. Next: `sgx init --claude` installs the
 push hooks with the guard off, and a 3× run on payload of that arm against plain is the number
 to claim or retract §4 on.
+
+### Push mode, three runs per arm on payload (2026-09-22)
+
+`docs/ab/2026-09-22-payload-push3.jsonl`, 54 runs, `sgx init --claude` default (push):
+
+| Arm | Turns per pass | Total | Cost | Checks | Capped |
+|---|---|---|---|---|---|
+| plain | 89 / 127 / 88 | 304 | $5.95 | 18/18 | 0 |
+| sgx push | 113 / 86 / 114 | 313 | $6.46 | 18/18 | 1 |
+
+**+3% turns, +9% cost, same pass rate: the −9% from the single run was noise.** Per-task medians
+are equal on seven of nine tasks; the refactor is consistently better with push (19 → 11/14/16),
+the message edit slightly worse (10 → 12). The rename task is bimodal in both arms (14 or ~40
+turns: the agent either uses `sed -i` across the four files or edits call site by call site and
+loses its way), which alone moves a pass by 25 turns. Gate not met. Push stays the default because
+the other wirings are measurably worse (deny 110, nudge 137 on the same tasks), not because it
+wins.
+
+**What this says about the thesis.** On tasks where the prompt names an identifier and plain
+Claude passes first time, structure handed over unasked does not shorten the path: the agent
+reads it and proceeds as it would have. The one task that consistently improved is the one whose
+answer is a set of files the prompt did not name (the refactor's importers). That is the shape to
+build the next task set from — no identifier in the prompt, consequences in unnamed files — and
+the only kind of task on which §4 can still be shown to pay.
 
 ## 5. Task-shaped tools
 
