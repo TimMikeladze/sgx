@@ -168,6 +168,15 @@ trailing period, so score is not usable at n = 1; turns and checks are. Kept beh
 install because it costs nothing measurable and cuts cost; not claimed as a win. Next: repeat
 runs, a brief that names importers for module-level edits, and 4.3.
 
+**Three runs per arm, importer brief included** (`docs/ab/2026-09-22-shop-mcp-push.jsonl`, 60
+runs): plain 99/90/92 turns per pass, sgx 110/95/104; checks 18/18 on both; cost $4.43 vs $4.73.
+**sgx is +10% turns on this repository, and that is not noise.** Per task medians: two edit
+tasks better (16→13), the refactor worse (22→27), one exploration worse (4→9), the rest equal.
+The push hooks stay installed (cheap, no failures caused) but on a 153-file repository where
+plain Claude passes everything, the structure they add is read and then confirmed by grep — a
+turn spent, not saved. The next test moves to a repository where grep does not suffice (§2:
+payload, ~7,000 TS files), with symptom-only bugs and cross-file edits.
+
 ## 5. Task-shaped tools
 
 Three tools replace the fifteen decisions a task takes today. Each is one
