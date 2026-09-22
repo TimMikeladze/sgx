@@ -1,6 +1,6 @@
 # The agent harness: sgx as the thing that makes Claude faster than Claude
 
-Status: **step 1 built (2026-09-22); the rest not started.** Written 2026-09-21 after the second-model work
+Status: **steps 1 and 4 built (2026-09-22); step 4's gate not met on one run.** Written 2026-09-21 after the second-model work
 (`2026-09-21-second-model-proposal.md`) and a look at 5,700 real calls and two
 A/B runs. Everything below is a bet with a gate; nothing ships without its A/B
 delta.
@@ -141,6 +141,32 @@ context of the branch's diff (`packContext` with `workingSet`), and `recall`
 lines for the files it touches. Budget 1,200 tokens total, unchanged.
 
 Gate (4.1–4.3 together): turn reduction on edit and refactor tasks.
+
+### Step 4 as built (2026-09-22)
+
+`sgx hook pre-edit` (4.1) and `sgx hook post-read` (4.2) in `src/claude/brief.ts`, installed by
+`sgx init --claude`. 4.3 (branch diff at session start) not built. Each hook runs in ~50 ms.
+
+**Run against the step-1 baseline** (same plain rows; sgx arm rerun with the hooks;
+`docs/ab/2026-09-22-shop-mcp-push.md`):
+
+| Arm | Cost | Turns | Wall-clock | Checks | Mean score |
+|---|---|---|---|---|---|
+| plain | $1.51 | 99 | 332 s | 6/6 | 9.4 (7.9 when the same answers were judged the day before) |
+| sgx, guard only (baseline) | $1.60 | 102 | 356 s | 6/6 | 7.8 |
+| sgx, guard + push | $1.46 | 104 | 426 s | 6/6 | 8.2 |
+
+The hooks fired: briefs on every edit, bug and refactor task (1–6 per task), prefetches on eight
+of ten. Cost went from +7% to −3% against plain; turns did not fall (+5); first-try pass was 6/6
+in both arms already. **Gate (≥ 15% fewer turns or a first-try gain) not met, on n = 1.** Two
+edit tasks did drop turns (17→12, 18→13); the refactor rose (22→30) with the agent grepping for
+importers four times despite the brief naming callers — the brief names callers of the symbol
+under the edit, not importers of the module, which is what a move needs. Prefetch hit rate:
+5 of 29 named files were later read (17%), under the 40% health line. The judge moved the plain
+arm's identical answers from 7.9 to 9.4 between days and gave one passing edit a 0 for dropping a
+trailing period, so score is not usable at n = 1; turns and checks are. Kept behind the default
+install because it costs nothing measurable and cuts cost; not claimed as a win. Next: repeat
+runs, a brief that names importers for module-level edits, and 4.3.
 
 ## 5. Task-shaped tools
 
