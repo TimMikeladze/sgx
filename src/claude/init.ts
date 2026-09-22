@@ -5,6 +5,7 @@ import type { Command } from "../cli.ts";
 import { openGraph } from "../db/graph.ts";
 import { indexRepo } from "../index/indexer.ts";
 import { parseFlags, renderIndexResult } from "../index/cli.ts";
+import { loadConfig, setWiring } from "../index/config.ts";
 import { initCodex, type CodexInitResult } from "./codex.ts";
 import { FX_START, initFx, type FxInit } from "./fx.ts";
 import { resetLine, stripClaudeHooks, stripServer } from "./reset.ts";
@@ -72,9 +73,12 @@ export async function writeJson(path: string, value: Json): Promise<void> {
  */
 export type WiringMode = "push" | "auto" | "transparent" | "classic";
 
-/** The mode `sgx init` flags ask for; no flag means push. */
-export const modeOf = (flags: { bools: Set<string> }): WiringMode =>
-  flags.bools.has("--classic") ? "classic" : flags.bools.has("--transparent") ? "transparent" : flags.bools.has("--auto") ? "auto" : "push";
+/** The mode a `sgx init` flag asks for, or undefined when none was given. */
+export const flagMode = (flags: { bools: Set<string> }): WiringMode | undefined =>
+  flags.bools.has("--classic") ? "classic" : flags.bools.has("--transparent") ? "transparent" : flags.bools.has("--auto") ? "auto" : undefined;
+
+/** The mode for this repository: the flag, else what sgx.json remembers from the last flag, else push. */
+export const modeOf = (flags: { bools: Set<string> }, root?: string): WiringMode => flagMode(flags) ?? (root ? loadConfig(root).wiring : undefined) ?? "push";
 
 /**
  * Remove sgx's MCP server from `.mcp.json`-shaped data: in auto and transparent mode the agent is
@@ -276,7 +280,9 @@ export const initCommand: Command = {
     let opencode: OpencodeInitResult[] | undefined;
     let global: GlobalInitResult[] | undefined;
     try {
-      const wiring = { syncSources: flags.bools.has("--sync-sources"), mode: modeOf(flags), reset: flags.bools.has("--reset") };
+      const wiring = { syncSources: flags.bools.has("--sync-sources"), mode: modeOf(flags, ctx.root), reset: flags.bools.has("--reset") };
+      // A mode chosen by flag is kept in sgx.json, so the next `sgx init --claude` repeats it.
+      if (flagMode(flags) && flags.bools.has("--claude")) setWiring(ctx.root, wiring.mode);
       // `--global` writes the agent's own configuration instead of this repository's; the agent
       // flags then say which agents, and none of them means all four.
       if (flags.bools.has("--global")) {

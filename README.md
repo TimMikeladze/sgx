@@ -298,7 +298,8 @@ warn cycle src/core/a.ts import cycle src/core/a.ts -> src/core/b.ts -> src/core
 
 Architecture rules, file/test globs and the semantic layer's switches live in
 repository-local `sgx.json` (`enrich`, `route`, `narrator` and accepted `concepts`
-are described under [enrich and where](#enrich-and-where)):
+are described under [enrich and where](#enrich-and-where); `wiring` remembers the
+mode `sgx init --claude` last chose, see [Auto mode](#auto-mode-the-default)):
 
 ```json
 {
@@ -2176,10 +2177,22 @@ to show (docs/transparent.md):
 - **A wide session gets one note,** once: `sgx search`, `sgx outline` and `sgx show @handle`,
   through the shell. From then on, whole reads over 200 lines get the file's outline.
 
-Measured against plain Claude Code: −4% and −7% on two repositories' narrow tasks, and −25% on
-repository-wide questions, with quality equal and every check passing. The classic mode, MCP tools
-plus routing and a repo map, measured +17%, +13% and −11%. `sgx init --claude --classic` still
-installs it; switching modes rewrites the hooks in place and adds or removes sgx's MCP entry.
+Those numbers were measured on small repositories in September 2026. At scale they reversed:
+on payload (9,142 files, nine tasks, one run per arm) the guard cost turns *and* tokens, because
+nine tenths of a run's tokens are the context re-read every turn, and each refusal is a turn:
+
+| Wiring on payload | turns | tokens | cost |
+|---|---|---|---|
+| plain Claude Code | 89 | 2.68M | $1.67 |
+| push (default) | 81 | 2.68M | $1.65 |
+| auto: push + guard denying | 110 | 3.08M | $1.92 |
+| push + guard nudging | 137 | 4.45M | $2.21 |
+
+So the guard is a choice, not the default. `sgx init --claude --auto` installs it; a repository
+remembers the mode it last chose in `sgx.json` (`"wiring": "auto"`), so a later `sgx init
+--claude` without a flag repeats it. Classic mode, MCP tools plus routing and a repo map, measured
++17%, +13% and −11% on the small repositories; `sgx init --claude --classic` still installs it.
+Switching modes rewrites the hooks in place and adds or removes sgx's MCP entry.
 `init` never overwrites an sgx entry otherwise. After an upgrade or a moved checkout, `--reset`
 first takes out every sgx hook, server and AGENTS.md block it finds, then writes them fresh. It
 works with any agent flag and with `--global`, and leaves everything that is not sgx's alone.

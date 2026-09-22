@@ -23,6 +23,13 @@ export interface sgxConfig {
   /** The second model (src/semantic/narrator.ts). Off unless asked for: it costs money per pass. */
   narrator: NarratorConfig;
   /**
+   * How `sgx init --claude` wires Claude Code when no mode flag is given: `push` (the default —
+   * the graph's answers unasked, nothing refused), `auto` (push plus the guard), `transparent`,
+   * `classic`. Written by the flag that last chose a mode, so a repository keeps its choice
+   * (docs/transparent.md has the measured cost of each).
+   */
+  wiring?: "auto" | "classic" | "push" | "transparent";
+  /**
    * Concepts a person accepted from `sgx enrich --propose` (name → criteria). The vocabulary treats
    * them like the concepts it derives from directories, and they win over a directory concept's
    * generic criteria when the names meet.
@@ -85,6 +92,7 @@ export function loadConfig(root: string): sgxConfig {
   }
   if (o.enrich === "auto") cfg.enrich = "auto";
   if (o.route === "off") cfg.route = "off";
+  if (o.wiring === "auto" || o.wiring === "classic" || o.wiring === "push" || o.wiring === "transparent") cfg.wiring = o.wiring;
   if (typeof o.narrator === "object" && o.narrator !== null) {
     const n = o.narrator as Record<string, unknown>;
     if (n.summaries === "ask" || n.summaries === "auto") cfg.narrator.summaries = n.summaries;
@@ -94,6 +102,31 @@ export function loadConfig(root: string): sgxConfig {
     for (const [name, detail] of Object.entries(o.concepts as Record<string, unknown>)) if (typeof detail === "string" && detail) cfg.concepts[name] = detail;
   }
   return cfg;
+}
+
+/** Read, change and write sgx.json, keeping every key `mutate` does not touch. A malformed file is replaced. */
+export function updateConfigFile(root: string, mutate: (raw: Record<string, unknown>) => void): void {
+  const file = join(root, "sgx.json");
+  let raw: Record<string, unknown> = {};
+  if (existsSync(file)) {
+    try {
+      const parsed = JSON.parse(readFileSync(file, "utf8"));
+      if (typeof parsed === "object" && parsed !== null) raw = parsed as Record<string, unknown>;
+    } catch {
+      // A malformed file is replaced, not merged: loadConfig already ignores it.
+    }
+  }
+  mutate(raw);
+  mkdirSync(root, { recursive: true });
+  writeFileSync(file, `${JSON.stringify(raw, null, 2)}\n`);
+}
+
+/** Remember the wiring mode `sgx init` chose, so the next `sgx init --claude` with no flag repeats it. */
+export function setWiring(root: string, mode: "auto" | "classic" | "push" | "transparent"): void {
+  updateConfigFile(root, (raw) => {
+    if (mode === "push") delete raw.wiring;
+    else raw.wiring = mode;
+  });
 }
 
 /** Write the `enrich` setting to sgx.json, preserving every other key. `"off"` removes it. */

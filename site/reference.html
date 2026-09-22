@@ -522,7 +522,8 @@ and (with <code>--all</code>) dead exports. It exits 1 for errors, 0 for warning
 The first line from the fixture&#39;s <code>--all</code> report:</p>
 <figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx check --all</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code><span class="t-warn">warn</span> cycle src/core/a.ts import cycle src/core/a.ts -&gt; src/core/b.ts -&gt; src/core/a.ts</code></pre></figure><p>Architecture rules, file/test globs and the semantic layer&#39;s switches live in
 repository-local <code>sgx.json</code> (<code>enrich</code>, <code>route</code>, <code>narrator</code> and accepted <code>concepts</code>
-are described under <a href="#enrich-and-where">enrich and where</a>):</p>
+are described under <a href="#enrich-and-where">enrich and where</a>; <code>wiring</code> remembers the
+mode <code>sgx init --claude</code> last chose, see <a href="#auto-mode-the-default">Auto mode</a>):</p>
 <figure class="panel"><figcaption class="p-bar"><code>json</code></figcaption><pre class="p-body"><code>{
   &quot;exclude&quot;: [&quot;generated/**&quot;],
   &quot;tests&quot;: [&quot;tests/**&quot;, &quot;**/*.test.ts&quot;],
@@ -1749,10 +1750,13 @@ to show (docs/transparent.md):</p>
 <li><strong>A wide session gets one note,</strong> once: <code>sgx search</code>, <code>sgx outline</code> and <code>sgx show @handle</code>,
 through the shell. From then on, whole reads over 200 lines get the file&#39;s outline.</li>
 </ul>
-<p>Measured against plain Claude Code: −4% and −7% on two repositories&#39; narrow tasks, and −25% on
-repository-wide questions, with quality equal and every check passing. The classic mode, MCP tools
-plus routing and a repo map, measured +17%, +13% and −11%. <code>sgx init --claude --classic</code> still
-installs it; switching modes rewrites the hooks in place and adds or removes sgx&#39;s MCP entry.
+<p>Those numbers were measured on small repositories in September 2026. At scale they reversed:
+on payload (9,142 files, nine tasks, one run per arm) the guard cost turns <em>and</em> tokens, because
+nine tenths of a run&#39;s tokens are the context re-read every turn, and each refusal is a turn:</p>
+<div class="table-wrap"><table><thead><tr><th>Wiring on payload</th><th>turns</th><th>tokens</th><th>cost</th></tr></thead><tbody><tr><td>plain Claude Code</td><td>89</td><td>2.68M</td><td>$1.67</td></tr><tr><td>push (default)</td><td>81</td><td>2.68M</td><td>$1.65</td></tr><tr><td>auto: push + guard denying</td><td>110</td><td>3.08M</td><td>$1.92</td></tr><tr><td>push + guard nudging</td><td>137</td><td>4.45M</td><td>$2.21</td></tr></tbody></table></div><p>So the guard is a choice, not the default. <code>sgx init --claude --auto</code> installs it; a repository
+remembers the mode it last chose in <code>sgx.json</code> (<code>&quot;wiring&quot;: &quot;auto&quot;</code>), so a later <code>sgx init --claude</code> without a flag repeats it. Classic mode, MCP tools plus routing and a repo map, measured
++17%, +13% and −11% on the small repositories; <code>sgx init --claude --classic</code> still installs it.
+Switching modes rewrites the hooks in place and adds or removes sgx&#39;s MCP entry.
 <code>init</code> never overwrites an sgx entry otherwise. After an upgrade or a moved checkout, <code>--reset</code>
 first takes out every sgx hook, server and AGENTS.md block it finds, then writes them fresh. It
 works with any agent flag and with <code>--global</code>, and leaves everything that is not sgx&#39;s alone.

@@ -603,6 +603,9 @@ test("session-start: a database locked by the MCP server's indexing still yields
 test("init --claude with no mode flag wires push mode — no guard, no MCP entry — and --auto adds the guard", async () => {
   const r = await repo();
   await main(["init", "--claude", "--classic", "--root", r.root], () => {});
+  // `--classic` was remembered in sgx.json; forgetting it makes the next flagless init the default, push.
+  expect(JSON.parse(await readFile(join(r.root, "sgx.json"), "utf8")).wiring).toBe("classic");
+  await writeFile(join(r.root, "sgx.json"), "{}\n");
   const out: string[] = [];
   await main(["init", "--claude", "--root", r.root], (t) => out.push(t));
   expect(out[0]).toContain("removed mcpServers.sgx");
@@ -612,6 +615,10 @@ test("init --claude with no mode flag wires push mode — no guard, no MCP entry
   expect(pushed).toContain("hook post-read");
   expect(pushed).not.toContain("hook pre-tool");
   await main(["init", "--claude", "--auto", "--root", r.root], () => {});
+  expect(await readFile(join(r.root, ".claude", "settings.json"), "utf8")).toContain("hook pre-tool --auto");
+  // The flag is remembered: a later init with no flag repeats auto, and sgx.json says so.
+  expect(JSON.parse(await readFile(join(r.root, "sgx.json"), "utf8")).wiring).toBe("auto");
+  await main(["init", "--claude", "--reset", "--root", r.root], () => {});
   expect(await readFile(join(r.root, ".claude", "settings.json"), "utf8")).toContain("hook pre-tool --auto");
   expect(JSON.parse(await readFile(join(r.root, ".mcp.json"), "utf8")).mcpServers.sgx).toBeUndefined();
   // fx has no hooks and reads the same .mcp.json: with its block in AGENTS.md, the entry stays.
