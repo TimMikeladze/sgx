@@ -177,6 +177,38 @@ plain Claude passes everything, the structure they add is read and then confirme
 turn spent, not saved. The next test moves to a repository where grep does not suffice (§2:
 payload, ~7,000 TS files), with symptom-only bugs and cross-file edits.
 
+### Scale: payload, 9,142 files (2026-09-22)
+
+`scripts/ab-tasks-payload.ts`, nine tasks, one run per arm, `--sgx-mode auto`, push hooks on
+(`docs/ab/2026-09-22-payload.md`):
+
+| Arm | Cost | Turns | Wall-clock | Checks |
+|---|---|---|---|---|
+| plain | $1.68 | 89 | 355 s | 6/6 |
+| sgx | $1.92 | 110 | 508 s | 6/6 |
+
+**Worse at scale, not better: +24% turns, +14% cost, same pass rate.** Plain Claude solved every
+task in 5–19 turns by grepping an identifier from the prompt and reading whole files (1,365
+tokens a read). The sgx arm used sgx this time (2–15 sgx calls a task, the session turned "wide"
+and got the note) and it cost turns, in three ways visible in the traces:
+
+1. **A denial is a turn.** The guard refused Reads, Globs and `ls` (1–3 a task) with the answer in
+   the reason; the agent treated each as a failure and re-issued it another way.
+2. **Learning sgx costs turns.** After the wide note the agent typed `sgx search` with a broken
+   path, then `sgx show` on handles, then fell back to grep: four turns to reach what one grep gave
+   the plain arm.
+3. **Ranged reads multiply.** A long file denied whole was read in pieces.
+
+The push hooks are not what lost: the brief and prefetch fired and the one refactor was 19→17.
+The guard's deny-and-answer model is what lost, on tasks where the agent already knew which
+identifier to grep. Indexing payload took 7.6 s; the repo map's flavors line filled the whole
+budget on this monorepo until capped (fixed in 8b64e8b).
+
+**The tasks still hand over the target.** Every prompt names an identifier or a spec path (the
+harness pastes the failing test output, which names the file). A task where grep does not
+suffice needs a symptom with no identifier in it, or a change whose consequences are in files
+the prompt does not name and the agent cannot guess — none of the nine were that.
+
 ## 5. Task-shaped tools
 
 Three tools replace the fifteen decisions a task takes today. Each is one
