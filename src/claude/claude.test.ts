@@ -183,16 +183,21 @@ test("init --claude twice keeps existing .mcp.json and settings entries and adds
   expect(settings.hooks.SessionStart).toHaveLength(2);
   expect(settings.hooks.SessionStart[1].hooks[0].command).toMatch(/hook session-start$/);
   expect(settings.hooks.PostToolUse[0]).toEqual(existing.hooks.PostToolUse[0]);
-  expect(settings.hooks.PostToolUse).toHaveLength(4);
+  expect(settings.hooks.PostToolUse).toHaveLength(5);
   expect(settings.hooks.PostToolUse[1].matcher).toBe("Edit|Write|MultiEdit");
   expect(settings.hooks.PostToolUse[1].hooks[0].command).toMatch(/hook post-edit$/);
   // The guard before a search, and the trace after an sgx call (docs/guard.md).
-  expect(settings.hooks.PreToolUse[0].matcher).toBe("Bash|Grep|Glob|Read");
-  expect(settings.hooks.PreToolUse[0].hooks[0].command).toMatch(/hook pre-tool$/);
-  expect(settings.hooks.PostToolUse[2].matcher).toBe("mcp__sgx__.*");
-  expect(settings.hooks.PostToolUse[2].hooks[0].command).toMatch(/hook post-tool$/);
+  // The pre-edit brief and the read prefetch: the graph's answers pushed, unasked (docs/superpowers/plans/2026-09-21-agent-harness.md §4).
+  expect(settings.hooks.PreToolUse[0].matcher).toBe("Edit|Write|MultiEdit");
+  expect(settings.hooks.PreToolUse[0].hooks[0].command).toMatch(/hook pre-edit$/);
+  expect(settings.hooks.PostToolUse[2].matcher).toBe("Read");
+  expect(settings.hooks.PostToolUse[2].hooks[0].command).toMatch(/hook post-read$/);
+  expect(settings.hooks.PreToolUse[1].matcher).toBe("Bash|Grep|Glob|Read");
+  expect(settings.hooks.PreToolUse[1].hooks[0].command).toMatch(/hook pre-tool$/);
+  expect(settings.hooks.PostToolUse[3].matcher).toBe("mcp__sgx__.*");
+  expect(settings.hooks.PostToolUse[3].hooks[0].command).toMatch(/hook post-tool$/);
   // A failed sgx launch in the shell is named, both when the line succeeds and when it fails.
-  expect(settings.hooks.PostToolUse[3].matcher).toBe("Bash");
+  expect(settings.hooks.PostToolUse[4].matcher).toBe("Bash");
   expect(settings.hooks.PostToolUseFailure[0].hooks[0].command).toMatch(/hook post-shell$/);
 
   // Second run: nothing to add, files byte-identical.

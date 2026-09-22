@@ -133,6 +133,10 @@ export const TRACE_MATCHER = "mcp__sgx__.*";
 const HOOKS: HookSpec[] = [
   { event: "SessionStart", sub: "session-start", modal: true },
   { event: "PostToolUse", matcher: "Edit|Write|MultiEdit", sub: "post-edit" },
+  // Push, not pull (docs/superpowers/plans/2026-09-21-agent-harness.md §4): callers, tests and
+  // co-change partners before an edit; what the graph says is read next after a read.
+  { event: "PreToolUse", matcher: "Edit|Write|MultiEdit", sub: "pre-edit" },
+  { event: "PostToolUse", matcher: "Read", sub: "post-read" },
   // The routing rule, enforced: a grep over indexed code is redirected to sgx (docs/guard.md).
   { event: "PreToolUse", matcher: GUARD_MATCHER, sub: "pre-tool", modal: true },
   // Silent unless `sgx trace on`: then each sgx call is named in the UI with what it returned.

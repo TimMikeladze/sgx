@@ -16,6 +16,7 @@ import { decideTransparent } from "./transparent.ts";
 import { loadState, recordCall, saveState, WIDE_PROMPT, wideNote } from "./adaptive.ts";
 import { agentCommand } from "./init.ts";
 import { postTool } from "./trace.ts";
+import { preEditBrief, readPrefetch } from "./brief.ts";
 import { launchFailure, logLaunch } from "./launch.ts";
 
 /**
@@ -237,8 +238,30 @@ export async function postEdit(root: string, input: HookInput): Promise<string> 
   }
 }
 
-const USAGE = "usage: sgx hook session-start | post-edit | pre-tool | post-tool | post-shell | prompt [--git-only]  (reads Claude Code's hook JSON on stdin)";
-const SUBS = new Set(["session-start", "post-edit", "pre-tool", "post-tool", "post-shell", "prompt"]);
+const USAGE = "usage: sgx hook session-start | post-edit | pre-tool | post-tool | post-shell | prompt | pre-edit | post-read [--git-only]  (reads Claude Code's hook JSON on stdin)";
+const SUBS = new Set(["session-start", "post-edit", "pre-tool", "post-tool", "post-shell", "prompt", "pre-edit", "post-read"]);
+
+/** The pre-edit brief as hook JSON: `additionalContext` on PreToolUse, empty when there is nothing to say. */
+function preEdit(root: string, input: HookInput): string {
+  const graph = openGraph(root);
+  try {
+    const text = preEditBrief(root, graph, { session: input.session_id, path: input.tool_input?.file_path ?? input.tool_input?.notebook_path ?? input.tool_input?.path, oldString: input.tool_input?.old_string, edits: input.tool_input?.edits });
+    return text ? JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: text } }) : "";
+  } finally {
+    graph.close();
+  }
+}
+
+/** The prefetch after a Read, as PostToolUse `additionalContext`. */
+function postRead(root: string, input: HookInput): string {
+  const graph = openGraph(root);
+  try {
+    const text = readPrefetch(root, graph, { session: input.session_id, path: input.tool_input?.file_path ?? input.tool_input?.path });
+    return text ? JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: text } }) : "";
+  } finally {
+    graph.close();
+  }
+}
 
 /**
  * What a session has read of each file in ranges, kept beside the twin-hook markers (and swept with
@@ -407,15 +430,17 @@ export const hookCommand: Command = {
       const input = await readInput();
       // Project and user settings can both install the hook: only one of the twins answers.
       const target =
-        which === "post-edit" ? String(input.tool_input?.file_path ?? input.tool_input?.notebook_path ?? input.tool_input?.path ?? "")
+        which === "post-edit" || which === "pre-edit" || which === "post-read" ? String(input.tool_input?.file_path ?? input.tool_input?.notebook_path ?? input.tool_input?.path ?? "")
         : which === "prompt" ? String(Bun.hash(String(input.prompt ?? "")))
         : "";
-      if ((which === "session-start" || which === "post-edit" || which === "prompt") && !claimEvent(ctx.root, which, input, target)) return 0;
+      if ((which === "session-start" || which === "post-edit" || which === "prompt" || which === "pre-edit" || which === "post-read") && !claimEvent(ctx.root, which, input, target)) return 0;
       const text =
         which === "session-start" ? await sessionStart(ctx.root, input, { transparent })
         : which === "pre-tool" ? (auto ? preToolAuto(ctx.root, input, mode) : transparent ? preToolTransparent(ctx.root, input, mode) : preTool(ctx.root, input, mode))
         : which === "post-tool" ? postTool(ctx.root, input)
         : which === "post-shell" ? postShell(ctx.root, input)
+        : which === "pre-edit" ? preEdit(ctx.root, input)
+        : which === "post-read" ? postRead(ctx.root, input)
         : which === "prompt" ? await promptSubmit(ctx.root, input, { auto })
         : await postEdit(ctx.root, input);
       if (text) ctx.out(text);

@@ -389,7 +389,9 @@ counts are estimates at roughly four characters per token.</p>
 <figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx init --claude</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>initialised .sgx/ in /var/folders/k3/bvwcdygn053bktwwbzm9c8vc0000gn/T/sgx-mini-HIiPLr · indexed 23 of 23 files (+23 ~0 -0) · 23 files · 44 symbols · 68 edges · epoch 1 · 66 ms · history mined
 .mcp.json: added mcpServers.sgx → /Users/tim/workspace/sgx/dist/sgx mcp
 .claude/settings.json: added hooks.SessionStart → /Users/tim/workspace/sgx/dist/sgx hook session-start
-.claude/settings.json: added hooks.PostToolUse (Edit|Write|MultiEdit) → /Users/tim/workspace/sgx/dist/sgx hook post-edit</code></pre></figure><p><code>index [--force]</code> refreshes changed files; <code>--force</code> reparses everything. <code>stats</code> reports graph size, resolution confidence and timings.</p>
+.claude/settings.json: added hooks.PostToolUse (Edit|Write|MultiEdit) → /Users/tim/workspace/sgx/dist/sgx hook post-edit
+.claude/settings.json: added hooks.PreToolUse (Edit|Write|MultiEdit) → /Users/tim/workspace/sgx/dist/sgx hook pre-edit
+.claude/settings.json: added hooks.PostToolUse (Read) → /Users/tim/workspace/sgx/dist/sgx hook post-read</code></pre></figure><p><code>index [--force]</code> refreshes changed files; <code>--force</code> reparses everything. <code>stats</code> reports graph size, resolution confidence and timings.</p>
 <figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx index</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>indexed 2 of 25 files (+2 ~0 -0) · 25 files · 52 symbols · 68 edges · epoch 2 · 18 ms</code></pre></figure><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx stats</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>epoch 2 · 25 files · 293 lines · 52 symbols · 68 edges · 82 refs
 languages  typescript 9 · json 5 · python 4 · go 3 · javascript 1 · markdown 1 · other 1 · tsx 1
 symbols    function 17 · key 16 · method 6 · interface 5 · class 2 · const 2 · enum 1 · section 1 · struct 1 · type 1
@@ -1559,6 +1561,18 @@ removed from the model&#39;s context.</li>
 <code>Edit|Write|MultiEdit</code>. It reads hook JSON on stdin, reindexes the given file,
 checks it against HEAD, and prints nothing when clean. Paths outside the
 indexed repository are ignored.</li>
+<li><code>sgx hook pre-edit</code> is installed for <code>PreToolUse</code> on <code>Edit|Write|MultiEdit</code>, and
+<code>sgx hook post-read</code> for <code>PostToolUse</code> on <code>Read</code>. They push what an agent never asks
+for: before an edit, the symbol under it with its callers (and their confidence), the
+tests that cover it and the files that change with it, in at most five lines, once
+per body per session; after a read, the closest covering test and the strongest
+caller of that file with their symbol names, so the next read is often not needed.
+Both stay silent for files the graph does not know. The prefetch records what it
+named and counts later reads of those files, the measure of whether it guesses well.</li>
+</ul>
+<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx hook pre-edit   # stdin: Claude Code's PreToolUse JSON for an Edit of cachedRoute</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>sgx: before editing cachedRoute (src/semantic/route.ts:107)
+callers (2): answerWhere src/semantic/answer.ts:118 · routeConcepts src/semantic/route.ts:151 ~0.90
+tests: src/semantic/route.test.ts src/semantic/semantic.test.ts</code></pre></figure><ul>
 <li><code>sgx hook post-shell</code> is installed for <code>PostToolUse</code> and <code>PostToolUseFailure</code> on <code>Bash</code>. When a
 line meant to run sgx never launched it (<code>no such file or directory</code>, <code>command not found</code>), it
 names the error and the inline form to retry, so the agent does not fall back to grep, and logs

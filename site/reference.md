@@ -75,6 +75,8 @@ initialised .sgx/ in /var/folders/k3/bvwcdygn053bktwwbzm9c8vc0000gn/T/sgx-mini-H
 .mcp.json: added mcpServers.sgx → /Users/tim/workspace/sgx/dist/sgx mcp
 .claude/settings.json: added hooks.SessionStart → /Users/tim/workspace/sgx/dist/sgx hook session-start
 .claude/settings.json: added hooks.PostToolUse (Edit|Write|MultiEdit) → /Users/tim/workspace/sgx/dist/sgx hook post-edit
+.claude/settings.json: added hooks.PreToolUse (Edit|Write|MultiEdit) → /Users/tim/workspace/sgx/dist/sgx hook pre-edit
+.claude/settings.json: added hooks.PostToolUse (Read) → /Users/tim/workspace/sgx/dist/sgx hook post-read
 ```
 
 `index [--force]` refreshes changed files; `--force` reparses everything. `stats` reports graph size, resolution confidence and timings.
@@ -1893,6 +1895,22 @@ under `$HOME` is touched unless you ask for it with `--global`.
   `Edit|Write|MultiEdit`. It reads hook JSON on stdin, reindexes the given file,
   checks it against HEAD, and prints nothing when clean. Paths outside the
   indexed repository are ignored.
+- `sgx hook pre-edit` is installed for `PreToolUse` on `Edit|Write|MultiEdit`, and
+  `sgx hook post-read` for `PostToolUse` on `Read`. They push what an agent never asks
+  for: before an edit, the symbol under it with its callers (and their confidence), the
+  tests that cover it and the files that change with it, in at most five lines, once
+  per body per session; after a read, the closest covering test and the strongest
+  caller of that file with their symbol names, so the next read is often not needed.
+  Both stay silent for files the graph does not know. The prefetch records what it
+  named and counts later reads of those files, the measure of whether it guesses well.
+
+```text
+$ sgx hook pre-edit   # stdin: Claude Code's PreToolUse JSON for an Edit of cachedRoute
+sgx: before editing cachedRoute (src/semantic/route.ts:107)
+callers (2): answerWhere src/semantic/answer.ts:118 · routeConcepts src/semantic/route.ts:151 ~0.90
+tests: src/semantic/route.test.ts src/semantic/semantic.test.ts
+```
+
 - `sgx hook post-shell` is installed for `PostToolUse` and `PostToolUseFailure` on `Bash`. When a
   line meant to run sgx never launched it (`no such file or directory`, `command not found`), it
   names the error and the inline form to retry, so the agent does not fall back to grep, and logs

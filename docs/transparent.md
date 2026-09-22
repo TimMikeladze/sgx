@@ -31,6 +31,8 @@ replacement's output.
 | Built-in Read without a range | allowed up to 400 lines (`TRANSPARENT_READ_LINES`); above that, denied with the outline as now |
 | Built-in Read with a range | as in the classic guard: ≤ 250 lines, session tally, reset by an edit |
 | SessionStart | prints nothing (no routing lines; no map unless `SGX_START_MAP_BUDGET` is set) |
+| PreToolUse on Edit/Write | the pre-edit brief: the symbol under the edit, its callers with confidence, covering tests, co-change partners — five lines, once per body per session (`sgx hook pre-edit`) |
+| PostToolUse on Read | the prefetch: the closest covering test and the strongest caller of the file read, with their symbol names (`sgx hook post-read`) |
 | MCP server | not installed. `sgx init --claude --transparent` writes hooks only |
 
 A pattern is carried over only when its meaning survives the move:
