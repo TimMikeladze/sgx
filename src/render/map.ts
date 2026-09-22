@@ -7,6 +7,8 @@ import { listFlavors } from "../flavors/store.ts";
 import { l1Text } from "./symbols.ts";
 import { estimateTokens, fmtInt, plural } from "./tokens.ts";
 
+/** Packages named on the flavors line; the rest are counted, and `sgx flavors` lists them all. */
+const FLAVOR_PACKAGES = 4;
 export const DEFAULT_MAP_BUDGET = 1500;
 const HEADER_RESERVE = 80;
 
@@ -72,9 +74,12 @@ export function repoMap(graph: Graph, opts: { budget?: number } = {}): RepoMap {
   for (const f of files) if (!f.is_test) dirFiles.set(dirOf(f.path), (dirFiles.get(dirOf(f.path)) ?? 0) + 1);
   const entries = [...new Set([...packageEntries(graph, known), ...files.filter((f) => f.entry === 1 && !f.is_test).map((f) => f.path)])].sort();
 
+  // A monorepo with sixty packages has sixty flavor lines; on payload they ate the whole budget and
+  // the map showed no symbol at all. The root and the first few packages are named, the rest counted.
   const flavorPackages = listFlavors(graph).packages.filter((pkg) => pkg.flavors.length > 0);
+  const shownFlavors = flavorPackages.slice(0, FLAVOR_PACKAGES);
   const flavorLine = flavorPackages.length > 0
-    ? `flavors: ${flavorPackages.map((pkg) => `${pkg.root === "." ? "" : `${pkg.root} · `}${pkg.flavors.map(flavorText).join(" · ")}`).join(" | ")}`
+    ? `flavors: ${shownFlavors.map((pkg) => `${pkg.root === "." ? "" : `${pkg.root} · `}${pkg.flavors.map(flavorText).join(" · ")}`).join(" | ")}${flavorPackages.length > shownFlavors.length ? ` | … ${flavorPackages.length - shownFlavors.length} more packages (sgx flavors)` : ""}`
     : "";
   const frameworkRows = graph
     .stmt<{ kind: string; count: number }, []>("SELECT kind, count(*) AS count FROM symbols WHERE kind IN ('route', 'page', 'layout', 'middleware', 'proxy', 'operation') GROUP BY kind")

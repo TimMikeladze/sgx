@@ -10,9 +10,9 @@
  *   bun run ab --seeds-check         confirm each seeded bug fails its test (free)
  *   bun run ab --fixed               per-session fixed cost of each arm (a one-word prompt)
  */
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { AbTask } from "./ab-tasks.ts";
 
 type Arm = "sgx" | "plain";
@@ -70,15 +70,36 @@ function must(cmd: string, cwd: string): string {
 
 const tail = (text: string, lines: number) => text.trim().split("\n").slice(-lines).join("\n");
 
+/** Every node_modules directory in the repository, relative, root first; none inside another. */
+function nodeModulesDirs(root: string): string[] {
+  const out: string[] = [];
+  const walk = (rel: string, depth: number) => {
+    if (depth > 4) return;
+    for (const name of readdirSync(join(root, rel), { withFileTypes: true })) {
+      if (!name.isDirectory() || name.name.startsWith(".")) continue;
+      const here = rel ? `${rel}/${name.name}` : name.name;
+      if (name.name === "node_modules") out.push(here);
+      else walk(here, depth + 1);
+    }
+  };
+  walk("", 0);
+  return out;
+}
+
 /** A fresh clone of HEAD, set up as the arm needs it, with the task's seed committed. */
 function prepare(task: AbTask, arm: Arm, n: number): string {
   const dir = join(WORK, `${task.id}-${arm}-${n}`);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(WORK, { recursive: true });
   must(`git clone --quiet --shared ${JSON.stringify(ROOT)} ${JSON.stringify(dir)}`, WORK);
-  symlinkSync(join(ROOT, "node_modules"), join(dir, "node_modules"));
+  // A pnpm workspace keeps a node_modules per package: link every one the repository has, not
+  // just the root's, or vitest in a package cannot resolve anything.
+  for (const nm of nodeModulesDirs(ROOT)) {
+    const target = join(dir, nm);
+    if (existsSync(dirname(target)) && !existsSync(target)) symlinkSync(join(ROOT, nm), target);
+  }
   // `.gitignore` says `node_modules/`, which a symlink does not match: keep it out of the diff.
-  appendFileSync(join(dir, ".git", "info", "exclude"), "\nnode_modules\n");
+  appendFileSync(join(dir, ".git", "info", "exclude"), "\nnode_modules\n**/node_modules\n");
   // Earlier results quote the code the tasks ask about: an agent in either arm would find them.
   must("git rm -rq --ignore-unmatch docs/ab && git commit -qm 'chore: drop results' --allow-empty", dir);
   if (arm === "plain") must("git rm -rq --ignore-unmatch .mcp.json .claude && git commit -qm 'chore: local config' --allow-empty", dir);
