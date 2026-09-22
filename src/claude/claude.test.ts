@@ -600,13 +600,19 @@ test("session-start: a database locked by the MCP server's indexing still yields
   }
 }, 20_000);
 
-test("init --claude with no mode flag wires auto mode and drops sgx's MCP entry, unless fx relies on it", async () => {
+test("init --claude with no mode flag wires push mode — no guard, no MCP entry — and --auto adds the guard", async () => {
   const r = await repo();
   await main(["init", "--claude", "--classic", "--root", r.root], () => {});
   const out: string[] = [];
   await main(["init", "--claude", "--root", r.root], (t) => out.push(t));
   expect(out[0]).toContain("removed mcpServers.sgx");
-  expect(out[0]).toContain("switched to auto mode");
+  expect(out[0]).toContain("switched to transparent mode");
+  const pushed = await readFile(join(r.root, ".claude", "settings.json"), "utf8");
+  expect(pushed).toContain("hook pre-edit");
+  expect(pushed).toContain("hook post-read");
+  expect(pushed).not.toContain("hook pre-tool");
+  await main(["init", "--claude", "--auto", "--root", r.root], () => {});
+  expect(await readFile(join(r.root, ".claude", "settings.json"), "utf8")).toContain("hook pre-tool --auto");
   expect(JSON.parse(await readFile(join(r.root, ".mcp.json"), "utf8")).mcpServers.sgx).toBeUndefined();
   // fx has no hooks and reads the same .mcp.json: with its block in AGENTS.md, the entry stays.
   const fx = await repo();
@@ -615,13 +621,17 @@ test("init --claude with no mode flag wires auto mode and drops sgx's MCP entry,
   expect(JSON.parse(await readFile(join(fx.root, ".mcp.json"), "utf8")).mcpServers.sgx).toBeDefined();
 });
 
-test("init --global in auto mode: Claude Code gets auto hooks and no sgx MCP server", async () => {
+test("init --global by default: Claude Code gets the push hooks, no guard and no sgx MCP server; --auto adds the guard", async () => {
   const home = await mkdtemp(join(tmpdir(), "sgx-home-"));
   cleanups.push(() => rm(home, { recursive: true, force: true }));
   await initGlobal({ home, mode: "classic", claude: true });
   const results = await initGlobal({ home, claude: true });
   expect(results.find((r) => r.file === "~/.claude.json")!.changes[0]).toContain("removed mcpServers.sgx");
   const settings = await readFile(join(home, ".claude", "settings.json"), "utf8");
-  expect(settings).toContain("hook pre-tool --git-only --auto");
-  expect(settings).toContain("hook prompt --git-only --auto");
+  expect(settings).toContain("hook pre-edit --git-only");
+  expect(settings).not.toContain("hook pre-tool");
+  await initGlobal({ home, claude: true, mode: "auto" });
+  const auto = await readFile(join(home, ".claude", "settings.json"), "utf8");
+  expect(auto).toContain("hook pre-tool --git-only --auto");
+  expect(auto).toContain("hook prompt --git-only --auto");
 });

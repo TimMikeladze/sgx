@@ -38,7 +38,7 @@ export interface GlobalTargets {
 
 export interface GlobalOptions extends GlobalTargets {
   syncSources?: boolean;
-  /** Claude Code's wiring (docs/transparent.md): auto unless `--classic` or `--transparent`. */
+  /** Claude Code's wiring (docs/transparent.md): push unless `--auto`, `--classic` or `--transparent`. */
   mode?: WiringMode;
   /** Take sgx's existing entries out first, so everything is written fresh (`--reset`). */
   reset?: boolean;
@@ -71,8 +71,8 @@ export async function initGlobal(opts: GlobalOptions = {}): Promise<GlobalInitRe
   const all = !opts.claude && !opts.codex && !opts.fx && !opts.opencode;
   const want = { claude: all || !!opts.claude, codex: all || !!opts.codex, fx: all || !!opts.fx, opencode: all || !!opts.opencode };
   const self = selfCommand();
-  const mode = opts.mode ?? "auto";
-  const wiring = { syncSources: opts.syncSources, gitOnly: true, auto: mode === "auto", transparent: mode === "transparent" };
+  const mode = opts.mode ?? "push";
+  const wiring = { syncSources: opts.syncSources, gitOnly: true, auto: mode === "auto", transparent: mode === "transparent", push: mode === "push" };
 
   const paths = {
     claudeMcp: join(home, ".claude.json"),

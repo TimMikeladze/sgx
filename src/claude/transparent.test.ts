@@ -129,7 +129,7 @@ test("init --claude --transparent writes hooks only, and switches existing sgx h
   expect(await Bun.file(join(r.root, ".mcp.json")).exists()).toBe(false);
 
   const classic = await repo();
-  await main(["init", "--claude", "--root", classic.root], () => {});
+  await main(["init", "--claude", "--auto", "--root", classic.root], () => {});
   const out: string[] = [];
   await main(["init", "--claude", "--transparent", "--root", classic.root], (t) => out.push(t));
   expect(out[0]).toContain("switched to transparent mode");

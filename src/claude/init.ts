@@ -63,12 +63,18 @@ export async function writeJson(path: string, value: Json): Promise<void> {
   await writeFile(path, `${JSON.stringify(value, null, 2)}\n`);
 }
 
-/** How sgx meets the agent: `auto` (the default), `transparent` (never escalates) or `classic` (MCP tools, routing, map). */
-export type WiringMode = "auto" | "transparent" | "classic";
+/**
+ * How sgx meets the agent: `push` (the default: the graph's answers arrive unasked before an edit
+ * and after a read, and nothing is ever refused), `auto` (push plus the guard, which denies a grep
+ * over indexed code once the session turns wide), `transparent` (never escalates) or `classic`
+ * (MCP tools, routing, map). Push is the default because, measured on a 9,000-file repository, a
+ * denial costs a turn and unasked structure does not (docs/superpowers/plans/2026-09-21-agent-harness.md §4).
+ */
+export type WiringMode = "push" | "auto" | "transparent" | "classic";
 
-/** The mode `sgx init` flags ask for; no flag means auto (docs/transparent.md). */
+/** The mode `sgx init` flags ask for; no flag means push. */
 export const modeOf = (flags: { bools: Set<string> }): WiringMode =>
-  flags.bools.has("--classic") ? "classic" : flags.bools.has("--transparent") ? "transparent" : "auto";
+  flags.bools.has("--classic") ? "classic" : flags.bools.has("--transparent") ? "transparent" : flags.bools.has("--auto") ? "auto" : "push";
 
 /**
  * Remove sgx's MCP server from `.mcp.json`-shaped data: in auto and transparent mode the agent is
@@ -110,6 +116,8 @@ interface HookSpec {
   sub: string;
   /** Takes `--transparent` in transparent mode (docs/transparent.md). */
   modal?: boolean;
+  /** The guard itself, left out in push mode. */
+  guard?: boolean;
   /** Only useful with the MCP server, so left out in transparent mode. */
   mcpOnly?: boolean;
   /** The command's arguments; `hook <sub>` unless given. */
@@ -138,7 +146,7 @@ const HOOKS: HookSpec[] = [
   { event: "PreToolUse", matcher: "Edit|Write|MultiEdit", sub: "pre-edit" },
   { event: "PostToolUse", matcher: "Read", sub: "post-read" },
   // The routing rule, enforced: a grep over indexed code is redirected to sgx (docs/guard.md).
-  { event: "PreToolUse", matcher: GUARD_MATCHER, sub: "pre-tool", modal: true },
+  { event: "PreToolUse", matcher: GUARD_MATCHER, sub: "pre-tool", modal: true, guard: true },
   // Silent unless `sgx trace on`: then each sgx call is named in the UI with what it returned.
   { event: "PostToolUse", matcher: TRACE_MATCHER, sub: "post-tool", mcpOnly: true },
   { event: "SessionStart", sub: "source-sync", args: SYNC_ARGS, optional: true },
@@ -154,18 +162,32 @@ const commandsOf = (entry: unknown): string[] =>
   isObject(entry) && Array.isArray(entry.hooks) ? entry.hooks.flatMap((h) => (isObject(h) && typeof h.command === "string" ? [h.command] : [])) : [];
 
 /** Add the two hooks to `.claude/settings.json` data. A hook already running `sgx hook <sub>` is left alone. */
-export function mergeSettings(config: Json, self = selfCommand(), opts: { syncSources?: boolean; gitOnly?: boolean; transparent?: boolean; auto?: boolean } = {}): string[] {
+export function mergeSettings(config: Json, self = selfCommand(), opts: { syncSources?: boolean; gitOnly?: boolean; transparent?: boolean; auto?: boolean; push?: boolean } = {}): string[] {
   const hooks = config.hooks ?? (config.hooks = {});
   if (!isObject(hooks)) throw new Error(".claude/settings.json: hooks is not an object; left untouched");
   const changes: string[] = [];
+  // Push mode has no guard: a guard hook left by auto, transparent or classic wiring comes out,
+  // since keeping it would keep the denials the mode exists to avoid.
+  if (opts.push) {
+    for (const [event, list] of Object.entries(hooks)) {
+      if (!Array.isArray(list)) continue;
+      const kept = list.filter((e) => !commandsOf(e).some((c) => c.includes("hook pre-tool") && /sgx|cli\.ts/.test(c)));
+      if (kept.length !== list.length) {
+        hooks[event] = kept;
+        changes.push(`hooks.${event}: removed the guard (push mode refuses nothing; \`sgx init --claude --auto\` puts it back)`);
+      }
+    }
+  }
   for (const spec of HOOKS) {
     if (spec.optional && !opts.syncSources) continue;
-    const lean = opts.transparent || opts.auto;
+    const lean = opts.transparent || opts.auto || opts.push;
     if (spec.mcpOnly && lean) continue;
+    if (spec.guard && opts.push) continue;
     const list = hooks[spec.event] ?? (hooks[spec.event] = []);
     if (!Array.isArray(list)) throw new Error(`.claude/settings.json: hooks.${spec.event} is not an array; left untouched`);
     // The prompt hook only has a mode to take in auto (it makes a session wide); the others take either.
-    const flag = opts.auto ? "--auto" : opts.transparent && spec.sub !== "prompt" ? "--transparent" : "";
+    // Push mode's hooks run as transparent ones do: no routing lines, no map at session start.
+    const flag = opts.auto ? "--auto" : (opts.transparent || opts.push) && spec.sub !== "prompt" ? "--transparent" : "";
     const transparent = flag && spec.modal ? [flag] : [];
     const args = spec.args ?? ["hook", spec.sub, ...(opts.gitOnly ? ["--git-only"] : []), ...transparent];
     const marker = spec.args ? "source sync --stale" : `hook ${spec.sub}`;
@@ -230,14 +252,14 @@ export async function initClaude(root: string, opts: { syncSources?: boolean; mo
   const mcpChanges = mode === "classic" || (fxWired && cleared.mcp) ? mergeMcp(mcp) : fxWired ? [] : dropMcp(mcp);
   const results = [
     { file: ".mcp.json", path: mcpPath, data: mcp, changes: [...resetLine(cleared.mcp), ...mcpChanges] },
-    { file: ".claude/settings.json", path: settingsPath, data: settings, changes: [...resetLine(cleared.settings), ...mergeSettings(settings, selfCommand(), { ...opts, transparent: mode === "transparent", auto: mode === "auto" })] },
+    { file: ".claude/settings.json", path: settingsPath, data: settings, changes: [...resetLine(cleared.settings), ...mergeSettings(settings, selfCommand(), { ...opts, transparent: mode === "transparent", auto: mode === "auto", push: mode === "push" })] },
   ];
   for (const r of results) if (r.changes.length > 0) await writeJson(r.path, r.data);
   return results.map(({ file, changes }) => ({ file, changes }));
 }
 
 export const initCommand: Command = {
-  summary: "create .sgx/, run the first index (--claude, --codex, --fx, --opencode, --global; --sync-sources adds source refresh; Claude Code is wired in auto mode, --classic for the MCP tools; --reset rewrites sgx's entries fresh)",
+  summary: "create .sgx/, run the first index (--claude, --codex, --fx, --opencode, --global; --sync-sources adds source refresh; Claude Code is wired in push mode, --auto adds the guard, --classic the MCP tools; --reset rewrites sgx's entries fresh)",
   owner: "T7",
   async run(ctx) {
     const flags = parseFlags(ctx.args);

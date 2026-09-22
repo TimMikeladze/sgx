@@ -105,7 +105,7 @@ function prepare(task: AbTask, arm: Arm, n: number): string {
   if (arm === "plain") must("git rm -rq --ignore-unmatch .mcp.json .claude && git commit -qm 'chore: local config' --allow-empty", dir);
   // A repository sgx is not wired into gets what `sgx init --claude` writes, committed, so both arms
   // start from a clean `git status`.
-  if (arm === "sgx" && (SGX_MODE === "transparent" || SGX_MODE === "auto")) {
+  if (arm === "sgx" && (SGX_MODE === "transparent" || SGX_MODE === "auto" || SGX_MODE === "push")) {
     must(`git rm -rq --ignore-unmatch .mcp.json .claude && ${JSON.stringify(SGX)} init --claude --${SGX_MODE} --root . >/dev/null && git add -A && git commit -qm 'chore: local config'`, dir);
   } else if (arm === "sgx" && !existsSync(join(dir, ".mcp.json"))) must(`${JSON.stringify(SGX)} init --claude --root . >/dev/null && git add -A && git commit -qm 'chore: local config'`, dir);
   if (task.seed) {

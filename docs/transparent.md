@@ -74,7 +74,14 @@ in every configuration, and every check passed.
   its own Reads. So the two modes are complementary: transparent does no harm on everyday work,
   and classic is where sgx pays for repository-wide questions.
 
-## Auto mode: the default since phase 11
+## Push mode: the default since 2026-09-22
+
+`sgx init --claude` installs the push hooks (pre-edit brief, post-read prefetch, post-edit check,
+post-shell) and no guard: on payload the guard's denials cost 21 turns over nine tasks while the
+hooks alone came in under plain Claude (docs/superpowers/plans/2026-09-21-agent-harness.md §4).
+`--auto` adds the guard below.
+
+## Auto mode: the default from phase 11 to 2026-09-22
 
 Neither mode won everywhere, so sgx now decides per session (`src/claude/adaptive.ts`):
 

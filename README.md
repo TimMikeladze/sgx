@@ -2159,8 +2159,16 @@ tools but not the automatic orientation or the edit-time checks — though `sgx 
 
 ### Auto mode (the default)
 
-`sgx init --claude` wires Claude Code in **auto mode**: hooks only, no MCP server, and sgx decides
-per session how much of itself to show (docs/transparent.md):
+`sgx init --claude` wires Claude Code in **push mode**: hooks only, no MCP server, nothing ever
+refused. The graph's answers arrive unasked — before an edit, the symbol's callers, covering tests,
+co-change partners and the file's importers; after a read, the closest covering test and the
+strongest caller — and the agent's own grep and Read run as written. Measured on payload (9,142
+files, nine tasks): 81 turns against plain Claude's 89 at equal cost, where the same hooks with the
+guard on cost 110 — a refused call is a turn spent, and unasked structure is not
+(docs/superpowers/plans/2026-09-21-agent-harness.md §4).
+
+`sgx init --claude --auto` adds the **guard** to that: sgx decides per session how much of itself
+to show (docs/transparent.md):
 
 - **Every session starts transparent,** adding nothing to the agent's context.
 - **It turns wide** when the prompt asks about the whole repository ("every", "all the callers",

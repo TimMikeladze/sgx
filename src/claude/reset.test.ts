@@ -77,15 +77,21 @@ test("init --claude --reset rewrites stale sgx hooks fresh, and leaves other hoo
     JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "/moved/sgx hook pre-tool" }] }], Stop: [{ hooks: [{ type: "command", command: "notify" }] }] } }),
   );
   // Without --reset the stale command stays: init never overwrites an sgx entry.
-  await main(["init", "--claude", "--root", r.root], () => {});
-  expect(await readFile(join(r.root, ".claude", "settings.json"), "utf8")).toContain("/moved/sgx hook pre-tool");
+  // Push mode, the default, takes a guard hook out even when it is someone else's stale one: it is
+  // still sgx's guard, and the mode exists to refuse nothing.
+  const out0: string[] = [];
+  await main(["init", "--claude", "--root", r.root], (t) => out0.push(t));
+  expect(out0[0]).toContain("removed the guard");
+  expect(await readFile(join(r.root, ".claude", "settings.json"), "utf8")).not.toContain("/moved/sgx hook pre-tool");
 
   const out: string[] = [];
   expect(await main(["init", "--claude", "--reset", "--root", r.root], (t) => out.push(t))).toBe(0);
   expect(out[0]).toContain("reset: removed");
   const text = await readFile(join(r.root, ".claude", "settings.json"), "utf8");
   expect(text).not.toContain("/moved/sgx");
-  expect(text).toContain("hook pre-tool --auto");
+  // Push mode, the default, installs no guard: the stale pre-tool hook is gone and not replaced.
+  expect(text).not.toContain("hook pre-tool");
+  expect(text).toContain("hook pre-edit");
   expect(text).toContain('"notify"');
   expect(JSON.parse(await readFile(join(r.root, ".mcp.json"), "utf8")).mcpServers.sgx).toBeUndefined();
 });
@@ -105,7 +111,8 @@ test("init --global --reset rewrites every agent's sgx wiring under HOME", async
     expect(await readFile(join(home, f), "utf8")).not.toContain("/moved/bun");
   }
   // Claude Code comes back in auto mode, with no MCP server; the others as they are wired.
-  expect(await readFile(join(home, ".claude", "settings.json"), "utf8")).toContain("--auto");
+  // The default wiring is push: transparent hooks, no guard.
+  expect(await readFile(join(home, ".claude", "settings.json"), "utf8")).toContain("hook pre-edit --git-only");
   expect(JSON.parse(await readFile(join(home, ".claude.json"), "utf8")).mcpServers?.sgx).toBeUndefined();
   expect(await readFile(join(home, ".codex", "config.toml"), "utf8")).toContain("[mcp_servers.sgx]");
 });
