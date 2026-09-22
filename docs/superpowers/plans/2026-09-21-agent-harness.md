@@ -209,6 +209,29 @@ harness pastes the failing test output, which names the file). A task where grep
 suffice needs a symptom with no identifier in it, or a change whose consequences are in files
 the prompt does not name and the agent cannot guess — none of the nine were that.
 
+### Ablation on payload: the guard vs the push hooks (2026-09-22)
+
+Same nine tasks, same plain rows; the sgx arm rerun with the guard in each mode, push hooks on
+throughout (`docs/ab/2026-09-22-payload{,-nudge,-off}.jsonl`, one run each):
+
+| Arm | Turns | Cost | Wall-clock | Checks | Guard denials |
+|---|---|---|---|---|---|
+| plain | 89 | $1.67 | 355 s | 6/6 | — |
+| sgx, guard deny + push | 110 | $1.92 | 508 s | 6/6 | 11 |
+| sgx, guard nudge + push | 137 | $2.21 | 701 s | 6/6 | 11 (as context) |
+| **sgx, guard off + push** | **81** | **$1.65** | 447 s | 6/6 | 0 |
+
+**The first sgx arm to beat plain on turns: −9%, at equal cost and pass rate, with the guard
+off and only the push hooks on.** Per task: nested-read-access 6→4, refactor 19→12,
+scoped-validation 11→10; two bugs +3/+1, one edit +3. Nudge mode was the worst of all: the
+denial text lands as context and the agent acts on it, then greps anyway. One run each, so the
+−9% is a direction, not a number; the ordering deny > nudge > plain > off is consistent with the
+shop-mcp runs and with the traces (a denial is a turn; unrequested structure is not).
+
+Decision: the guard is the wrong default for turn count. Next: `sgx init --claude` installs the
+push hooks with the guard off, and a 3× run on payload of that arm against plain is the number
+to claim or retract §4 on.
+
 ## 5. Task-shaped tools
 
 Three tools replace the fifteen decisions a task takes today. Each is one
