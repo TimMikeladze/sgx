@@ -2,6 +2,7 @@
  * `bun run ab`: every task in scripts/ab-tasks.ts, with and without sgx, on the same model, then
  * a blind judge against each task's answer key (docs/ab.md).
  *
+ *   bun run ab --harvest [--repo <path>] [--since 30] [--limit 20]   candidate tasks from recent commits, for a person to write up
  *   bun run ab                       all tasks, one run per arm
  *   bun run ab --only a,b            some tasks
  *   bun run ab --repeat 2            more runs per arm
@@ -233,7 +234,7 @@ async function judge(task: AbTask, a: Row, b: Row): Promise<void> {
       ...(r.diff !== undefined ? [`### Diff ${label}`, "```diff", r.diff.slice(0, 8000), "```", `### Check ${label}: ${r.checkPassed ? "PASSED" : "FAILED"}`] : []),
       ...(r.ok ? [] : [`(run ${label} ended without finishing: capped or errored)`])].join("\n");
   const prompt = [
-    "You check two answers to the same coding task against a numbered answer key. For each key point and each answer, decide only: does the answer (or, for a change, its diff) state or do that point correctly? Then count wrong claims: statements about the code that are false, or (for a change) edits the task did not ask for. Do not reward length, style or confidence.",
+    "You have no tools and cannot open files: judge only from the text below, never by looking anything up. You check two answers to the same coding task against a numbered answer key. For each key point and each answer, decide only: does the answer (or, for a change, its diff) state or do that point correctly? Then count wrong claims: statements about the code that are false, or (for a change) edits the task did not ask for. Do not reward length, style or confidence.",
     `# Task\n${task.prompt}`,
     `# Answer key\n${task.key.map((k, i) => `${i + 1}. ${k}`).join("\n")}`,
     part("A", x), part("B", y),
@@ -247,7 +248,10 @@ async function judge(task: AbTask, a: Row, b: Row): Promise<void> {
     verdict = json ? JSON.parse(json) : {};
   } catch {}
   const score = (r: Row, v: { points?: boolean[]; wrong?: number; notes?: string } | undefined): Row["judge"] => {
-    if (!v?.points || v.points.length !== task.key.length) return { score: -1, notes: "unparsed" };
+    if (!v?.points || v.points.length !== task.key.length) {
+      console.error(`${task.id}: judge reply unparsed (${v?.points?.length ?? "no"} points for ${task.key.length} keys): ${String(out.result ?? "").slice(0, 300).replace(/\n/g, " ")}`);
+      return { score: -1, notes: "unparsed" };
+    }
     const hit = v.points.filter(Boolean).length;
     let s = Math.max(0, (10 * hit) / task.key.length - (v.wrong ?? 0));
     if (r.checkPassed === false) s = Math.min(s, 3);
@@ -351,6 +355,17 @@ async function rejudge(times: number, file: string): Promise<void> {
 async function main(): Promise<void> {
   if (!existsSync(SGX)) must("bun run build", HERE);
   if (has("fixed")) return fixed();
+  if (has("harvest")) {
+    const { openGraph } = await import("../src/db/graph.ts");
+    const { ingestRecall } = await import("../src/recall/ingest.ts");
+    const { harvest, renderHarvest } = await import("./ab-harvest.ts");
+    const graph = openGraph(ROOT);
+    await ingestRecall(graph);
+    const days = Number(flag("since", "30"));
+    console.log(renderHarvest(ROOT, harvest(graph, { limit: Number(flag("limit", "20")), since: Date.now() - days * 86_400_000 })));
+    graph.close();
+    return;
+  }
   if (has("rejudge")) return rejudge(Number(flag("rejudge", "3")), flag("from", OUT));
   if (has("seeds-check")) {
     for (const t of tasks.filter((x) => x.seed)) {

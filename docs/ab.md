@@ -66,6 +66,19 @@ that repository, `node_modules` is linked from it, and a repository without sgx 
 `sgx init --claude` in the sgx arm's clone, committed before the agent starts. Results still land
 in this repository's `docs/ab/`. `scripts/ab-tasks-shop-mcp.ts` is the set for `../shop-mcp`.
 
+In `--sgx-mode auto` the session-start hook adds no map (docs/transparent.md), so an sgx arm on a
+repository whose files are short is close to plain Claude with the guard: the 2026-09-22 shop-mcp
+run cost 7% more for the same score, with two guard answers in ten tasks.
+
+## Harvesting tasks from history
+
+`bun run ab --harvest [--repo <path>] [--since 30] [--limit 20]` prints the recent commits as
+unticked task candidates: the kind a conventional-commit subject implies, the code symbols the
+diff touched (from recall's links), the tests the graph says cover them, and a check command.
+A person picks the ones worth a task and writes the prompt and answer key **from the code**; the
+commit message is a hint, never the key. This is how the set grows past what was written by hand
+(docs/superpowers/plans/2026-09-21-agent-harness.md §2).
+
 Each row also counts the calls the guard refused (`denied`), by tool.
 
 ## Tasks
