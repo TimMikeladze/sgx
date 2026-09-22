@@ -104,6 +104,29 @@ $ sgx watch
 watching /var/folders/k3/bvwcdygn053bktwwbzm9c8vc0000gn/T/sgx-mini-HIiPLr · up to date · 25 files · 52 symbols · 68 edges · epoch 3 · 14 ms
 ```
 
+### eject
+
+`eject [--claude] [--codex] [--fx] [--opencode] [--global] [--keep-index]` takes sgx back out
+again: sgx's hooks, servers, `AGENTS.md` blocks, the opencode plugin, the shims and `.sgx/`
+itself (docs/eject.md). Only sgx's own entries go — the strip helpers `init --reset` uses decide
+what is sgx's — and a file left with nothing but sgx's entries (an `.mcp.json` that only ever
+held the server) is deleted with the directory sgx created for it. No agent flag means all four.
+`--global` ejects from `$HOME` instead of the repository, stripping entries but never deleting
+the agent's own files (the plugin is the exception: sgx generated it whole). `--keep-index`
+leaves `.sgx/` for the next `sgx init`.
+
+```text
+$ sgx eject
+.mcp.json: removed 1 sgx entry
+.mcp.json: removed the file (nothing but sgx was in it)
+AGENTS.md: removed 1 sgx entry
+AGENTS.md: removed the file (nothing but sgx was in it)
+.claude/settings.json: removed 8 sgx entries
+.claude/settings.json: removed the file (nothing but sgx was in it)
+.opencode/plugins/sgx.js: removed the plugin
+.sgx/: removed the index
+```
+
 ### find, search, outline, show, edit, map, flavors, context
 
 `find <query> [--limit 20] [--kind <kind>]` searches names, paths and docs,

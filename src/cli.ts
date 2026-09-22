@@ -6,6 +6,7 @@ import { hookCommand } from "./claude/hook.ts";
 import { guardCommand } from "./claude/guard.ts";
 import { traceCommand } from "./claude/trace.ts";
 import { initCommand } from "./claude/init.ts";
+import { ejectCommand } from "./claude/eject.ts";
 import { contextCommand } from "./context/cli.ts";
 import { mcpCommand } from "./mcp/server.ts";
 import { findCommand, indexCommand, statsCommand } from "./index/cli.ts";
@@ -64,6 +65,7 @@ export interface Command {
 /** Command table in the order of docs/spec.md §11. Later tasks replace stubs. */
 export const COMMANDS: Record<string, Command> = {
   init: initCommand,
+  eject: ejectCommand,
   index: indexCommand,
   watch: watchCommand,
   find: findCommand,

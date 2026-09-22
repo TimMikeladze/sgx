@@ -453,6 +453,13 @@ cleared when a `ledger_resets` row newer than the session's entries appears.
   the file natively and has no config-file hooks either (its lifecycle hooks are
   in-process plugin handlers), so it shares fx's arrangement with no approval
   note. See `docs/opencode.md`.
+- `sgx eject [--claude] [--codex] [--fx] [--opencode] [--global] [--keep-index]`: the reverse of
+  `init` — takes sgx's hooks, servers, `AGENTS.md` blocks, the opencode plugin, the shims and
+  `.sgx/` itself back out, using the same strip helpers `init --reset` uses, so only sgx's own
+  entries go. A file left with nothing but sgx's entries is deleted with the directory sgx
+  created for it. No agent flag means all four; `--global` ejects from `$HOME`, stripping
+  entries but never deleting the agent's own files (the plugin is the exception);
+  `--keep-index` leaves `.sgx/` for the next `init`. See `docs/eject.md`.
 
 ### 10. Web UI (`src/ui/`)
 

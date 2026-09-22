@@ -47,7 +47,7 @@ export interface GlobalOptions extends GlobalTargets {
 }
 
 /** Fail unless the path is inside `home`, so a surprising `$HOME` never scatters files elsewhere. */
-function assertWithinHome(home: string, path: string): void {
+export function assertWithinHome(home: string, path: string): void {
   const rel = relative(resolve(home), resolve(path));
   if (rel === "" || rel === ".." || rel.startsWith("../") || isAbsolute(rel)) {
     throw new Error(`${path}: resolves outside ${home}; left untouched`);

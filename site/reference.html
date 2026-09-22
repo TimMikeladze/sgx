@@ -399,7 +399,22 @@ edges      calls 21 · imports 20 · tests 15 · references 12
 confidence 44 at 1.0 · 15 at 0.9 · 9 at 0.5 · 0 at 0.2
 git        HEAD 388aa7f · 23 files with history · 1 co-change pairs
 last index 18 ms (parse 1 ms) · 2 of 25 files parsed · +2 ~0 -0 · epoch 2</code></pre></figure><p><code>watch</code> keeps indexing until Ctrl-C. Edits are debounced into one epoch; failed batches retry with capped backoff. With <code>&quot;enrich&quot;: &quot;auto&quot;</code> in <code>sgx.json</code> (or <code>--enrich</code>), the pending symbols are judged in the background ten seconds after the last edit settles. Startup from this run:</p>
-<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx watch</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>watching /var/folders/k3/bvwcdygn053bktwwbzm9c8vc0000gn/T/sgx-mini-HIiPLr · up to date · 25 files · 52 symbols · 68 edges · epoch 3 · 14 ms</code></pre></figure><h4 class="sub" id="find-search-outline-show-edit-map-flavors-context">find, search, outline, show, edit, map, flavors, context</h4><p><code>find &lt;query&gt; [--limit 20] [--kind &lt;kind&gt;]</code> searches names, paths and docs,
+<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx watch</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>watching /var/folders/k3/bvwcdygn053bktwwbzm9c8vc0000gn/T/sgx-mini-HIiPLr · up to date · 25 files · 52 symbols · 68 edges · epoch 3 · 14 ms</code></pre></figure><h4 class="sub" id="eject">eject</h4><p><code>eject [--claude] [--codex] [--fx] [--opencode] [--global] [--keep-index]</code> takes sgx back out
+again: sgx&#39;s hooks, servers, <code>AGENTS.md</code> blocks, the opencode plugin, the shims and <code>.sgx/</code>
+itself (docs/eject.md). Only sgx&#39;s own entries go — the strip helpers <code>init --reset</code> uses decide
+what is sgx&#39;s — and a file left with nothing but sgx&#39;s entries (an <code>.mcp.json</code> that only ever
+held the server) is deleted with the directory sgx created for it. No agent flag means all four.
+<code>--global</code> ejects from <code>$HOME</code> instead of the repository, stripping entries but never deleting
+the agent&#39;s own files (the plugin is the exception: sgx generated it whole). <code>--keep-index</code>
+leaves <code>.sgx/</code> for the next <code>sgx init</code>.</p>
+<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx eject</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>.mcp.json: removed 1 sgx entry
+.mcp.json: removed the file (nothing but sgx was in it)
+AGENTS.md: removed 1 sgx entry
+AGENTS.md: removed the file (nothing but sgx was in it)
+.claude/settings.json: removed 8 sgx entries
+.claude/settings.json: removed the file (nothing but sgx was in it)
+.opencode/plugins/sgx.js: removed the plugin
+.sgx/: removed the index</code></pre></figure><h4 class="sub" id="find-search-outline-show-edit-map-flavors-context">find, search, outline, show, edit, map, flavors, context</h4><p><code>find &lt;query&gt; [--limit 20] [--kind &lt;kind&gt;]</code> searches names, paths and docs,
 boosting exact and prefix names before applying the result limit.</p>
 <figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx find login --limit 3</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code><span class="t-handle">@twtp1</span> fn    login(user: User, opts: LoginOpts = {}): Session   src/auth/login.ts:17
 <span class="t-handle">@89nj2</span> iface interface LoginOpts                                src/auth/types.ts:6
