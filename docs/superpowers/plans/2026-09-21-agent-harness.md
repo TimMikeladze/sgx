@@ -1,6 +1,6 @@
 # The agent harness: sgx as the thing that makes Claude faster than Claude
 
-Status: **steps 1 and 4 built (2026-09-22). Step 4's gate not met at n = 3 on either repository; push mode is the default because it is the only sgx wiring that does not lose turns.** Written 2026-09-21 after the second-model work
+Status: **steps 1 and 4 built (2026-09-22). Step 4's gate not met on any of three task sets; push mode is the default because it is the only sgx wiring that does not lose turns. The turn-count thesis (§1) is not supported by the evidence so far — see the verdict under §4.** Written 2026-09-21 after the second-model work
 (`2026-09-21-second-model-proposal.md`) and a look at 5,700 real calls and two
 A/B runs. Everything below is a bet with a gate; nothing ships without its A/B
 delta.
@@ -255,6 +255,33 @@ reads it and proceeds as it would have. The one task that consistently improved 
 answer is a set of files the prompt did not name (the refactor's importers). That is the shape to
 build the next task set from — no identifier in the prompt, consequences in unnamed files — and
 the only kind of task on which §4 can still be shown to pay.
+
+### Symptom-only bugs on payload (2026-09-22)
+
+`scripts/ab-tasks-payload-hard.ts`: seven real fixes reverted, unit specs kept, prompts that name
+no file, function or test (`docs/ab/2026-09-22-payload-hard.jsonl`, one run per arm):
+
+| Arm | Turns | Cost | Checks | Range |
+|---|---|---|---|---|
+| plain | 102 | $1.99 | 7/7 | 12–22 turns |
+| sgx push | 101 | $2.32 | 7/7 | 7–26 turns |
+
+**Plain Claude finds a symptom-only bug in a 9,000-file repository in 12–22 turns and fixes all
+seven first time.** Push mode ties on turns (three tasks shorter: 14→9, 14→7, 13→11; two longer:
+14→26, 22→25) and costs 17% more, from the hook context added to every read. First-try pass has
+nothing to move here either.
+
+**Verdict on the §1 thesis, across three task sets and two repositories (shop-mcp 3×, payload
+3×, payload symptom-only 1×): structure handed to Claude — asked for or unasked — does not reduce
+turns on tasks Claude can already do, and Claude can already do everything tried, including
+symptom-only bugs at scale.** The denials of the guard cost turns; the push hooks are neutral;
+nothing built here made Claude faster. The one consistent gain was the refactor whose answer was a
+set of unnamed importing files (19→11–16), too small a base to claim.
+
+What was not tested and could still hold: tasks Claude fails first time (none found at this size
+with unit-spec oracles), multi-session work where memory across sessions matters, cross-repository
+changes, and correctness rather than speed (an edit verified against callers before it lands, §6).
+Those are the remaining bets; turn count on single-session bugs and edits is not.
 
 ## 5. Task-shaped tools
 
