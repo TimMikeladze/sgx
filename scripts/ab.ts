@@ -389,10 +389,12 @@ async function main(): Promise<void> {
   }
   if (has("rejudge")) return rejudge(Number(flag("rejudge", "3")), flag("from", OUT));
   if (has("seeds-check")) {
+    // A symptom-only task names no failing command for the agent; its check is what the seed must break.
     for (const t of tasks.filter((x) => x.seed)) {
       const dir = prepare(t, "plain", 0);
-      const r = sh(t.failing!, dir);
-      console.log(`${t.id}: ${r.code === 0 ? "DOES NOT FAIL" : "fails"} (${t.failing})`);
+      const cmd = t.failing ?? t.check!;
+      const r = sh(cmd, dir);
+      console.log(`${t.id}: ${r.code === 0 ? "DOES NOT FAIL" : "fails"} (${cmd})`);
     }
     return;
   }
