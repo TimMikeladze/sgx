@@ -1538,7 +1538,8 @@ or find preTool (a name) instead … or run the CLI through the shell: `sgx sear
 ```
 
 `sgx trace on` names every sgx call in the agent's own UI, with what it returned — instead of a
-bare "Calling sgx…" — and logs it to `.sgx/trace.log` (`sgx trace tail`). docs/guard.md has the
+bare "Calling sgx…" — and logs it to `.sgx/trace.log` (`sgx trace tail [n]`; `--json` gives each call as
+`{ at, tool, args, summary, tokens }`). docs/guard.md has the
 full decision table.
 
 ### Every repository at once

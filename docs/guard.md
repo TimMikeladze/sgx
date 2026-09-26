@@ -127,7 +127,8 @@ sgx find postTool → 4 lines · ~142 tok
 ```
 
 Every line is also appended to `.sgx/trace.log`, which is what opencode (no hook messages) and
-anyone else can read with `sgx trace tail`. `sgx trace off` stops it; `SGX_TRACE=1` or `=0`
+anyone else can read with `sgx trace tail [n]` — or `sgx trace tail --json` for one
+`{ at, tool, args, summary, tokens }` object per call, and `sgx trace status --json`. `sgx trace off` stops it; `SGX_TRACE=1` or `=0`
 overrides the flag for one session. Off by default: it is for the person watching, not the work.
 
 ## Finding what gets past it

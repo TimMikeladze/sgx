@@ -76,7 +76,23 @@ export function postTool(root: string, input: { tool_name?: string; tool_input?:
   return JSON.stringify({ systemMessage: line });
 }
 
-const USAGE = "usage: sgx trace on | off | status | tail [n]";
+const USAGE = "usage: sgx trace on | off | status | tail [n] [--json]";
+
+/** One parsed `.sgx/trace.log` line. */
+export interface TraceEntry {
+  at: string;
+  tool: string;
+  args: string;
+  summary: string;
+  tokens: string;
+}
+
+/** A trace-log line split back into its parts, or null for a line sgx did not write. */
+export function parseTraceLine(line: string): TraceEntry | null {
+  const m = /^(\S+) sgx ([\w-]+)(?: (.*?))? → (?:(.*) · )?~(\S+) tok$/.exec(line);
+  if (!m) return null;
+  return { at: m[1]!, tool: m[2]!, args: m[3] ?? "", summary: m[4] ?? "", tokens: m[5]! };
+}
 
 export const traceCommand: Command = {
   summary: "show each sgx call in the agent's UI: on, off, status, tail",
@@ -97,7 +113,12 @@ export const traceCommand: Command = {
       return 0;
     }
     if (sub === "status") {
-      ctx.out(`trace ${traceEnabled(ctx.root) ? "on" : "off"}${process.env.SGX_TRACE ? " (SGX_TRACE)" : ""} · log ${existsSync(log) ? log : "empty"}`);
+      const on = traceEnabled(ctx.root);
+      if (ctx.json) {
+        ctx.out(JSON.stringify({ enabled: on, env: Boolean(process.env.SGX_TRACE), log: existsSync(log) ? log : null }));
+        return 0;
+      }
+      ctx.out(`trace ${on ? "on" : "off"}${process.env.SGX_TRACE ? " (SGX_TRACE)" : ""} · log ${existsSync(log) ? log : "empty"}`);
       return 0;
     }
     if (sub === "tail") {
@@ -107,7 +128,12 @@ export const traceCommand: Command = {
         return 2;
       }
       const lines = existsSync(log) ? readFileSync(log, "utf8").trimEnd().split("\n").filter(Boolean) : [];
-      ctx.out(lines.slice(-count).join("\n") || "no sgx calls traced yet");
+      const last = lines.slice(-count);
+      if (ctx.json) {
+        ctx.out(JSON.stringify(last.map(parseTraceLine).filter((e): e is TraceEntry => e !== null)));
+        return 0;
+      }
+      ctx.out(last.join("\n") || "no sgx calls traced yet");
       return 0;
     }
     console.error(USAGE);

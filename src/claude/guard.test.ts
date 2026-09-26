@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decide, guardMode, normalise, segments, stripHeredocs, type CodeIndex } from "./guard.ts";
 import { answerGlob, decideShell } from "./transparent.ts";
-import { postTool, traceLine } from "./trace.ts";
+import { parseTraceLine, postTool, traceLine } from "./trace.ts";
 
 const root = mkdtempSync(join(tmpdir(), "sgx-guard-"));
 /** `src/` holds indexed code; `README.md` is a long indexed document and `docs/short.md` a short one. */
@@ -242,6 +242,10 @@ test("the trace names sgx's calls and nothing else, and only when it is on", () 
   const line = traceLine("mcp__sgx__outline", { paths: ["src/claude"] }, [{ type: "text", text: "src/claude/ · 7 files · outline ~1.1k tok\n@a fn x" }]);
   expect(line).toMatch(/^sgx outline src\/claude → src\/claude\/ · 7 files · outline ~1\.1k tok · ~\d+ tok$/);
   expect(traceLine("Bash", { command: "ls" }, "x")).toBeNull();
+  // `sgx trace tail --json` reads the log lines back into their parts.
+  expect(parseTraceLine(`2026-01-01T00:00:00.000Z ${line}`)).toMatchObject({ tool: "outline", args: "src/claude", summary: "src/claude/ · 7 files · outline ~1.1k tok" });
+  expect(parseTraceLine("2026-01-01T00:00:00.000Z sgx map → ~12 tok")).toEqual({ at: "2026-01-01T00:00:00.000Z", tool: "map", args: "", summary: "", tokens: "12" });
+  expect(parseTraceLine("garbage")).toBeNull();
 
   const prev = process.env.SGX_TRACE;
   try {

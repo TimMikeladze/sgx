@@ -1303,7 +1303,8 @@ opt-in live run (<code>SGX_LIVE_FX=1</code>). Each decision is logged to
 turns blocks into advice, and <code>SGX_GUARD=off</code> turns the guard off.</p>
 <figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>grep -rn preTool src/claude</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>PreToolUse:Bash hook error: sgx indexes this code: use its search preTool (any text, code and docs)
 or find preTool (a name) instead … or run the CLI through the shell: `sgx search preTool`.</code></pre></figure><p><code>sgx trace on</code> names every sgx call in the agent&#39;s own UI, with what it returned — instead of a
-bare &quot;Calling sgx…&quot; — and logs it to <code>.sgx/trace.log</code> (<code>sgx trace tail</code>). docs/guard.md has the
+bare &quot;Calling sgx…&quot; — and logs it to <code>.sgx/trace.log</code> (<code>sgx trace tail [n]</code>; <code>--json</code> gives each call as
+<code>{ at, tool, args, summary, tokens }</code>). docs/guard.md has the
 full decision table.</p>
 <h4 class="sub" id="every-repository-at-once">Every repository at once</h4><p><code>sgx init --global</code> writes the same wiring to the agent&#39;s own configuration instead of
 to a repository, so every repository you open is indexed and routed through sgx with no
