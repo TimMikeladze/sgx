@@ -585,7 +585,8 @@ d0ac0ba 2026-01-04 Test Author      +2/-0 2f  auth tweak 3
 e496837 2026-01-03 Test Author      +2/-0 2f  auth tweak 2
 e99edba 2026-01-02 Test Author      +2/-0 2f  auth tweak 1</code></pre></figure><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx git authors</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>    5 Test Author &lt;author@example.com&gt; · 23 files · +257/-0 · 2026-01-01…2026-01-06</code></pre></figure><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx git owners src/auth/login.ts</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>src/auth/login.ts · 1 author
   100% Test Author &lt;author@example.com&gt; · 4 commits · +30/-0 · last 2026-01-04</code></pre></figure><p><code>log</code> takes <code>--limit</code>, <code>--path</code> and <code>--author</code> (given together, they narrow to
-that author&#39;s commits on that path); <code>show &lt;sha&gt;</code> accepts an
+that author&#39;s commits on that path). <code>owners</code> and <code>--path</code> take a repo-relative,
+<code>./</code>, absolute or current-directory-relative path; <code>show &lt;sha&gt;</code> accepts an
 abbreviated sha (4+ hex characters; an ambiguous prefix lists its candidates) and lists the commit&#39;s files with their line counts.</p>
 <h4 class="sub" id="github">github</h4><p><code>sgx github [sync|repo|prs|issues|pr &lt;n&gt;|review &lt;n&gt;]</code> over the real GitHub GraphQL
 API.</p>

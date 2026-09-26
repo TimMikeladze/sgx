@@ -4,6 +4,7 @@ import { indexRepo } from "../index/indexer.ts";
 import { fixtureWithHistory, makeTempRepo, type TempRepo } from "../../test/helpers/repo.ts";
 import { mineHistory } from "./mine.ts";
 import { fileOwners, gitOverview, listAuthors, listCommits, commitDetail, matchCommits, renderStatus } from "./query.ts";
+import { repoPath } from "./cli.ts";
 import { parseRemoteUrl, readRefs, workingTree } from "./refs.ts";
 
 const repos: TempRepo[] = [];
@@ -104,4 +105,12 @@ test("git show refuses wildcard and too-short shas instead of matching any commi
   expect(commitDetail(graph, head.sha.slice(0, 6).toUpperCase())?.sha).toBe(head.sha);
   expect(matchCommits(graph, "_%")).toEqual([]);
   graph.close();
+});
+
+test("history paths accept ./, absolute and subdirectory-relative spellings", () => {
+  const root = "/repo";
+  expect(repoPath(root, "./src/a.ts", root)).toBe("src/a.ts");
+  expect(repoPath(root, "/repo/src/a.ts", root)).toBe("src/a.ts");
+  expect(repoPath(root, "a.ts", "/repo/src")).toBe("src/a.ts");
+  expect(repoPath(root, "../elsewhere.ts", root)).toBe("../elsewhere.ts");
 });

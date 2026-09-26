@@ -445,7 +445,8 @@ src/auth/login.ts · 1 author
 ```
 
 `log` takes `--limit`, `--path` and `--author` (given together, they narrow to
-that author's commits on that path); `show <sha>` accepts an
+that author's commits on that path). `owners` and `--path` take a repo-relative,
+`./`, absolute or current-directory-relative path; `show <sha>` accepts an
 abbreviated sha (4+ hex characters; an ambiguous prefix lists its candidates) and lists the commit's files with their line counts.
 
 ### github
