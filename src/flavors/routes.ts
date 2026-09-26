@@ -54,11 +54,65 @@ export function linkFrameworkRoutes(graph: Graph, changedFiles?: ReadonlySet<num
   });
   const insert = graph.stmt("INSERT INTO edges (src, dst, kind, confidence, line) VALUES (?, ?, 'references', ?, ?)");
   for (const ref of refs) {
-    const parsed = normalizeRoute(ref.name.slice(0, ref.name.indexOf(" ")), ref.name.slice(ref.name.indexOf(" ") + 1));
-    const compatible = routes.filter((route) => route.method === parsed.method || route.method === "ANY");
-    const exact = compatible.filter((route) => route.path === parsed.path);
-    const matches = exact.length > 0 ? exact.map((route) => ({ route, confidence: 1 })) : compatible.filter((route) => templateMatches(route.path, parsed.path)).map((route) => ({ route, confidence: 0.8 }));
-    for (const match of matches) insert.run(ref.src, match.route.id, match.confidence, ref.line);
+    for (const match of matchRoutes(routes, ref.name)) insert.run(ref.src, match.route.id, match.confidence, ref.line);
   }
 }
 
+interface IndexedRoute {
+  id: number;
+  method: string;
+  path: string;
+}
+
+/** Routes a `METHOD /path` reference reaches: exact paths first, else templates at 0.8. */
+function matchRoutes<R extends IndexedRoute>(routes: readonly R[], name: string): { route: R; confidence: number }[] {
+  const space = name.indexOf(" ");
+  const parsed = normalizeRoute(name.slice(0, space), name.slice(space + 1));
+  const compatible = routes.filter((route) => route.method === parsed.method || route.method === "ANY");
+  const exact = compatible.filter((route) => route.path === parsed.path);
+  return exact.length > 0
+    ? exact.map((route) => ({ route, confidence: 1 }))
+    : compatible.filter((route) => templateMatches(route.path, parsed.path)).map((route) => ({ route, confidence: 0.8 }));
+}
+
+export interface RouteRow {
+  route: string;
+  handle: string;
+  path: string;
+  line: number;
+  /** Distinct endpoint references (HTMX attributes and the like) that reach this route. */
+  callers: number;
+}
+
+export interface DanglingRef {
+  ref: string;
+  path: string;
+  line: number;
+}
+
+export interface RouteReport {
+  routes: RouteRow[];
+  /** Endpoint references that match no indexed route: a typo, a removed handler, or an external API. */
+  dangling: DanglingRef[];
+}
+
+/** Every indexed framework route with its caller count, plus the endpoint references nothing serves. */
+export function routeReport(graph: Graph): RouteReport {
+  const rows = graph.stmt<{ id: number; name: string; handle: string; path: string; line: number; callers: number }, []>(
+    `SELECT s.id, s.name, s.handle, f.path, s.start_line AS line,
+       (SELECT COUNT(DISTINCT e.src || ':' || e.line) FROM edges e WHERE e.dst = s.id AND e.kind = 'references') AS callers
+     FROM symbols s JOIN files f ON f.id = s.file_id WHERE s.kind = 'route' ORDER BY s.name, f.path`,
+  ).all();
+  const routes = rows.map((row) => {
+    const space = row.name.indexOf(" ");
+    return { id: row.id, method: row.name.slice(0, space), path: row.name.slice(space + 1) };
+  });
+  const refs = graph.stmt<{ name: string; path: string; line: number }, []>(
+    `SELECT DISTINCT r.name, f.path, r.line FROM refs r JOIN files f ON f.id = r.file_id
+     WHERE r.from_symbol_id IS NOT NULL AND r.name GLOB '[A-Z]* /*' ORDER BY f.path, r.line, r.name`,
+  ).all();
+  return {
+    routes: rows.map((row) => ({ route: row.name, handle: row.handle, path: row.path, line: row.line, callers: row.callers })),
+    dangling: refs.filter((ref) => matchRoutes(routes, ref.name).length === 0).map((ref) => ({ ref: ref.name, path: ref.path, line: ref.line })),
+  };
+}

@@ -472,7 +472,7 @@ entry: go/cmd/main.go · py/app/service.py · src/cli.ts
 go/greeter/ (1 file)
   <span class="t-handle">@bpayd</span> type Greeter struct  greeter.go:4
   <span class="t-handle">@b32tr</span> fn New() *Greeter  greeter.go:14
-</code></pre></figure><p><code>flavors [--evidence]</code> lists detected ecosystems by package. The small mini fixture has none:</p>
+</code></pre></figure><p><code>flavors [--evidence] [--routes]</code> lists detected ecosystems by package. The small mini fixture has none:</p>
 <figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx flavors</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>no flavors detected</code></pre></figure><p><code>context &quot;&lt;task&gt;&quot; [--budget 4000] [--working-set] [--session &lt;id&gt;]</code> packs
 code into an estimated token budget. Explicit handles, paths, identifier terms
 and optionally the git working set seed personalized PageRank. The strongest
@@ -1017,7 +1017,17 @@ version, traits, and its supporting evidence.</p>
 <p>Next.js enrichment recognizes App and Pages Router files, route handlers,
 layouts, modern <code>proxy</code> files, and backward-compatible <code>middleware</code> files.
 FastAPI routes, GraphQL declarations and operations, and HTMX endpoint
-references are added to the same symbol graph. Add simple detectors in
+references are added to the same symbol graph. Each route symbol spans its
+handler (the decorator or <code>export</code> through the function&#39;s end), so <code>show</code>
+prints just that handler. <code>sgx flavors --routes</code> lists every route with its
+location, handle and how many endpoint references reach it, then the
+references no route serves — a typo, a removed handler, or an external API:</p>
+<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx flavors --routes</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>GET /health · api.py:3 · 1 caller · <span class="t-handle">@zr68s</span>
+GET /users/:id · api.py:5 · 1 caller · <span class="t-handle">@gg26a</span>
+POST /users/:id · api.py:7 · no callers · <span class="t-handle">@m7hmh</span>
+
+unmatched endpoint references (1):
+  DELETE /users/42 · index.html:3</code></pre></figure><p>Add simple detectors in
 <code>src/flavors/registry.ts</code>; richer graph adapters live in <code>src/flavors/</code>.</p>
 </div></section>
 <section class="doc-section" id="mcp-agent-tools-and-schema-cost"><h2>MCP: agent tools and schema cost</h2><div class="prose"><p>Run <code>sgx mcp --root /path/to/repo</code> as a stdio MCP server. It starts a watcher;

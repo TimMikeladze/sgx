@@ -227,7 +227,7 @@ go/greeter/ (1 file)
 
 ```
 
-`flavors [--evidence]` lists detected ecosystems by package. The small mini fixture has none:
+`flavors [--evidence] [--routes]` lists detected ecosystems by package. The small mini fixture has none:
 
 ```text
 $ sgx flavors
@@ -1137,7 +1137,23 @@ version, traits, and its supporting evidence.
 Next.js enrichment recognizes App and Pages Router files, route handlers,
 layouts, modern `proxy` files, and backward-compatible `middleware` files.
 FastAPI routes, GraphQL declarations and operations, and HTMX endpoint
-references are added to the same symbol graph. Add simple detectors in
+references are added to the same symbol graph. Each route symbol spans its
+handler (the decorator or `export` through the function's end), so `show`
+prints just that handler. `sgx flavors --routes` lists every route with its
+location, handle and how many endpoint references reach it, then the
+references no route serves — a typo, a removed handler, or an external API:
+
+```text
+$ sgx flavors --routes
+GET /health · api.py:3 · 1 caller · @zr68s
+GET /users/:id · api.py:5 · 1 caller · @gg26a
+POST /users/:id · api.py:7 · no callers · @m7hmh
+
+unmatched endpoint references (1):
+  DELETE /users/42 · index.html:3
+```
+
+Add simple detectors in
 `src/flavors/registry.ts`; richer graph adapters live in `src/flavors/`.
 
 ## MCP: agent tools and schema cost

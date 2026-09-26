@@ -1,3 +1,4 @@
+import { routeReport } from "../flavors/routes.ts";
 import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -403,6 +404,14 @@ test("HTMX methods link to exact and parameterized FastAPI endpoints", async () 
     { route: "GET /health", confidence: 1 },
     { route: "GET /users/:id", confidence: 0.8 },
   ]);
+
+  const report = routeReport(graph);
+  expect(report.routes.map((r) => [r.route, r.line, r.callers])).toEqual([
+    ["GET /health", 3, 1],
+    ["GET /users/:id", 5, 1],
+    ["POST /users/:id", 7, 0],
+  ]);
+  expect(report.dangling).toEqual([{ ref: "DELETE /users/42", path: "index.html", line: 1 }]);
 });
 
 test("Rust module paths follow the logical module tree", async () => {

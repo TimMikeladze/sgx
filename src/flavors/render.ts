@@ -1,3 +1,4 @@
+import type { RouteReport } from "./routes.ts";
 import type { DetectedFlavor, FlavorReport } from "./types.ts";
 
 function displayVersion(version: string | null): string {
@@ -24,4 +25,16 @@ export function renderFlavors(report: FlavorReport, evidence = false): string {
     }
   }
   return lines.length > 0 ? lines.join("\n") : "no flavors detected";
+}
+
+/** Routes with their caller counts, then the endpoint references no route serves. */
+export function renderRoutes(report: RouteReport): string {
+  if (report.routes.length === 0 && report.dangling.length === 0) return "no framework routes or endpoint references indexed";
+  const lines = report.routes.map((r) => `${r.route} · ${r.path}:${r.line} · ${r.callers === 0 ? "no callers" : `${r.callers} caller${r.callers === 1 ? "" : "s"}`} · ${r.handle}`);
+  if (report.dangling.length > 0) {
+    if (lines.length > 0) lines.push("");
+    lines.push(`unmatched endpoint references (${report.dangling.length}):`);
+    for (const d of report.dangling) lines.push(`  ${d.ref} · ${d.path}:${d.line}`);
+  }
+  return lines.join("\n");
 }
