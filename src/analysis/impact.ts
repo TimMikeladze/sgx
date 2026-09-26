@@ -1,3 +1,4 @@
+import { normalizePath } from "../render/outline.ts";
 import type { Graph } from "../db/graph.ts";
 import { edgeGlyph, paint, treeLines } from "../render/term.ts";
 import { lookupSymbol } from "../index/handles.ts";
@@ -50,9 +51,11 @@ export function resolveTargets(graph: Graph, refs: string[]): TargetLookup {
   const ids: number[] = [];
   const files: string[] = [];
   for (const ref of refs) {
-    const isFile = graph.stmt<{ id: number }, [string]>("SELECT id FROM files WHERE path = ?").get(ref);
+    // `./src/a.ts`, an absolute path under the root and `src/a.ts` all name the same file.
+    const path = normalizePath(graph, ref);
+    const isFile = graph.stmt<{ id: number }, [string]>("SELECT id FROM files WHERE path = ?").get(path);
     if (isFile) {
-      files.push(ref);
+      files.push(path);
       continue;
     }
     const found = lookupSymbol(graph, ref);

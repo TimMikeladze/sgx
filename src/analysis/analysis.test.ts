@@ -171,6 +171,12 @@ test("impact and tests: targets by file, ambiguity and unknown names", async () 
   const both = resolveTargets(graph, ["src/util/format.ts"]);
   if ("error" in both) throw new Error(both.error);
   expect(testsFor(graph, both.symbols)).toEqual(["tests/login.ts"]);
+  // `./` and absolute spellings resolve to the same file.
+  for (const spelling of ["./src/util/format.ts", join(graph.root, "src/util/format.ts")]) {
+    const alt = resolveTargets(graph, [spelling]);
+    if ("error" in alt) throw new Error(alt.error);
+    expect(alt.symbols.map((s) => s.id)).toEqual(both.symbols.map((s) => s.id));
+  }
   const store = resolveTargets(graph, ["SessionStore"]);
   if ("error" in store) throw new Error(store.error);
   expect(impact(graph, store.symbols).callers.length).toBeGreaterThan(0);

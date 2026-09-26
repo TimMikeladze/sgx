@@ -4,6 +4,7 @@ import { withSpinner } from "../render/term.ts";
 import type { Graph } from "../db/graph.ts";
 import { parseFlags, withFreshGraph } from "../index/cli.ts";
 import { intFlag } from "../render/cli.ts";
+import { normalizePath } from "../render/outline.ts";
 import { check, renderCheck } from "./check.ts";
 import { documentCovers, documentsCovering, listDocuments, renderDocuments, renderDocumentsOf, renderStale, staleDocuments } from "./documents.ts";
 import { DEFAULT_LIMIT, hotspots, renderHotspots } from "./hotspots.ts";
@@ -143,16 +144,17 @@ export const docsCommand: Command = {
         ctx.out(ctx.json ? JSON.stringify(rows) : renderStale(rows));
         return rows.length === 0 ? 0 : 1;
       }
-      const target = flags.positional[0];
-      if (target === undefined) {
+      const raw = flags.positional[0];
+      if (raw === undefined) {
         const rows = listDocuments(graph);
         ctx.out(ctx.json ? JSON.stringify(rows) : renderDocuments(rows));
         return 0;
       }
+      const target = normalizePath(graph, raw);
       const covering = documentsCovering(graph, [target]);
       const covers = documentCovers(graph, target);
       if (covering.length === 0 && covers.length === 0 && !graph.stmt<{ id: number }, [string]>("SELECT id FROM files WHERE path = ?").get(target)) {
-        console.error(`sgx docs: no file '${target}' in the graph`);
+        console.error(`sgx docs: no file '${raw}' in the graph`);
         return 1;
       }
       ctx.out(ctx.json ? JSON.stringify({ target, covering, covers }) : renderDocumentsOf(target, covering, covers));
