@@ -7,7 +7,7 @@ import { indexRepo } from "../index/indexer.ts";
 import { copyFixture, fixtureWithHistory, type TempRepo } from "../../test/helpers/repo.ts";
 import { ChangeCursor, changesSince, renderChanges, type ChangeEvent } from "./feed.ts";
 import { dedupeBody, ledgerSavings, resetLedgers, SessionLedger } from "./ledger.ts";
-import { addNote, listNotes, removeNote } from "./notes.ts";
+import { addNote, editNote, listNotes, removeNote } from "./notes.ts";
 import { showSymbols } from "./show.ts";
 import { startWatcher } from "./watcher.ts";
 
@@ -203,6 +203,14 @@ test("a note becomes stale after its anchored symbol changes, and shows up in ou
   expect(n!.orphaned).toBe(false);
   expect((await main(["outline", "src/auth/login.ts", "--root", repo.root], () => {}))).toBe(0);
   expect(packContext(graph, "validate", { budget: 1500 }).text).toContain("note ~stale: never call from the request path");
+
+  // editing a reviewed stale note re-anchors it to the current body
+  const edited = editNote(graph, added.note.id, "  still never call from the request path ");
+  if (!("note" in edited)) throw new Error("note not edited");
+  expect(edited.note.text).toBe("still never call from the request path");
+  expect(edited.note.stale).toBe(false);
+  expect(editNote(graph, added.note.id, " ")).toEqual({ empty: true });
+  expect(editNote(graph, 9999, "x")).toEqual({ none: true });
 
   expect(removeNote(graph, added.note.id)).toBe(true);
   expect(removeNote(graph, added.note.id)).toBe(false);

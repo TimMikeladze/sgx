@@ -5,7 +5,7 @@ import { parseFlags, renderIndexResult, withFreshGraph } from "../index/cli.ts";
 import { indexRepo } from "../index/indexer.ts";
 import { lookupSymbol } from "../index/handles.ts";
 import { changeBatch, renderChange } from "./feed.ts";
-import { addNote, listNotes, removeNote, renderNote } from "./notes.ts";
+import { addNote, editNote, listNotes, removeNote, renderNote } from "./notes.ts";
 import { DEFAULT_SYNC_EVERY_MS, startWatcher } from "./watcher.ts";
 import { parseTtl } from "../sources/store.ts";
 import { renderSync } from "../sources/cli.ts";
@@ -106,7 +106,14 @@ export const changesCommand: Command = {
   },
 };
 
-const NOTE_USAGE = "usage: sgx note add <handle|path#name|name> <text…> [--author <name>] | list [<handle>] | rm <id>";
+/** `note list` prints ids as `#3`; accept them pasted back as-is. */
+function noteId(arg: string | undefined): number | undefined {
+  const raw = arg?.replace(/^#/, "");
+  const id = raw === undefined || raw === "" ? NaN : Number(raw);
+  return Number.isInteger(id) && id >= 1 ? id : undefined;
+}
+
+const NOTE_USAGE = "usage: sgx note add <handle|path#name|name> <text…> [--author <name>] | list [<handle>] | edit <id> <text…> | rm <id>";
 
 export const noteCommand: Command = {
   summary: "attach a note to a symbol (add, list, rm)",
@@ -159,11 +166,34 @@ export const noteCommand: Command = {
         return 0;
       });
     }
+    if (action === "edit") {
+      const [rawId, ...words] = rest;
+      const id = noteId(rawId);
+      if (id === undefined) {
+        console.error(rawId === undefined ? `sgx note edit: needs a note id and the new text\n${NOTE_USAGE}` : `sgx note edit: '${rawId}' is not a note id — ids are the #n from \`sgx note list\``);
+        return 2;
+      }
+      if (words.length === 0) {
+        console.error(`sgx note edit: needs the new text\n${NOTE_USAGE}`);
+        return 2;
+      }
+      return withFreshGraph(ctx, (graph) => {
+        const r = editNote(graph, id, words.join(" "));
+        if ("empty" in r) {
+          console.error("sgx note edit: the note text is empty");
+          return 2;
+        }
+        if ("none" in r) {
+          console.error(`sgx note edit: no note #${id}`);
+          return 1;
+        }
+        ctx.out(ctx.json ? JSON.stringify(r.note) : renderNote(r.note));
+        return 0;
+      });
+    }
     if (action === "rm" || action === "remove") {
-      // `note list` prints ids as `#3`; accept them pasted back as-is.
-      const raw = rest[0]?.replace(/^#/, "");
-      const id = raw === undefined || raw === "" ? NaN : Number(raw);
-      if (!Number.isInteger(id) || id < 1) {
+      const id = noteId(rest[0]);
+      if (id === undefined) {
         console.error(rest[0] === undefined ? `sgx note rm: needs a note id\n${NOTE_USAGE}` : `sgx note rm: '${rest[0]}' is not a note id — ids are the #n from \`sgx note list\``);
         return 2;
       }

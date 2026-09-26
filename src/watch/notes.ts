@@ -73,6 +73,21 @@ export function listNotes(graph: Graph, handle?: string): NoteRecord[] {
   return rows.map(toNote);
 }
 
+export type EditNoteResult = { note: NoteRecord } | { none: true } | { empty: true };
+
+/**
+ * Rewrite note `id`'s text and re-anchor it to its symbol's current body, so a stale note that has been
+ * reviewed stops reading as stale. An orphaned note keeps its text change but stays orphaned.
+ */
+export function editNote(graph: Graph, id: number, text: string): EditNoteResult {
+  const body = text.trim();
+  if (!body) return { empty: true };
+  const row = graph.stmt<Row, [number]>(`${SELECT} WHERE n.id = ?`).get(id);
+  if (!row) return { none: true };
+  graph.stmt("UPDATE notes SET text = ?, body_hash_at = ? WHERE id = ?").run(body, row.body_hash ?? row.body_hash_at, id);
+  return { note: toNote(graph.stmt<Row, [number]>(`${SELECT} WHERE n.id = ?`).get(id)!) };
+}
+
 export function removeNote(graph: Graph, id: number): boolean {
   return graph.stmt("DELETE FROM notes WHERE id = ?").run(id).changes > 0;
 }
