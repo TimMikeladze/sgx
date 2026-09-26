@@ -156,6 +156,12 @@ export const sourceCommand: Command = {
               }),
             { frames: PULSE_FRAMES },
           );
+          // A named source that isn't in the manifest is a typo, not "nothing to sync".
+          const named = flags.positional[1];
+          if (named !== undefined && !getSource(graph, named)) {
+            console.error(`sgx source sync: no source '${named}' — \`sgx source list\``);
+            return 1;
+          }
           // `--quiet` is for hooks and cron: say nothing unless something changed or broke.
           if (flags.bools.has("--quiet") && !worthReporting(rows)) return 0;
           emit(rows, renderSync(rows));
