@@ -136,3 +136,7 @@ test("a commit links the symbols its hunks touched, and goes stale when they cha
     expect(hit?.links.find((l) => l.handle === handleOf(g, "formatName"))?.stale).toBe(true);
   });
 });
+
+test("a multi-line query renders a one-line header", () => {
+  expect(renderRecall("first line\n\n  second\tline", []).split("\n")).toEqual([`recall "first line second line" · nothing said or committed matches`]);
+});

@@ -138,7 +138,9 @@ export function headOf(h: RecallHit): string {
 }
 
 export function renderRecall(query: string, hits: RecallHit[]): string {
-  const q = query.length > 60 ? `${query.slice(0, 59)}…` : query;
+  // A pasted paragraph spans lines; the header must stay one line.
+  const flat = query.replace(/\s+/g, " ").trim();
+  const q = flat.length > 60 ? `${flat.slice(0, 59)}…` : flat;
   if (hits.length === 0) return `recall "${q}" · nothing said or committed matches`;
   const lines = [`recall "${q}" · ${hits.length} hit${hits.length === 1 ? "" : "s"}`];
   for (const h of hits) {
