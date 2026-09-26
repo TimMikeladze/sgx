@@ -123,6 +123,11 @@ export const noteCommand: Command = {
     const [action, ...rest] = flags.positional;
     if (action === "add") {
       const [ref, ...words] = rest;
+      // A trailing `--author` with nothing after it would otherwise save the note unattributed without a word.
+      if (flags.values.has("--author") && !flags.values.get("--author")!.trim()) {
+        console.error(`sgx note add: --author needs a name\n${NOTE_USAGE}`);
+        return 2;
+      }
       if (!ref || words.length === 0) {
         console.error(`sgx note add: needs a symbol and the note text\n${NOTE_USAGE}`);
         return 2;
