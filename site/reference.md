@@ -1823,8 +1823,8 @@ The typed UI client calls local `/api/*` endpoints for `repos`, `workspace`,
 `stats`, `overview`, `feed`, `changes`, `search`/`find`, `symbol/:handle`,
 `file?path=`, `graph`, `flow`, `modules`, `hotspots`, `context`, `impact`,
 `check`, `notes`, `usage`, `usage/trace`, `usage/sessions`, `git`, `git/commits`, `git/commit/:sha`, `git/authors`,
-`git/owners`, `concepts`, `concept`, `where`, `github`, `github/pr/:number`, `github/touching`, `runs`, `runs/:id`, `runs/:id/live/:stream`, `runs/:id/calls` and `runs/:id/commit/:sha`; answering a run's question is a `POST` to `runs/:id/inbox`; syncing is a
-`POST` to `github/sync`, so no read ever triggers one by accident. SSE uses `/api/events`, which also carries `{type: "run"}` events when a run's files change, so CLI-started runs appear live. Request paths cannot escape the
+`git/owners`, `concepts`, `concept`, `where`, `github`, `github/pr/:number` and `github/touching`; syncing is a
+`POST` to `github/sync`, so no read ever triggers one by accident. SSE uses `/api/events`, sending `{repo, epoch, changed}` on connect and after every committed epoch. Request paths cannot escape the
 repository; notes render as text.
 
 Every endpoint takes `?repo=<slug>`, defaulting to the first repository served;

@@ -1479,8 +1479,8 @@ tooltips and the table retain exact values.</p>
 <code>stats</code>, <code>overview</code>, <code>feed</code>, <code>changes</code>, <code>search</code>/<code>find</code>, <code>symbol/:handle</code>,
 <code>file?path=</code>, <code>graph</code>, <code>flow</code>, <code>modules</code>, <code>hotspots</code>, <code>context</code>, <code>impact</code>,
 <code>check</code>, <code>notes</code>, <code>usage</code>, <code>usage/trace</code>, <code>usage/sessions</code>, <code>git</code>, <code>git/commits</code>, <code>git/commit/:sha</code>, <code>git/authors</code>,
-<code>git/owners</code>, <code>concepts</code>, <code>concept</code>, <code>where</code>, <code>github</code>, <code>github/pr/:number</code>, <code>github/touching</code>, <code>runs</code>, <code>runs/:id</code>, <code>runs/:id/live/:stream</code>, <code>runs/:id/calls</code> and <code>runs/:id/commit/:sha</code>; answering a run&#39;s question is a <code>POST</code> to <code>runs/:id/inbox</code>; syncing is a
-<code>POST</code> to <code>github/sync</code>, so no read ever triggers one by accident. SSE uses <code>/api/events</code>, which also carries <code>{type: &quot;run&quot;}</code> events when a run&#39;s files change, so CLI-started runs appear live. Request paths cannot escape the
+<code>git/owners</code>, <code>concepts</code>, <code>concept</code>, <code>where</code>, <code>github</code>, <code>github/pr/:number</code> and <code>github/touching</code>; syncing is a
+<code>POST</code> to <code>github/sync</code>, so no read ever triggers one by accident. SSE uses <code>/api/events</code>, sending <code>{repo, epoch, changed}</code> on connect and after every committed epoch. Request paths cannot escape the
 repository; notes render as text.</p>
 <p>Every endpoint takes <code>?repo=&lt;slug&gt;</code>, defaulting to the first repository served;
 <code>/api/repos</code> lists them. The sidebar shows a repository picker when more than one
