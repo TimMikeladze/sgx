@@ -254,6 +254,7 @@ test("cli: changes, note add/list/rm, show --session", async () => {
   await edit(repo, "src/auth/login.ts", "return user.id > 0;", "return user.id > 9;");
   const list = await run("note", "list");
   expect(list.text).toContain("~stale");
+  expect((await run("note", "list", "--stale")).text).toBe(list.text);
   const changes = await run("changes", "--since", String(before));
   expect(changes.text).toMatch(/^changes since epoch \d+ · 1 symbol change in 1 file · epoch \d+\nM body @\S+ validate {2}src\/auth\/login\.ts:\d+$/);
   expect((await run("changes", "--since", "x")).code).toBe(2);

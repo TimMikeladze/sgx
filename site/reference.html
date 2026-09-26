@@ -571,9 +571,9 @@ When truncated, text and JSON report omitted rows and text gives a larger-limit
 command. A <code>--since</code> past the graph&#39;s epoch (a stale cursor) says so. After
 adding a parameter to <code>login</code>:</p>
 <figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx changes --since 2</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>changes since epoch 2 · 1 symbol change in 1 file · epoch 3
-M sig  <span class="t-handle">@twtp1</span> login(user: User, opts: LoginOpts = {}): Session → login(user: User, opts: LoginOpts = {}, required: boolean): Session  src/auth/login.ts:17</code></pre></figure><p><code>note add &lt;ref&gt; &lt;text&gt; [--author &lt;name&gt;]</code>, <code>note list [&lt;ref&gt;]</code>, <code>note edit &lt;id&gt; &lt;text&gt;</code>, and
+M sig  <span class="t-handle">@twtp1</span> login(user: User, opts: LoginOpts = {}): Session → login(user: User, opts: LoginOpts = {}, required: boolean): Session  src/auth/login.ts:17</code></pre></figure><p><code>note add &lt;ref&gt; &lt;text&gt; [--author &lt;name&gt;]</code>, <code>note list [&lt;ref&gt;] [--stale]</code>, <code>note edit &lt;id&gt; &lt;text&gt;</code>, and
 <code>note rm &lt;id&gt;</code> manage anchored notes (<code>edit</code> and <code>rm</code> take the id as listed, <code>1</code> or <code>#1</code>). Notes become stale after body edits;
-<code>note edit</code> rewrites the text and re-anchors the note to the symbol&#39;s current body, so a reviewed note stops reading <code>~stale</code>;
+<code>note edit</code> rewrites the text and re-anchors the note to the symbol&#39;s current body, so a reviewed note stops reading <code>~stale</code>; <code>note list --stale</code> shows only the notes waiting for that review;
 list without a ref also shows notes whose symbol no longer resolves. Put global
 flags before <code>--</code> to preserve flag-like note text, for example
 <code>sgx note add login -- --json is an argument, not an output mode</code>.</p>

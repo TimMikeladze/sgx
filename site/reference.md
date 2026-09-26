@@ -392,9 +392,9 @@ changes since epoch 2 · 1 symbol change in 1 file · epoch 3
 M sig  @twtp1 login(user: User, opts: LoginOpts = {}): Session → login(user: User, opts: LoginOpts = {}, required: boolean): Session  src/auth/login.ts:17
 ```
 
-`note add <ref> <text> [--author <name>]`, `note list [<ref>]`, `note edit <id> <text>`, and
+`note add <ref> <text> [--author <name>]`, `note list [<ref>] [--stale]`, `note edit <id> <text>`, and
 `note rm <id>` manage anchored notes (`edit` and `rm` take the id as listed, `1` or `#1`). Notes become stale after body edits;
-`note edit` rewrites the text and re-anchors the note to the symbol's current body, so a reviewed note stops reading `~stale`;
+`note edit` rewrites the text and re-anchors the note to the symbol's current body, so a reviewed note stops reading `~stale`; `note list --stale` shows only the notes waiting for that review;
 list without a ref also shows notes whose symbol no longer resolves. Put global
 flags before `--` to preserve flag-like note text, for example
 `sgx note add login -- --json is an argument, not an output mode`.

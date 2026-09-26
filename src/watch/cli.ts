@@ -113,7 +113,7 @@ function noteId(arg: string | undefined): number | undefined {
   return Number.isInteger(id) && id >= 1 ? id : undefined;
 }
 
-const NOTE_USAGE = "usage: sgx note add <handle|path#name|name> <text…> [--author <name>] | list [<handle>] | edit <id> <text…> | rm <id>";
+const NOTE_USAGE = "usage: sgx note add <handle|path#name|name> <text…> [--author <name>] | list [<handle>] [--stale] | edit <id> <text…> | rm <id>";
 
 export const noteCommand: Command = {
   summary: "attach a note to a symbol (add, list, rm)",
@@ -166,8 +166,9 @@ export const noteCommand: Command = {
           }
           handle = found.symbol.handle;
         }
-        const notes = listNotes(graph, handle);
-        ctx.out(ctx.json ? JSON.stringify(notes) : notes.length === 0 ? "no notes" : notes.map(renderNote).join("\n"));
+        const stale = flags.bools.has("--stale");
+        const notes = listNotes(graph, handle).filter((n) => !stale || n.stale);
+        ctx.out(ctx.json ? JSON.stringify(notes) : notes.length === 0 ? (stale ? "no stale notes" : "no notes") : notes.map(renderNote).join("\n"));
         return 0;
       });
     }
