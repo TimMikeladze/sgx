@@ -97,7 +97,13 @@ export function apiHandler(server: ServerScope): (req: Request) => Promise<Respo
     const wanted = q.get("repo");
     const repo = wanted ? server.repos.find((r) => r.slug === wanted) : server.repos[0];
     try {
-      if (/(^|\/)\.\.(\/|$)/.test(decodeURIComponent(url.pathname))) throw new ApiError(400, "path is outside the repository");
+      let decodedPath: string;
+      try {
+        decodedPath = decodeURIComponent(url.pathname);
+      } catch {
+        throw new ApiError(400, "the path has malformed percent-encoding");
+      }
+      if (/(^|\/)\.\.(\/|$)/.test(decodedPath)) throw new ApiError(400, "path is outside the repository");
       if (route === "repos") {
         return json({
           workspace: server.workspace,

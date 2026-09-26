@@ -85,6 +85,13 @@ test("a `../` path request is rejected", async () => {
   }
 });
 
+test("a malformed percent-encoded path is a 400, not an internal error", async () => {
+  const { ui } = await serve();
+  const { status, body } = await get(ui, "/api/symbol/%E0%A4%A");
+  expect(status).toBe(400);
+  expect(body.error).toContain("percent-encoding");
+});
+
 test("the API answers for search, symbol, file, modules, hotspots, context, overview and the feed", async () => {
   const { ui } = await serve();
   const found = await get(ui, "/api/search?q=login");
