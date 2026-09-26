@@ -14,7 +14,6 @@ reads the reason. One decision (`src/claude/guard.ts`) serves every agent; only 
 | Codex | the same hook (Codex shares the hook JSON), on its shell tool names | `sgx init --codex` / `--global` |
 | opencode | `.opencode/plugins/sgx.js`: `tool.execute.before` asks `sgx guard` (naming the bash tool's `workdir` when there is one) and throws on a deny or a nudge — the throw is the only channel the model reliably reads | `sgx init --opencode` / `--global` |
 | fx | no hooks and no plugins: the PATH shims, when fx is launched behind them (the line `sgx shims` prints: `SGX_AGENT=1`, `.sgx/bin` first on PATH, `ZDOTDIR` and `BASH_ENV`); the `AGENTS.md` block states the rule and the CLI forms either way | `sgx init --fx` (writes the shims and prints the launch line) / `--global` |
-| harness workers | the PATH shims: the harness puts `.sgx/bin` first on its workers' PATH with `SGX_AGENT=1`, and the worker prompt carries the rule and the CLI forms | always |
 | any shell-driven agent | the PATH shims, launched the same way | `sgx shims` |
 | anything else | `sgx guard` — `{"tool","input","cwd"}` on stdin, a decision as JSON out | — |
 
@@ -36,13 +35,13 @@ that needs nothing from the client.
   off (`SGX_AGENT=0` while they run: a `.zshrc` that greps `~/.npmrc` is setup, not the agent), then
   put `.sgx/bin` back in front.
 - **A grep with no path and no `-r`** reads stdin (`grep x < file`), not the repository, and is allowed.
-- **Worktrees**: a harness worker edits in a linked worktree with no graph of its own; the guard
+- **Worktrees**: an agent editing in a linked worktree has no graph of its own there; the guard
   reads the worktree's `.git` file, and judges its paths against the main repository's index.
-- **The harness's own processes** (test runs, checks, commits) are spawned with the shims taken out,
+- **sgx's own processes** (the test runs `verify-edit` starts) are spawned with the shims taken out,
   so a test script's own `cat` is never judged as the agent's. A script the *agent* runs is judged
   like the agent: prefix it with `SGX_AGENT=0` where that is wrong.
 - **Measured**: each decision is a line in `.sgx/shims.jsonl`; `sgx improve` prints the tally per
-  agent. fx under the harness runs with `--no-save`, so this log is its only record.
+  agent. fx run with `--no-save` leaves no session, so this log is its only record.
 - A shell that defines `grep` or `find` as a function (Claude Code's own shell snapshot does) bypasses
   PATH; that is why Claude Code gets the hook, not the shims. Every session-start message also
 tells a client that defers MCP tools to load sgx's before its first search.

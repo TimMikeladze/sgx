@@ -1,31 +1,20 @@
-/**
- * Running a probe: the repository's own test command, on one file — or on one case in it, which is
- * what lets the bisect separate candidates that share a file.
- *
- * A probe is an ordinary command in the user's repository, started only by an explicit `sgx hunt`.
- * `--dry-run` plans the probes without running any, and an unknown project simply has no runner —
- * the hunt then reports its prior and escalates rather than inventing a command.
- */
+/** The repository's own test command, on one file or one case in it. */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Probe } from "./bisect.ts";
-import type { ProbeRun, ProbeRunner } from "./hunt.ts";
-import { unshimmed } from "../claude/shims.ts";
 
-export const DEFAULT_TIMEOUT_MS = 120_000;
-/** Where the probe's file goes in a command template, and where one case's name goes. */
+/** Where the file goes in a command template, and where one case's name goes. */
 export const FILE_TOKEN = "{file}";
 export const TEST_TOKEN = "{test}";
 
 /** How this repository runs one test file, and one case inside it. */
-export interface ProbeCommands {
+export interface TestCommands {
   file: string;
-  /** Absent when the runner cannot select a single case: the hunt then stays file-level. */
+  /** Absent when the runner cannot select a single case. */
   case?: string;
 }
 
 /** The test commands for this repository. */
-export function detectProbeCommand(root: string): ProbeCommands | null {
+export function detectProbeCommand(root: string): TestCommands | null {
   const has = (name: string) => existsSync(join(root, name));
   if (has("bunfig.toml") || has("bun.lock") || has("bun.lockb")) {
     return { file: `bun test ${FILE_TOKEN}`, case: `bun test ${FILE_TOKEN} -t ${TEST_TOKEN}` };
@@ -59,38 +48,4 @@ export function commandFor(template: string, file: string, test?: string): strin
   const parts = template.trim().split(/\s+/).filter(Boolean);
   const args = parts.includes(FILE_TOKEN) ? parts.map((p) => (p === FILE_TOKEN ? file : p)) : [...parts, file];
   return args.map((p) => (p === TEST_TOKEN ? (test ?? "") : p)).filter((p) => p !== "");
-}
-
-const lastLine = (text: string): string => {
-  const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
-  const line = lines.at(-1) ?? "";
-  return line.length > 200 ? `${line.slice(0, 200)}…` : line;
-};
-
-/**
- * Run one probe in `root`. A non-zero exit means the symptom reproduced. A case probe uses the
- * case template; without one, every probe runs its whole file.
- */
-export function makeRunner(root: string, commands: ProbeCommands, timeoutMs = DEFAULT_TIMEOUT_MS): ProbeRunner {
-  return async (probe: Probe): Promise<ProbeRun> => {
-    const template = probe.test && commands.case ? commands.case : commands.file;
-    const args = commandFor(template, probe.file, probe.test);
-    const started = performance.now();
-    const child = Bun.spawn(args, { cwd: root, stdout: "pipe", stderr: "pipe", env: { ...unshimmed(), CI: "1" } });
-    const timer = setTimeout(() => child.kill(), timeoutMs);
-    const [out, err] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);
-    const exitCode = await child.exited;
-    clearTimeout(timer);
-    return {
-      probe: probe.id,
-      kind: probe.kind,
-      command: args.join(" "),
-      source: "run",
-      failed: exitCode !== 0,
-      exitCode,
-      ms: performance.now() - started,
-      covers: probe.covers,
-      detail: lastLine(err) || lastLine(out),
-    };
-  };
 }

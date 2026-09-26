@@ -1,7 +1,7 @@
 # Proposal: spend fewer tokens, on every agent
 
 Status: all phases built; phase 6 measured per task with a blind judge (2026-09-20, docs/ab.md). The live fx run behind the shims passes (`SGX_LIVE_FX=1`). Goal: the fewest tokens an agent spends to understand and change this code, in
-Claude Code, Codex, opencode, fx and harness workers alike.
+Claude Code, Codex, opencode, fx and other shell agents alike.
 
 ## What the history says
 
@@ -29,8 +29,7 @@ Three findings shape everything below:
 2. **Output tokens are the hidden sink.** Heredoc edits resend the old text to match it and the new
    text to write it. Output tokens cost ~5× input.
 3. **Enforcement isn't universal.** Claude Code and Codex run the hook, opencode runs the plugin, and fx
-   and harness workers only get instructions. Anything that relies on the guard saves nothing on those
-   two. The tools themselves have to carry the savings.
+   only gets instructions. Anything that relies on the guard saves nothing there. The tools themselves have to carry the savings.
 
 ## Design rule
 
@@ -57,8 +56,7 @@ As built: `SHOW_MAX_LINES` 120 (`src/watch/show.ts`); `range`, `around`, `full` 
 ### P2. `search`: text search that returns handles (all agents) — built
 
 As built: `src/index/grep.ts`, MCP `search` and `sgx search`; smart case, `/regex/`, paths, a limit
-of 40 hits and 4 lines per symbol. The guard, the MCP instructions, the `AGENTS.md` block and the
-harness worker prompt all name it.
+of 40 hits and 4 lines per symbol. The guard, the MCP instructions and the `AGENTS.md` block all name it.
 
 The guard denies `grep "some error text"`, but `find` only matches symbol names. Agents grep for
 strings: error messages, config keys, doc phrases.
@@ -126,16 +124,15 @@ treating anything outside the root as "not ours".
 
 ### P8. Reach the agents without hooks — built
 
-As built: `src/claude/shims.ts` (`sgx shims`, the hidden `sgx shim`), the harness worker env
-(`runWorker` with `root`), and `sgx init --fx` writing the shims and printing the launch line.
+As built: `src/claude/shims.ts` (`sgx shims`, the hidden `sgx shim`) and `sgx init --fx` writing the shims and printing the launch line.
 Measured: +1 ms pass-through, ~38 ms per guarded call, 0 on the pipe fast path. opencode's store
-and fx's session logs are read by `sgx improve`; fx under the harness saves no session, so the
+and fx's session logs are read by `sgx improve`; fx run with `--no-save` saves no session, so the
 shims' log (`.sgx/shims.jsonl`) is its measure.
 
-- **PATH shims** (fx, harness workers, any shell-driven agent): `sgx shims` writes
+- **PATH shims** (fx, any shell-driven agent): `sgx shims` writes
   `grep rg cat sed head tail find ls` wrappers into `.sgx/bin`. Each one asks `sgx guard` with its own
-  argv and either runs the real binary or prints the redirect and exits 2. The harness puts `.sgx/bin`
-  first on its workers' PATH, and `sgx init --fx` prints the same for fx. This is the only enforcement
+  argv and either runs the real binary or prints the redirect and exits 2. `sgx init --fx` prints
+  the launch line for fx. This is the only enforcement
   that works without client cooperation. It is opt-in and scoped by `SGX_AGENT=1`, so the user's
   own shell and scripts are never affected.
 - **Measure everyone**: `sgx improve` reads Claude and Codex transcripts only. Add opencode's

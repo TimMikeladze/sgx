@@ -11,7 +11,6 @@ import { GitPage } from "@/pages/git";
 import { UsagePage } from "@/pages/usage";
 import { GithubPage } from "@/pages/github";
 import { PullPage } from "@/pages/pull";
-import { RunPage, RunsPage } from "@/pages/runs";
 
 const rootRoute = createRootRoute({ component: AppShell });
 
@@ -88,16 +87,7 @@ const pullRoute = createRoute({
   },
 });
 
-const runsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/runs", component: RunsPage });
-const runRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/runs/$id",
-  component: function Run() {
-    return <RunPage id={runRoute.useParams().id} />;
-  },
-});
-
-const routeTree = rootRoute.addChildren([indexRoute, searchRoute, graphRoute, flowRoute, symbolIndexRoute, symbolRoute, fileIndexRoute, fileRoute, modulesRoute, hotspotsRoute, usageRoute, contextRoute, workspaceRoute, gitRoute, conceptsRoute, githubRoute, pullRoute, runsRoute, runRoute]);
+const routeTree = rootRoute.addChildren([indexRoute, searchRoute, graphRoute, flowRoute, symbolIndexRoute, symbolRoute, fileIndexRoute, fileRoute, modulesRoute, hotspotsRoute, usageRoute, contextRoute, workspaceRoute, gitRoute, conceptsRoute, githubRoute, pullRoute]);
 
 export const router = createRouter({ routeTree, defaultPreload: "intent" });
 

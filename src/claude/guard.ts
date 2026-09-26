@@ -639,7 +639,7 @@ export function guard(root: string, call: GuardCall, opts: { mode?: GuardMode; c
     index = openIndex(root);
     if (!index) return { action: "allow" };
     const cwd = opts.cwd ?? root;
-    // A harness worker's worktree has no graph of its own; its paths are the main repository's.
+    // A linked worktree has no graph of its own; its paths are the main repository's.
     const top = worktreeRoot(cwd, root) ?? root;
     const decision = decide(call, top, index, opts.cli, cwd, sibs.siblings, opts.reads);
     return mode === "nudge" && decision.action === "deny" ? { ...decision, action: "nudge" } : decision;

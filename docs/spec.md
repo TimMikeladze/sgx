@@ -513,70 +513,10 @@ embedded assets in the compiled binary). Port: `--port`, else `$PORT`, else
   `?repo=<slug>` and `/api/repos` lists what is being served. `sgx ui --all` opens
   the whole workspace behind one switcher.
 
-### 10b. The harness (`src/harness/`, `src/loop/`)
-
-A leaf pair of modules: nothing else in sgx imports them, and they can be lifted out whole. They
-pair the graph's exact answers with `jevlang`, the portable Jev engine, so that every decision is a
-typed policy with example cases rather than a prompt (`docs/jev-harness.md`, `docs/harness.md`).
-
-`src/harness/` is the engine and it knows nothing about defects: a **task** runs through a **flow**
-of named stages (`route`, `hunt`, `context`, `work`, `verify`, `command`, `finish`, `commit`, plus
-whatever a repository registers), in a worktree of its own, against **checks** the orchestrator runs.
-`src/loop/` is one flow over that engine — the defect one — plus `hunt`, the policies and the
-provider-facing worker.
-
-Flows compose: `flow` runs a named flow, `loop` repeats one until the checks pass, `spawn` runs
-sub-tasks inside one task — all sharing the task's worktree, brief and checks. A **plugin**
-(`src/harness/plugin.ts`) adds stages, presets, planners and run-level `prepare`/`report` hooks,
-loaded by name or from a path in `.sgx/harness.json`. Three ship: `ship` (jev-ship's flow as
-configuration), `port` (jev-port's build, planned from the graph — one task per file in scope,
-callee before caller, the tests that already cover it as the oracle, for no tokens) and `bun-app`
-(a greenfield Bun + Vite + Drizzle app from one line: a written scaffold, a six-task graph, and
-`typecheck`/`build`/`tests` as checks rather than instructions).
-
-- **`sgx hunt <symptom>`** — candidates from what the symptom names (a stack frame, a file, a quoted
-  failing test case), what the working tree changed, and what those call; one batched judgement
-  ranks them; a bisect over the tests that cover them narrows it. Probes are test *cases*, not test
-  files, because a probe covering every candidate carries no information. A probe the symptom itself
-  reports as failing is applied as evidence and never run.
-- **`sgx hunt --since <ref>`** — the same bisect over history. The range is filtered to the commits
-  that touched candidate files before the search starts, and each probe is a checkout in a temporary
-  worktree.
-- **`sgx build <brief>`** — the general case: a planner turns the brief into a task graph (checked,
-  never repaired: unknown deps, cycles and duplicate ids are refused), tasks are scheduled by
-  dependency and by footprint overlap, each accepted task is one commit, and the run branch
-  fast-forwards or merges it in one at a time so later tasks see earlier work. `.sgx/harness.json`
-  (layered: `~/.sgx/harness.json`, the repository's committed `sgx.harness.json`, then the local
-  `.sgx/harness.json`, objects merging key by key and lists replacing whole)
-  configures the flow, the checks, the agents per role, the tiers (with per-task-kind exceptions)
-  and the human mode — resolved per field as role → tier → kind → environment → flow step → flags,
-  and printed with its provenance by `sgx build agents`; `--resume`
-  continues a run from `state.json`; questions go to `sgx-owner`, which answers what is an
-  engineering detail and leaves a product, costly or outward decision in the inbox.
-- **`sgx loop <symptom>`** — locate, route to a tier from `impact()` and the semantic layer's risk,
-  let a worker edit in an isolated worktree through jev's provider spine, run the covering tests,
-  and decide. The working tree is never touched and nothing is merged automatically. The brief is a
-  `packContext` pack (code only, budgeted) deduped across attempts by one `SessionLedger`; a retry
-  feeds the failing test back through `hunt` and carries ranked suspects; a `mutated` provider
-  failure ends the run and keeps the branch (docs/fx-harness.md).
-- **`sgx loop doctor`** — `discoverProviders` rendered: ready, logged out, version, billing mode,
-  and which provider the next worker would use. Spend comes from `.sgx/work.jsonl` in three buckets
-  that are never summed — reported USD, subscription calls, unreported.
-- **`sgx loop tasks <file|->`** — N tasks, a worktree each, one commit per accepted task. Overlap is
-  `impact() ∩ cochangeOf()` over files: disjoint tasks run in parallel, overlapping ones in sequence
-  with each worktree cut from the branch before it.
-- **Guards.** Running a probe and running a worker are declared Jev actions: parameters checked, one
-  idempotency claim per probe-per-epoch and per attempt-per-commit, a budget each, and a durable
-  journal at `.sgx/journal.db`. State sent to a judge is redacted with jev's named redactors.
-- **Evidence.** Every hunt and bisect appends to `.sgx/hunts.jsonl`; `--label` says what it actually
-  was, and an accepted `sgx loop` fix labels its own hunt. `--stats` reports accuracy, the *measured*
-  probe rates (which replace the documented guesses once there are enough observations) and the
-  prior's calibration; `--tune` replays the recorded verdicts under a grid of thresholds.
-
 ### 11. CLI (`src/cli.ts`)
 
 `sgx <command> [--root <dir>] [--json]`: `init`, `index`, `watch`, `find`, `search`,
-`outline`, `show`, `edit`, `map`, `flavors`, `context`, `impact`, `hunt`, `loop`, `build`, `tests`, `check`, `verify-edit`, `docs`, `source`, `hotspots`,
+`outline`, `show`, `edit`, `map`, `flavors`, `context`, `impact`, `tests`, `check`, `verify-edit`, `docs`, `source`, `hotspots`,
 `changes`, `note`, `stats`, `enrich`, `where`, `narrate`, `git`, `github`, `workspace`,
 `project`, `repo`, `mcp`, `usage` (with `--by tool|agent|surface|session|repo|project`,
 the last two under a wide scope), `improve`, `hook`, `guard`, `shims`, `trace`, `ui`, `demo`. `--root` defaults to

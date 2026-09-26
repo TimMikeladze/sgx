@@ -39,11 +39,10 @@ const BUDGET_ROWS = 8;
 
 /**
  * Commands no agent asks as a question: hooks and the guard run on every tool call with the same
- * arguments by design, and build, loop, enrich and hunt are long jobs (a hunt's time is the test
- * rounds it runs to bisect; its ranking alone is under a second). Repeats and latency among
+ * arguments by design, and enrich is a long job. Repeats and latency among
  * them say nothing about what an agent waits for, so the repeat, costly and slow findings skip them.
  */
-export const PLUMBING = new Set(["hook", "guard", "shims", "init", "build", "loop", "enrich", "hunt", "index", "repo", "trace"]);
+export const PLUMBING = new Set(["hook", "guard", "shims", "init", "enrich", "index", "repo", "trace"]);
 
 export type Severity = "high" | "medium" | "low";
 export type FindingKind = "displaced" | "unguarded" | "launch" | "reach" | "unused" | "failing" | "recovered" | "repeat" | "costly" | "slow" | "stale";

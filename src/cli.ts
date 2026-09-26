@@ -27,9 +27,6 @@ import { demoCommand, uiCommand } from "./ui/cli.ts";
 import { changesCommand, noteCommand, watchCommand } from "./watch/cli.ts";
 import { improveCommand } from "./improve/cli.ts";
 import { recallCommand } from "./recall/cli.ts";
-import { buildCommand } from "./harness/cli.ts";
-import { huntCommand } from "./loop/cli.ts";
-import { loopCommand } from "./loop/loop-cli.ts";
 import { usageCommand } from "./telemetry/cli.ts";
 import { outcomeOfExit, recordCliRun } from "./telemetry/record.ts";
 
@@ -77,9 +74,6 @@ export const COMMANDS: Record<string, Command> = {
   flavors: flavorsCommand,
   context: contextCommand,
   impact: impactCommand,
-  hunt: huntCommand,
-  loop: loopCommand,
-  build: buildCommand,
   tests: testsCommand,
   check: checkCommand,
   "verify-edit": verifyCommand,

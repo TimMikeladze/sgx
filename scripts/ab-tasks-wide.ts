@@ -44,7 +44,6 @@ export const TASKS: AbTask[] = [
       "hooks/: twin-hook markers and per-session reads-*.json tallies (src/claude/hook.ts)",
       "bin/ shims, zsh/ startup files and shims.jsonl (src/claude/shims.ts)",
       "trace flag and trace.log (src/claude/trace.ts); instructions.md (src/improve/guidance.ts)",
-      "journal.db (src/loop/dispatch.ts); hunts.jsonl and work.jsonl (src/loop/record.ts)",
       "sources/ and sources.toml (src/sources/store.ts)",
       "github.json and semantic.json fixtures (src/github/fixture.ts, src/semantic/fixture.ts)",
     ],
@@ -56,9 +55,7 @@ export const TASKS: AbTask[] = [
     key: [
       "src/git/git.ts runs git",
       "src/github/token.ts runs the gh CLI for a token",
-      "src/harness/capture.ts and src/harness/checks.ts",
-      "src/loop/commits.ts, src/loop/runner.ts and src/loop/worker.ts",
-      "src/ui/runs.ts",
+      "src/analysis/verify.ts runs the covering tests",
       "src/claude/shims.ts (transparent shims run sgx's answer through sh) and the opencode plugin template in src/claude/opencode.ts",
     ],
   },

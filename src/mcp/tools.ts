@@ -12,10 +12,6 @@ import { findSymbols } from "../index/search.ts";
 import { answerWhere } from "../semantic/answer.ts";
 import { renderVerify, verifyEdit } from "../analysis/verify.ts";
 import { DEFAULT_WHERE_LIMIT } from "../semantic/query.ts";
-import { DEFAULT_ROUNDS, hunt } from "../loop/hunt.ts";
-import { huntSummary, renderHunt } from "../loop/render.ts";
-import { recordHunt } from "../loop/record.ts";
-import { detectProbeCommand, makeRunner } from "../loop/runner.ts";
 import { renderFlavors } from "../flavors/render.ts";
 import { listFlavors } from "../flavors/store.ts";
 import { renderFind } from "../render/find.ts";
@@ -150,24 +146,6 @@ export const TOOLS: ToolDef[] = [
       }
       if (targets.length === 0) return { text: "no changed symbols" };
       return { text: renderImpact(impact(graph, targets, depth)) };
-    },
-  }),
-  tool({
-    name: "hunt",
-    // Naming the failing file or test inside `symptom` is what seeds it, so there is no seeds
-    // parameter to pay for on every turn.
-    description: "Find the code behind a symptom. Quote the failing test's name and paste the error.",
-    shape: { symptom: z.string(), rounds: z.number().int().min(0).max(12).default(DEFAULT_ROUNDS), dry_run: z.boolean().default(false) },
-    async run(session, { symptom, rounds, dry_run }) {
-      const { graph } = await session.ready();
-      const commands = detectProbeCommand(session.root);
-      const result = await hunt(graph, session.root, symptom, {
-        rounds,
-        dryRun: dry_run,
-        runner: commands && !dry_run ? makeRunner(session.root, commands) : null,
-      });
-      recordHunt(session.root, result);
-      return { text: renderHunt(result), structuredContent: huntSummary(result) };
     },
   }),
   tool({

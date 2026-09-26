@@ -1,6 +1,6 @@
 /**
- * PATH shims (docs/token-budget.md P8): the guard for agents that expose no hooks — fx, harness
- * workers, any agent that works through a shell. `sgx shims` writes `grep rg cat sed head tail find ls`
+ * PATH shims (docs/token-budget.md P8): the guard for agents that expose no hooks — fx and
+ * any agent that works through a shell. `sgx shims` writes `grep rg cat sed head tail find ls`
  * wrappers into `.sgx/bin`. With `.sgx/bin` first on PATH and `SGX_AGENT=1`, each wrapper asks the
  * guard about its own argv: allowed runs the real binary, denied prints the redirect and exits 2.
  * Without `SGX_AGENT=1` a wrapper is a plain pass-through, so a person's shell and scripts are
@@ -18,7 +18,7 @@ import { decideShell, graphCounter } from "./transparent.ts";
 export const SHIM_VERBS = ["grep", "rg", "cat", "sed", "head", "tail", "find", "ls"] as const;
 /** Where the wrappers live, under the repository. */
 export const SHIM_DIR = join(SGX_DIR, "bin");
-/** One JSON line per decision a wrapper asked for: what fx and harness workers did, measured. */
+/** One JSON line per decision a wrapper asked for: what fx and other shell agents did, measured. */
 export const SHIM_LOG = join(SGX_DIR, "shims.jsonl");
 /** Verbs that read their input when named no file: a filter over a pipe needs no guard. */
 const FILTERS = new Set(["grep", "rg", "cat", "sed", "head", "tail"]);
@@ -141,7 +141,7 @@ export function shimLaunch(root: string, agent: string): string {
 
 /**
  * `env` with the wrappers taken out: for the processes sgx itself runs (tests, checks, commits)
- * while a shimmed worker is in flight, so a test script's own `cat` is never judged as an agent's.
+ * while a shimmed agent is running, so a test script's own `cat` is never judged as an agent's.
  */
 export function unshimmed(env: Record<string, string | undefined> = process.env): Record<string, string | undefined> {
   const { SGX_AGENT: _agent, SGX_USER_ZDOTDIR: userZdot, SGX_USER_BASH_ENV: userBashEnv, ZDOTDIR: zdot, BASH_ENV: bashEnv, ...rest } = env;
@@ -245,7 +245,7 @@ export const shimsCommand: Command = {
         "They guard only a process started with SGX_AGENT=1 and the directory first on PATH, e.g.:",
         `  ${shimLaunch(ctx.root, "fx")}`,
         "(ZDOTDIR and BASH_ENV keep the wrappers first when the agent's shell sources your startup files.)",
-        "The harness does this for its workers. Decisions are logged to .sgx/shims.jsonl.",
+        "Decisions are logged to .sgx/shims.jsonl.",
       ].join("\n"),
     );
     return 0;

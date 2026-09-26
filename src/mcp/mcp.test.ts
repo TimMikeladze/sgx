@@ -10,7 +10,7 @@ import { AGENT_HIDDEN, ALWAYS_LOADED, INSTRUCTIONS } from "./instructions.ts";
 import { createMcpServer, renderSchemaCost, schemaCost } from "./server.ts";
 import { autoEnabled, recover } from "./recover.ts";
 
-const TOOL_NAMES = ["changes", "check", "context", "docs", "edit", "find", "flavors", "git", "hunt", "impact", "lookup_candidates", "lookup_materialize", "note", "outline", "pr", "recall", "search", "show", "status", "verify_edit", "where"];
+const TOOL_NAMES = ["changes", "check", "context", "docs", "edit", "find", "flavors", "git", "impact", "lookup_candidates", "lookup_materialize", "note", "outline", "pr", "recall", "search", "show", "status", "verify_edit", "where"];
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -190,7 +190,7 @@ test("schema cost: every tool, sizes measured on the real tools/list, CLI prints
   expect(renderSchemaCost(cost)).toContain("tok (est.)");
   const out: string[] = [];
   expect(await main(["mcp", "--schema-cost"], (t) => out.push(t))).toBe(0);
-  expect(out[0]).toMatch(/^sgx mcp schema · 21 tools · [\d,]+ bytes · ~[\d,]+ tok \(est\.\)/);
+  expect(out[0]).toMatch(/^sgx mcp schema · 20 tools · [\d,]+ bytes · ~[\d,]+ tok \(est\.\)/);
   const json: string[] = [];
   await main(["mcp", "--schema-cost", "--json"], (t) => json.push(t));
   expect(JSON.parse(json[0]!).tools).toHaveLength(TOOL_NAMES.length);

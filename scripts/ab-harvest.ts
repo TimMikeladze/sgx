@@ -11,7 +11,7 @@ import type { Graph } from "../src/db/graph.ts";
 import { testsFor } from "../src/analysis/tests.ts";
 import type { SymLite } from "../src/analysis/diff.ts";
 import { PROSE_LANGS } from "../src/context/pack.ts";
-import { detectProbeCommand } from "../src/loop/runner.ts";
+import { detectProbeCommand } from "../src/analysis/test-command.ts";
 import { DOCUMENT_KINDS } from "../src/semantic/store.ts";
 
 export interface Harvested {

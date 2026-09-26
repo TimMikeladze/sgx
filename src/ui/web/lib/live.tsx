@@ -11,8 +11,8 @@ interface Live {
 const LiveContext = createContext<Live>({ epoch: null, connected: false });
 
 /**
- * Subscribes to `/api/events` and refetches every query on each new epoch, and the `["runs"]`
- * queries on each `run` event (docs/ui-runs.md). Every served repository
+ * Subscribes to `/api/events` and refetches every query on each new epoch.
+ * Every served repository
  * streams on the one connection, so events for the repositories the screens are not showing are
  * dropped here rather than refetching the whole UI.
  */
@@ -27,13 +27,8 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     source.onopen = () => setLive((l) => ({ ...l, connected: true }));
     source.onerror = () => setLive((l) => ({ ...l, connected: false }));
     source.onmessage = (e) => {
-      const data = JSON.parse(e.data) as { type?: string; repo?: string; runId?: string; epoch: number; changed: number };
+      const data = JSON.parse(e.data) as { repo?: string; epoch: number; changed: number };
       if (repo && data.repo && data.repo !== repo) return;
-      // A harness run's files changed: only the runs screens refetch, and the epoch is untouched.
-      if (data.type === "run") {
-        void queryClient.invalidateQueries({ queryKey: ["runs"] });
-        return;
-      }
       setLive({ epoch: data.epoch, connected: true });
       if (last !== null && data.epoch !== last) void queryClient.invalidateQueries();
       last = data.epoch;

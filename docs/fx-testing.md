@@ -15,7 +15,7 @@ depends on the model. So the model is replaced, not fx's behaviour around it.
 ## The fake
 
 `fake-fx` answers the four commands jev's fx provider calls (`--version`, `status --json`,
-`models --json`, `ask --json`), so the harness can run a whole task through it. `ask` reads
+`models --json`, `ask --json`), so a whole task can run through it. `ask` reads
 `FAKE_FX_SCRIPT` — `{"steps": [{"shell": "grep -rn x src"}], "final": "…"}` — runs each shell step
 through the same shell fx uses, records calls and results, writes a session log in fx's own v2 format
 (`~/.fx/sessions/<id>/{session.json,events.jsonl}`) unless `--no-save`, and prints fx's JSON envelope.

@@ -39,7 +39,6 @@ Handles like `@twtp1` are stable ids: pass one back to `show` instead of searchi
 | `edit` | `handle` plus `old`/`new` (`old` unique within the symbol) or `body` (the whole symbol) | A short unified diff and `check`'s findings for the file |
 | `context` | `task`, `budget=4000` (200–50000), `working_set=false` | Packed text, estimates and dropped handles |
 | `impact` | `target?` (no target means the working diff), `depth=3` (1–6) | Callers, tests and co-change |
-| `hunt` | `symptom`, `rounds=6` (0–12), `dry_run=false` | Ranked suspects, the probes it ran, and the verdict; `structuredContent` carries the culprit |
 | `changes` | none | Feed since this session's last call |
 | `check` | `scope="diff"`, `"all"`, or a path | Guard findings |
 | `docs` | `target?`, `stale=false` | Which documents cover which code, or what has fallen behind |

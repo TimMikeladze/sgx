@@ -10,7 +10,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Graph } from "../db/graph.ts";
 import { SGX_DIR } from "../db/graph.ts";
-import { commandFor, detectProbeCommand } from "../loop/runner.ts";
+import { commandFor, detectProbeCommand } from "./test-command.ts";
 import { check, renderCheck } from "./check.ts";
 import { changedSymbols, workingChanges, type SymLite } from "./diff.ts";
 import { testsFor } from "./tests.ts";

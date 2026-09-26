@@ -345,9 +345,6 @@ footer.site { border-top: 1px solid var(--line); padding-block: 3rem 3.5rem; col
         <a href="#mcp-agent-tools-and-schema-cost">MCP: agent tools and schema cost</a>
         <a href="#usage-telemetry-how-agents-use-sgx">Usage telemetry: how agents use sgx</a>
         <a href="#self-improvement-sgx-improve">Self-improvement: <code>sgx improve</code></a>
-        <a href="#hunt-find-the-code-behind-a-symptom">hunt: find the code behind a symptom</a>
-        <a href="#loop-from-a-symptom-to-a-verified-fix">loop: from a symptom to a verified fix</a>
-        <a href="#build-a-brief-to-a-branch-of-commits">build: a brief to a branch of commits</a>
         <a href="#structured-lookup-for-jev-loops">Structured lookup for Jev loops</a>
         <a href="#claude-code-codex-fx-and-opencode">Claude Code, Codex, fx and opencode</a>
         <a href="#web-ui-ui-and-demo">Web UI: ui and demo</a>
@@ -1043,11 +1040,11 @@ as <code>recovered</code> rather than <code>error</code>, so it never becomes an
 calling the tool. <code>SGX_AUTO=0</code> turns the repairs off.</p>
 <p>The original eight text tools are preserved. Framework flavors add one text tool,
 Jev adds two structured lookup tools, git/GitHub add two, the semantic layer adds
-<code>where</code>, documents add <code>docs</code>, <code>hunt</code> locates the code behind a symptom, and
+<code>where</code>, documents add <code>docs</code>, and
 <code>status</code> reports the index itself, <code>search</code> finds any text, <code>edit</code> changes a
 symbol by handle and <code>recall</code> searches what was said and committed before, for
-<strong>20 current tools</strong> (19 with <code>SGX_EDIT=0</code>):</p>
-<div class="table-wrap"><table><thead><tr><th>Tool</th><th>Inputs</th><th>Result</th></tr></thead><tbody><tr><td><code>find</code></td><td><code>query</code>, <code>limit=20</code> (1–200)</td><td>L1 symbol lines</td></tr><tr><td><code>outline</code></td><td><code>path</code> or <code>paths[]</code></td><td>Skeletons of files and directories, many per call</td></tr><tr><td><code>search</code></td><td><code>query</code> (literal or <code>/regex/</code>), <code>paths=[]</code>, <code>limit=40</code></td><td>Text hits grouped by enclosing symbol or section</td></tr><tr><td><code>show</code></td><td><code>handles[]</code>, <code>fresh=false</code>, <code>range?</code>, <code>around?</code>, <code>full=false</code></td><td>L3 source with session deduplication; long bodies trimmed</td></tr><tr><td><code>edit</code></td><td><code>handle</code> plus <code>old</code>/<code>new</code> (<code>old</code> unique within the symbol) or <code>body</code> (the whole symbol)</td><td>A short unified diff and <code>check</code>&#39;s findings for the file</td></tr><tr><td><code>context</code></td><td><code>task</code>, <code>budget=4000</code> (200–50000), <code>working_set=false</code></td><td>Packed text, estimates and dropped handles</td></tr><tr><td><code>impact</code></td><td><code>target?</code> (no target means the working diff), <code>depth=3</code> (1–6)</td><td>Callers, tests and co-change</td></tr><tr><td><code>hunt</code></td><td><code>symptom</code>, <code>rounds=6</code> (0–12), <code>dry_run=false</code></td><td>Ranked suspects, the probes it ran, and the verdict; <code>structuredContent</code> carries the culprit</td></tr><tr><td><code>changes</code></td><td>none</td><td>Feed since this session&#39;s last call</td></tr><tr><td><code>check</code></td><td><code>scope=&quot;diff&quot;</code>, <code>&quot;all&quot;</code>, or a path</td><td>Guard findings</td></tr><tr><td><code>docs</code></td><td><code>target?</code>, <code>stale=false</code></td><td>Which documents cover which code, or what has fallen behind</td></tr><tr><td><code>note</code></td><td><code>handle</code>, <code>text</code></td><td>Stored anchored note</td></tr><tr><td><code>flavors</code></td><td><code>evidence=false</code></td><td>Ecosystems by package</td></tr><tr><td><code>where</code></td><td><code>query</code>, <code>limit=10</code>, <code>route=false</code></td><td>Symbols by concept with calibrated confidence, falling back to name search; <code>route</code> spends one model call</td></tr><tr><td><code>recall</code></td><td><code>query</code>, <code>kind?</code> (<code>turn</code>, <code>commit</code>, <code>branch</code>), <code>limit=5</code></td><td>Past agent turns, commits and unmerged branches matching the words, each with the handles and files it touched and which have changed since</td></tr><tr><td><code>git</code></td><td><code>what=&quot;status&quot;</code>, <code>&quot;log&quot;</code> or <code>&quot;owners&quot;</code>, <code>path</code>, <code>limit=20</code></td><td>Working tree, commit log, or a file&#39;s authors</td></tr><tr><td><code>pr</code></td><td><code>number?</code>, <code>state=&quot;open&quot;</code></td><td>Pull request list, or one with its changed symbols, callers, tests and downstream repositories</td></tr><tr><td><code>status</code></td><td><code>paths=[]</code></td><td>Epoch, when the index was built, counts, semantic coverage; with paths, per-file lines, symbols and token cost</td></tr><tr><td><code>lookup_candidates</code></td><td><code>query</code>, <code>kind</code>, <code>limit</code>, <code>budget</code>, <code>expand</code></td><td>Structured versioned candidates and provenance</td></tr><tr><td><code>lookup_materialize</code></td><td><code>expected</code>, <code>handle</code>, <code>budget</code></td><td>Source for the selected snapshot, or stale result</td></tr></tbody></table></div><p>Coding agents (Claude Code, Codex, opencode, fx, by the name they give in <code>initialize</code>) are not
+<strong>19 current tools</strong> (18 with <code>SGX_EDIT=0</code>):</p>
+<div class="table-wrap"><table><thead><tr><th>Tool</th><th>Inputs</th><th>Result</th></tr></thead><tbody><tr><td><code>find</code></td><td><code>query</code>, <code>limit=20</code> (1–200)</td><td>L1 symbol lines</td></tr><tr><td><code>outline</code></td><td><code>path</code> or <code>paths[]</code></td><td>Skeletons of files and directories, many per call</td></tr><tr><td><code>search</code></td><td><code>query</code> (literal or <code>/regex/</code>), <code>paths=[]</code>, <code>limit=40</code></td><td>Text hits grouped by enclosing symbol or section</td></tr><tr><td><code>show</code></td><td><code>handles[]</code>, <code>fresh=false</code>, <code>range?</code>, <code>around?</code>, <code>full=false</code></td><td>L3 source with session deduplication; long bodies trimmed</td></tr><tr><td><code>edit</code></td><td><code>handle</code> plus <code>old</code>/<code>new</code> (<code>old</code> unique within the symbol) or <code>body</code> (the whole symbol)</td><td>A short unified diff and <code>check</code>&#39;s findings for the file</td></tr><tr><td><code>context</code></td><td><code>task</code>, <code>budget=4000</code> (200–50000), <code>working_set=false</code></td><td>Packed text, estimates and dropped handles</td></tr><tr><td><code>impact</code></td><td><code>target?</code> (no target means the working diff), <code>depth=3</code> (1–6)</td><td>Callers, tests and co-change</td></tr><tr><td><code>changes</code></td><td>none</td><td>Feed since this session&#39;s last call</td></tr><tr><td><code>check</code></td><td><code>scope=&quot;diff&quot;</code>, <code>&quot;all&quot;</code>, or a path</td><td>Guard findings</td></tr><tr><td><code>docs</code></td><td><code>target?</code>, <code>stale=false</code></td><td>Which documents cover which code, or what has fallen behind</td></tr><tr><td><code>note</code></td><td><code>handle</code>, <code>text</code></td><td>Stored anchored note</td></tr><tr><td><code>flavors</code></td><td><code>evidence=false</code></td><td>Ecosystems by package</td></tr><tr><td><code>where</code></td><td><code>query</code>, <code>limit=10</code>, <code>route=false</code></td><td>Symbols by concept with calibrated confidence, falling back to name search; <code>route</code> spends one model call</td></tr><tr><td><code>recall</code></td><td><code>query</code>, <code>kind?</code> (<code>turn</code>, <code>commit</code>, <code>branch</code>), <code>limit=5</code></td><td>Past agent turns, commits and unmerged branches matching the words, each with the handles and files it touched and which have changed since</td></tr><tr><td><code>git</code></td><td><code>what=&quot;status&quot;</code>, <code>&quot;log&quot;</code> or <code>&quot;owners&quot;</code>, <code>path</code>, <code>limit=20</code></td><td>Working tree, commit log, or a file&#39;s authors</td></tr><tr><td><code>pr</code></td><td><code>number?</code>, <code>state=&quot;open&quot;</code></td><td>Pull request list, or one with its changed symbols, callers, tests and downstream repositories</td></tr><tr><td><code>status</code></td><td><code>paths=[]</code></td><td>Epoch, when the index was built, counts, semantic coverage; with paths, per-file lines, symbols and token cost</td></tr><tr><td><code>lookup_candidates</code></td><td><code>query</code>, <code>kind</code>, <code>limit</code>, <code>budget</code>, <code>expand</code></td><td>Structured versioned candidates and provenance</td></tr><tr><td><code>lookup_materialize</code></td><td><code>expected</code>, <code>handle</code>, <code>budget</code></td><td>Source for the selected snapshot, or stale result</td></tr></tbody></table></div><p>Coding agents (Claude Code, Codex, opencode, fx, by the name they give in <code>initialize</code>) are not
 sent <code>lookup_*</code>, <code>flavors</code>, <code>docs</code>, <code>changes</code>, <code>git</code>, <code>pr</code> or <code>note</code> in <code>tools/list</code>: telemetry shows
 0–2 calls each, and every listed tool is paid for in every session. They still answer when called,
 so Jev&#39;s <code>lookup_*</code> calls are unaffected; <code>SGX_MCP_TOOLS=all</code> lists them again.</p>
@@ -1056,7 +1053,7 @@ hit lines marked <code>&gt;</code>. An agent would otherwise have called <code>s
 session&#39;s context.</p>
 <p><code>sgx mcp --schema-cost</code> measures the actual SDK <code>tools/list</code> response. JSON
 array punctuation is included in the total; estimates are not tokenizer counts.</p>
-<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx mcp --schema-cost</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>sgx mcp schema · 20 tools · 6,845 bytes · ~1,711 tok (est.)
+<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx mcp --schema-cost</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>sgx mcp schema · 20 tools · 6,692 bytes · ~1,672 tok (est.)
 lookup_candidates     440 B  ~110 tok
 lookup_materialize    605 B  ~152 tok
 find                  306 B  ~77 tok
@@ -1067,7 +1064,6 @@ show                  513 B  ~129 tok
 edit                  309 B  ~78 tok
 context               330 B  ~83 tok
 impact                329 B  ~83 tok
-hunt                  322 B  ~81 tok
 docs                  297 B  ~75 tok
 changes               132 B  ~33 tok
 check                 218 B  ~55 tok
@@ -1168,7 +1164,7 @@ the agent&#39;s own transcript, which Claude Code, Codex, opencode (its SQLite s
 fx (its session event logs) all write to disk: every <code>grep -rn</code>, every
 <code>cat src/foo.ts</code>, with the size of the result it received. Every budget row is per
 agent, so a leak on one agent shows up on its own; the PATH shims&#39; log covers fx
-under the harness, which saves no session.</p>
+run with <code>--no-save</code>, which saves no session.</p>
 <p><code>sgx improve</code> joins the two (<code>docs/improve.md</code>), ranks what is worth changing,
 and with <code>--apply</code> rewrites the guidance the next session is given.</p>
 <figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx improve</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>sgx improve · 52 sgx calls · 948 agent tool calls across 10 sessions
@@ -1205,358 +1201,6 @@ under the repo map for clients that do not read them (not under Claude Code). Th
 instruction that allowed it.</p>
 <p>Flags: <code>--since 24h|7d</code>, <code>--apply</code>, <code>--no-transcripts</code> (telemetry only), <code>--json</code>.
 Transcripts are read, never written, and nothing read ever leaves the machine.</p>
-</div></section>
-<section class="doc-section" id="hunt-find-the-code-behind-a-symptom"><h2>hunt: find the code behind a symptom</h2><div class="prose"><p><code>sgx hunt &quot;&lt;symptom&gt;&quot;</code> locates the code that explains a failure. The graph
-proposes the candidates, a <a href="https://jevlang.sh">Jev</a> policy ranks all of them in
-one request, and a deterministic bisect over the tests that cover them narrows
-the set. It reads, and it runs tests; it never edits. The design is in
-<a href="docs/jev-harness.md">docs/jev-harness.md</a>.</p>
-<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx hunt &quot;bisect.test.ts fails: 'a lone candidate has the whole margin' — expected 1, received 0&quot;</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>hunt · bisect.test.ts fails: 'a lone candidate has the whole margin' — expected 1, received 0
-  24 candidates (+498 dropped) · 33 probes available · epoch 289 · judged by typesafe/jev-1.13.0 · 2 requests
-  the prior's request: ~11,020 tokens, ~$0.0005
-
-   91%  margin                       src/loop/bisect.ts:131  case · tested · changed
-    1%  update                       src/loop/bisect.ts:72  tested · changed
-    1%  normalize                    src/loop/bisect.ts:42  tested · changed
-
-  probes
-   ✗ src/loop/bisect.test.ts::a lone candidate has the whole margin reproduced · 0 ms · covers 1
-
-  culprit margin src/loop/bisect.ts:131 (<span class="t-handle">@dxxp9</span>)
-  a failing probe covers this candidate alone</code></pre></figure><p><strong>Quote the failing test.</strong> A symptom that names a case is the sharpest evidence
-there is: the symbols that case touches become the strongest candidates, and the
-probe it names is taken as already failing — it is never re-run, and it settles
-that hunt for free. Everything else is ordinary: what the working tree changed,
-what a stack frame names, what those call. Prose and data files are dropped, and
-each candidate carries its clipped source, its covering tests, its <code>check</code> drift
-and its churn.</p>
-<p><strong>Probes are test cases, not test files.</strong> The graph&#39;s <code>tests</code> edges are
-file-level, and a probe covering every candidate teaches nothing, so each test
-file is split into its cases by reading it, and the candidates are attributed to
-a case through the <code>refs</code> the indexer already recorded. The whole file survives
-as a probe only for candidates no case claims. Which probe runs next is
-arithmetic — the highest expected information gain, Bayes update with an explicit
-false-negative rate — so the search is deterministic and replayable.</p>
-<p><strong>The verdict is a policy, asked after every probe.</strong> <code>sgx-verdict</code> answers
-<em>probe again</em>, <em>accept</em>, or <em>hand it over</em>; <code>sgx-locate</code> decides whether the
-symptom is usable at all, and asks a question when it is not:</p>
-<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx hunt &quot;it feels slow&quot;</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>  question What actually went wrong — the error message, the wrong value, the
-           failing test's name, or the command you ran?
-  answer it with: sgx hunt --answer &quot;&lt;your answer&gt;&quot;</code></pre></figure><p>Evidence comes before a verdict: while a probe can still teach something, it
-runs. A leader is named only when it is clear of the runner-up and the judge says
-the transcript singles it out — otherwise the hunt hands over its best candidate
-and its transcript rather than guessing.</p>
-<h4 class="sub" id="what-it-measured">What it measured</h4><p>Six one-line regressions were seeded into this repository&#39;s own source, each
-breaking a test that covers it, and hunted with the working tree already dirty
-(~500 changed symbols). <code>bun run scripts/bench-hunt.ts</code> re-runs it; every
-mutation is restored in a <code>finally</code>.</p>
-<div class="table-wrap"><table><thead><tr><th>arm</th><th>culprit ranked first</th><th>in the top three</th><th>named, and right</th><th>named, and wrong</th><th>requests</th><th>per case</th></tr></thead><tbody><tr><td>the whole loop</td><td>5/6</td><td>6/6</td><td>5</td><td><strong>0</strong></td><td>2.5</td><td>0.7 s</td></tr><tr><td>no judge at all</td><td>5/6</td><td>5/6</td><td>2</td><td>0</td><td>0</td><td>4.4 s</td></tr><tr><td>whole-file probes</td><td>3/6</td><td>6/6</td><td>0</td><td>0</td><td>5.0</td><td>1.9 s</td></tr></tbody></table></div><p>Case-level probes are what let it name anything: with file-level probes nothing
-could be isolated, so every hunt escalated. The judge is what makes it <em>cheap</em> —
-two requests and under a second, against four seconds of probing without one.
-Six cases is a demo, not a calibration set.</p>
-<h4 class="sub" id="which-commit-introduced-it">Which commit introduced it</h4><p><code>--since &lt;ref&gt;</code> bisects history instead of code. <code>git bisect</code> searches every commit
-in a range; sgx knows which files could explain the symptom, so the range is
-filtered to the commits that touched them <em>before</em> the search starts.</p>
-<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx hunt --since HEAD~8 &quot;analysis.test.ts fails: 'check --all on the clean fixture'&quot;</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>blame · analysis.test.ts fails: 'check --all on the clean fixture'
-  2 commits since HEAD~8 touching 4 candidate files · judged by jev-1.13.0 · 2 requests
-
-   50%  378762e6   feat: usage telemetry and improve command            TimMikeladze
-   50%  4757ee4d   feat: remote sources, fx wiring, sharper resolution  TimMikeladze</code></pre></figure><p>Eight commits, two worth testing. Each probe is a checkout in a temporary
-worktree — the repository&#39;s own working tree is never touched — running only the
-test that covers the symptom. Testing commit <em>i</em> and reproducing the failure
-implicates every commit up to <em>i</em>, which is a set, so the same Bayes update from
-the code bisect turns into a bisect over history; a judged prior only changes
-where the first checkout lands, and the search stays correct whatever it says. A
-test that did not exist yet is skipped rather than counted as evidence, and when
-the oldest commit in the range ends up leading, the report says the cause may
-predate <code>--since</code>.</p>
-<h4 class="sub" id="it-learns-from-its-own-runs">It learns from its own runs</h4><p>Every hunt appends to <code>.sgx/hunts.jsonl</code>; <code>--label</code> says what it actually was.</p>
-<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx hunt --label @dxxp9        # or --label none when the culprit was not on the list</code><span class="p-tag">2 commands</span></figcaption><pre class="p-body"><code><span class="t-prompt">$ </span>sgx hunt --stats
-hunt stats · 38 labelled, 2 waiting for a label
-
-   54%  the culprit led the final belief (of 37 hunts whose culprit was on the list)
-   73%  it was in the top three of the prior
-    10  named and right
-     0  named and wrong
-    28  escalated (1 where the culprit really was not on the list)
-
-  probe rates
-   miss  0.70  40 probes covered the culprit
-   flake 0.00  32 did not
-   measured
-
-  calibration of the prior
-   suspect  n=912  ECE 0.228  Brier 0.103</code></pre></figure><p>Those rates are then the ones the hunt uses. The guessed 0.15 was wrong by a
-factor of four: a probe that covers the culprit passes 70% of the time, because
-referencing a symbol is not exercising the broken path. <code>sgx hunt --tune</code> replays
-the recorded verdicts under every threshold combination — jev&#39;s own decide-time
-overrides, so nothing is re-asked — and prints what the evidence says the
-thresholds should be.</p>
-<h4 class="sub" id="guards">Guards</h4><p>Running a probe is a side effect in someone&#39;s repository, so it is a declared Jev
-action rather than a bare call. The dispatcher claims each probe once per epoch
-(the same test over the same code is the same observation, and the claim is a row
-in <code>.sgx/journal.db</code>, so a second process reuses it instead of re-running),
-counts it against a daily budget, and implements <code>--dry-run</code> itself. Candidate
-source is redacted before it leaves the process — emails, keys, cards, numbers —
-with jev&#39;s named redactors; the loop keeps the unredacted text for itself.</p>
-<div class="table-wrap"><table><thead><tr><th>flag</th><th></th></tr></thead><tbody><tr><td><code>--seed a,b</code></td><td>extra starting points: handles, <code>path#name</code>, names or files</td></tr><tr><td><code>--rounds n</code></td><td>most probes to run (default 6)</td></tr><tr><td><code>--probe &quot;&lt;cmd&gt; {file} -t {test}&quot;</code></td><td>the probe command; detected from the repository otherwise</td></tr><tr><td><code>--dry-run</code></td><td>rank, and report the probe it would run next, without running it</td></tr><tr><td><code>--no-cases</code></td><td>probe whole test files only</td></tr><tr><td><code>--provider/--model/--effort</code></td><td>route the questions through jev&#39;s provider spine (claude, codex, fx)</td></tr><tr><td><code>--max-tokens n</code></td><td>refuse to send a request estimated above this; drop to facts only</td></tr><tr><td><code>--no-judge</code></td><td>facts only: nothing is asked of a model</td></tr><tr><td><code>--answer</code>, <code>--label</code>, <code>--stats</code>, <code>--tune</code></td><td>resume a question, label a hunt, read the history</td></tr><tr><td><code>--schema</code></td><td>the probe action as JSON Schema, with the <code>jev/*</code> safety rules it carries</td></tr></tbody></table></div><p>Without a TypeSafe key (<code>$SGX_TYPESAFE_API_KEY</code> or <code>$TYPESAFE_API_KEY</code>) a hunt
-still runs: it ranks on the graph alone, says <code>facts only: no judge answered</code>,
-and escalates rather than naming anything — though on the benchmark above it
-still put the culprit first five times out of six. It needs <code>jevlang</code>, the
-portable Jev engine, vendored at <code>vendor/jevlang</code> and refreshed from the
-sibling JevLang checkout with <code>bun run sync:jevlang</code>.</p>
-</div></section>
-<section class="doc-section" id="loop-from-a-symptom-to-a-verified-fix"><h2>loop: from a symptom to a verified fix</h2><div class="prose"><p><code>sgx loop &quot;&lt;symptom&gt;&quot;</code> takes the next step: locate, route, let an agent fix it in
-an isolated worktree, run the covering tests, and decide.</p>
-<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx loop --target &quot;src/slug.ts#slug&quot; &quot;slug.test.ts fails: 'drops punctuation' — expected 'hello-world'&quot;</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>loop · slug.test.ts fails: 'drops punctuation' — expected 'hello-world'
-  slug  src/slug.ts:2 · light tier · 2 requests
-
-  ✓ attempt 1 · light · claude · 1 file
-    Fixed the 'drops punctuation' test failure. `slug` used to only swap single spaces for hyphens…
-    tests pass — accept
-
-  fixed on sgx/fix-muag33yg
-   src/slug.ts | 2 +-
-   1 file changed, 1 insertion(+), 1 deletion(-)
-
-  land it with: git merge sgx/fix-muag33yg</code></pre></figure><p><strong>Your working tree is never touched.</strong> The work happens in <code>git worktree</code> on a
-branch of its own, the branch is committed only when the loop accepts, and
-merging it stays your decision. A branch that was not accepted is deleted.</p>
-<p><strong>The tier comes from the graph, not from a guess.</strong> <code>jev-ship</code>&#39;s route policy
-asks a model how much of the codebase a task touches and whether a mistake would
-be dangerous; sgx counts the callers and the caller files with <code>impact()</code> and
-reads the risk the semantic layer already scored, so those are facts and the tier
-is arithmetic over them. Two questions are left, because no graph can answer
-them: whether doing the work would itself reach outside the repository — deploy,
-publish, spend, use real credentials — which sends it to a person whatever the
-tier would have been, and whether the brief says what the code should do instead
-of what it does now, which asks you rather than guessing.</p>
-<p><strong>The loop runs the checks; the worker&#39;s summary is one input, never the
-verdict.</strong> <code>sgx-finish</code> reads whether the covering tests pass, whether the change
-left new <code>check</code> drift, and how many files actually changed, beside the worker&#39;s
-own words. A retry carries what failed into the next brief, and a second attempt
-climbs the tier — expensive models are used where a cheaper one demonstrably
-failed, not on a guess about difficulty. A symbol nothing covers is never
-accepted, because nothing could check it.</p>
-<p><strong>The brief is <code>sgx context</code>, deduped across attempts.</strong> What the worker is given
-is a budgeted, ranked pack around the target — its source, the callers that
-matter, the tests that cover it — built by the same packer <code>sgx context</code> uses,
-with documentation dropped because a worker about to edit wants functions, not
-headings. One session ledger lives for the whole run, so a second attempt is
-told <code>≡ unchanged since sent</code> instead of being resent a body it already holds.</p>
-<p><strong>A retry is a hunt, not a re-prompt.</strong> When an attempt leaves the tests failing,
-the failure goes back through <code>sgx hunt</code> as a symptom — the failing case is
-quoted in it, which the hunt takes as free evidence — and the next brief carries
-ranked suspects with the tests that separate them. The defect is not always where
-the brief started.</p>
-<p><strong>A worker that failed after it may have edited is never retried.</strong> jev marks
-such a failure <code>mutated</code> (fx does on every timeout), and its rule is that the
-directory is never handed to another provider. The loop stops there, commits
-whatever the worker left as <code>wip:</code> and keeps the branch, because that is the one
-failure worth looking at.</p>
-<p>Workers run through jev&#39;s provider spine, so <code>--provider claude|codex|fx</code> and
-<code>--model</code>/<code>--budget</code> reach a CLI by capability; the effort sent is the tier&#39;s and
-is never quietly lowered — except where a provider advertises none at all, as fx
-does, where the tier reaches it as the tier and the model is the only dial.
-<code>--dry-run</code> prints the brief it would send and calls nobody.</p>
-<p><code>sgx loop doctor</code> answers the question everyone asks first: which providers are
-ready, which are logged out, what fx&#39;s version and billing mode are, which one
-the next worker would run on — and what the workers so far have cost, in the
-three buckets a provider can report. They are never added together: a
-subscription call has no dollar value and fx reports no price at all, so none is
-invented for it.</p>
-<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx loop doctor</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>loop doctor · 3 providers discovered
-  ✓ claude   ready        v2.1.278 · billing subscription · effort low/medium/high/xhigh/max · ≤2 at once  ← the next worker
-  ✓ codex    ready        v0.155.1 · billing subscription · effort minimal/low/…/ultra · ≤4 at once
-  ✓ fx       ready        v0.0.10 · billing unreported · no effort levels · ≤2 at once
-
-  0 worker runs recorded · 0 accepted</code></pre></figure><h4 class="sub" id="many-tasks-at-once">Many tasks at once</h4><p><code>sgx loop tasks &lt;file&gt;</code> takes one task per line — <code>&lt;ref&gt; :: &lt;symptom&gt;</code>, or just a
-symptom — gives each a worktree, and decides what may run beside what from the
-graph rather than by asking a model. A task&#39;s footprint is its file, the tests
-that cover it, and <code>impact() ∩ cochangeOf()</code>: the dependants that history says
-actually change <em>with</em> it. Tasks whose footprints are disjoint run in parallel;
-tasks that overlap run in sequence, each worktree cut from the branch before it,
-so the second builds on the first instead of conflicting at merge time. Each
-accepted task is one commit on a branch of its own, and nothing is merged.</p>
-<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx loop tasks tasks.txt --plan</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>loop tasks · 3 tasks in 2 groups · 2 at once · 0 requests
-
-  … margin returns 1 for a single candidate
-      margin src/loop/bisect.ts:148
-      group 1 · 6 files in its footprint · overlaps #3
-
-  … fmtTokens prints the wrong unit
-      fmtTokens src/render/tokens.ts:5
-      group 2 · 6 files in its footprint · no overlap</code></pre></figure><p>The intersection is the point, and it was measured: <code>impact()</code> alone reaches most
-of a cohesive module — 23 to 33 files here — and declares every pair of tasks a
-conflict. Intersected with co-change it is 6, and two defects in <code>bisect.ts</code>
-serialize while one in <code>tokens.ts</code> runs beside them.</p>
-<p><strong>A worker in a worktree can still reach sgx.</strong> Three things stand between a
-worktree and the index, and the loop handles each:</p>
-<ul>
-<li><code>.mcp.json</code> and <code>AGENTS.md</code> are usually untracked, so a checkout of HEAD does
-not have them. They are copied into the worktree for the run and removed before
-anything is staged, so the branch carries the fix and nothing else.</li>
-<li>fx keys MCP trust by absolute workspace path, so a worktree is a workspace it
-has never been told to trust. The loop runs <code>fx mcp trust approve sgx</code> there
-before an fx worker starts, and takes that trust back afterwards, because fx
-can disable a workspace but cannot forget one. <code>sgx init --global</code> avoids the
-question entirely: a server in <code>~/.fx/mcp.json</code> is profile-scope and needs no
-trust anywhere.</li>
-<li>The worktree carries no <code>.sgx/</code>, and does not need one — sgx indexes it from
-scratch in well under a second, and handles are stable across that index, so a
-handle written into the brief resolves there.</li>
-</ul>
-</div></section>
-<section class="doc-section" id="build-a-brief-to-a-branch-of-commits"><h2>build: a brief to a branch of commits</h2><div class="prose"><p><code>sgx loop</code> is one defect. <code>sgx build &quot;&lt;brief&gt;&quot;</code> is the same machinery made
-generic: a planner turns the brief into a task graph, each task runs a <strong>flow</strong>
-of named stages in a worktree of its own, the orchestrator runs <strong>your</strong> checks,
-and each accepted task is one commit that the run branch takes in — so task four
-sees tasks one to three. The working tree and <code>main</code> are never written.</p>
-<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx build &quot;add a slug helper and use it in the router&quot; --plan</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>2 tasks, 2 at a time
-
-t1  add slug()
-    feature  src/slug.ts, tests/slug.test.ts
-    touches src/slug.ts, tests/slug.test.ts
-t2  use slug() in the router
-    code  route — src/router.ts:42
-    after t1
-    touches src/router.ts, tests/router.test.ts
-
-flow: route → hunt → context → work → verify → finish → commit
-checks: tests, drift  ·  human: none</code></pre></figure><p>Three things make it more than a loop over <code>sgx loop</code>:</p>
-<ul>
-<li><strong>Work that has no symbol yet is ordinary work.</strong> A task names either a symbol
-the graph already holds or the files it owns, so creating a module and its test
-is a task like any other — and the test it declares is what verifies it.</li>
-<li><strong>The schedule is a fact.</strong> Dependencies serialize tasks, and so does a shared
-footprint (<code>impact() ∩ cochangeOf()</code>, plus declared files). Everything else runs
-in parallel. Accepted work joins the run branch one task at a time: a
-fast-forward, or a <code>merge-tree</code> merge made without a checkout.</li>
-<li><strong>It finishes without you.</strong> When <code>sgx-finish</code> says a question needs an owner,
-<code>sgx-owner</code> decides whether the harness may decide: an engineering detail is
-answered by the <code>owner</code> agent and the assumption is written to the inbox, while
-a product, costly or outward decision waits there for a person. Other tasks keep
-running either way.</li>
-</ul>
-<p>Everything above is configured in three layers — <code>~/.sgx/harness.json</code> (yours, everywhere),
-<code>sgx.harness.json</code> at the repo root (the team&#39;s, committed) and <code>.sgx/harness.json</code> (this machine&#39;s,
-gitignored) — then the environment, then flags. Nearer wins; objects merge key by key, lists are
-replaced whole. <code>sgx build init</code> writes the project one, <code>--local</code> or <code>--global</code> the others, and
-<code>--no-global</code> leaves your preferences out of a run:</p>
-<figure class="panel"><figcaption class="p-bar"><code>json</code></figcaption><pre class="p-body"><code>{
-  &quot;human&quot;: &quot;none&quot;,
-  &quot;attempts&quot;: 3,
-  &quot;parallel&quot;: 2,
-  &quot;flow&quot;: [&quot;route&quot;, &quot;hunt&quot;, &quot;context&quot;, &quot;work&quot;,
-           { &quot;stage&quot;: &quot;command&quot;, &quot;name&quot;: &quot;format&quot;, &quot;run&quot;: &quot;bun run format&quot; },
-           &quot;verify&quot;, &quot;review&quot;, &quot;finish&quot;, &quot;commit&quot;],
-  &quot;checks&quot;: [
-    { &quot;kind&quot;: &quot;command&quot;, &quot;name&quot;: &quot;types&quot;, &quot;run&quot;: &quot;bun run typecheck&quot; },
-    { &quot;kind&quot;: &quot;tests&quot; },
-    { &quot;kind&quot;: &quot;drift&quot; }
-  ],
-  &quot;agents&quot;: { &quot;worker&quot;: { &quot;provider&quot;: &quot;fx&quot; }, &quot;review&quot;: { &quot;provider&quot;: &quot;claude&quot; } },
-  &quot;tiers&quot;: { &quot;deep&quot;: { &quot;model&quot;: &quot;opus&quot;, &quot;effort&quot;: &quot;high&quot; } }
-}</code></pre></figure><p>A flow entry is a stage name or an object; <code>command</code> stages need no code at all.
-Checks are run by the orchestrator, never by the worker: a command line, the
-covering tests, or <code>sgx check</code>&#39;s contract drift, each restrictable by task kind and
-each optionally non-blocking.</p>
-<p><strong>Flows compose.</strong> Three stages take flows, and all three share the task&#39;s
-context — one worktree, one brief, one set of checks:</p>
-<figure class="panel"><figcaption class="p-bar"><code>json</code></figcaption><pre class="p-body"><code>{
-  &quot;flow&quot;: [&quot;route&quot;, &quot;context&quot;, { &quot;stage&quot;: &quot;flow&quot;, &quot;use&quot;: &quot;build&quot; }, &quot;finish&quot;, &quot;commit&quot;],
-  &quot;flows&quot;: {
-    &quot;build&quot;:   [{ &quot;stage&quot;: &quot;loop&quot;, &quot;use&quot;: &quot;attempt&quot;, &quot;max&quot;: 3 }],
-    &quot;attempt&quot;: [&quot;work&quot;, { &quot;stage&quot;: &quot;command&quot;, &quot;run&quot;: &quot;bun run format&quot; }, &quot;verify&quot;]
-  }
-}</code></pre></figure><p><code>flow</code> runs a named flow, <code>loop</code> repeats one until the checks pass (a sub-loop:
-no new brief, no new route, no new attempt), and <code>spawn</code> runs sub-tasks inside
-one task — each with its own brief and acceptance, all under the parent&#39;s single
-commit. A second edit inside one attempt gets its own idempotency claim, so a
-sub-loop&#39;s second round is never a replay of the first.</p>
-<p><strong>Which model does what</strong> is resolved per field, in one order:
-<code>agents.&lt;role&gt;</code> → <code>tiers.&lt;tier&gt;</code> → <code>tiers.&lt;tier&gt;.kinds.&lt;kind&gt;</code> → environment → the flow step&#39;s own
-fields → <code>--provider/--model/--budget</code>. A tier can raise the model without disturbing the provider
-a role chose, <code>&quot;kinds&quot;: {&quot;docs&quot;: {&quot;provider&quot;: &quot;codex&quot;}}</code> is the exception a repo keeps making, and
-<code>{&quot;stage&quot;: &quot;work&quot;, &quot;model&quot;: &quot;opus&quot;}</code> binds to one step. Unset fields stay unset and jev routes them
-by capability; exact model and effort are sent or rejected, never quietly lowered.</p>
-<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx build agents</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>                      provider            model                 effort            budget
-
-  workers
-  light               fx (role)           —                     low (tier)        —
-  standard · docs     codex (kind)        gpt-5.6-sol (kind)    medium (tier)     —
-  deep                claude (tier)       opus (tier)           high (tier)       $6 (tier)</code></pre></figure><p><strong>Plugins are how you write a <code>jev-ship</code> or a <code>jev-port</code> on this.</strong> A plugin adds
-stages, presets, planners, and run-level <code>prepare</code>/<code>report</code> hooks with a directory
-of their own — nothing else, because nothing else was needed:</p>
-<figure class="panel"><figcaption class="p-bar"><code>ts</code></figcaption><pre class="p-body"><code>export default definePlugin({
-  name: &quot;acme&quot;,
-  stages:   [{ name: &quot;stamp&quot;, async run(ctx) { return { status: &quot;ok&quot; }; } }],
-  presets:  { acme: { description: &quot;…&quot;, config: { flow: [&quot;stamp&quot;, &quot;work&quot;, &quot;verify&quot;, &quot;finish&quot;, &quot;commit&quot;] } } },
-  planners: { acme: (ctx) =&gt; tasksFromTheGraph(ctx.graph) },
-  prepare(ctx) { /* survey */ }, report(ctx, run) { return &quot;what it proved&quot;; },
-});</code></pre></figure><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx build presets</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>presets
-  ship  plan → route → work → verify → review → finish → commit, with a typecheck
-  fix   one defect: locate, route, bisect on retry, verify, decide
-  port  one task per file in scope, in dependency order, verified against the tests that already cover it
-
-plugins
-  ship  jev-ship's shape: a planned task graph, a reviewer before the decision, one commit per task
-  port  port or migrate files with their existing tests as the oracle; the plan comes from the graph
-      planners: port  ·  prepare  ·  report
-
-stages: command, commit, context, finish, flow, hunt, loop, review, route, spawn, verify, work</code></pre></figure><p>The <code>bun-app</code> preset is the other kind of plugin: a <em>prompt</em>, turned into a loop. The stack rules
-become a scaffold that is written rather than generated (eleven files, identical every run, no
-tokens); the file layout becomes the task graph — <code>scaffold → schema → server → ui → style</code> plus a
-README; the standards are sliced so the server task never receives the design bar; and &quot;verify it
-yourself&quot; becomes <code>typecheck</code>, <code>build</code> and <code>tests</code> checks the orchestrator runs.</p>
-<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx build &quot;a notes app with tags&quot; --preset bun-app</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code></code></pre></figure><p>It builds a <em>new</em> project, so the preset is <code>greenfield: true</code>: every task worktree is cut from an
-empty commit made in this repository rather than from <code>HEAD</code>. The scaffold therefore owns
-<code>package.json</code> and <code>tsconfig.json</code> even when the run is started from inside another project, and
-the checks run against the app&#39;s manifest instead of the host&#39;s. The work is still ordinary git —
-<code>sgx/run-&lt;id&gt;</code> is a branch here, and <code>git switch</code> shows only the new app. The scaffold stage is the
-backstop: a directory that already holds someone else&#39;s <code>package.json</code> stops the task with that
-sentence rather than interleaving two projects.</p>
-<p>Bun + <code>Bun.serve</code>, Vite, Drizzle over <code>bun:sqlite</code>, plain HTML/CSS and TypeScript modules. Type
-safety is structural: <code>src/db/schema.ts</code> is the only place a shape is written, rows are inferred
-from it, <code>src/shared/api.ts</code> is the one contract both sides import, and <code>tsc --noEmit</code> is a check
-rather than an instruction. The shell was verified by running it — install, type-check, build,
-<code>drizzle-kit push</code>, a typed insert and select, and a live request — which is what found that
-<code>@types/bun</code>, <code>skipLibCheck</code> and <code>better-sqlite3</code> are all load-bearing.</p>
-<p>A <strong>profile</strong> is the other axis. A preset says <em>how</em> a run works — the flow, the checks, the
-planner. A profile says <em>who does the work</em>: which provider, model and effort each role and tier
-asks for. They are orthogonal, so <code>--preset ship --profile codex</code> is a sentence rather than a
-special case, and moving a whole run onto another CLI is one word rather than an edit.</p>
-<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx build profiles</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code></code></pre></figure><p>Nine ship with it: <code>claude</code>, <code>codex</code>, <code>fx</code>, <code>opencode</code> and <code>glm</code> put one provider everywhere;
-<code>mixed</code> has claude plan and write, codex take the deep tier and fx take the light one; <code>cross</code>
-makes the reviewer someone other than the author; <code>cheap</code> stays on claude with sonnet at low/medium
-for routine work and opus at medium only for the deep tier and the plan; <code>frugal</code> keeps the routine
-tiers on opencode and pays only for the deep one. A repository adds its own under <code>profiles</code> in <code>sgx.harness.json</code>, in the
-same shape, and a name it uses replaces a built-in.</p>
-<p>A profile is only <code>agents</code> and <code>tiers</code> — the two keys the resolver already reads — so it adds no
-registry: jev still owns discovery, and a profile naming a CLI jev has no command for fails there,
-by name. It is also only a <em>default</em>: the repository&#39;s own settings, <code>SGX_PROFILE</code>, <code>--provider</code>
-and <code>--model</code> all beat it, field by field. <code>&quot;effort&quot;: null</code> is the one subtlety, and it is load
-bearing — it asks for no effort at all, because jev refuses an effort a provider does not advertise
-rather than quietly approximating it, and fx, opencode and GLM-backed CLIs advertise none.</p>
-<p>The <code>port</code> preset is the argument in miniature. jev-port asks an agent what to
-port and in what order; sgx knows. The survey reads the files in scope, what
-covers each and which of them call which, and the planner emits one task per file,
-<strong>callee before caller</strong>, each carrying its own covering tests as the oracle — the
-whole plan for zero tokens:</p>
-<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx build &quot;port these to a pure style&quot; --preset port --files &quot;src/loop/bisect.ts&quot; --files &quot;src/loop/probes.ts&quot; --plan</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>2 tasks, 2 at a time
-
-port-src-loop-bisect-ts  port src/loop/bisect.ts
-    feature  src/loop/bisect.ts, src/loop/bisect.test.ts, src/loop/blame.test.ts, …
-port-src-loop-probes-ts  port src/loop/probes.ts
-    after port-src-loop-bisect-ts</code></pre></figure><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx build &quot;…&quot;                    # plan, work, verify, commit</code><span class="p-tag">7 commands</span></figcaption><pre class="p-body"><code><span class="t-prompt">$ </span>sgx build --tasks tasks.txt      # skip the planner
-<span class="t-prompt">$ </span>sgx build &quot;…&quot; --dry-run          # every task's brief, no worker called
-<span class="t-prompt">$ </span>sgx build agents                 # who serves each role and tier, and why
-<span class="t-prompt">$ </span>sgx build runs                   # the runs on disk
-<span class="t-prompt">$ </span>sgx build inbox                  # the questions, and how each was settled
-<span class="t-prompt">$ </span>sgx build answer q-1 &quot;metric units&quot; &amp;&amp; sgx build --resume &lt;run&gt;</code></pre></figure><p>A run keeps <code>state.json</code>, <code>log.jsonl</code> and <code>inbox.jsonl</code> under
-<code>.sgx/harness/&lt;run&gt;/</code>, so <code>--resume</code> restarts with accepted tasks skipped and
-jev&#39;s claims mean an interrupted attempt is never paid for twice.
-<code>docs/harness.md</code> is the whole design.</p>
 </div></section>
 <section class="doc-section" id="structured-lookup-for-jev-loops"><h2>Structured lookup for Jev loops</h2><div class="prose"><p><code>sgx mcp --root &lt;worktree&gt;</code> also exposes <code>lookup_candidates</code> and
 <code>lookup_materialize</code>. These read-only tools return version 1 JSON in both
@@ -1644,10 +1288,10 @@ indexed file is denied with the file&#39;s outline in the reason, so the next ca
 (enough before an <code>Edit</code>) or a <code>show</code>. So is a range wider than 250 lines, or one with no end: that
 is a whole-file read in two arguments. <code>find … -exec</code> is judged by the command it runs. A path in another repository registered with <code>sgx repo add</code> (and indexed) is guarded, and answered by <code>search</code>, <code>show</code> and <code>outline</code>, from that
 repository&#39;s graph.</p>
-<p>fx, harness workers and any other shell-driven agent, which expose no hooks, get the guard through
+<p>fx and any other shell-driven agent, which expose no hooks, get the guard through
 PATH shims: <code>sgx shims</code> writes <code>grep rg cat sed head tail find ls</code> wrappers into <code>.sgx/bin</code> that ask
 the guard before running the real binary — but only under <code>SGX_AGENT=1</code>, so your own shell is never
-affected. The harness puts them in front of its workers; <code>sgx init --fx</code> writes them and prints the
+affected. <code>sgx init --fx</code> writes them and prints the
 launch line (<code>SGX_AGENT=1</code>, <code>.sgx/bin</code> first on PATH, and <code>ZDOTDIR</code>/<code>BASH_ENV</code> pointing at
 <code>.sgx/zsh</code>, so the wrappers stay first when fx&#39;s shell sources your <code>.zshrc</code>). docs/fx-testing.md has
 how fx is tested without spending credits: a scripted fake fx, recorded session logs, and one
@@ -1724,7 +1368,7 @@ AGENTS.md: added the sgx block (repo map and check, which fx and opencode have n
 note: fx (0.0.7+) leaves workspace .mcp.json servers untrusted — approve sgx once with `fx mcp trust`, or /mcp inside fx</code></pre></figure><figure class="panel"><figcaption class="p-bar"><code>markdown</code></figcaption><pre class="p-body"><code>&lt;!-- sgx:start --&gt;
 ## sgx
 
-sgx indexes this repo — prefer its MCP tools (where, find, outline, show, context, impact, hunt, status) over grep, find, ls and whole-file reads.
+sgx indexes this repo — prefer its MCP tools (where, find, outline, show, context, impact, status) over grep, find, ls and whole-file reads.
 
 fx and opencode have no command hooks, so two things sgx does by itself under other agents are shell calls here:
 run `/Users/tim/workspace/sgx/dist/sgx map` when a session starts, for the repo map, and `/Users/tim/workspace/sgx/dist/sgx check --file &lt;path&gt;` after editing a file.
@@ -1773,8 +1417,7 @@ refused. The graph&#39;s answers arrive unasked — before an edit, the symbol&#
 co-change partners and the file&#39;s importers; after a read, the closest covering test and the
 strongest caller — and the agent&#39;s own grep and Read run as written. Measured on payload (9,142
 files, nine tasks): 81 turns against plain Claude&#39;s 89 at equal cost, where the same hooks with the
-guard on cost 110 — a refused call is a turn spent, and unasked structure is not
-(docs/superpowers/plans/2026-09-21-agent-harness.md §4).</p>
+guard on cost 110 — a refused call is a turn spent, and unasked structure is not.</p>
 <p><code>sgx init --claude --auto</code> adds the <strong>guard</strong> to that: sgx decides per session how much of itself
 to show (docs/transparent.md):</p>
 <ul>
@@ -1827,7 +1470,7 @@ checkout, <code>bun run demo</code> builds first if the binary is absent and hon
 Rebuild explicitly after source edits when a binary already exists.
 <code>sgx demo --root /path/to/sgx --port 4817</code> can locate the checkout explicitly.
 The command&#39;s real help entry is:</p>
-<figure class="panel"><figcaption class="p-bar"><code>text</code></figcaption><pre class="p-body"><code>  demo      index sgx's own repository and serve the UI on $PORT</code></pre></figure><div class="table-wrap"><table><thead><tr><th>Screen</th><th>What it does</th></tr></thead><tbody><tr><td><code>/</code></td><td>Counts, languages, package flavors/framework symbols, confidence, epoch/history, findings, ledger savings and live feed</td></tr><tr><td><code>/search?q=context</code></td><td>Instant symbol search with links to symbols and files</td></tr><tr><td><code>/symbol/:handle</code></td><td>Signature/docs, L0–L3 text and estimates, editable anchored notes, source, callers/callees with confidence, tests and co-change</td></tr><tr><td><code>/file/*</code></td><td>File outline and source ladder, symbol links, imports/importers, the pull requests in flight on the file, tests and notes</td></tr><tr><td><code>/graph</code></td><td>Bounded Cosmos.gl symbol graph; seed, depth, limit and relationship filters in the URL; selection shows visible neighbours and file links</td></tr><tr><td><code>/flow</code></td><td>xyflow lenses over the same graph: an architecture map of module containers with imports and cycles, and a feature-flow pipeline staged from entry points; lens, expansion, seed and depth in the URL</td></tr><tr><td><code>/modules</code></td><td>Directory dependency matrix; rows depend on columns, cycles highlighted, click a count to see contributing edges</td></tr><tr><td><code>/hotspots</code></td><td>TanStack scatter chart and table; churn versus square-root complexity, square-root fan-in radius, directory colors and filters</td></tr><tr><td><code>/usage</code></td><td>How agents are using sgx: calls over time, latency against tokens returned, the per-tool table, what follows what, repeated arguments, errors, sessions and the live trace</td></tr><tr><td><code>/runs</code></td><td><code>sgx build</code> runs read from <code>.sgx/harness</code>, live: <code>/runs/:id</code> has the plan board (status, attempts, stages with timings, checks, verdicts), task and commit-diff drawers, each attempt&#39;s worker stream, the inbox with an answer form, the log tail, an app preview (phone/desktop, reload, screenshots) and a calls timeline merging telemetry with stream events (<code>docs/ui-runs.md</code>)</td></tr><tr><td><code>/context</code></td><td>Task and budget (200–64,000 estimated tokens), exact agent-facing output, budget usage and dropped candidates</td></tr><tr><td><code>/concepts</code></td><td>The concept vocabulary, how many symbols carry each, a question box answered from the index, and every assignment with its confidence</td></tr><tr><td><code>/workspace</code></td><td>Every served repository with counts, branch and published packages, and the cross-repo import links between them</td></tr><tr><td><code>/git</code></td><td>Working tree, the commit stream with a selected commit&#39;s files, and the author table</td></tr><tr><td><code>/github</code></td><td>Pull requests and issues from the API; <code>/github/:number</code> opens one pull request&#39;s files, symbols, blast radius, tests, downstream repositories and suggested reviewers</td></tr></tbody></table></div><p>All pages refetch on SSE epoch events. The sidebar offers Auto/Light/Dark;
+<figure class="panel"><figcaption class="p-bar"><code>text</code></figcaption><pre class="p-body"><code>  demo      index sgx's own repository and serve the UI on $PORT</code></pre></figure><div class="table-wrap"><table><thead><tr><th>Screen</th><th>What it does</th></tr></thead><tbody><tr><td><code>/</code></td><td>Counts, languages, package flavors/framework symbols, confidence, epoch/history, findings, ledger savings and live feed</td></tr><tr><td><code>/search?q=context</code></td><td>Instant symbol search with links to symbols and files</td></tr><tr><td><code>/symbol/:handle</code></td><td>Signature/docs, L0–L3 text and estimates, editable anchored notes, source, callers/callees with confidence, tests and co-change</td></tr><tr><td><code>/file/*</code></td><td>File outline and source ladder, symbol links, imports/importers, the pull requests in flight on the file, tests and notes</td></tr><tr><td><code>/graph</code></td><td>Bounded Cosmos.gl symbol graph; seed, depth, limit and relationship filters in the URL; selection shows visible neighbours and file links</td></tr><tr><td><code>/flow</code></td><td>xyflow lenses over the same graph: an architecture map of module containers with imports and cycles, and a feature-flow pipeline staged from entry points; lens, expansion, seed and depth in the URL</td></tr><tr><td><code>/modules</code></td><td>Directory dependency matrix; rows depend on columns, cycles highlighted, click a count to see contributing edges</td></tr><tr><td><code>/hotspots</code></td><td>TanStack scatter chart and table; churn versus square-root complexity, square-root fan-in radius, directory colors and filters</td></tr><tr><td><code>/usage</code></td><td>How agents are using sgx: calls over time, latency against tokens returned, the per-tool table, what follows what, repeated arguments, errors, sessions and the live trace</td></tr><tr><td><code>/context</code></td><td>Task and budget (200–64,000 estimated tokens), exact agent-facing output, budget usage and dropped candidates</td></tr><tr><td><code>/concepts</code></td><td>The concept vocabulary, how many symbols carry each, a question box answered from the index, and every assignment with its confidence</td></tr><tr><td><code>/workspace</code></td><td>Every served repository with counts, branch and published packages, and the cross-repo import links between them</td></tr><tr><td><code>/git</code></td><td>Working tree, the commit stream with a selected commit&#39;s files, and the author table</td></tr><tr><td><code>/github</code></td><td>Pull requests and issues from the API; <code>/github/:number</code> opens one pull request&#39;s files, symbols, blast radius, tests, downstream repositories and suggested reviewers</td></tr></tbody></table></div><p>All pages refetch on SSE epoch events. The sidebar offers Auto/Light/Dark;
 mobile navigation becomes a horizontal strip. <code>/</code> opens search; <code>⌘K</code> focuses
 the jump box, and <code>g</code> followed by a navigation hint changes screens.
 Hotspot bubbles can spread horizontally up to 0.32 commits to separate overlaps;

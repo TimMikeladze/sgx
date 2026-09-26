@@ -44,7 +44,7 @@ Transcripts are found by root, never by scanning the whole home directory:
 - **fx** — `~/.fx/sessions/<id>/events.jsonl`, one event log per session. fx 0.0.10+ names the
   `workspace_root` in `session.json` beside it and logs `tool_call` / `tool_result` events (the shell
   tool is `shell`); earlier logs named it in a `session_started` event and carried tool steps in
-  `history_turn_committed` turns. Both are read (docs/fx-testing.md keeps a recorded one). fx run by the harness uses `--no-save` and leaves no log; the
+  `history_turn_committed` turns. Both are read (docs/fx-testing.md keeps a recorded one). fx run with `--no-save` and leaves no log; the
   PATH shims' own log (`.sgx/shims.jsonl`, docs/guard.md) measures those runs instead.
 
 opencode's and fx's tool names are mapped to Claude Code's (`bash`/`run_command` → `Bash`,
