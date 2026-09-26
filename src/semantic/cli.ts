@@ -207,6 +207,21 @@ export const enrichCommand: Command = {
   },
 };
 
+/** `--limit` and `--min` for `sgx where`, or null after printing why they are unusable. */
+function whereBounds(flags: ReturnType<typeof parseFlags>): { limit?: number; min?: number } | null {
+  const limit = flags.values.has("--limit") ? Number(flags.values.get("--limit")) : undefined;
+  if (limit !== undefined && (!Number.isFinite(limit) || limit < 1)) {
+    console.error("sgx where: --limit needs a positive number");
+    return null;
+  }
+  const min = flags.values.has("--min") ? Number(flags.values.get("--min")) : undefined;
+  if (min !== undefined && (!Number.isFinite(min) || min < 0 || min > 1)) {
+    console.error("sgx where: --min needs a confidence between 0 and 1");
+    return null;
+  }
+  return { limit, min };
+}
+
 export const whereCommand: Command = {
   summary: "symbols by concept, with the judge's confidence; a weak match is routed through the model and cached (--route forces it)",
   owner: "T18",
@@ -217,16 +232,9 @@ export const whereCommand: Command = {
       console.error('sgx where: needs a concept or question, e.g. `sgx where "how do we retry failed calls"`');
       return 2;
     }
-    const limit = flags.values.has("--limit") ? Number(flags.values.get("--limit")) : undefined;
-    if (limit !== undefined && (!Number.isFinite(limit) || limit < 1)) {
-      console.error("sgx where: --limit needs a positive number");
-      return 2;
-    }
-    const min = flags.values.has("--min") ? Number(flags.values.get("--min")) : undefined;
-    if (min !== undefined && (!Number.isFinite(min) || min < 0 || min > 1)) {
-      console.error("sgx where: --min needs a confidence between 0 and 1");
-      return 2;
-    }
+    const bounds = whereBounds(flags);
+    if (!bounds) return 2;
+    const { limit, min } = bounds;
     const route = flags.bools.has("--route");
     return withFreshGraph(ctx, async (graph) => {
       // `--route` always spends the model call; without it, only a weak or empty lexical match does.
@@ -257,8 +265,10 @@ export const whereCommand: Command = {
       ctx.out(ctx.json ? JSON.stringify({ workspace: scope.workspace, shared: rows }) : renderConceptNeighbours(rows));
       return 0;
     }
-    const limit = flags.values.has("--limit") ? Number(flags.values.get("--limit")) : undefined;
-    const r = federatedWhere(scope, query, { limit, min: flags.values.has("--min") ? Number(flags.values.get("--min")) : undefined });
+    // The same checks as one repository: a bad --limit or --min must not silently become NaN.
+    const bounds = whereBounds(flags);
+    if (!bounds) return 2;
+    const r = federatedWhere(scope, query, bounds);
     ctx.out(ctx.json ? JSON.stringify(r) : renderFederatedWhere(r));
     return r.hits.length === 0 ? 1 : 0;
   },
