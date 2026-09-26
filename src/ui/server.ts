@@ -167,10 +167,12 @@ export function apiHandler(server: ServerScope): (req: Request) => Promise<Respo
       if (route === "github") {
         // Refreshes a cache older than 15 minutes. A failure is reported beside the cached rows
         // rather than replacing them, so the screen still shows this morning's pull requests.
+        const state = q.get("state") ?? "all";
+        if (!["open", "merged", "closed", "all"].includes(state)) throw new ApiError(400, "state takes open, merged, closed or all");
         const refresh = await ensureSynced(graph);
         return json({
           repo: readRepo(graph),
-          pulls: listPulls(graph, { state: (q.get("state") as "open" | "merged" | "closed" | "all" | null) ?? "all", limit: num(q.get("limit"), 50, 1, 200) }),
+          pulls: listPulls(graph, { state: state as "open" | "merged" | "closed" | "all", limit: num(q.get("limit"), 50, 1, 200) }),
           issues: listIssues(graph, { state: "all", limit: num(q.get("limit"), 50, 1, 200) }),
           refresh: { skipped: refresh.skipped, error: refresh.error?.message ?? null },
         });
