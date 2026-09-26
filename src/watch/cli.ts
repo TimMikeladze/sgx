@@ -160,9 +160,11 @@ export const noteCommand: Command = {
       });
     }
     if (action === "rm" || action === "remove") {
-      const id = Number(rest[0]);
+      // `note list` prints ids as `#3`; accept them pasted back as-is.
+      const raw = rest[0]?.replace(/^#/, "");
+      const id = raw === undefined || raw === "" ? NaN : Number(raw);
       if (!Number.isInteger(id) || id < 1) {
-        console.error(`sgx note rm: needs a note id\n${NOTE_USAGE}`);
+        console.error(rest[0] === undefined ? `sgx note rm: needs a note id\n${NOTE_USAGE}` : `sgx note rm: '${rest[0]}' is not a note id — ids are the #n from \`sgx note list\``);
         return 2;
       }
       const graph = openGraph(ctx.root);

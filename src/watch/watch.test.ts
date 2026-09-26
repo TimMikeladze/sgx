@@ -260,8 +260,9 @@ test("cli: changes, note add/list/rm, show --session", async () => {
   expect(c1.text).not.toContain("≡ unchanged");
   expect(c2.text).toContain("≡ unchanged");
 
-  expect((await run("note", "rm", "1")).text).toBe("removed note #1");
+  expect((await run("note", "rm", "#1")).text).toBe("removed note #1");
   expect((await run("note", "rm", "1")).code).toBe(1);
+  expect((await run("note", "rm", "abc")).code).toBe(2);
 });
 
 test("a repo without git history still watches", async () => {

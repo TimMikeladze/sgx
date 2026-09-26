@@ -392,7 +392,7 @@ M sig  @twtp1 login(user: User, opts: LoginOpts = {}): Session → login(user: U
 ```
 
 `note add <ref> <text> [--author <name>]`, `note list [<ref>]`, and
-`note rm <id>` manage anchored notes. Notes become stale after body edits;
+`note rm <id>` manage anchored notes (`rm` takes the id as listed, `1` or `#1`). Notes become stale after body edits;
 list without a ref also shows notes whose symbol no longer resolves. Put global
 flags before `--` to preserve flag-like note text, for example
 `sgx note add login -- --json is an argument, not an output mode`.
