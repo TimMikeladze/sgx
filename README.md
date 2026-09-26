@@ -1184,7 +1184,7 @@ symbol by handle and `recall` searches what was said and committed before, for
 | `note` | `handle`, `text` | Stored anchored note |
 | `flavors` | `evidence=false` | Ecosystems by package |
 | `where` | `query`, `limit=10`, `route=false` | Symbols by concept with calibrated confidence, falling back to name search; `route` spends one model call |
-| `recall` | `query`, `kind?` (`turn`, `commit`, `branch`), `limit=5` | Past agent turns, commits and unmerged branches matching the words, each with the handles and files it touched and which have changed since |
+| `recall` | `query`, `kind?` (`turn`, `commit`, `branch`), `limit=5`, `since?` (`30m`, `12h`, `14d`, `2w`) | Past agent turns, commits and unmerged branches matching the words, each with the handles and files it touched and which have changed since |
 | `git` | `what="status"`, `"log"` or `"owners"`, `path`, `limit=20` | Working tree, commit log, or a file's authors |
 | `pr` | `number?`, `state="open"` | Pull request list, or one with its changed symbols, callers, tests and downstream repositories |
 | `status` | `paths=[]` | Epoch, when the index was built, counts, semantic coverage; with paths, per-file lines, symbols and token cost |
