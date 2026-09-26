@@ -10,7 +10,7 @@ export const contextCommand: Command = {
   owner: "T4",
   run(ctx) {
     const flags = parseFlags(ctx.args, ["--budget", "--session"]);
-    const task = flags.positional.join(" ");
+    const task = flags.positional.join(" ").trim();
     if (!task) {
       console.error('sgx context: needs a task, e.g. `sgx context "fix login retries" --budget 4000`');
       return 2;
@@ -35,7 +35,7 @@ export const contextCommand: Command = {
   },
   federated(ctx, scope) {
     const flags = parseFlags(ctx.args, ["--budget", "--session"]);
-    const task = flags.positional.join(" ");
+    const task = flags.positional.join(" ").trim();
     if (!task) {
       console.error('sgx context: needs a task, e.g. `sgx context "fix login retries" --budget 4000`');
       return 2;

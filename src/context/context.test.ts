@@ -230,6 +230,7 @@ test("sgx context: text and --json, --budget validation, --working-set", async (
   try {
     expect(await main(["context", "x", "--budget", "0", "--root", repo.root])).toBe(2);
     expect(await main(["context", "--root", repo.root])).toBe(2);
+    expect(await main(["context", "   ", "--root", repo.root])).toBe(2);
   } finally {
     console.error = orig;
   }

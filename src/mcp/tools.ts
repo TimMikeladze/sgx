@@ -127,6 +127,8 @@ export const TOOLS: ToolDef[] = [
     description: "Task-relevant code packed into a token budget, at the fidelity each symbol earns.",
     shape: { task: z.string(), budget: z.number().int().min(200).max(50000).default(DEFAULT_BUDGET), working_set: z.boolean().default(false) },
     async run(session, { task, budget, working_set }) {
+      // A blank task seeds nothing but the repository's fallback — say so rather than pack noise.
+      if (task.trim() === "") return fail("context needs a task, e.g. \"fix login retries\"");
       const { graph, ledger } = await session.ready();
       return { text: packContext(graph, task, { budget, workingSet: working_set, ledger }).text };
     },
