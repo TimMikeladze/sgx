@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { COMMANDS, VERSION, helpText, main } from "./cli.ts";
+import { COMMANDS, VERSION, helpText, main, unknownCommandMessage } from "./cli.ts";
 
 const SPEC_COMMANDS = [
   "init", "eject", "index", "watch", "find", "search", "outline", "show", "edit", "map", "flavors", "context", "impact",
@@ -37,6 +37,9 @@ test("bad flags and unknown commands fail", async () => {
     errors.length = 0;
     expect(await main(["nope"])).toBe(2);
     expect(String(errors[0])).toContain("unknown command 'nope'");
+    expect(unknownCommandMessage("serch")).toContain("did you mean `sgx search`?");
+    expect(unknownCommandMessage("xyzzy")).not.toContain("did you mean");
+    expect(unknownCommandMessage("loop")).toContain("no longer a command");
   } finally {
     console.error = orig;
   }

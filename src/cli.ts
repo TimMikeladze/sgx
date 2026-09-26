@@ -32,6 +32,35 @@ import { outcomeOfExit, recordCliRun } from "./telemetry/record.ts";
 
 export const VERSION: string = pkg.version;
 
+/** Commands that existed and were taken out, so a stale script or muscle memory gets told why. */
+const REMOVED_COMMANDS: Record<string, string> = {
+  loop: "the agent harness was removed; drive the agent directly and use `sgx verify-edit` to check its change",
+  build: "the agent harness was removed; drive the agent directly and use `sgx verify-edit` to check its change",
+  hunt: "the agent harness was removed; use `sgx impact` and `sgx context` to find what a change touches",
+};
+
+function editDistance(a: string, b: string): number {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j]! + 1, cur[j - 1]! + 1, prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length]!;
+}
+
+/** The error for a command sgx does not know: why, if it was removed, else the nearest name. */
+export function unknownCommandMessage(command: string): string {
+  const removed = Object.hasOwn(REMOVED_COMMANDS, command) ? REMOVED_COMMANDS[command] : undefined;
+  if (removed) return `sgx: '${command}' is no longer a command: ${removed}`;
+  const best = Object.keys(COMMANDS)
+    .map((name) => ({ name, d: editDistance(command, name) }))
+    .filter(({ name, d }) => d <= Math.min(2, Math.max(1, Math.floor(name.length / 3))) || (command.length >= 3 && name.startsWith(command)))
+    .sort((a, b) => a.d - b.d)[0];
+  const hint = best ? `did you mean \`sgx ${best.name}\`? ` : "";
+  return `sgx: unknown command '${command}'. ${hint}Run \`sgx --help\` for the list.`;
+}
+
 /** Parsed global flags plus the command's own arguments. */
 export interface CliContext {
   command: string;
@@ -251,7 +280,7 @@ export async function main(argv: string[], out: (text: string) => void = (t) => 
   }
   const cmd = Object.hasOwn(COMMANDS, command) ? COMMANDS[command] : Object.hasOwn(HIDDEN_COMMANDS, command) ? HIDDEN_COMMANDS[command] : undefined;
   if (!cmd) {
-    console.error(`sgx: unknown command '${command}'\n\n${helpText()}`);
+    console.error(unknownCommandMessage(command));
     return 2;
   }
   const root = rootArg !== undefined ? resolve(rootArg) : findRoot();
