@@ -22,6 +22,7 @@ import { parseRange, showSymbols } from "../watch/show.ts";
 import { editSymbol } from "../watch/edit.ts";
 import { outlineReach, searchReach, showReach } from "../workspace/reach.ts";
 import { renderSearch, SEARCH_LIMIT, searchText } from "../index/grep.ts";
+import { parseSince } from "../recall/cli.ts";
 import { freshRecall } from "../recall/ingest.ts";
 import { type RecallKind, headOf, liveSession, recall, renderRecall } from "../recall/query.ts";
 import type { McpSession } from "./session.ts";
@@ -191,11 +192,13 @@ export const TOOLS: ToolDef[] = [
   tool({
     name: "recall",
     description: "What agents said and what was committed: past sessions, commits, branches, with the handles each touched. For a reference to earlier work the code does not name.",
-    shape: { query: z.string(), kind: z.enum(["turn", "commit", "branch"]).optional(), limit: z.number().int().min(1).max(50).default(5) },
-    async run(session, { query, kind, limit }) {
+    shape: { query: z.string(), kind: z.enum(["turn", "commit", "branch"]).optional(), limit: z.number().int().min(1).max(50).default(5), since: z.string().optional() },
+    async run(session, { query, kind, limit, since: sinceRaw }) {
+      const since = sinceRaw === undefined ? undefined : parseSince(sinceRaw);
+      if (sinceRaw !== undefined && since === undefined) return fail("recall: since takes a duration like 30m, 12h, 14d or 2w");
       const { graph } = await session.ready();
       await freshRecall(graph);
-      const hits = recall(graph, query, { limit, ...(kind ? { kind: kind as RecallKind } : {}), excludeSession: liveSession(graph) });
+      const hits = recall(graph, query, { limit, ...(kind ? { kind: kind as RecallKind } : {}), ...(since ? { since } : {}), excludeSession: liveSession(graph) });
       return { text: renderRecall(query, hits) };
     },
   }),

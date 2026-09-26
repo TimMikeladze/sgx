@@ -265,3 +265,11 @@ test("a coding agent is not sent the tools it never calls; they still answer, an
   const other = await connectInMemory(await fixtureWithHistory(), "jev");
   expect((await other.client.listTools()).tools.map((t) => t.name)).toContain("lookup_candidates");
 });
+
+test("recall takes a since duration and rejects a malformed one", async () => {
+  const { client } = await connectInMemory(await fixtureWithHistory());
+  expect((await call(client, "recall", { query: "login", since: "2w" })).isError).toBe(false);
+  const bad = await call(client, "recall", { query: "login", since: "yesterday" });
+  expect(bad.isError).toBe(true);
+  expect(bad.text).toContain("30m, 12h, 14d or 2w");
+});

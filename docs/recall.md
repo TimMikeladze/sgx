@@ -51,7 +51,7 @@ by the most recently written session when it was written in the last ten minutes
 
 - `sgx recall <text> [--kind turn|commit|branch] [--since 14d] [--limit n] [--json]`
 - `sgx recall --forget <session> | --forget-since 1d | --forget-all`
-- MCP `recall` (`query`, `kind?`, `limit=5`).
+- MCP `recall` (`query`, `kind?`, `limit=5`, `since?` a duration like `14d`).
 - MCP `where`: when no concept matches, up to three recall hits are appended.
 - `sgx hook prompt` (installed by `sgx init` as `UserPromptSubmit`): for a `<pasted_content>` block,
   or a prompt of 200+ characters, one line naming the matching session and what it touched. When
