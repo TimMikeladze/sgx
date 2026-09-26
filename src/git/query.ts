@@ -73,9 +73,24 @@ export interface CommitDetail extends CommitRow {
   changed: { path: string; status: string; insertions: number; deletions: number }[];
 }
 
-/** One commit by full or abbreviated sha, with its files. */
+/**
+ * The mined commits a full or abbreviated sha names. A prefix must be 4+ hex characters, so `%`,
+ * `_` or a single letter never match by wildcard; at most `cap` shas come back.
+ */
+export function matchCommits(graph: Graph, sha: string, cap = 5): string[] {
+  const prefix = sha.trim().toLowerCase();
+  if (!/^[0-9a-f]{4,40}$/.test(prefix)) return [];
+  return graph
+    .stmt<{ sha: string }, [number, string, number]>("SELECT sha FROM commits WHERE substr(sha, 1, ?) = ? ORDER BY author_ts DESC LIMIT ?")
+    .all(prefix.length, prefix, cap)
+    .map((r) => r.sha);
+}
+
+/** One commit by full or abbreviated sha, with its files; null when the sha names none or several. */
 export function commitDetail(graph: Graph, sha: string): CommitDetail | null {
-  const row = graph.stmt<CommitRow, [string, string]>(`SELECT ${COMMIT_COLUMNS} FROM commits WHERE sha = ? OR sha LIKE ? || '%' LIMIT 1`).get(sha, sha);
+  const shas = matchCommits(graph, sha, 2);
+  if (shas.length !== 1) return null;
+  const row = graph.stmt<CommitRow, [string]>(`SELECT ${COMMIT_COLUMNS} FROM commits WHERE sha = ?`).get(shas[0]!);
   if (!row) return null;
   const changed = graph
     .stmt<{ path: string; status: string; insertions: number; deletions: number }, [string]>(

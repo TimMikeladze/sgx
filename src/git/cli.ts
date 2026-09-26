@@ -1,7 +1,7 @@
 import type { CliContext, Command } from "../cli.ts";
 import { parseFlags, withFreshGraph } from "../index/cli.ts";
 import {
-  commitDetail, fileOwners, gitOverview, listAuthors, listBranches, listCommits, listRemotes,
+  commitDetail, fileOwners, matchCommits, gitOverview, listAuthors, listBranches, listCommits, listRemotes,
   renderAuthors, renderBranches, renderLog, renderOwners, renderRemotes, renderStatus,
 } from "./query.ts";
 
@@ -41,6 +41,15 @@ export const gitCommand: Command = {
           if (!sha) {
             console.error("sgx git show: needs a commit sha");
             return 2;
+          }
+          if (!/^[0-9a-f]{4,40}$/i.test(sha.trim())) {
+            console.error(`sgx git show: '${sha}' is not a sha (4 to 40 hex characters)`);
+            return 2;
+          }
+          const matches = matchCommits(graph, sha);
+          if (matches.length > 1) {
+            console.error(`sgx git show: '${sha}' is ambiguous: ${matches.map((m) => m.slice(0, 10)).join(", ")}${matches.length >= 5 ? ", …" : ""}`);
+            return 1;
           }
           const c = commitDetail(graph, sha);
           if (!c) {

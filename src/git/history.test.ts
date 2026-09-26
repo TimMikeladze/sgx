@@ -3,7 +3,7 @@ import { openGraph } from "../db/graph.ts";
 import { indexRepo } from "../index/indexer.ts";
 import { fixtureWithHistory, makeTempRepo, type TempRepo } from "../../test/helpers/repo.ts";
 import { mineHistory } from "./mine.ts";
-import { fileOwners, gitOverview, listAuthors, listCommits, commitDetail, renderStatus } from "./query.ts";
+import { fileOwners, gitOverview, listAuthors, listCommits, commitDetail, matchCommits, renderStatus } from "./query.ts";
 import { parseRemoteUrl, readRefs, workingTree } from "./refs.ts";
 
 const repos: TempRepo[] = [];
@@ -92,4 +92,14 @@ test("remote URLs parse into host, owner and repo", () => {
   expect(parseRemoteUrl("https://github.com/acme/web")).toEqual({ host: "github.com", owner: "acme", repo: "web" });
   expect(parseRemoteUrl("ssh://git@gitlab.example.com/group/sub/web.git")).toEqual({ host: "gitlab.example.com", owner: "group/sub", repo: "web" });
   expect(parseRemoteUrl("not a url")).toEqual({ host: "", owner: "", repo: "" });
+});
+
+test("git show refuses wildcard and too-short shas instead of matching any commit", async () => {
+  const { graph } = await indexed();
+  const head = listCommits(graph, { limit: 1 })[0]!;
+  expect(commitDetail(graph, "%")).toBeNull();
+  expect(commitDetail(graph, head.sha.slice(0, 3))).toBeNull();
+  expect(commitDetail(graph, head.sha.slice(0, 6).toUpperCase())?.sha).toBe(head.sha);
+  expect(matchCommits(graph, "_%")).toEqual([]);
+  graph.close();
 });

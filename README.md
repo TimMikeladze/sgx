@@ -445,7 +445,7 @@ src/auth/login.ts · 1 author
 ```
 
 `log` takes `--limit`, `--path` and `--author`; `show <sha>` accepts an
-abbreviated sha and lists the commit's files with their line counts.
+abbreviated sha (4+ hex characters; an ambiguous prefix lists its candidates) and lists the commit's files with their line counts.
 
 ### github
 
