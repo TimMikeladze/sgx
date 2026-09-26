@@ -1,7 +1,8 @@
 import type { CliContext, Command } from "../cli.ts";
 import { parseFlags, withFreshGraph } from "../index/cli.ts";
+import { intFlag } from "../render/cli.ts";
 import { forgetRecall, ingestRecall } from "./ingest.ts";
-import { type RecallKind, liveSession, recall, renderRecall } from "./query.ts";
+import { RECALL_LIMIT, type RecallKind, liveSession, recall, renderRecall } from "./query.ts";
 
 const USAGE = "usage: sgx recall <text> [--kind turn|commit|branch] [--since 14d] [--limit n] | sgx recall --forget <session> | --forget-since 1d | --forget-all";
 
@@ -36,7 +37,11 @@ export const recallCommand: Command = {
       console.error(USAGE);
       return 2;
     }
-    const limit = flags.values.has("--limit") ? Number(flags.values.get("--limit")) : undefined;
+    const limit = intFlag("recall", "--limit", flags.values.get("--limit"), RECALL_LIMIT);
+    if (typeof limit === "string") {
+      console.error(limit);
+      return 2;
+    }
     return withFreshGraph(ctx, async (graph) => {
       if (forgetting) {
         const n = forgetRecall(graph, flags.bools.has("--forget-all") ? { all: true } : forget ? { session: forget } : { since });
@@ -44,7 +49,7 @@ export const recallCommand: Command = {
         return 0;
       }
       await ingestRecall(graph);
-      const hits = recall(graph, text, { ...(kind ? { kind } : {}), ...(since ? { since } : {}), ...(limit ? { limit } : {}), excludeSession: liveSession(graph) });
+      const hits = recall(graph, text, { ...(kind ? { kind } : {}), ...(since ? { since } : {}), limit, excludeSession: liveSession(graph) });
       ctx.out(ctx.json ? JSON.stringify({ hits }) : renderRecall(text, hits));
       return 0;
     });
