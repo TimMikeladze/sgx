@@ -10,11 +10,20 @@ import { improve, renderImprove } from "./improve.ts";
  * `sgx improve` reads the telemetry and the agent's own transcripts and says what to change
  * (docs/improve.md). It never indexes, and `--apply` writes exactly one file: `.sgx/instructions.md`.
  */
+const KNOWN = ["--since", "--no-transcripts", "--apply"];
+
 export const improveCommand: Command = {
   summary: "what to change: where agents worked around sgx, and the guidance that fixes it",
   owner: "T14",
   async run(ctx) {
     const flags = parseFlags(ctx.args, ["--since"]);
+    // A misspelt flag would otherwise widen the window or scan transcripts the caller opted out of.
+    const unknown = [...flags.bools].find((f) => !KNOWN.includes(f));
+    if (unknown || flags.positional.length) {
+      const near = unknown && KNOWN.find((k) => k.startsWith(unknown.slice(0, 5)));
+      console.error(`sgx improve: unknown ${unknown ? `flag ${unknown}` : `argument '${flags.positional[0]}'`}${near ? ` — did you mean ${near}?` : ""} (takes --since, --no-transcripts, --apply)`);
+      return 2;
+    }
     const sinceText = flags.values.get("--since");
     let since: number | undefined;
     if (sinceText !== undefined) {
