@@ -1,6 +1,6 @@
 /**
- * `sgx verify-edit`: one verdict on the working tree's change (docs/superpowers/plans/
- * 2026-09-21-agent-harness.md §5.3). In order: `check` on the diff, the repository's type-check,
+ * `sgx verify-edit`: one verdict on the working tree's change (the agent-harness
+ * plan §5.3, removed in 14587b2). In order: `check` on the diff, the repository's type-check,
  * then only the tests the graph says cover the changed symbols. The first failing step is the
  * answer, in one line that matters; the whole log goes to `.sgx/verify.log`. Never more than a
  * few hundred tokens, because the point is to replace the agent's own four-turn loop of

@@ -1,7 +1,7 @@
 /**
  * A/B tasks on payload (payloadcms/payload at 5f9bcac, cloned to ~/workspace/ab-repos/payload):
  * 9,142 files, 111k symbols — the size at which grep stops sufficing
- * (docs/superpowers/plans/2026-09-21-agent-harness.md §2). Bugs are real fixes from September 2026
+ * (the agent-harness plan §2, removed in 14587b2). Bugs are real fixes from September 2026
  * with their unit specs kept and the fix reverted by one edit; prompts give the symptom, not the
  * function. Run with
  *

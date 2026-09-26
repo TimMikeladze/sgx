@@ -69,7 +69,7 @@ export async function writeJson(path: string, value: Json): Promise<void> {
  * and after a read, and nothing is ever refused), `auto` (push plus the guard, which denies a grep
  * over indexed code once the session turns wide), `transparent` (never escalates) or `classic`
  * (MCP tools, routing, map). Push is the default because, measured on a 9,000-file repository, a
- * denial costs a turn and unasked structure does not (docs/superpowers/plans/2026-09-21-agent-harness.md §4).
+ * denial costs a turn and unasked structure does not (the agent-harness plan §4, removed in 14587b2).
  */
 export type WiringMode = "push" | "auto" | "transparent" | "classic";
 
@@ -145,7 +145,7 @@ export const TRACE_MATCHER = "mcp__sgx__.*";
 const HOOKS: HookSpec[] = [
   { event: "SessionStart", sub: "session-start", modal: true },
   { event: "PostToolUse", matcher: "Edit|Write|MultiEdit", sub: "post-edit" },
-  // Push, not pull (docs/superpowers/plans/2026-09-21-agent-harness.md §4): callers, tests and
+  // Push, not pull (the agent-harness plan §4, removed in 14587b2): callers, tests and
   // co-change partners before an edit; what the graph says is read next after a read.
   { event: "PreToolUse", matcher: "Edit|Write|MultiEdit", sub: "pre-edit" },
   { event: "PostToolUse", matcher: "Read", sub: "post-read" },

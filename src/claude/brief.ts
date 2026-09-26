@@ -1,5 +1,5 @@
 /**
- * Push, not pull (docs/superpowers/plans/2026-09-21-agent-harness.md §4). The graph knows who calls
+ * Push, not pull (the agent-harness plan §4, removed in 14587b2). The graph knows who calls
  * a symbol, which tests cover it and what changes with it, and an agent never asks: 5,700 real calls
  * held twelve `impact`s. So the hook hands that over, unasked, at the two moments it matters —
  * right before an edit (the pre-edit brief) and right after a read (the prefetch: what the graph

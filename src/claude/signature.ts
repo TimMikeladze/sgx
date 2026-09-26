@@ -1,5 +1,5 @@
 /**
- * Verified edits (docs/superpowers/plans/2026-09-21-agent-harness.md §6): an edit that changes what
+ * Verified edits (the agent-harness plan §6, removed in 14587b2): an edit that changes what
  * a function requires is compared against every call site the graph knows before it lands, and the
  * sites that no longer fit are named. The edit is never refused — rule 1 of docs/routing.md is no
  * dead ends — the agent just finds out in the same turn instead of three turns later from a failed

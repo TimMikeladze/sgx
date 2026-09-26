@@ -4,8 +4,8 @@
  *
  *   bun run ab --repo ../shop-mcp --tasks scripts/ab-tasks-shop-mcp.ts --out docs/ab/<date>-shop-mcp.jsonl
  *
- * Answer keys were written from the code by hand (docs/superpowers/plans/2026-09-21-agent-harness.md
- * §2); every fact in a key names the symbol it came from.
+ * Answer keys were written from the code by hand (the agent-harness plan §2,
+ * removed in 14587b2); every fact in a key names the symbol it came from.
  */
 import type { AbTask } from "./ab-tasks.ts";
 

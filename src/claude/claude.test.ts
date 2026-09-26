@@ -187,7 +187,7 @@ test("init --claude twice keeps existing .mcp.json and settings entries and adds
   expect(settings.hooks.PostToolUse[1].matcher).toBe("Edit|Write|MultiEdit");
   expect(settings.hooks.PostToolUse[1].hooks[0].command).toMatch(/hook post-edit$/);
   // The guard before a search, and the trace after an sgx call (docs/guard.md).
-  // The pre-edit brief and the read prefetch: the graph's answers pushed, unasked (docs/superpowers/plans/2026-09-21-agent-harness.md §4).
+  // The pre-edit brief and the read prefetch: the graph's answers pushed, unasked (the agent-harness plan §4, removed in 14587b2).
   expect(settings.hooks.PreToolUse[0].matcher).toBe("Edit|Write|MultiEdit");
   expect(settings.hooks.PreToolUse[0].hooks[0].command).toMatch(/hook pre-edit$/);
   expect(settings.hooks.PostToolUse[2].matcher).toBe("Read");

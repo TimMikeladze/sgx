@@ -77,7 +77,7 @@ unticked task candidates: the kind a conventional-commit subject implies, the co
 diff touched (from recall's links), the tests the graph says cover them, and a check command.
 A person picks the ones worth a task and writes the prompt and answer key **from the code**; the
 commit message is a hint, never the key. This is how the set grows past what was written by hand
-(docs/superpowers/plans/2026-09-21-agent-harness.md §2).
+(the agent-harness plan §2, removed in 14587b2).
 
 Each row also counts the calls the guard refused (`denied`), by tool.
 

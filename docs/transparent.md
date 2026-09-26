@@ -78,7 +78,7 @@ in every configuration, and every check passed.
 
 `sgx init --claude` installs the push hooks (pre-edit brief, post-read prefetch, post-edit check,
 post-shell) and no guard: on payload the guard's denials cost 21 turns over nine tasks while the
-hooks alone came in under plain Claude (docs/superpowers/plans/2026-09-21-agent-harness.md §4).
+hooks alone came in under plain Claude (the agent-harness plan §4, removed in 14587b2).
 `--auto` adds the guard below, and `sgx.json` `"wiring"` remembers the last mode a flag chose.
 
 Measured on payload (9,142 files, nine tasks, one run per arm, `docs/ab/2026-09-22-payload*.jsonl`):

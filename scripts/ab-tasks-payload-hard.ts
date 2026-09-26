@@ -3,7 +3,7 @@
  * 2026 reverted by one edit, with their unit specs kept. Unlike scripts/ab-tasks-payload.ts, no
  * prompt names a file, a function or a test: the agent gets what a user would report, and the
  * check is the spec the fix shipped with. This is the task shape the graph should help with —
- * the target has to be found, not grepped (docs/superpowers/plans/2026-09-21-agent-harness.md §4).
+ * the target has to be found, not grepped (the agent-harness plan §4, removed in 14587b2).
  *
  *   bun run ab --repo ~/workspace/ab-repos/payload --tasks scripts/ab-tasks-payload-hard.ts --sgx-mode push --out docs/ab/<date>-payload-hard.jsonl
  *
