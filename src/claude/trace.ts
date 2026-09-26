@@ -101,8 +101,13 @@ export const traceCommand: Command = {
       return 0;
     }
     if (sub === "tail") {
-      const lines = existsSync(log) ? readFileSync(log, "utf8").trimEnd().split("\n") : [];
-      ctx.out(lines.slice(-(Number(n) || 20)).join("\n") || "no sgx calls traced yet");
+      const count = n === undefined ? 20 : Number(n);
+      if (!Number.isInteger(count) || count < 1) {
+        console.error(`sgx trace tail: '${n}' is not a line count; needs an integer >= 1`);
+        return 2;
+      }
+      const lines = existsSync(log) ? readFileSync(log, "utf8").trimEnd().split("\n").filter(Boolean) : [];
+      ctx.out(lines.slice(-count).join("\n") || "no sgx calls traced yet");
       return 0;
     }
     console.error(USAGE);
