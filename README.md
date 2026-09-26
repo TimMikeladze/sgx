@@ -444,7 +444,8 @@ src/auth/login.ts · 1 author
   100% Test Author <author@example.com> · 4 commits · +30/-0 · last 2026-01-04
 ```
 
-`log` takes `--limit`, `--path` and `--author`; `show <sha>` accepts an
+`log` takes `--limit`, `--path` and `--author` (given together, they narrow to
+that author's commits on that path); `show <sha>` accepts an
 abbreviated sha (4+ hex characters; an ambiguous prefix lists its candidates) and lists the commit's files with their line counts.
 
 ### github

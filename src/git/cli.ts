@@ -18,9 +18,10 @@ export const gitCommand: Command = {
       console.error(`sgx git: unknown subcommand '${sub}' (${SUBS.join(", ")})`);
       return 2;
     }
-    const limit = flags.values.has("--limit") ? Number(flags.values.get("--limit")) : undefined;
-    if (limit !== undefined && (!Number.isFinite(limit) || limit < 1)) {
-      console.error("sgx git: --limit needs a positive number");
+    const rawLimit = flags.values.get("--limit");
+    const limit = rawLimit === undefined ? undefined : Number(rawLimit);
+    if (limit !== undefined && (!Number.isInteger(limit) || limit < 1)) {
+      console.error("sgx git: --limit needs an integer >= 1");
       return 2;
     }
     return withFreshGraph(ctx, async (graph) => {

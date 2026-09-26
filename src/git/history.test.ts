@@ -44,6 +44,8 @@ test("indexing stores the commit log, ownership and refs; `git status` reads the
   const { repo, graph } = await indexed();
   expect(listCommits(graph, { limit: 10 })).toHaveLength(5);
   expect(listCommits(graph, { path: "src/util/format.ts" }).map((c) => c.subject)).toEqual(["format note", "initial import"]);
+  expect(listCommits(graph, { path: "src/util/format.ts", author: "author@example.com" })).toHaveLength(2);
+  expect(listCommits(graph, { path: "src/util/format.ts", author: "nobody@example.com" })).toHaveLength(0);
   expect(listAuthors(graph)[0]).toMatchObject({ email: "author@example.com", commits: 5 });
 
   const owners = fileOwners(graph, "src/auth/login.ts");

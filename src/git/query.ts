@@ -56,17 +56,21 @@ const COMMIT_COLUMNS =
 
 export function listCommits(graph: Graph, opts: { limit?: number; path?: string; author?: string } = {}): CommitRow[] {
   const limit = Math.max(1, Math.min(opts.limit ?? 50, 2000));
+  // Filters combine: `--path` and `--author` together mean commits by that author touching that path.
+  const where: string[] = [];
+  const params: (string | number)[] = [];
   if (opts.path) {
-    return graph
-      .stmt<CommitRow, [string, number]>(
-        `SELECT ${COMMIT_COLUMNS} FROM commits WHERE sha IN (SELECT sha FROM commit_files WHERE path = ?) ORDER BY author_ts DESC LIMIT ?`,
-      )
-      .all(opts.path, limit);
+    where.push("sha IN (SELECT sha FROM commit_files WHERE path = ?)");
+    params.push(opts.path);
   }
   if (opts.author) {
-    return graph.stmt<CommitRow, [string, number]>(`SELECT ${COMMIT_COLUMNS} FROM commits WHERE author_email = ? ORDER BY author_ts DESC LIMIT ?`).all(opts.author, limit);
+    where.push("author_email = ?");
+    params.push(opts.author);
   }
-  return graph.stmt<CommitRow, [number]>(`SELECT ${COMMIT_COLUMNS} FROM commits ORDER BY author_ts DESC LIMIT ?`).all(limit);
+  const clause = where.length ? ` WHERE ${where.join(" AND ")}` : "";
+  return graph
+    .stmt<CommitRow, (string | number)[]>(`SELECT ${COMMIT_COLUMNS} FROM commits${clause} ORDER BY author_ts DESC LIMIT ?`)
+    .all(...params, limit);
 }
 
 export interface CommitDetail extends CommitRow {
