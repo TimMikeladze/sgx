@@ -411,8 +411,9 @@ AGENTS.md: removed the file (nothing but sgx was in it)
 .claude/settings.json: removed 8 sgx entries
 .claude/settings.json: removed the file (nothing but sgx was in it)
 .opencode/plugins/sgx.js: removed the plugin
-.sgx/: removed the index</code></pre></figure><h4 class="sub" id="find-search-outline-show-edit-map-flavors-context">find, search, outline, show, edit, map, flavors, context</h4><p><code>find &lt;query&gt; [--limit 20] [--kind &lt;kind&gt;]</code> searches names, paths and docs,
-boosting exact and prefix names before applying the result limit.</p>
+.sgx/: removed the index</code></pre></figure><h4 class="sub" id="find-search-outline-show-edit-map-flavors-context">find, search, outline, show, edit, map, flavors, context</h4><p><code>find &lt;query&gt; [--limit 20] [--kind &lt;kind&gt;] [--in &lt;dir|file&gt;]</code> searches names, paths and docs,
+boosting exact and prefix names before applying the result limit. <code>--in src/auth</code> keeps only
+symbols in that file or under that directory, so a common name does not spend the limit elsewhere.</p>
 <figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx find login --limit 3</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code><span class="t-handle">@twtp1</span> fn    login(user: User, opts: LoginOpts = {}): Session   src/auth/login.ts:17
 <span class="t-handle">@89nj2</span> iface interface LoginOpts                                src/auth/types.ts:6
 <span class="t-handle">@jwcqd</span> fn    testLogin(): void                                  tests/login.ts:3</code></pre></figure><p><code>search &lt;text|/regex/&gt; [paths…] [--limit 40]</code> is the text search <code>find</code> is not: any string —
@@ -678,7 +679,7 @@ from the same concept — the header already says which. Twenty hits with the wo
 40% of every token it returned to one agent; the same five questions now cost
 52% fewer tokens. Pass <code>--limit</code> for more.</p>
 <p>None of those first four say &quot;cache&quot; in their name. <code>sgx find --concept cache</code> filters
-lexical search the same way, and <code>sgx enrich --concepts</code> and <code>--status</code> show the
+lexical search the same way (and still honours <code>--kind</code> and <code>--in</code>), and <code>sgx enrich --concepts</code> and <code>--status</code> show the
 vocabulary in use and how much of the repository has been judged.</p>
 <p>Concept matching is lexical, and a word is weighted by how many concept
 descriptions share it — &quot;sessions&quot; routes to <code>auth</code>, &quot;service&quot; routes nowhere.

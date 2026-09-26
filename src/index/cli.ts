@@ -4,7 +4,7 @@ import { renderFederatedFind, renderFederatedIndex, renderFederatedStats } from 
 import { renderFind } from "../render/find.ts";
 import type { CliContext, Command } from "../cli.ts";
 import { indexRepo, type IndexResult } from "./indexer.ts";
-import { findSymbols, type FindHit } from "./search.ts";
+import { findSymbols, normalizeScope, type FindHit } from "./search.ts";
 import { symbolsOfConcept } from "../semantic/store.ts";
 import { maybeAutoEnrich } from "../semantic/auto.ts";
 import { graphStats, renderStats } from "./stats.ts";
@@ -93,7 +93,7 @@ export const findCommand: Command = {
   summary: "search symbols by name",
   owner: "T3",
   run(ctx) {
-    const flags = parseFlags(ctx.args, ["--limit", "--kind", "--concept"]);
+    const flags = parseFlags(ctx.args, ["--limit", "--kind", "--concept", "--in"]);
     const query = flags.positional.join(" ");
     const concept = flags.values.get("--concept");
     if (!query && !concept) {
@@ -106,13 +106,14 @@ export const findCommand: Command = {
       return 2;
     }
     return withFreshGraph(ctx, (graph) => {
-      const hits = concept ? conceptHits(graph, concept, query, limit) : findSymbols(graph, query, { limit, kind: flags.values.get("--kind") });
+      const opts = { limit, kind: flags.values.get("--kind"), in: flags.values.get("--in") };
+      const hits = concept ? conceptHits(graph, concept, query, opts) : findSymbols(graph, query, opts);
       ctx.out(ctx.json ? JSON.stringify(hits) : renderFind(hits));
       return 0;
     });
   },
   federated(ctx, scope) {
-    const flags = parseFlags(ctx.args, ["--limit", "--kind"]);
+    const flags = parseFlags(ctx.args, ["--limit", "--kind", "--in"]);
     const query = flags.positional.join(" ");
     if (!query) {
       console.error("sgx find: needs a query, e.g. `sgx find login`");
@@ -123,16 +124,23 @@ export const findCommand: Command = {
       console.error("sgx find: --limit needs a positive number");
       return 2;
     }
-    const r = federatedFind(scope, query, { limit, kind: flags.values.get("--kind") });
+    const r = federatedFind(scope, query, { limit, kind: flags.values.get("--kind"), in: flags.values.get("--in") });
     ctx.out(ctx.json ? JSON.stringify(r) : renderFederatedFind(r));
     return 0;
   },
 };
 
-/** `--concept` filters to symbols the semantic layer assigned that concept, best confidence first. */
-function conceptHits(graph: Graph, concept: string, query: string, limit: number): FindHit[] {
+/**
+ * `--concept` filters to symbols the semantic layer assigned that concept, best confidence first.
+ * `--kind` and `--in` narrow it the same way they narrow a name search.
+ */
+function conceptHits(graph: Graph, concept: string, query: string, opts: { limit: number; kind?: string; in?: string }): FindHit[] {
+  const { limit, kind } = opts;
   const wanted = query.toLowerCase();
-  return symbolsOfConcept(graph, concept, { limit: limit * 3 })
+  const scope = normalizeScope(opts.in);
+  return symbolsOfConcept(graph, concept, { limit: 500 })
+    .filter((h) => !kind || h.kind === kind)
+    .filter((h) => !scope || h.path === scope || h.path.startsWith(`${scope}/`))
     .filter((h) => !wanted || h.qualname.toLowerCase().includes(wanted) || h.name.toLowerCase().includes(wanted) || h.path.toLowerCase().includes(wanted))
     .slice(0, limit)
     .map((h) => ({ handle: h.handle, kind: h.kind, name: h.name, qualname: h.qualname, signature: h.signature, path: h.path, line: h.line, exported: h.api >= 0.5, score: -h.confidence }));

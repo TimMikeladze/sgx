@@ -129,8 +129,9 @@ AGENTS.md: removed the file (nothing but sgx was in it)
 
 ### find, search, outline, show, edit, map, flavors, context
 
-`find <query> [--limit 20] [--kind <kind>]` searches names, paths and docs,
-boosting exact and prefix names before applying the result limit.
+`find <query> [--limit 20] [--kind <kind>] [--in <dir|file>]` searches names, paths and docs,
+boosting exact and prefix names before applying the result limit. `--in src/auth` keeps only
+symbols in that file or under that directory, so a common name does not spend the limit elsewhere.
 
 ```text
 $ sgx find login --limit 3
@@ -602,7 +603,7 @@ from the same concept — the header already says which. Twenty hits with the wo
 52% fewer tokens. Pass `--limit` for more.
 
 None of those first four say "cache" in their name. `sgx find --concept cache` filters
-lexical search the same way, and `sgx enrich --concepts` and `--status` show the
+lexical search the same way (and still honours `--kind` and `--in`), and `sgx enrich --concepts` and `--status` show the
 vocabulary in use and how much of the repository has been judged.
 
 Concept matching is lexical, and a word is weighted by how many concept

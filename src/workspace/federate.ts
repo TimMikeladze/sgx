@@ -27,10 +27,10 @@ export interface FederatedFind {
 }
 
 /** Search every repository and merge by score (lower is better), capped at `limit`. */
-export function federatedFind(scope: OpenScope, query: string, opts: { limit?: number; kind?: string } = {}): FederatedFind {
+export function federatedFind(scope: OpenScope, query: string, opts: { limit?: number; kind?: string; in?: string } = {}): FederatedFind {
   const limit = opts.limit ?? 20;
   const hits: OfRepo<FindHit>[] = [];
-  for (const repo of scope.repos) hits.push(...tag(repo, findSymbols(repo.graph, query, { limit, kind: opts.kind })));
+  for (const repo of scope.repos) hits.push(...tag(repo, findSymbols(repo.graph, query, { limit, kind: opts.kind, in: opts.in })));
   hits.sort((a, b) => a.score - b.score || (a.repo < b.repo ? -1 : a.repo > b.repo ? 1 : 0) || (a.path < b.path ? -1 : 1));
   return { query, repos: scope.repos.length, hits: hits.slice(0, limit) };
 }

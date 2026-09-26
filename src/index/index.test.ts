@@ -476,6 +476,12 @@ test("find: exact and prefix name matches first, substrings, short queries, path
   expect(findSymbols(graph, "auth/store")[0]!.kind).toBe("module");
   expect(findSymbols(graph, "Greet", { kind: "method" }).map((h) => h.qualname)).toEqual(expect.arrayContaining(["Greeter.Greet", "Person.greet"]));
   expect(findSymbols(graph, "login", { limit: 2 })).toHaveLength(2);
+  // --in: a directory prefix (not a string prefix), a file, and `./`/trailing-slash forms
+  expect(findSymbols(graph, "login", { in: "./src/auth/" }).every((h) => h.path.startsWith("src/auth/"))).toBe(true);
+  expect(findSymbols(graph, "login", { in: "src/auth" }).map((h) => h.name)).not.toContain("testLogin");
+  expect(findSymbols(graph, "gr", { in: "tests" })).toEqual([]);
+  expect(findSymbols(graph, "login", { in: "src/au" })).toEqual([]);
+  expect(findSymbols(graph, "login", { in: "tests/login.ts" }).map((h) => h.name)).toEqual(["testLogin"]);
   expect(findSymbols(graph, "zzzzqq")).toEqual([]);
   expect(findSymbols(graph, "  ")).toEqual([]);
   expect(findSymbols(graph, 'lo"gin')).toEqual([]); // quotes are data, not FTS syntax
