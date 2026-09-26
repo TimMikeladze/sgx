@@ -546,7 +546,7 @@ direct
 tests
   └─ tests/login.ts
 co-change
-  └─ src/auth/store.ts  support 1.00 (4 commits)</code></pre></figure><p><code>tests &lt;target|--diff&gt;</code> prints one test path per line. For example, <code>sgx tests --diff | xargs bun test</code> selects tests reachable from a working diff.</p>
+  └─ src/auth/store.ts  support 1.00 (4 commits)</code></pre></figure><p><code>tests &lt;target|--diff&gt;</code> prints one test path per line. For example, <code>sgx tests --diff | xargs bun test</code> selects tests reachable from a working diff. When no test reaches the target, stdout stays empty and a note goes to stderr — use <code>xargs -r</code> so an empty list doesn&#39;t run the whole suite.</p>
 <figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx tests login</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>tests/login.ts</code></pre></figure><p><code>check [--diff|--file &lt;path&gt;|--all]</code> reports removed exports, stale callers
 of changed signatures, cycles, architecture-rule violations, untested changes
 and (with <code>--all</code>) dead exports. It exits 1 for errors, 0 for warnings/info.

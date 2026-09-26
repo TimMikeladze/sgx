@@ -78,6 +78,8 @@ export const testsCommand: Command = {
       const files = testsFor(graph, targets);
       if (ctx.json) ctx.out(JSON.stringify({ tests: files }));
       else if (files.length > 0) ctx.out(files.join("\n"));
+      // stdout stays empty for pipes; stderr says why, since `| xargs bun test` then runs everything.
+      else console.error(targets.length === 0 ? "sgx tests: no changed symbols" : "sgx tests: no test reaches the target");
       return 0;
     });
   },

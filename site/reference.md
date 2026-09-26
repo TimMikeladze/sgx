@@ -335,7 +335,7 @@ co-change
   └─ src/auth/store.ts  support 1.00 (4 commits)
 ```
 
-`tests <target|--diff>` prints one test path per line. For example, `sgx tests --diff | xargs bun test` selects tests reachable from a working diff.
+`tests <target|--diff>` prints one test path per line. For example, `sgx tests --diff | xargs bun test` selects tests reachable from a working diff. When no test reaches the target, stdout stays empty and a note goes to stderr — use `xargs -r` so an empty list doesn't run the whole suite.
 
 ```text
 $ sgx tests login
