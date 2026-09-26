@@ -158,7 +158,10 @@ async function failWith(status: number, headers: Record<string, string> = {}): P
 test("auth, rate limits and missing repositories fail with one actionable line", async () => {
   expect((await failWith(401)).message).toMatch(/rejected the token/);
   expect((await failWith(403)).message).toMatch(/lacks the `repo` scope/);
-  expect((await failWith(403, { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1790000000" })).message).toMatch(/rate limit reached/);
+  expect((await failWith(403, { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1790000000" })).message).toMatch(/rate limit reached; it resets at/);
+  // A missing reset header used to throw a RangeError; a secondary limit was blamed on the token's scope.
+  expect((await failWith(403, { "x-ratelimit-remaining": "0" })).message).toMatch(/rate limit reached; try again later/);
+  expect((await failWith(403, { "retry-after": "60", "x-ratelimit-remaining": "4000" })).message).toMatch(/secondary rate limit hit; retry in 60s/);
   expect((await failWith(404)).message).toMatch(/no such repository/);
 
   const bad = new ApiProvider({ token: "t", backoffMs: 0, fetch: async () => reply({ errors: [{ message: "Bad credentials" }] }) });

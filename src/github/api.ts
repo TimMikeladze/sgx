@@ -33,6 +33,13 @@ export function apiEndpoint(host: string): string {
 
 const seconds = (iso: string | null | undefined): number => (iso ? Math.floor(Date.parse(iso) / 1000) || 0 : 0);
 
+/** When the quota resets; a missing or garbled header must not throw (`new Date(NaN).toISOString()` does). */
+function resetText(header: string | null): string {
+  const ts = Number(header);
+  if (!header || !Number.isFinite(ts) || ts <= 0) return "try again later";
+  return `it resets at ${new Date(ts * 1000).toISOString().slice(0, 16).replace("T", " ")}`;
+}
+
 const PULL_STATE: Record<string, PullState> = { OPEN: "open", MERGED: "merged", CLOSED: "closed" };
 
 const FILE_STATUS: Record<string, GhPullFile["status"]> = { ADDED: "added", DELETED: "removed" };
@@ -219,14 +226,18 @@ export class ApiProvider implements GitHubProvider {
         continue;
       }
       if (res.status === 401 || res.status === 403) {
-        const reset = res.headers.get("x-ratelimit-reset");
+        // A secondary (abuse) rate limit is a 403 with `retry-after` and quota left, not a missing scope.
+        const retryAfter = Number(res.headers.get("retry-after"));
         const exhausted = res.headers.get("x-ratelimit-remaining") === "0";
+        const secondary = res.status === 403 && !exhausted && (retryAfter > 0 || /rate limit/i.test(await res.clone().text().catch(() => "")));
         throw new GitHubApiError(
           exhausted
-            ? `GitHub rate limit reached; it resets at ${new Date(Number(reset) * 1000).toISOString().slice(0, 16).replace("T", " ")}`
-            : res.status === 401
-              ? "GitHub rejected the token (401). It is invalid or expired — try `gh auth login`."
-              : "GitHub refused the request (403). The token is valid but lacks the `repo` scope for this repository.",
+            ? `GitHub rate limit reached; ${resetText(res.headers.get("x-ratelimit-reset"))}`
+            : secondary
+              ? `GitHub secondary rate limit hit; retry in ${retryAfter > 0 ? `${retryAfter}s` : "a minute"}`
+              : res.status === 401
+                ? "GitHub rejected the token (401). It is invalid or expired — try `gh auth login`."
+                : "GitHub refused the request (403). The token is valid but lacks the `repo` scope for this repository.",
           res.status,
         );
       }
