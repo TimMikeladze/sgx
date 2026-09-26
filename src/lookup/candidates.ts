@@ -50,7 +50,8 @@ export async function withLookup(session: McpSession, fn: (g: Graph, s: Snapshot
 }
 export async function lookupCandidates(session: McpSession, request: CandidatesRequest): Promise<LookupReply> {
   validBudget(request.budget);
-  if (!["symbol", "concept"].includes(request.kind) || !Number.isInteger(request.limit) || request.limit < 0 || request.limit > 32 ||
+  // Requests arrive as JSON: a non-string query is a malformed request, not a TypeError from `.trim()`.
+  if (typeof request.query !== "string" || !["symbol", "concept"].includes(request.kind) || !Number.isInteger(request.limit) || request.limit < 0 || request.limit > 32 ||
       (request.limit > 0 && !request.query.trim()) || typeof request.expand !== "boolean") throw new Error("lookup-candidates: invalid request");
   return withLookup(session, (graph, snapshot, sources) => {
     const out = emptyReply(snapshot);

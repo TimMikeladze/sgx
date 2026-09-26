@@ -26,6 +26,10 @@ test("concepts retrieve grounded candidates, missing concepts do not get global 
   expect(found.candidates.some(x => x.qualname === "escalateAfterFailures")).toBe(true);
   expect((await lookupCandidates(s, request("quantum teleportation engine", "concept"))).status).toBe("not-found");
 }));
+test("malformed requests are rejected as invalid, not crashed on", () => fixture(async (_r, s) => {
+  for (const bad of [{ ...request("retry"), query: 7 }, { ...request("retry"), query: null, limit: 0 }, { ...request("retry"), kind: "file" }])
+    await expect(lookupCandidates(s, bad as never)).rejects.toThrow("lookup-candidates: invalid request");
+}));
 test("ambiguous symbols, exclusions and malformed references remain unresolved", () => fixture(async (r, s) => {
   await r.write("other.ts", "export function retry() { return 1; }\n");
   await r.write("private.ts", "export const secret = 'private';\n");
