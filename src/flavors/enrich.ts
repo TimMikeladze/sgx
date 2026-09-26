@@ -33,22 +33,46 @@ function routePath(segments: readonly string[]): string {
   return kept.length === 0 ? "/" : `/${kept.join("/")}`;
 }
 
-function symbol(result: ParseResult, source: string, kind: SymbolKind, name: string, signature: string): SymbolRecord {
+interface Span {
+  startLine: number;
+  endLine: number;
+  startByte: number;
+  endByte: number;
+}
+
+/**
+ * The span of the handler declared at character `index`: from that line to the end of the first
+ * parsed symbol starting there or after (a decorator precedes its function). Without it, a route
+ * would cover its whole file, so `show` printed the file and any edit changed every route.
+ */
+function handlerSpan(result: ParseResult, source: string, index: number): Span {
+  const startLine = source.slice(0, index).split("\n").length;
+  const startByte = Buffer.byteLength(source.slice(0, source.lastIndexOf("\n", index - 1) + 1));
+  const handler = result.symbols
+    .filter((s) => s.kind !== "module" && s.startLine >= startLine)
+    .sort((a, b) => a.startLine - b.startLine || b.endLine - a.endLine)[0];
+  if (handler) return { startLine, endLine: handler.endLine, startByte, endByte: handler.endByte };
+  const eol = source.indexOf("\n", index);
+  return { startLine, endLine: startLine, startByte, endByte: Buffer.byteLength(source.slice(0, eol < 0 ? source.length : eol)) };
+}
+
+function symbol(result: ParseResult, source: string, kind: SymbolKind, name: string, signature: string, span?: Span): SymbolRecord {
+  const body = span ? Buffer.from(source).subarray(span.startByte, span.endByte).toString() : source;
   return {
     name,
     qualname: name,
     kind,
     parent: 0,
-    startLine: 1,
-    endLine: Math.max(1, result.loc),
-    startByte: 0,
-    endByte: result.size,
+    startLine: span?.startLine ?? 1,
+    endLine: span?.endLine ?? Math.max(1, result.loc),
+    startByte: span?.startByte ?? 0,
+    endByte: span?.endByte ?? result.size,
     signature,
     doc: "",
     exported: true,
     complexity: 1,
     sigHash: Bun.hash(signature).toString(36),
-    bodyHash: Bun.hash(source).toString(36),
+    bodyHash: Bun.hash(body).toString(36),
   };
 }
 
@@ -60,8 +84,8 @@ function nextSymbols(result: ParseResult, source: string): SymbolRecord[] {
   if (app >= 0 && ["page", "layout", "route"].includes(file)) {
     const path = routePath(parts.slice(app + 1, -1));
     if (file === "page" || file === "layout") return [symbol(result, source, file, path, `${file} ${path}`)];
-    const methods = [...source.matchAll(/\bexport\s+(?:(?:async\s+)?function\s+|const\s+)(GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD)\b/g)].map((m) => m[1]!).filter((m, i, all) => all.indexOf(m) === i);
-    return methods.map((method) => symbol(result, source, "route", `${method} ${path}`, `${method} ${path}`));
+    const methods = [...source.matchAll(/\bexport\s+(?:(?:async\s+)?function\s+|const\s+)(GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD)\b/g)].filter((m, i, all) => all.findIndex((o) => o[1] === m[1]) === i);
+    return methods.map((m) => symbol(result, source, "route", `${m[1]} ${path}`, `${m[1]} ${path}`, handlerSpan(result, source, m.index)));
   }
 
   const pages = parts.lastIndexOf("pages", parts.length - 2);
@@ -163,7 +187,7 @@ function fastApiSymbols(result: ParseResult, source: string): SymbolRecord[] {
     if (path === null) continue;
     for (const prefix of prefixesFor(router)) {
       const route = normalizeRoute(match[2]!, joinedPath(prefix, path));
-      if (!out.some((item) => item.name === route.key)) out.push(symbol(result, source, "route", route.key, route.key));
+      if (!out.some((item) => item.name === route.key)) out.push(symbol(result, source, "route", route.key, route.key, handlerSpan(result, source, match.index)));
     }
     decorator.lastIndex = end + 1;
   }

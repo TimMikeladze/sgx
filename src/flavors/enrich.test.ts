@@ -53,6 +53,9 @@ async def order(rest: str): return rest
     ["route", "GET /api/v1/users/:id", "GET /api/v1/users/:id"],
     ["route", "POST /orders/*rest", "POST /orders/*rest"],
   ]);
+  // Each route spans its decorator and handler, not the whole file.
+  const routes = enrichParseResult(fixture("api.py", source), source).symbols.filter((s) => s.kind === "route");
+  expect(routes.map((s) => s.startLine)).toEqual([6, 9]);
   expect(normalizeRoute("get", "/users/42/?tab=info")).toEqual({ method: "GET", path: "/users/42", key: "GET /users/42" });
 });
 
