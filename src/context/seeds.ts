@@ -49,6 +49,12 @@ const W_PATH = 0.35;
 const PREFIX_FACTOR = 0.6;
 /** Fewest and most FTS-style seeds; a seed must score at least this share of the best one. */
 const TEST_FACTOR = 0.5;
+/**
+ * Prose (Markdown sections, HTML, JSON, YAML) names the same things as the code in more words, so a
+ * heading outranks the function it describes; it counts this much of a code match.
+ */
+const PROSE_FACTOR = 0.5;
+const PROSE_LANGS = new Set(["markdown", "html", "json", "yaml"]);
 const TEST_PATH = /(^|\/)(tests?|__tests__)\/|\.(test|spec)\.[a-z]+$|_test\.(py|go)$|(^|\/)test_[^/]*\.py$/;
 const MIN_SHARE = 0.3;
 const MAX_TERM_SEEDS = 20;
@@ -68,6 +74,8 @@ interface TermIndex {
   vocab: string[];
   /** Symbols in test files: they name the same things as the code, so they rank below it. */
   tests: Set<number>;
+  /** Symbols in prose files. */
+  prose: Set<number>;
 }
 
 const termIndexes = new WeakMap<Graph, TermIndex>();
@@ -78,11 +86,11 @@ function termIndex(graph: Graph): TermIndex {
   const cached = termIndexes.get(graph);
   if (cached && cached.epoch === epoch) return cached;
   const rows = graph
-    .stmt<{ id: number; name: string; qualname: string; path: string }, []>(
-      "SELECT s.id, s.name, s.qualname, f.path FROM symbols s JOIN files f ON f.id = s.file_id WHERE s.kind != 'module' ORDER BY s.id",
+    .stmt<{ id: number; name: string; qualname: string; path: string; lang: string }, []>(
+      "SELECT s.id, s.name, s.qualname, f.path, f.lang FROM symbols s JOIN files f ON f.id = s.file_id WHERE s.kind != 'module' ORDER BY s.id",
     )
     .all();
-  const idx: TermIndex = { epoch, ids: [], raw: [], byName: new Map(), name: new Map(), qual: new Map(), path: new Map(), vocab: [], tests: new Set() };
+  const idx: TermIndex = { epoch, ids: [], raw: [], byName: new Map(), name: new Map(), qual: new Map(), path: new Map(), vocab: [], tests: new Set(), prose: new Set() };
   const pathTerms = new Map<string, string[]>();
   const add = (m: Map<string, number[]>, t: string, i: number) => {
     const list = m.get(t);
@@ -95,6 +103,7 @@ function termIndex(graph: Graph): TermIndex {
     idx.raw.push(r.name);
     add(idx.byName, flat, i);
     if (TEST_PATH.test(r.path)) idx.tests.add(i);
+    if (PROSE_LANGS.has(r.lang)) idx.prose.add(i);
     const own = new Set(terms(r.name));
     for (const t of own) add(idx.name, t, i);
     for (const t of new Set(terms(r.qualname))) if (!own.has(t)) add(idx.qual, t, i);
@@ -155,7 +164,7 @@ export function scoreTerms(graph: Graph, task: string): { id: number; score: num
       score.set(i, (score.get(i) ?? 0) + bonus);
     }
   }
-  for (const [i, v] of score) if (idx.tests.has(i)) score.set(i, v * TEST_FACTOR);
+  for (const [i, v] of score) score.set(i, v * (idx.tests.has(i) ? TEST_FACTOR : 1) * (idx.prose.has(i) ? PROSE_FACTOR : 1));
 
   const ranked = [...score].map(([i, s]) => ({ id: idx.ids[i]!, score: s })).sort((a, b) => b.score - a.score || a.id - b.id);
   const top = ranked[0]?.score ?? 0;

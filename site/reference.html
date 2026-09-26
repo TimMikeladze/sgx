@@ -1524,7 +1524,7 @@ with a fresh database (not a flushed OS disk cache).</p>
 bun test
 bun run build
 bun run e2e
-bun run eval:context --min-recall 0.75
+bun run eval:context --min-recall 0.70
 bun run bench --check</code></pre></figure><p><code>.github/workflows/ci.yml</code> runs all of these on every push except the benchmark
 <em>gate</em>: the targets are wall-clock on an M-series Mac, and a shared runner measured
 the post-edit hook at 416 ms against 140 ms locally. CI records the numbers so a

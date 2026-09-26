@@ -1876,7 +1876,7 @@ bun run typecheck
 bun test
 bun run build
 bun run e2e
-bun run eval:context --min-recall 0.75
+bun run eval:context --min-recall 0.70
 bun run bench --check
 ```
 

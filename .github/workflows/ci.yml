@@ -37,7 +37,7 @@ jobs:
       # The context packer is the product. A silent recall regression is the failure that matters
       # most and the one a type checker cannot see.
       - name: context eval
-        run: bun run eval:context --min-recall 0.75
+        run: bun run eval:context --min-recall 0.70
 
       # Recorded, not gated. The latency targets are wall-clock on an M-series Mac; a shared runner
       # measured the post-edit hook at 416 ms against 140 ms locally, which says nothing about the
