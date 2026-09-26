@@ -29,8 +29,8 @@ export const outlineCommand: Command = {
       if (!result) {
         // A path in a registered sibling repository is outlined from that repository's graph.
         const reach = outlineReach(graph, [target], process.cwd());
-        if (reach.text && !ctx.json) {
-          ctx.out(reach.text);
+        if (reach.text) {
+          ctx.out(ctx.json ? JSON.stringify(reach) : reach.text);
           return 0;
         }
         console.error(`sgx outline: nothing indexed at '${target}'`);
