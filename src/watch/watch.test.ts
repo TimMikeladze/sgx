@@ -249,6 +249,7 @@ test("cli: changes, note add/list/rm, show --session", async () => {
   const changes = await run("changes", "--since", String(before));
   expect(changes.text).toMatch(/^changes since epoch \d+ · 1 symbol change in 1 file · epoch \d+\nM body @\S+ validate {2}src\/auth\/login\.ts:\d+$/);
   expect((await run("changes", "--since", "x")).code).toBe(2);
+  expect((await run("changes", "--since", "999999")).text).toMatch(/^no changes since epoch 999999 · epoch \d+ \(epoch 999999 is ahead of the graph/);
 
   const s1 = await run("show", "src/auth/login.ts#validate", "--session", "cli1");
   const s2 = await run("show", "src/auth/login.ts#validate", "--session", "cli1");

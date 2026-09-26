@@ -383,7 +383,8 @@ $ sgx hotspots --limit 3
 
 `changes [--since <epoch>] [--limit 500]` prints committed symbol changes.
 When truncated, text and JSON report omitted rows and text gives a larger-limit
-command. After adding a parameter to `login`:
+command. A `--since` past the graph's epoch (a stale cursor) says so. After
+adding a parameter to `login`:
 
 ```text
 $ sgx changes --since 2

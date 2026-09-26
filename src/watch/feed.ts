@@ -94,7 +94,11 @@ export function renderChange(c: ChangeRow): string {
 
 /** Header plus one line per change; epochs get a subheading when the result spans several. */
 export function renderChanges(rows: ChangeRow[], since: number, epoch: number): string {
-  if (rows.length === 0) return `no changes since epoch ${since} · epoch ${epoch}`;
+  if (rows.length === 0) {
+    // An epoch past the graph's usually means a cursor from another checkout or a rebuilt index.
+    const ahead = since > epoch ? ` (epoch ${since} is ahead of the graph — rerun with --since 0 for the full feed)` : "";
+    return `no changes since epoch ${since} · epoch ${epoch}${ahead}`;
+  }
   const files = new Set(rows.map((r) => r.path)).size;
   const epochs = new Set(rows.map((r) => r.epoch));
   const lines = [`changes since epoch ${since} · ${plural(rows.length, "symbol change")} in ${plural(files, "file")} · epoch ${epoch}`];

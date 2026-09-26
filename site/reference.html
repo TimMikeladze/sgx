@@ -568,7 +568,8 @@ so its scores are zero:</p>
 0.00  .claude/settings.json  churn 0 in 90d (0 total) · complexity 5 · fan-in 0
 0.00  go/greeter/greeter.go  churn 0 in 90d (1 total) · complexity 5 · fan-in 1</code></pre></figure><h4 class="sub" id="changes-and-note">changes and note</h4><p><code>changes [--since &lt;epoch&gt;] [--limit 500]</code> prints committed symbol changes.
 When truncated, text and JSON report omitted rows and text gives a larger-limit
-command. After adding a parameter to <code>login</code>:</p>
+command. A <code>--since</code> past the graph&#39;s epoch (a stale cursor) says so. After
+adding a parameter to <code>login</code>:</p>
 <figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx changes --since 2</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>changes since epoch 2 · 1 symbol change in 1 file · epoch 3
 M sig  <span class="t-handle">@twtp1</span> login(user: User, opts: LoginOpts = {}): Session → login(user: User, opts: LoginOpts = {}, required: boolean): Session  src/auth/login.ts:17</code></pre></figure><p><code>note add &lt;ref&gt; &lt;text&gt; [--author &lt;name&gt;]</code>, <code>note list [&lt;ref&gt;]</code>, and
 <code>note rm &lt;id&gt;</code> manage anchored notes (<code>rm</code> takes the id as listed, <code>1</code> or <code>#1</code>). Notes become stale after body edits;
