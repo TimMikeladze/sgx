@@ -855,8 +855,8 @@ probes&#39; seed scores, so an unrelated repository costs a header and nothing m
 <code>impact</code> adds the downstream repositories, which is the reason multi-repo exists:
 package-level, not type-accurate, and reported as such.</p>
 <p><code>sgx workspace list|add|use|remove|show</code>, <code>sgx project list|add|remove</code> and
-<code>sgx repo list|add|scan|remove|link</code> manage the registry. <code>$SGX_WORKSPACE</code>
-overrides the active workspace for one run.</p>
+<code>sgx repo list|add|scan|remove|link</code> manage the registry. <code>add</code> creates a workspace and
+makes it active; <code>use</code> only switches to one that exists. <code>$SGX_WORKSPACE</code> overrides the active workspace for one run.</p>
 </div></section>
 <section class="doc-section" id="language-support"><h2>Language support</h2><div class="prose"><p>sgx deeply indexes TypeScript/TSX, JavaScript/JSX, Python, Go, Rust, C#,
 Java, PHP, and Ruby. It also builds compact structural outlines for Lua,

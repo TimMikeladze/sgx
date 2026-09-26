@@ -863,8 +863,8 @@ probes' seed scores, so an unrelated repository costs a header and nothing more.
 package-level, not type-accurate, and reported as such.
 
 `sgx workspace list|add|use|remove|show`, `sgx project list|add|remove` and
-`sgx repo list|add|scan|remove|link` manage the registry. `$SGX_WORKSPACE`
-overrides the active workspace for one run.
+`sgx repo list|add|scan|remove|link` manage the registry. `add` creates a workspace and
+makes it active; `use` only switches to one that exists. `$SGX_WORKSPACE` overrides the active workspace for one run.
 
 ## Language support
 

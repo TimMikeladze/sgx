@@ -9,7 +9,7 @@ import { workspaceOverview, type WorkspaceOverview } from "./federate.ts";
 import { refreshLinks } from "./links.ts";
 import {
   activeWorkspace, addRepo, ensureProject, ensureWorkspace, listProjects, listRepos, listWorkspaces,
-  openRegistry, removeProject, removeRepo, removeWorkspace, setActiveWorkspace, slugify, type Registry,
+  openRegistry, removeProject, removeRepo, removeWorkspace, setActiveWorkspace, slugify, findWorkspace, type Registry,
 } from "./registry.ts";
 import { scanRepos } from "./scan.ts";
 import { openScope, resolveScope, ScopeError, type OpenScope, type ScopeSelector } from "./scope.ts";
@@ -123,6 +123,11 @@ export const workspaceCommand: Command = {
           if (!arg) {
             console.error("sgx workspace use: needs a name");
             return 2;
+          }
+          // `add` creates; `use` only switches, so a typo cannot quietly leave an empty workspace active.
+          if (!findWorkspace(reg, slugify(arg))) {
+            console.error(`sgx workspace use: no workspace '${arg}' — \`sgx workspace add ${arg}\` creates it`);
+            return 1;
           }
           const ws = setActiveWorkspace(reg, arg);
           ctx.out(ctx.json ? JSON.stringify(ws) : `workspace ${ws.slug} · active`);

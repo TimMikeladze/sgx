@@ -12,6 +12,7 @@ import { federatedContext, federatedFind, federatedImpact, federatedStats, works
 import { matchesPackage, refreshLinks } from "./links.ts";
 import { addRepo, consumersOf, findRepo, listLinks, listRepos, openRegistry, removeRepo, setActiveWorkspace, type Registry } from "./registry.ts";
 import { scanRepos } from "./scan.ts";
+import { main } from "../cli.ts";
 import { openScope, resolveScope, ScopeError } from "./scope.ts";
 
 const cleanups: (() => Promise<void>)[] = [];
@@ -70,6 +71,19 @@ test("workspaces, projects and repositories round-trip through the registry", as
   expect(findRepo(reg, "ui")?.project).toBe("design");
   expect(removeRepo(reg, "ui")?.slug).toBe("ui");
   expect(listRepos(reg, { workspaceId: ws.id })).toHaveLength(1);
+});
+
+test("workspace use switches to an existing workspace and never creates one", async () => {
+  setActiveWorkspace(reg, "acme");
+  const orig = console.error;
+  console.error = () => {};
+  try {
+    expect(await main(["workspace", "use", "acm"], () => {})).toBe(1);
+  } finally {
+    console.error = orig;
+  }
+  expect(reg.db.query("SELECT slug FROM workspaces").all()).toEqual([{ slug: "acme" }]);
+  expect(await main(["workspace", "use", "acme"], () => {})).toBe(0);
 });
 
 test("a repository importing another's package becomes a cross-repo link", async () => {
