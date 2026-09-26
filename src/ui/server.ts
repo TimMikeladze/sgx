@@ -225,7 +225,11 @@ export function apiHandler(server: ServerScope): (req: Request) => Promise<Respo
           }),
         );
       }
-      if (route.startsWith("symbol/")) return json(symbolDetail(graph, decodeURIComponent(route.slice("symbol/".length))));
+      if (route.startsWith("symbol/")) {
+        const handle = decodeURIComponent(route.slice("symbol/".length)).trim();
+        if (!handle) throw new ApiError(400, "needs a symbol handle: /api/symbol/<handle>");
+        return json(symbolDetail(graph, handle));
+      }
       if (route === "file") return json(fileDetail(graph, q.get("path") ?? ""));
       if (route === "modules") return json(modules(graph));
       if (route === "usage" || route === "usage/trace" || route === "usage/sessions") {
@@ -248,7 +252,9 @@ export function apiHandler(server: ServerScope): (req: Request) => Promise<Respo
       if (route === "hotspots") return json({ hotspots: hotspots(graph, num(q.get("limit"), 40, 1, 500)) });
       if (route === "context") return json(context(graph, q.get("task") ?? "", num(q.get("budget"), DEFAULT_BUDGET, 200, 64000)));
       if (route === "impact") {
-        const t = resolveTargets(graph, (q.get("target") ?? "").split(",").filter(Boolean));
+        const targets = (q.get("target") ?? "").split(",").map((t) => t.trim()).filter(Boolean);
+        if (targets.length === 0) throw new ApiError(400, "needs ?target=<symbol or file>[,...]");
+        const t = resolveTargets(graph, targets);
         if ("error" in t) throw new ApiError(404, t.error);
         return json(impact(graph, t.symbols, num(q.get("depth"), 3, 1, 6)));
       }

@@ -92,6 +92,13 @@ test("a malformed percent-encoded path is a 400, not an internal error", async (
   expect(body.error).toContain("percent-encoding");
 });
 
+test("the symbol and impact endpoints refuse missing or invalid arguments", async () => {
+  const { ui } = await serve();
+  expect((await get(ui, "/api/symbol/")).status).toBe(400);
+  expect((await get(ui, "/api/symbol/%20")).status).toBe(400);
+  expect((await get(ui, "/api/impact")).body.error).toContain("needs ?target=");
+});
+
 test("the API answers for search, symbol, file, modules, hotspots, context, overview and the feed", async () => {
   const { ui } = await serve();
   const found = await get(ui, "/api/search?q=login");
