@@ -208,7 +208,8 @@ test("the app shell and its assets are served", async () => {
     expect(res.status).toBe(200);
   }
   expect((await fetch(ui.url + "/nowhere")).status).toBe(404);
-});
+  // The first request bundles the whole app from source (no HMR cache); on a CI runner that is past 5 s.
+}, 60_000);
 
 test("SSE announces the current epoch and each new one after an edit", async () => {
   const { ui, root } = await serve();
