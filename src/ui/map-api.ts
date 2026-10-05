@@ -242,6 +242,19 @@ export async function mapRoute(route: string, req: Request, ctx: MapContext, jso
     return json({ ok: true, ...r });
   }
 
+  if (route === "map/branch-diff" && !post) {
+    // The full diff of a prototype branch's worktree, for the branch card. Only worktrees under
+    // .sgx/worktrees that the session names are read.
+    if (!graph) throw new ApiError(400, "branch diffs need a repository map");
+    const wanted = new URL(req.url).searchParams.get("req") ?? "";
+    const branch = (agent.get<{ branches?: { req: string; worktree?: string }[] }>("session")?.branches ?? []).find((x) => x.req === wanted);
+    const base = `${graph.root}/.sgx/worktrees/`;
+    if (!branch?.worktree || !branch.worktree.startsWith(base) || branch.worktree.slice(base.length).includes("..")) throw new ApiError(404, "no prototype branch with that request id");
+    await git(branch.worktree, ["add", "-A", "-N", "."]);
+    const diff = await git(branch.worktree, ["diff", "HEAD", "--no-color"]);
+    return json({ req: wanted, diff: diff.stdout.slice(0, 200_000) });
+  }
+
   if (route === "map/snapshots" && !post) {
     const rows = store.db
       .query<{ id: number; at: number; payload: string }, [string]>("SELECT id, at, payload FROM map_events WHERE scope = ? AND type = 'snapshot' ORDER BY id")
@@ -267,7 +280,14 @@ export async function mapRoute(route: string, req: Request, ctx: MapContext, jso
     const kind = str(b.kind) as FeedKind;
     const title = str(b.title);
     if (!kind || !title) throw new ApiError(400, "needs { kind, title }");
-    return json(agent.push({ kind, title, body: str(b.body), mermaid: str(b.mermaid), file: str(b.file), nodeId: str(b.nodeId), turnId: str(b.turnId) }));
+    // An activity line that names only a file pings the deepest topic that anchors it.
+    let nodeId = str(b.nodeId);
+    const file = str(b.file);
+    if (!nodeId && file && graph) {
+      const handles = graph.stmt<{ handle: string }, [string]>("SELECT s.handle FROM symbols s JOIN files f ON f.id = s.file_id WHERE f.path = ?").all(file).map((r) => r.handle);
+      nodeId = store.nodesForFile(file, handles).at(-1)?.id;
+    }
+    return json(agent.push({ kind, title, body: str(b.body), mermaid: str(b.mermaid), file, nodeId, turnId: str(b.turnId) }));
   }
 
   if (route === "agent/snapshot" && post) return json({ saved: snapshot(store, str((await body(req)).prompt) ?? "") });

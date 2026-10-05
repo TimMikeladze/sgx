@@ -103,3 +103,12 @@ test("the map SSE event fires when the map changes in another process", async ()
   expect(await Promise.race([seen, Bun.sleep(3000).then(() => "timeout")])).toContain("event: map");
   await reader.cancel();
 });
+
+test("an activity line that names a file pings the topic anchoring it; branch diffs stay inside .sgx/worktrees", async () => {
+  const { ui } = await serve();
+  await api(ui, "map/action", { action: "add", label: "Auth", files: ["src/auth/login.ts"] });
+  expect((await api(ui, "agent/feed", { kind: "activity", title: "Reading src/auth/login.ts", file: "src/auth/login.ts" })).body.nodeId).toBe("n1");
+  await api(ui, "agent/session", { session: { branches: [{ req: "r-x", worktree: "/etc" }] } });
+  expect((await api(ui, "map/branch-diff?req=r-x")).status).toBe(404);
+  expect((await api(ui, "map/branch-diff?req=nope")).status).toBe(404);
+});

@@ -4,6 +4,7 @@
  * with front matter become topics anchored to themselves; decision records become decided nodes.
  */
 import type { Graph } from "../db/graph.ts";
+import { moduleOf } from "../ui/api.ts";
 import { flowView } from "../ui/flow.ts";
 import type { MapStore } from "./map.ts";
 
@@ -22,15 +23,21 @@ function moduleLabel(path: string): string {
 
 const words = (s: string, n = 5) => s.replace(/[^\p{L}\p{N}\s/&+-]/gu, " ").split(/\s+/).filter(Boolean).slice(0, n).join(" ");
 
-function topSymbols(graph: Graph, prefix: string, limit = 3): string[] {
+/**
+ * The most-used exported symbols of one module, by the architecture lens's own grouping rule
+ * (`moduleOf`), so a parent topic like `src` does not take its submodules' symbols.
+ */
+function topSymbols(graph: Graph, module: string, limit = 3): string[] {
   return graph
-    .stmt<{ handle: string }, [string, string, number]>(
-      `SELECT s.handle FROM symbols s JOIN files f ON f.id = s.file_id
+    .stmt<{ handle: string; path: string }, []>(
+      `SELECT s.handle, f.path FROM symbols s JOIN files f ON f.id = s.file_id
        LEFT JOIN edges e ON e.dst = s.id AND e.kind IN ('calls','references','imports')
-       WHERE (f.path LIKE ? || '/%' OR f.path = ?) AND s.exported = 1 AND s.kind != 'module'
-       GROUP BY s.id ORDER BY COUNT(e.src) DESC, s.name LIMIT ?`,
+       WHERE s.exported = 1 AND s.kind != 'module'
+       GROUP BY s.id ORDER BY COUNT(e.src) DESC, s.name`,
     )
-    .all(prefix, prefix, limit)
+    .all()
+    .filter((r) => moduleOf(r.path) === module)
+    .slice(0, limit)
     .map((r) => r.handle);
 }
 

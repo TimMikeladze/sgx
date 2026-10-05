@@ -112,6 +112,9 @@ test("seed builds topics from the architecture lens with symbol anchors; reseedi
   const first = seedMap(map, graph);
   expect(first.topics).toBeGreaterThan(3);
   expect(map.find("auth")?.anchors.some((a) => a.kind === "symbol")).toBe(true);
+  // A parent module takes only its own files' symbols, not its submodules'.
+  const auth = new Set(map.find("auth")!.anchors.map((a) => a.target));
+  expect(map.find("src")!.anchors.some((a) => auth.has(a.target))).toBe(false);
   expect(seedMap(map, graph).topics).toBe(0);
 });
 
