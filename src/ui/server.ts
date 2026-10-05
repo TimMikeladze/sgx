@@ -3,7 +3,9 @@ import { check } from "../analysis/check.ts";
 import { hotspots } from "../analysis/hotspots.ts";
 import { impact, resolveTargets } from "../analysis/impact.ts";
 import { DEFAULT_BUDGET } from "../context/pack.ts";
-import type { Graph } from "../db/graph.ts";
+import { SGX_DIR, type Graph } from "../db/graph.ts";
+import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { commitDetail, gitOverview, listAuthors, listCommits, fileOwners } from "../git/query.ts";
 import { reviewPull } from "../github/review.ts";
 import { listIssues, listPulls, pullsTouching, readRepo } from "../github/store.ts";
@@ -382,12 +384,24 @@ export async function startUiServer(opts: UiOptions): Promise<UiServer> {
     }
   }
   const s = server;
+  // The Claude Code mod finds the server through this file (docs/companion.md §8).
+  const uiFile = join(repos[0]!.root, SGX_DIR, "ui.json");
+  try {
+    writeFileSync(uiFile, JSON.stringify({ url: `http://${HOST}:${s.port}`, pid: process.pid, root: repos[0]!.root }));
+  } catch {}
+  const dropUiFile = () => {
+    try {
+      if (JSON.parse(readFileSync(uiFile, "utf8")).pid === process.pid) unlinkSync(uiFile);
+    } catch {}
+  };
+  process.once("exit", dropUiFile);
   return {
     url: `http://${HOST}:${s.port}`,
     port: s.port ?? 0,
     graph: repos[0]!.graph,
     repos,
     async stop() {
+      dropUiFile();
       await s.stop(true);
       await stopAll();
     },

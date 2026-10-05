@@ -3,6 +3,9 @@ import { lstat, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { Command } from "../cli.ts";
 import { openGraph } from "../db/graph.ts";
+import { loadMapFile, saveMapFile } from "../map/policy.ts";
+import { openRepoMap } from "../map/scope.ts";
+import { seedMap } from "../map/seed.ts";
 import { indexRepo } from "../index/indexer.ts";
 import { parseFlags, renderIndexResult } from "../index/cli.ts";
 import { loadConfig, setWiring } from "../index/config.ts";
@@ -238,6 +241,36 @@ export interface ClaudeInitResult {
 }
 
 /** Merge sgx into the repo's `.mcp.json` and `.claude/settings.json`; never overwrites, never leaves the repo. */
+/** Where the Claude Code companion mod ships: `mod/` beside `src/` in a checkout or the npm package. */
+export function companionModDir(): string | null {
+  const dir = resolve(import.meta.dir, "../../mod");
+  return existsSync(join(dir, ".claude-plugin", "plugin.json")) ? dir : null;
+}
+
+/**
+ * After \`init --claude\`: the map, and how to load the companion that shows what Claude is doing on it
+ * (docs/companion.md §8). Claude Code loads mods per session, so this is a line to run, not a file to write.
+ */
+export function companionLines(root: string, claude: boolean): string[] {
+  const mod = companionModDir();
+  const seeded = (() => {
+    const graph = openGraph(root);
+    try {
+      const store = openRepoMap(graph);
+      loadMapFile(store, root);
+      if (store.count() === 0) seedMap(store, graph);
+      saveMapFile(store, root);
+      return store.count();
+    } finally {
+      graph.close();
+    }
+  })();
+  return [
+    `map: ${seeded} nodes (sgx mindmap; \`sgx ui\` opens it at /map)`,
+    ...(!claude ? [] : [mod ? `companion: start Claude Code with \`claude --plugin-dir ${mod}\` for the live map (what Claude is doing, side questions, branches); /mindmap opens it` : "companion: the Claude Code mod ships in sgx's checkout under mod/ (claude --plugin-dir <sgx>/mod)"]),
+  ];
+}
+
 export async function initClaude(root: string, opts: { syncSources?: boolean; mode?: WiringMode; reset?: boolean } = {}): Promise<ClaudeInitResult[]> {
   const mode = opts.mode ?? "auto";
   const mcpPath = join(root, ".mcp.json");
@@ -315,6 +348,7 @@ export const initCommand: Command = {
     }
     if (fx) lines.push(`note: ${fx.note}`);
     if (global) lines.push("note: global hooks carry --git-only — they stay silent outside a git repository");
+    if (claude || codex || fx || opencode) lines.push(...companionLines(ctx.root, Boolean(claude)));
     ctx.out(lines.join("\n"));
     return 0;
   },

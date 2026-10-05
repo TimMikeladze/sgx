@@ -4,3 +4,5 @@ plugins = ["bun-plugin-tailwind"]
 [test]
 timeout = 30000
 preload = ["./test/helpers/preload.ts"]
+# mod/tests run inside the Claude Code engine (`claude plugin test mod`), not under bun.
+pathIgnorePatterns = ["mod/tests/**", "mod/.claude-plugin/**"]
