@@ -148,6 +148,7 @@ test("the shell offers a repository picker when more than one repository is serv
   // The new screens are reachable from the nav.
   expect(html).toContain('href="/workspace"');
   expect(html).toContain('href="/github"');
+  expect(html).toContain('href="/map"');
 });
 
 test("/concepts renders the vocabulary and a concept's symbols", async () => {

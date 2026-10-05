@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import { Activity, AlignLeft, BarChart3, Boxes, Code2, FileText, GitBranch, GitPullRequest, LayoutGrid, Network, Search, Table2, Tags, Workflow, type LucideIcon } from "lucide-react";
+import { Activity, AlignLeft, BarChart3, Boxes, BrainCircuit, Code2, FileText, GitBranch, GitPullRequest, LayoutGrid, Network, Search, Table2, Tags, Workflow, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Dot } from "@/components/bits";
 import { Badge } from "@/components/ui/badge";
@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { languageMeta } from "../../../parse/language-meta";
 
 interface NavItem {
-  to: "/" | "/search" | "/graph" | "/flow" | "/symbol" | "/file" | "/modules" | "/hotspots" | "/usage" | "/context" | "/concepts" | "/workspace" | "/git" | "/github";
+  to: "/" | "/map" | "/search" | "/graph" | "/flow" | "/symbol" | "/file" | "/modules" | "/hotspots" | "/usage" | "/context" | "/concepts" | "/workspace" | "/git" | "/github";
   label: string;
   icon: LucideIcon;
   keys: string;
@@ -23,6 +23,7 @@ interface NavItem {
 }
 
 export const NAV: NavItem[] = [
+  { to: "/map", label: "Map", icon: BrainCircuit, keys: "g a", chord: "a" },
   { to: "/", label: "Overview", icon: LayoutGrid, keys: "g o", chord: "o" },
   { to: "/search", label: "Search", icon: Search, keys: "/", chord: "s" },
   { to: "/graph", label: "Graph", icon: Network, keys: "g g", chord: "g" },
@@ -40,6 +41,7 @@ export const NAV: NavItem[] = [
 ];
 
 const TITLES: [prefix: string, title: string][] = [
+  ["/map", "Map"],
   ["/search", "Search"],
   ["/graph", "Graph"],
   ["/flow", "Flow"],
@@ -292,7 +294,8 @@ export function AppShell() {
     <div className="grid min-h-screen grid-cols-[216px_1fr] max-[760px]:grid-cols-1">
       <Sidebar />
       <div className="min-w-0">
-        <TopBar title={title}>{path !== "/search" && <JumpBox />}</TopBar>
+        {/* The map has its own ⌘K palette (it also jumps to code search). */}
+        <TopBar title={title}>{path !== "/search" && path !== "/map" && <JumpBox />}</TopBar>
         <Outlet />
       </div>
     </div>

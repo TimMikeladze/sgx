@@ -1566,7 +1566,7 @@ tasks (+1% and −5%) but 10% more on repository-wide questions, which is why au
 repository; with a scope flag (<code>--all</code>, <code>--project</code>, <code>--workspace</code>) it indexes,
 watches and serves every repository in that scope behind one switcher. Port precedence is <code>--port</code>, then <code>$PORT</code>, then 4817, with fallback
 to the next free port. <code>--port 0</code> lets the OS choose. It binds only 127.0.0.1.
-The compiled binary embeds the UI; <code>bun run dev</code> runs from source with HMR.
+The compiled binary embeds the UI; <code>bun src/cli.ts ui</code> serves it from source, and <code>bun run dev</code> adds HMR (<code>SGX_HMR=1</code>; currently blank under Bun 1.4, see <code>src/ui/server.ts</code>).
 A bounded fixture test captured:</p>
 <figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx ui --port 0</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>sgx ui · /var/folders/k3/bvwcdygn053bktwwbzm9c8vc0000gn/T/sgx-mini-HIiPLr · epoch 3
 listening on http://127.0.0.1:52232</code></pre></figure><p><code>sgx demo</code> indexes sgx&#39;s own checkout and serves those results. From this

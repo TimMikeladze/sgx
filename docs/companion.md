@@ -499,4 +499,11 @@ Where the implementation departs from the plan above, and why.
 - **History** is `snapshot` rows in `map_events` (exported map per finished turn, newest 60).
 - **Live updates.** `/api/events` polls a fingerprint of the map, feed, state and inbox every 400 ms
   and sends a named `map` event, so screens that only follow epochs are unaffected.
+- **Page.** `/map` ships the lenses All, Decisions, Ideas, Risks, Changed and Guarded (frozen or
+  ask-first); the topic panel shows anchors, callers, tests, documents and the diff since HEAD, and
+  prototype branches open their full worktree diff (`map/branch-diff`). Not built yet: the Heat,
+  Owners, Coverage and Effort lenses, callees/co-change/PRs/owners in the panel, and "On the map"
+  chips on `/symbol` and `/file`. `/` stays the overview.
+- **Dev server.** Bun 1.4's HMR bundle of TanStack router breaks every screen, so `sgx ui` from
+  source runs without HMR; `SGX_HMR=1` (set by `bun run dev`) turns it back on.
 - **Not built:** v2 and backlog items (§10, #7–26) beyond what v1 needed.

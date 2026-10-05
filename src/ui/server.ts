@@ -362,7 +362,9 @@ export async function startUiServer(opts: UiOptions): Promise<UiServer> {
         hostname: HOST,
         port,
         idleTimeout: IDLE_TIMEOUT_S,
-        development: compiled ? false : { hmr: true, console: true },
+        // HMR is opt-in (SGX_HMR=1, `bun run dev`): Bun 1.4's HMR bundle of @tanstack/router-core
+        // throws on load ("reading 'replaceRouteChunk'") and leaves every screen blank.
+        development: compiled ? false : { hmr: process.env.SGX_HMR === "1", console: true },
         routes: { ...Object.fromEntries(SPA_ROUTES.map((r) => [r, spa])), "/api/*": api },
         fetch(req) {
           const raw = req.url.slice(req.url.indexOf("//") + 2);

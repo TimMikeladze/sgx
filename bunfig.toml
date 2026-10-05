@@ -1,5 +1,5 @@
 [serve.static]
-plugins = ["bun-plugin-tailwind"]
+plugins = ["bun-plugin-tailwind", "./scripts/bun-plugin-cosmos.ts"]
 
 [test]
 timeout = 30000

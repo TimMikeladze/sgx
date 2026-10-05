@@ -15,7 +15,7 @@
     "e2e": "bun run scripts/e2e.ts",
     "bench": "bun run scripts/bench.ts",
     "demo": "[ -f dist/sgx ] || bun run build; ./dist/sgx demo",
-    "dev": "bun --hot src/cli.ts ui",
+    "dev": "SGX_HMR=1 bun --hot src/cli.ts ui",
     "eval:context": "bun run scripts/eval-context.ts",
     "site": "bun run scripts/build-site.ts",
     "ab": "bun run scripts/ab.ts",

@@ -1910,7 +1910,7 @@ tasks (+1% and −5%) but 10% more on repository-wide questions, which is why au
 repository; with a scope flag (`--all`, `--project`, `--workspace`) it indexes,
 watches and serves every repository in that scope behind one switcher. Port precedence is `--port`, then `$PORT`, then 4817, with fallback
 to the next free port. `--port 0` lets the OS choose. It binds only 127.0.0.1.
-The compiled binary embeds the UI; `bun run dev` runs from source with HMR.
+The compiled binary embeds the UI; `bun src/cli.ts ui` serves it from source, and `bun run dev` adds HMR (`SGX_HMR=1`; currently blank under Bun 1.4, see `src/ui/server.ts`).
 A bounded fixture test captured:
 
 ```text

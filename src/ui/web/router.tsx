@@ -11,10 +11,13 @@ import { GitPage } from "@/pages/git";
 import { UsagePage } from "@/pages/usage";
 import { GithubPage } from "@/pages/github";
 import { PullPage } from "@/pages/pull";
+import { MapPage } from "@/pages/map";
 
 const rootRoute = createRootRoute({ component: AppShell });
 
 const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: OverviewPage });
+
+const mapRoute = createRoute({ getParentRoute: () => rootRoute, path: "/map", component: MapPage });
 
 const searchRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -87,7 +90,7 @@ const pullRoute = createRoute({
   },
 });
 
-const routeTree = rootRoute.addChildren([indexRoute, searchRoute, graphRoute, flowRoute, symbolIndexRoute, symbolRoute, fileIndexRoute, fileRoute, modulesRoute, hotspotsRoute, usageRoute, contextRoute, workspaceRoute, gitRoute, conceptsRoute, githubRoute, pullRoute]);
+const routeTree = rootRoute.addChildren([indexRoute, mapRoute, searchRoute, graphRoute, flowRoute, symbolIndexRoute, symbolRoute, fileIndexRoute, fileRoute, modulesRoute, hotspotsRoute, usageRoute, contextRoute, workspaceRoute, gitRoute, conceptsRoute, githubRoute, pullRoute]);
 
 export const router = createRouter({ routeTree, defaultPreload: "intent" });
 
