@@ -1,6 +1,6 @@
 # Companion: the live map, merged into sgx
 
-Status: in progress · milestone 1 done (2026-10-05) on branch `companion`
+Status: built (2026-10-05) on branch `companion` — see §17 for where the build departs from this plan
 Source project: `mind-map-mod` (Claude Code function-hook mod, ~2.9k lines), folded into this repository.
 Decisions taken: one repository (sgx); the map is agent-neutral core; Claude Code is the primary target
 and gets extras; Codex, fx and opencode wiring stays maintained and gets every core feature.
@@ -79,7 +79,7 @@ src/
     seed.ts          from /flow architecture lens and docs
     inbox.ts
     events.ts
-    cli.ts           sgx map …
+    cli.ts           sgx mindmap …
   mcp/tools.ts       + map, map_inbox
   claude/hook.ts     + map marking, frozen checks, inbox at session start
   ui/web/            + /map screen
@@ -140,7 +140,7 @@ task `todo|doing|blocked|done` · topic none.
 
 `map_events` replaces mind-map-mod's snapshots and feeds the history scrubber, replay, effort and recall.
 
-Committed form: `sgx map export` writes `.sgx/map.json` (nodes + anchors, no events). `sgx map import`
+Committed form: `sgx mindmap export` writes `.sgx/map.json` (nodes + anchors, no events). `sgx mindmap import`
 loads it. `init` imports it when present, so a cloned repository opens with its map.
 
 ---
@@ -174,7 +174,7 @@ these exports, so the CLI and library cannot drift.
   symbol is removed, the anchor is flagged `dangling`. `sgx check` reports both, like outdated documents.
   Replaces mind-map-mod's model-based outdated-note check; the model rewrite of the note stays as a
   Claude extra that runs only on flagged nodes.
-- **Render** — ASCII tree, Mermaid, and compact text for prompts (budgeted like `sgx map`).
+- **Render** — ASCII tree, Mermaid, and compact text for prompts (budgeted like `sgx mindmap`).
 - **Seed** — first map from the `/flow` architecture lens: module containers become topics, entry
   symbols become anchors. Existing documents with front matter become topics; ADRs become decided nodes.
 - **Limits** — ≤ 5 words per label, warn above ~6 children, max depth 5. Enforced in tool responses.
@@ -322,7 +322,7 @@ script (replaced by `sgx demo` opening `/map`).
 | per-topic changes view | topic panel Changes section |
 | typed nodes, focus, decide | unchanged semantics, MCP `map` tool |
 
-Migration: `sgx map import .claude/codemap/map.json` converts an old map; file anchors are resolved to
+Migration: `sgx mindmap import .claude/codemap/map.json` converts an old map; file anchors are resolved to
 symbols where possible.
 
 ---
@@ -377,17 +377,17 @@ Every proposal, with its scope.
 ## 11. CLI
 
 ```
-sgx map                              ASCII tree with kinds, staleness, flags
-sgx map show <node>                  node, anchors, callers, tests, impact
-sgx map decisions [--open]           decisions and their state
-sgx map risks [--open]
-sgx map add <label> [--parent] [--kind] [--symbol …] [--file …] [--note]
-sgx map decide <node> <option>
-sgx map freeze <node> [--ask]        frozen or ask-first; unfreeze to clear
-sgx map seed [--flow] [--docs]
-sgx map export [> .sgx/map.json]
-sgx map import <file>                also converts .claude/codemap/map.json
-sgx map events [--since <epoch>]
+sgx mindmap                              ASCII tree with kinds, staleness, flags
+sgx mindmap show <node>                  node, anchors, callers, tests, impact
+sgx mindmap decisions [--open]           decisions and their state
+sgx mindmap risks [--open]
+sgx mindmap add <label> [--parent] [--kind] [--symbol …] [--file …] [--note]
+sgx mindmap decide <node> <option>
+sgx mindmap freeze <node> [--ask]        frozen or ask-first; unfreeze to clear
+sgx mindmap seed [--flow] [--docs]
+sgx mindmap export [> .sgx/map.json]
+sgx mindmap import <file>                also converts .claude/codemap/map.json
+sgx mindmap events [--since <epoch>]
 ```
 
 All accept `--json`, `--root` and scope flags like other commands.
@@ -409,7 +409,7 @@ keep Claude out of it. Click any topic for callers, tests, impact and PRs.
 **Codex, opencode, fx.** Same map, same tool, same page. Page answers arrive through `map_inbox` and at
 session start. No side questions, branches, or plan card.
 
-**Scripts and CI.** `sgx map --json`, `sgx map decisions --open`, `sgx check` (includes stale anchors and
+**Scripts and CI.** `sgx mindmap --json`, `sgx mindmap decisions --open`, `sgx check` (includes stale anchors and
 decision drift).
 
 ---
@@ -460,7 +460,7 @@ Total ≈ 16 days. Each milestone ends green on `bun test`, `typecheck` and the 
 1. **Scope: all levels from v1.** Each repository keeps its own map in its `graph.db`. Project and
    workspace maps live in the registry DB above them; their nodes may anchor to symbols in any member
    repository (anchor target prefixed `repo:`). Repository topics can be linked into a project or
-   workspace map as references, not copies. Every `sgx map` command and `/api/map` endpoint takes the
+   workspace map as references, not copies. Every `sgx mindmap` command and `/api/map` endpoint takes the
    standard scope flags (`--repo`, `--project`, `--workspace`, `--all`); `/map` gets the repository
    switcher plus a scope toggle.
 2. **Commit `.sgx/map.json` by default.** `.sgx/.gitignore` ignores `graph.db` but not `map.json`, so
@@ -473,3 +473,30 @@ Total ≈ 16 days. Each milestone ends green on `bun test`, `typecheck` and the 
    to continue other work; the page shows it in Needs you, and a push/terminal notice fires. Optional
    `map.askFirstTimeoutMinutes` in `sgx.json` turns a timeout into an automatic allow for people who
    want it.
+
+## 17. As built
+
+Where the implementation departs from the plan above, and why.
+
+- **Names.** `sgx mindmap` already prints the token-budgeted repo map, so the companion CLI is
+  `sgx mindmap`. The MCP tool is `mindmap`; the inbox is two of its actions (`inbox`, `ack`) instead
+  of a second tool, which keeps the always-loaded schema at ~870 bytes (`sgx mcp --schema-cost`).
+  `freeze`, `unfreeze` and `approve` are not in the tool's enum: they are the human's controls.
+- **The mod talks HTTP, not in-process.** The mod runs inside Claude Code's engine, where `bun:sqlite`
+  is not available and `$.process.run` is the only way out. It finds `sgx ui` through `.sgx/ui.json`
+  (written by the server, removed on stop), starts it if needed (`/mindmap`), and speaks to
+  `/api/agent/*` with curl. `src/core.ts` remains the library entrypoint for Bun consumers and tests.
+- **Session state lives with the mod.** The mod keeps the turn/plan/branch session in its plugin store
+  (the reducers from mind-map-mod, unchanged) and pushes it to `agent_state`; the page reads it. The
+  timeline is `agent_feed` (newest 200).
+- **Schema.** Migration 19 is the map tables; migration 20 adds `agent_state`, `agent_feed`, node
+  `doc`/`mermaid`/`proposed_note` and inbox `payload`. The registry applies the same SQL on open and
+  adds missing columns, since it has no migration table.
+- **Requests.** Page requests are inbox rows of kind `request:<kind>` with a JSON payload. The mod
+  claims them every ~1.5 s (which also marks it connected); without the mod, main-loop requests stay
+  readable to any agent through `mindmap inbox` and the session-start digest. Side and branch
+  requests are refused with 409 when no mod is connected.
+- **History** is `snapshot` rows in `map_events` (exported map per finished turn, newest 60).
+- **Live updates.** `/api/events` polls a fingerprint of the map, feed, state and inbox every 400 ms
+  and sends a named `map` event, so screens that only follow epochs are unaffected.
+- **Not built:** v2 and backlog items (§10, #7–26) beyond what v1 needed.

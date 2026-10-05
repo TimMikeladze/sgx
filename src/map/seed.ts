@@ -15,7 +15,8 @@ export interface SeedReport {
 
 /** A module path as a label of at most five words: `src/ui/web` → `ui / web`. */
 function moduleLabel(path: string): string {
-  const parts = path.split("/").filter((p) => p && p !== "src");
+  if (path === "." || path === "") return "top-level files";
+  const parts = path.split("/").filter((p) => p && p !== "src" && p !== ".");
   return (parts.length ? parts : [path]).slice(-3).join(" / ").split(/\s+/).slice(0, 5).join(" ");
 }
 
@@ -54,7 +55,7 @@ export function seedMap(store: MapStore, graph: Graph, opts: { flow?: boolean; d
         const parts = path.split("/").filter((p) => p && p !== "src");
         const label = parent === "root" ? moduleLabel(path) : parts.slice(1).slice(-3).join(" / ") || words(top);
         const r = store.add(label, parent, {
-          note: `${m.metrics.files} files${m.metrics.loc ? ` · ${m.metrics.loc} lines` : ""}`,
+          note: `${m.metrics.files} file${m.metrics.files === 1 ? "" : "s"}${m.metrics.loc ? ` · ${m.metrics.loc} lines` : ""}`,
           symbols: topSymbols(graph, path),
         }, actor);
         if (r.ok && store.count() > before) report.topics++;

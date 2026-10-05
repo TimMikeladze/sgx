@@ -141,6 +141,19 @@ try {
   const hook = JSON.parse(await run(["hook", "post-edit"], JSON.stringify({ tool_name: "Edit", tool_input: { file_path: join(repo.root, path) } })));
   assert(hook.hookSpecificOutput?.hookEventName === "PostToolUse" && hook.hookSpecificOutput.additionalContext.includes("signature-changed"), "invalid hook JSON");
   pass("post-edit hook JSON");
+  // The companion map: seeded by init, decided into an ADR, frozen against edits, in the session digest.
+  const seeded = JSON.parse(await run(["mindmap", "--json"]));
+  assert(seeded.children.length > 0, "init did not seed the map");
+  await run(["mindmap", "add", "Session store", "--kind", "decision", "--option", "Memory", "--option", "Redis", "--file", "src/auth/store.ts"]);
+  assert((await run(["mindmap", "decide", "Session store", "Redis"])).includes("docs/decisions/session-store.md"), "decide wrote no record");
+  await run(["mindmap", "add", "Login core", "--file", path]);
+  await run(["mindmap", "freeze", "Login core"]);
+  const denied = JSON.parse(await run(["hook", "pre-edit"], JSON.stringify({ tool_name: "Edit", tool_input: { file_path: join(repo.root, path) } })));
+  assert(denied.hookSpecificOutput?.permissionDecision === "deny", "pre-edit let a frozen file through");
+  await run(["mindmap", "unfreeze", "Login core"]);
+  assert((await run(["hook", "session-start"], JSON.stringify({ source: "startup" }))).includes("sgx mindmap ·"), "session start has no map digest");
+  assert((await Bun.file(join(repo.root, ".sgx", "map.json")).json()).nodes.length > 0, "map.json not written");
+  pass("mindmap: seed, decision record, frozen edit refused, session digest, committed map.json");
   const watcher = service(["watch", "--json"], repo.root);
   try {
     const ready = JSON.parse((await watcher.until(s => /"event":"ready"[^\n]*\n/.test(s))).trim().split("\n")[0]!);
@@ -162,6 +175,9 @@ try {
     const result = await client.callTool({ name: "find", arguments: { query: "login" } });
     assert(!result.isError && JSON.stringify(result.content).includes(login.handle), "MCP find failed");
     pass("MCP tools/call");
+    const mapped = await client.callTool({ name: "mindmap", arguments: { action: "add", label: "E2E topic", symbols: [login.handle] } });
+    assert(!mapped.isError && JSON.stringify((await client.callTool({ name: "mindmap", arguments: { action: "view" } })).content).includes("E2E topic"), "MCP mindmap failed");
+    pass("MCP mindmap");
   } finally { await client.close(); }
   const ui = service(["ui", "--port", "0", "--json"], repo.root);
   try {
@@ -170,6 +186,11 @@ try {
     const stats = await response.json() as { files: number };
     assert(response.ok && stats.files > 0, "UI stats failed");
     pass("UI /api/stats on an ephemeral port");
+    const map = await (await fetch(`${ready.url}/api/map`, { signal: AbortSignal.timeout(5000) })).json() as { count: number; tree: { children: unknown[] } };
+    assert(map.count > 0 && map.tree.children.length > 0, "UI /api/map empty");
+    const page = await fetch(`${ready.url}/map`, { signal: AbortSignal.timeout(5000) });
+    assert(page.ok && (await page.text()).includes("<html"), "UI /map page missing");
+    pass("UI /api/map and the /map page");
   } finally { await ui.close(); }
 } finally { await repo.cleanup(); }
 

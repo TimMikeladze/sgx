@@ -160,11 +160,14 @@ export async function runMapAction(store: MapStore, graph: Graph | null, args: M
     case "focus":
       return need("id, label or path") ?? reply(store.focus(args.node!, actor), store);
     case "freeze":
-      out = need("id, label or path") ?? reply(setFlag(store, args.node!, args.ask ? "ask-first" : "frozen", actor), store);
+    case "unfreeze": {
+      const missing = need("id, label or path");
+      if (missing) return missing;
+      const flag = args.action === "unfreeze" ? null : args.ask ? "ask-first" : "frozen";
+      const r = setFlag(store, args.node!, flag, actor);
+      out = r.ok && r.node ? { ok: true, text: flag ? `"${r.node.label}" is ${flag}: edits to its code ${flag === "frozen" ? "are refused" : "wait for your approval"}` : `"${r.node.label}" is open for edits again`, node: r.node } : reply(r, store);
       break;
-    case "unfreeze":
-      out = need("id, label or path") ?? reply(setFlag(store, args.node!, null, actor), store);
-      break;
+    }
     case "approve":
       out = need("id, label or path") ?? reply(approve(store, args.node!, actor), store);
       break;
