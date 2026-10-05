@@ -8,6 +8,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { applyPragmas } from "../db/graph.ts";
+import { MAP_SQL } from "../map/schema.ts";
 
 export const REGISTRY_FILE = "registry.db";
 /** Pass as `home` for a throwaway registry: structure with nothing on disk. */
@@ -135,6 +136,7 @@ export function openRegistry(home: string = sgxHome()): Registry {
   const db = new Database(dbPath, { create: true, strict: true });
   applyPragmas(db);
   db.exec(SCHEMA);
+  db.exec(MAP_SQL);
   return { home, dbPath, db, close: () => db.close() };
 }
 
