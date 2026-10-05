@@ -10,6 +10,8 @@ import type { Graph } from "../db/graph.ts";
 import { SGX_DIR } from "../db/graph.ts";
 import { check } from "../analysis/check.ts";
 import { testFilesFor } from "../analysis/impact.ts";
+import { commandFor, detectProbeCommand } from "../analysis/test-command.ts";
+import { run as runInRepo } from "../analysis/verify.ts";
 import { loadConfig } from "../index/config.ts";
 import { exportMap, importMap, parseMap, serializeMap } from "./export.ts";
 import { flatten, type Actor, type MapNode, type MapStore, type NodeFields, type Result } from "./map.ts";
@@ -109,6 +111,10 @@ export function writeDecisionRecord(store: MapStore, graph: Graph, node: MapNode
 
 const TEST_COMMAND = /\b(bun\s+test|(npm|pnpm|yarn)\s+(run\s+)?test|vitest|jest|pytest|go\s+test|cargo\s+test)\b/;
 
+/** The gate runs at most this many covering test files itself. */
+export const MAX_GATE_TESTS = 6;
+const RUNNABLE_TEST = /[._](test|spec)\.[^/]+$|(^|\/)test_[^/]+\.py$|_test\.(py|go)$|Tests?\.(java|cs|php)$|_(test|spec)\.rb$/;
+
 export const isTestCommand = (command: string): boolean => TEST_COMMAND.test(command);
 
 /** Record a test run the agent made (post-shell hook), so a task can show its tests passed. */
@@ -121,6 +127,7 @@ export function recordTestRun(store: MapStore, command: string, passed: boolean,
 /**
  * Why a task cannot be marked done yet, or null. An anchored task needs a clean `check` on its files
  * and a passing test run, after its last edit, that ran the whole suite or one of its covering tests.
+ * With none recorded, the gate runs the covering tests itself (up to {@link MAX_GATE_TESTS} files).
  */
 export async function completionBlocker(store: MapStore, graph: Graph, node: MapNode): Promise<string | null> {
   const files = governedFiles(graph, { ...node, children: [] });
@@ -141,8 +148,21 @@ export async function completionBlocker(store: MapStore, graph: Graph, node: Map
     .all(store.scope, lastEdit)
     .map((r) => JSON.parse(r.payload) as { command: string; passed: boolean });
   const relevant = runs.find((r) => tests.some((t) => r.command.includes(t)) || !/\.(test|spec)\.|_test\.|test_/.test(r.command));
-  if (!relevant) return `run its covering tests first: ${tests.slice(0, 4).join(" ")}${tests.length > 4 ? " …" : ""}`;
-  if (!relevant.passed) return `the last test run failed (${relevant.command}); fix it and rerun`;
+  if (relevant?.passed) return null;
+  // No passing run since the last edit. Agents without a shell hook (fx, opencode) never record one,
+  // and a failed run may have been fixed since, so the gate runs the covering tests itself.
+  const probe = detectProbeCommand(graph.root);
+  // Only files a runner treats as tests by name: a covering helper (tests/login.ts) reports "no tests".
+  const runnable = tests.filter((t) => RUNNABLE_TEST.test(t));
+  if (!probe || runnable.length === 0) {
+    return relevant ? `the last test run failed (${relevant.command}); fix it and rerun` : `run its covering tests first: ${tests.slice(0, 4).join(" ")}${tests.length > 4 ? " …" : ""}`;
+  }
+  for (const file of runnable.slice(0, MAX_GATE_TESTS)) {
+    const argv = commandFor(probe.file, `./${file}`);
+    const r = await runInRepo(graph.root, argv);
+    recordTestRun(store, argv.join(" "), r.code === 0, { by: "agent" });
+    if (r.code !== 0) return `its covering test ${file} fails (\`${argv.join(" ")}\`):\n${r.out.split("\n").slice(-12).join("\n")}`;
+  }
   return null;
 }
 

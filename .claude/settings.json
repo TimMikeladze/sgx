@@ -1,0 +1,75 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/Users/tim/.bun/bin/bun /Users/tim/workspace/sgx/src/cli.ts hook session-start --transparent"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/Users/tim/.bun/bin/bun /Users/tim/workspace/sgx/src/cli.ts hook post-edit"
+          }
+        ]
+      },
+      {
+        "matcher": "Read",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/Users/tim/.bun/bin/bun /Users/tim/workspace/sgx/src/cli.ts hook post-read"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/Users/tim/.bun/bin/bun /Users/tim/workspace/sgx/src/cli.ts hook post-shell"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/Users/tim/.bun/bin/bun /Users/tim/workspace/sgx/src/cli.ts hook pre-edit"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/Users/tim/.bun/bin/bun /Users/tim/workspace/sgx/src/cli.ts hook prompt"
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/Users/tim/.bun/bin/bun /Users/tim/workspace/sgx/src/cli.ts hook post-shell"
+          }
+        ]
+      }
+    ]
+  }
+}

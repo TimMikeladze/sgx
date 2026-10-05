@@ -35,7 +35,8 @@ export interface VerifyResult {
   log: string;
 }
 
-async function run(root: string, args: string[]): Promise<{ code: number; out: string }> {
+/** Run a command in the repository with the verify timeout; exit code and combined output. */
+export async function run(root: string, args: string[]): Promise<{ code: number; out: string }> {
   const proc = Bun.spawn(args, { cwd: root, stdout: "pipe", stderr: "pipe", stdin: "ignore", env: { ...process.env, CI: "1" } });
   const timer = setTimeout(() => proc.kill(), TIMEOUT_MS);
   const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);

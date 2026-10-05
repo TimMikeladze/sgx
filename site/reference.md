@@ -851,8 +851,10 @@ What the map does to the repository:
   `covers:` front matter for the files it governs, so `check` reports the record stale when that
   code moves on. An existing `docs/adr/` or `adr/` folder is used instead.
 - **Done means verified.** An agent cannot mark an anchored task `done` until `check` is clean on
-  its files and a test run that covers them passed after its last edit (the post-shell hook records
-  test runs). You can always mark it done yourself.
+  its files and a test run that covers them passed after its last edit. Under Claude Code and Codex
+  the post-shell hook records the agent's own test runs; when no passing run is recorded — always
+  the case under fx and opencode — the gate runs the covering test files itself (up to six, with the
+  repository's test command) and records the result. You can always mark it done yourself.
 - **Frozen and ask-first.** `sgx mindmap freeze <node>` refuses agent edits to the code its subtree
   anchors (Claude Code and Codex through the pre-edit hook, opencode through its guard plugin, every
   agent through the MCP `edit` tool). `--ask` queues an approval on the page instead; `approve` lets

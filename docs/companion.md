@@ -496,6 +496,10 @@ Where the implementation departs from the plan above, and why.
   claims them every ~1.5 s (which also marks it connected); without the mod, main-loop requests stay
   readable to any agent through `mindmap inbox` and the session-start digest. Side and branch
   requests are refused with 409 when no mod is connected.
+- **Gated completion everywhere.** Only Claude Code and Codex hooks see shell commands, so with no
+  passing run recorded since the last edit the gate runs the covering test files itself (runnable by
+  name, up to six, via the repository's test command) and records them. fx and opencode get the gate
+  without a hook.
 - **History** is `snapshot` rows in `map_events` (exported map per finished turn, newest 60).
 - **Live updates.** `/api/events` polls a fingerprint of the map, feed, state and inbox every 400 ms
   and sends a named `map` event, so screens that only follow epochs are unaffected.

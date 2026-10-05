@@ -859,8 +859,10 @@ anchored body changed reads <code>~changed</code>; one whose symbol or file is g
 <code>covers:</code> front matter for the files it governs, so <code>check</code> reports the record stale when that
 code moves on. An existing <code>docs/adr/</code> or <code>adr/</code> folder is used instead.</li>
 <li><strong>Done means verified.</strong> An agent cannot mark an anchored task <code>done</code> until <code>check</code> is clean on
-its files and a test run that covers them passed after its last edit (the post-shell hook records
-test runs). You can always mark it done yourself.</li>
+its files and a test run that covers them passed after its last edit. Under Claude Code and Codex
+the post-shell hook records the agent&#39;s own test runs; when no passing run is recorded — always
+the case under fx and opencode — the gate runs the covering test files itself (up to six, with the
+repository&#39;s test command) and records the result. You can always mark it done yourself.</li>
 <li><strong>Frozen and ask-first.</strong> <code>sgx mindmap freeze &lt;node&gt;</code> refuses agent edits to the code its subtree
 anchors (Claude Code and Codex through the pre-edit hook, opencode through its guard plugin, every
 agent through the MCP <code>edit</code> tool). <code>--ask</code> queues an approval on the page instead; <code>approve</code> lets

@@ -55,9 +55,8 @@ test("map.commit false in sgx.json writes no map file", async () => {
 test("an anchored task cannot be marked done by the agent until its covering tests pass after the last edit", async () => {
   const { graph, map } = await fixture();
   map.add("Fix login", "root", { kind: "task", status: "doing", symbols: ["login"] });
-  const blocked = await runMapAction(map, graph, { action: "update", node: "Fix login", status: "done" }, agent);
-  expect(blocked.ok).toBe(false);
-  expect(blocked.text).toContain("run its covering tests first: tests/login.ts");
+  // tests/login.ts covers login but is not a runnable test file, so the gate cannot run it itself.
+  expect((await runMapAction(map, graph, { action: "update", node: "Fix login", status: "done" }, agent)).text).toContain("run its covering tests first: tests/login.ts");
 
   mapShell(graph, "bun test tests/login.ts", false);
   expect((await runMapAction(map, graph, { action: "update", node: "Fix login", status: "done" }, agent)).text).toContain("last test run failed");
@@ -69,6 +68,20 @@ test("an anchored task cannot be marked done by the agent until its covering tes
   mapTouch(graph, "src/auth/login.ts", "edit");
   expect((await runMapAction(map, graph, { action: "update", node: "Fix login", status: "done" }, agent)).ok).toBe(false);
   expect((await runMapAction(map, graph, { action: "update", node: "Fix login", status: "done" }, { by: "human" })).ok).toBe(true);
+});
+
+test("with no run recorded (fx, opencode), the gate runs the covering tests itself and records them", async () => {
+  const { repo, graph, map } = await fixture();
+  const write = (ok: boolean) =>
+    writeFile(join(repo.root, "tests/session.test.ts"), `import { expect, test } from "bun:test";\nimport { login } from "../src/auth/login.ts";\ntest("login", () => { expect(login({ id: 1, name: "Ada" }).token).toBe(${ok ? '"ada-short"' : '"nope"'}); });\n`);
+  await write(false);
+  await indexRepo(graph);
+  map.add("Fix login", "root", { kind: "task", status: "doing", symbols: ["login"] });
+  const failed = await runMapAction(map, graph, { action: "update", node: "Fix login", status: "done" }, agent);
+  expect(failed.text).toContain("its covering test tests/session.test.ts fails");
+  await write(true);
+  expect((await runMapAction(map, graph, { action: "update", node: "Fix login", status: "done" }, agent)).ok).toBe(true);
+  expect(map.events().filter((e) => e.type === "tests").map((e) => e.payload.passed)).toEqual([false, true]);
 });
 
 test("frozen refuses edits to anchored files; ask-first queues one approval request until approved", async () => {
