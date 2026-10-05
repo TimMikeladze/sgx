@@ -56,6 +56,8 @@ export function agentsBlock(self = selfCommand(), opts: { syncSources?: boolean 
     "",
     "fx and opencode have no command hooks, so two things sgx does by itself under other agents are shell calls here:",
     `run \`${run("map")}\` when a session starts, for the repo map, and \`${run("check", "--file")} <path>\` after editing a file.`,
+    "",
+    `The user follows a project mind map beside you. Keep it current with the \`mindmap\` tool (or \`${run("mindmap")}\`): topics anchored to the symbols and files they cover, design choices as decisions with options, suggestions as ideas, problems as risks, work as tasks. At the start of a task run \`${run("mindmap", "needs")}\` and read \`mindmap_inbox\` for answers the user sent from the map page. Topics marked frozen or ask-first are not yours to edit without approval.`,
     ...(opts.syncSources
       ? ["", `This repository tracks remote sources: run \`${run(...SYNC_ARGS)}\` at the start of a session too. It fetches only what is past its refresh interval, gives up after ten seconds, and prints nothing when there is nothing to say.`]
       : []),

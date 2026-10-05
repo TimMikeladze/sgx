@@ -26,6 +26,9 @@ import { parseSince } from "../recall/cli.ts";
 import { freshRecall } from "../recall/ingest.ts";
 import { type RecallKind, headOf, liveSession, recall, renderRecall } from "../recall/query.ts";
 import type { McpSession } from "./session.ts";
+import { runMapAction, type MapArgs } from "../map/ops.ts";
+import { loadMapFile, editVerdict } from "../map/policy.ts";
+import { openRepoMap } from "../map/scope.ts";
 
 /** What a tool handler returns: the response text (the epoch footer is added for it) and whether it failed. */
 export interface ToolOutput {
@@ -118,6 +121,9 @@ export const TOOLS: ToolDef[] = [
     shape: { handle: z.string(), old: z.string().optional(), new: z.string().optional(), body: z.string().optional() },
     async run(session, args) {
       const { graph, ledger } = await session.ready();
+      const at = graph.stmt<{ path: string }, [string]>("SELECT f.path FROM symbols s JOIN files f ON f.id = s.file_id WHERE s.handle = ?").get(args.handle.toLowerCase());
+      const refused = at ? mapEditRefusal(session, graph, at.path) : null;
+      if (refused) return fail(refused);
       const r = await editSymbol(graph, args, { ledger });
       return r.ok ? { text: r.text } : fail(r.error);
     },
@@ -271,4 +277,38 @@ export const TOOLS: ToolDef[] = [
       return { text: renderNote(r.note) };
     },
   }),
+  tool({
+    name: "mindmap",
+    // Paid every turn: the instructions carry the how; the schema only names the fields.
+    description: "The mind map the user watches live; see the server instructions. inbox lists what the user sent from the page, ack <id> closes one.",
+    shape: {
+      action: z.enum(["view", "show", "add", "update", "remove", "move", "focus", "decide", "claim", "release", "inbox", "ack"]),
+      id: z.number().int().optional(),
+      node: z.string().optional(),
+      label: z.string().optional(),
+      parent: z.string().optional(),
+      note: z.string().optional(),
+      kind: z.enum(["topic", "decision", "idea", "risk", "task"]).optional(),
+      status: z.string().optional(),
+      options: z.array(z.string()).optional(),
+      chosen: z.string().optional(),
+      symbols: z.array(z.string()).optional(),
+      files: z.array(z.string()).optional(),
+    },
+    async run(session, args) {
+      const { graph } = await session.ready();
+      const store = openRepoMap(graph);
+      loadMapFile(store, graph.root);
+      if (args.action === "inbox") return { text: store.inbox(true).map((i) => `#${i.id} [${i.kind}${i.node ? ` ${i.node}` : ""}] ${i.text}`).join("\n") || "nothing from the user" };
+      if (args.action === "ack") return args.id !== undefined && store.ack(args.id) ? { text: `acknowledged #${args.id}` } : fail("ack needs the id of a pending item");
+      const r = await runMapAction(store, graph, args as MapArgs, { by: "agent", agent: session.usage.clientName() || "agent", session: session.id }, graph.root);
+      return r.ok ? { text: r.text } : fail(r.text);
+    },
+  }),
 ];
+
+/** Whether the map lets the agent edit `path` (frozen and ask-first topics); null when it may. */
+export function mapEditRefusal(session: McpSession, graph: Parameters<typeof openRepoMap>[0], path: string): string | null {
+  const v = editVerdict(openRepoMap(graph), graph, path, { by: "agent", session: session.id });
+  return v.allow ? null : v.reason;
+}

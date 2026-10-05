@@ -35,6 +35,17 @@ export interface sgxConfig {
    * generic criteria when the names meet.
    */
   concepts: Record<string, string>;
+  /** The companion map (docs/companion.md §16). */
+  map: MapConfig;
+}
+
+export interface MapConfig {
+  /** Write `.sgx/map.json` on every change so the map is committed with the code (default true). */
+  commit: boolean;
+  /** Where decided decisions are written as ADRs (default `docs/decisions`, or an existing `docs/adr`/`adr`). */
+  decisionsDir: string;
+  /** Minutes after which an unanswered ask-first edit is allowed; 0 waits forever (default). */
+  askFirstTimeoutMinutes: number;
 }
 
 /**
@@ -66,8 +77,14 @@ export const DEFAULT_TESTS = [
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 
 /** Read sgx.json; a missing or malformed file yields the defaults. */
+/** An existing ADR folder wins over the default, so decisions land beside the ones already written. */
+function defaultMapConfig(root: string): MapConfig {
+  const decisionsDir = ["docs/adr", "adr", "docs/decisions"].find((d) => existsSync(join(root, d))) ?? "docs/decisions";
+  return { commit: true, decisionsDir, askFirstTimeoutMinutes: 0 };
+}
+
 export function loadConfig(root: string): sgxConfig {
-  const cfg: sgxConfig = { include: [], exclude: [], tests: DEFAULT_TESTS, rules: [], route: "auto", narrator: { summaries: "off", provider: "anthropic" }, concepts: {} };
+  const cfg: sgxConfig = { include: [], exclude: [], tests: DEFAULT_TESTS, rules: [], route: "auto", narrator: { summaries: "off", provider: "anthropic" }, concepts: {}, map: defaultMapConfig(root) };
   const file = join(root, "sgx.json");
   if (!existsSync(file)) return cfg;
   let raw: unknown;
@@ -89,6 +106,12 @@ export function loadConfig(root: string): sgxConfig {
         cfg.rules.push({ name: typeof x.name === "string" ? x.name : `${x.from} -> ${x.to}`, from: x.from, to: x.to });
       }
     }
+  }
+  if (typeof o.map === "object" && o.map !== null) {
+    const m = o.map as Record<string, unknown>;
+    if (m.commit === false) cfg.map.commit = false;
+    if (typeof m.decisionsDir === "string" && m.decisionsDir.trim()) cfg.map.decisionsDir = m.decisionsDir.trim().replace(/\/+$/, "");
+    if (typeof m.askFirstTimeoutMinutes === "number" && m.askFirstTimeoutMinutes >= 0) cfg.map.askFirstTimeoutMinutes = m.askFirstTimeoutMinutes;
   }
   if (o.enrich === "auto") cfg.enrich = "auto";
   if (o.route === "off") cfg.route = "off";

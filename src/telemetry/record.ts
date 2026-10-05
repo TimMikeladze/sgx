@@ -85,6 +85,11 @@ export class UsageRecorder {
   ) {}
 
   /** Late-arriving identity: MCP `clientInfo` is only known once the client has initialized. */
+  /** The normalized client name (`claude-code`, `codex`, …), empty before `initialize`. */
+  clientName(): string {
+    return this.client.name;
+  }
+
   setClient(name: string, version: string): void {
     const slug = normalizeAgent(name);
     if (!slug || (this.client.name === slug && this.client.version === version)) return;

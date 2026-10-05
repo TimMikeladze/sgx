@@ -26,6 +26,7 @@ import { openScope, resolveScope, ScopeError, type OpenScope, type ScopeSelector
 import { demoCommand, uiCommand } from "./ui/cli.ts";
 import { changesCommand, noteCommand, watchCommand } from "./watch/cli.ts";
 import { improveCommand } from "./improve/cli.ts";
+import { mindmapCommand } from "./map/cli.ts";
 import { recallCommand } from "./recall/cli.ts";
 import { usageCommand } from "./telemetry/cli.ts";
 import { outcomeOfExit, recordCliRun } from "./telemetry/record.ts";
@@ -100,6 +101,7 @@ export const COMMANDS: Record<string, Command> = {
   show: showCommand,
   edit: editCommand,
   map: mapCommand,
+  mindmap: mindmapCommand,
   flavors: flavorsCommand,
   context: contextCommand,
   impact: impactCommand,

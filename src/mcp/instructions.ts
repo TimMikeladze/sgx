@@ -17,7 +17,7 @@ export const ROUTING_LINE =
  * client's tool list and loaded on first use: each one loaded up front is schema paid for in every
  * session, and a short task never touches them.
  */
-export const ALWAYS_LOADED = ["find", "search", "outline", "show"];
+export const ALWAYS_LOADED = ["find", "search", "outline", "show", "mindmap"];
 
 /**
  * Tools a coding agent almost never calls (telemetry: 0–2 calls each across this repository's
@@ -40,5 +40,6 @@ export const INSTRUCTIONS = `${ROUTING_LINE}
 - \`outline <paths>\`: skeletons, many per call — instead of reading or listing. \`show <handles>\`: exact source of a symbol or section (\`range\`, \`around\`, \`full\`).
 - \`edit <handle>\`: \`old\`/\`new\` unique inside the symbol, or \`body\`. A rename across files is one \`sed -i\` over the files \`search\` lists.
 - \`context\`, \`impact\`, \`status\`: a task's code, blast radius, index freshness.
+- \`mindmap\`: the map the user watches beside you. Keep it current: topics anchored to the symbols/files they cover; a design choice for the user as a \`decision\` with 2-4 options (set \`chosen\` once settled); suggestions as \`idea\`, problems as \`risk\`, work as \`task\`; \`focus\` the node you work in. Labels ≤ 5 words, ~6 children per node. Action \`inbox\` holds what the user sent from the page; frozen/ask-first topics are theirs.
 
 Tools not loaded yet load through ToolSearch (\`select:mcp__sgx__<name>\`). None dead-ends: a weak answer is not a reason to grep. Handles (\`@a1b2c\`) are stable ids.`;

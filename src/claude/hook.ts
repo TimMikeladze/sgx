@@ -17,6 +17,7 @@ import { loadState, recordCall, saveState, WIDE_PROMPT, wideNote } from "./adapt
 import { agentCommand } from "./init.ts";
 import { postTool } from "./trace.ts";
 import { preEditBrief, readPrefetch } from "./brief.ts";
+import { mapPreEdit, mapSessionDigest, mapShell, mapTouch } from "../map/hooks.ts";
 import { launchFailure, logLaunch } from "./launch.ts";
 
 /**
@@ -186,6 +187,8 @@ export async function sessionStart(root: string, input: HookInput, opts: { trans
     // Claude Code reads them, so there it would arrive twice.
     const learned = claude ? "" : readGuidance(root);
     if (learned) lines.push("", learned);
+    const digest = mapSessionDigest(graph, input.source === "compact");
+    if (digest) lines.push("", digest);
     return lines.join("\n");
   } finally {
     graph.close();
@@ -215,6 +218,13 @@ function real(path: string): string {
   }
 }
 
+/** The repo-relative path a hook's tool input names, or "" when it is outside the repository. */
+function repoPath(root: string, raw: unknown): string {
+  if (typeof raw !== "string" || raw === "") return "";
+  const rel = relative(real(root), real(isAbsolute(raw) ? raw : resolve(root, raw))).replaceAll("\\", "/");
+  return rel === "" || rel.startsWith("../") || rel === ".." ? "" : rel;
+}
+
 /**
  * Re-index just the edited file, run `check --file`, and return the hook JSON when there are findings
  * (`""` when clean, or when the edit is outside the repo). Once indexed, only the given file is touched: no directory walk, no git mining.
@@ -230,6 +240,7 @@ export async function postEdit(root: string, input: HookInput): Promise<string> 
     // A repo that was never indexed gets the full pass once; after that only the edited file is touched.
     const empty = graph.stmt<{ n: number }, []>("SELECT count(*) AS n FROM files").get()!.n === 0;
     await indexRepo(graph, empty ? {} : { files: [rel], skipGit: true });
+    mapTouch(graph, rel, "edit", input.session_id);
     const result = await check(graph, { mode: "diff", file: rel });
     if (result.findings.length === 0) return "";
     return JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: `sgx check ${rel}\n${renderCheck(result)}` } });
@@ -245,6 +256,9 @@ const SUBS = new Set(["session-start", "post-edit", "pre-tool", "post-tool", "po
 function preEdit(root: string, input: HookInput): string {
   const graph = openGraph(root);
   try {
+    const rel = repoPath(root, input.tool_input?.file_path ?? input.tool_input?.notebook_path ?? input.tool_input?.path);
+    const verdict = rel ? mapPreEdit(graph, rel, input.session_id) : { allow: true as const };
+    if (!verdict.allow) return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: verdict.reason } });
     const text = preEditBrief(root, graph, { session: input.session_id, path: input.tool_input?.file_path ?? input.tool_input?.notebook_path ?? input.tool_input?.path, oldString: input.tool_input?.old_string, newString: input.tool_input?.new_string, edits: input.tool_input?.edits });
     return text ? JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: text } }) : "";
   } finally {
@@ -256,6 +270,8 @@ function preEdit(root: string, input: HookInput): string {
 function postRead(root: string, input: HookInput): string {
   const graph = openGraph(root);
   try {
+    const rel = repoPath(root, input.tool_input?.file_path ?? input.tool_input?.path);
+    if (rel) mapTouch(graph, rel, "read", input.session_id);
     const text = readPrefetch(root, graph, { session: input.session_id, path: input.tool_input?.file_path ?? input.tool_input?.path });
     return text ? JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: text } }) : "";
   } finally {
@@ -394,6 +410,14 @@ export function postShell(root: string, input: HookInput & { error?: unknown }):
   const command = String(input.tool_input?.command ?? "");
   const r = input.tool_response;
   const text = [typeof r === "string" ? r : r && typeof r === "object" ? [(r as Record<string, unknown>).stdout, (r as Record<string, unknown>).stderr].filter((v) => typeof v === "string").join("\n") : "", typeof input.error === "string" ? input.error : ""].join("\n");
+  if (existsSync(join(root, SGX_DIR, "graph.db"))) {
+    const graph = openGraph(root);
+    try {
+      mapShell(graph, command, input.error === undefined, input.session_id);
+    } finally {
+      graph.close();
+    }
+  }
   const error = launchFailure(command, text);
   if (!error) return "";
   logLaunch(root, { ts: Date.now(), session: input.session_id ?? "", command, error });

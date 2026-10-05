@@ -10,7 +10,7 @@ import { AGENT_HIDDEN, ALWAYS_LOADED, INSTRUCTIONS } from "./instructions.ts";
 import { createMcpServer, renderSchemaCost, schemaCost } from "./server.ts";
 import { autoEnabled, recover } from "./recover.ts";
 
-const TOOL_NAMES = ["changes", "check", "context", "docs", "edit", "find", "flavors", "git", "impact", "lookup_candidates", "lookup_materialize", "note", "outline", "pr", "recall", "search", "show", "status", "verify_edit", "where"];
+const TOOL_NAMES = ["changes", "check", "context", "docs", "edit", "find", "flavors", "git", "impact", "lookup_candidates", "lookup_materialize", "mindmap", "note", "outline", "pr", "recall", "search", "show", "status", "verify_edit", "where"];
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -185,12 +185,14 @@ test("schema cost: every tool, sizes measured on the real tools/list, CLI prints
   // an edit at ~5x the price of input (P3). The four tools marked `anthropic/alwaysLoad` carry ~38
   // bytes each so a deferring client has them before the first search; the rest load on first use.
   // `verify_edit` (2026-09-22) is the 21st tool: ~100 bytes, no arguments, for one verdict on an edit.
-  expect(cost.bytes).toBeLessThan(7100);
+  // `mindmap` (2026-10-05, docs/companion.md) is the 22nd: ~870 bytes, always loaded, because the map
+  // the user watches only stays current if the agent can write it without a ToolSearch first.
+  expect(cost.bytes).toBeLessThan(7650);
   expect(cost.tokens).toBe(Math.ceil(cost.tokens));
   expect(renderSchemaCost(cost)).toContain("tok (est.)");
   const out: string[] = [];
   expect(await main(["mcp", "--schema-cost"], (t) => out.push(t))).toBe(0);
-  expect(out[0]).toMatch(/^sgx mcp schema · 20 tools · [\d,]+ bytes · ~[\d,]+ tok \(est\.\)/);
+  expect(out[0]).toMatch(/^sgx mcp schema · 21 tools · [\d,]+ bytes · ~[\d,]+ tok \(est\.\)/);
   const json: string[] = [];
   await main(["mcp", "--schema-cost", "--json"], (t) => json.push(t));
   expect(JSON.parse(json[0]!).tools).toHaveLength(TOOL_NAMES.length);
@@ -272,4 +274,26 @@ test("recall takes a since duration and rejects a malformed one", async () => {
   const bad = await call(client, "recall", { query: "login", since: "yesterday" });
   expect(bad.isError).toBe(true);
   expect(bad.text).toContain("30m, 12h, 14d or 2w");
+});
+
+test("mindmap tool: agents build the map, cannot freeze it, read the inbox once, and edits under a frozen topic are refused", async () => {
+  const { client, session } = await connectInMemory(await fixtureWithHistory());
+  const add = await call(client, "mindmap", { action: "add", label: "Auth", symbols: ["login"], note: "sessions" });
+  expect(add.isError).toBe(false);
+  expect((await call(client, "mindmap", { action: "view" })).text).toContain("Auth [n1]: sessions (1 anchor)");
+  expect((await call(client, "mindmap", { action: "add", label: "Ghost", symbols: ["nope"] })).text).toContain("no symbol matches");
+  expect((await call(client, "mindmap", { action: "freeze", node: "Auth" })).isError).toBe(true); // the user's control
+
+  // The user freezes it from the page; the agent's edit of a symbol in that file is refused.
+  const { graph } = await session.ready();
+  const { openRepoMap } = await import("../map/scope.ts");
+  openRepoMap(graph).update("Auth", { flags: ["frozen"] }, { by: "human" });
+  const handle = graph.db.query<{ handle: string }, []>("SELECT handle FROM symbols WHERE name = 'validate'").get()!.handle;
+  const edit = await call(client, "edit", { handle, old: "return false", new: "return true" });
+  expect(edit.isError).toBe(true);
+  expect(edit.text).toContain('"Auth" is frozen');
+
+  openRepoMap(graph).post("answer", "Use Redis", "n1");
+  expect((await call(client, "mindmap", { action: "inbox" })).text).toContain("[answer n1] Use Redis");
+  expect((await call(client, "mindmap", { action: "inbox" })).text).toStartWith("nothing from the user");
 });
