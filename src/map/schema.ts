@@ -58,3 +58,50 @@ CREATE TABLE IF NOT EXISTS map_inbox (
 );
 CREATE INDEX IF NOT EXISTS map_inbox_pending ON map_inbox(scope, status);
 `;
+
+/**
+ * What the agent is doing, for the page (docs/companion.md §8): one JSON value per key (`session`,
+ * `goal`, `mod`), and the timeline feed. Written by the Claude Code mod through the UI server.
+ */
+export const AGENT_SQL = `
+CREATE TABLE IF NOT EXISTS agent_state (
+  scope      TEXT NOT NULL DEFAULT '',
+  key        TEXT NOT NULL,
+  value      TEXT NOT NULL,
+  updated_ts INTEGER NOT NULL,
+  PRIMARY KEY (scope, key)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS agent_feed (
+  id      INTEGER PRIMARY KEY,
+  scope   TEXT NOT NULL DEFAULT '',
+  at      INTEGER NOT NULL,
+  turn    TEXT NOT NULL DEFAULT '',
+  kind    TEXT NOT NULL,
+  title   TEXT NOT NULL,
+  body    TEXT NOT NULL DEFAULT '',
+  mermaid TEXT NOT NULL DEFAULT '',
+  file    TEXT NOT NULL DEFAULT '',
+  node    TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS agent_feed_scope ON agent_feed(scope, id);
+`;
+
+/** Columns added after the map tables first shipped: node write-ups and page-request payloads. */
+export const MAP_COLUMNS: readonly [table: string, column: string, decl: string][] = [
+  ["map_nodes", "doc", "TEXT NOT NULL DEFAULT ''"],
+  ["map_nodes", "mermaid", "TEXT NOT NULL DEFAULT ''"],
+  ["map_nodes", "proposed_note", "TEXT NOT NULL DEFAULT ''"],
+  ["map_inbox", "payload", "TEXT NOT NULL DEFAULT '{}'"],
+];
+
+/** Migration 20's SQL for a graph database. */
+export const AGENT_MIGRATION = `${MAP_COLUMNS.map(([t, c, d]) => `ALTER TABLE ${t} ADD COLUMN ${c} ${d};`).join("\n")}\n${AGENT_SQL}`;
+
+/** The registry has no migration table: add whichever columns are missing on every open. */
+export function ensureMapColumns(db: { query: (sql: string) => { all: () => unknown[] }; exec: (sql: string) => void }): void {
+  for (const [t, c, d] of MAP_COLUMNS) {
+    const cols = (db.query(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((r) => r.name);
+    if (!cols.includes(c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${d}`);
+  }
+}

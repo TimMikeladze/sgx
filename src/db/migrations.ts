@@ -3,7 +3,7 @@
  * in `migrations`. Never edit an applied migration; append a new one.
  */
 
-import { MAP_SQL } from "../map/schema.ts";
+import { AGENT_MIGRATION, MAP_SQL } from "../map/schema.ts";
 
 export interface Migration {
   id: number;
@@ -670,6 +670,7 @@ export const MIGRATIONS: readonly Migration[] = [
   { id: 17, name: "route-cache", sql: M17_ROUTE_CACHE },
   { id: 18, name: "summaries", sql: M18_SUMMARIES },
   { id: 19, name: "map", sql: MAP_SQL },
+  { id: 20, name: "agent", sql: AGENT_MIGRATION },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.id;

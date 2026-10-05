@@ -23,11 +23,13 @@ import { consumersOf } from "../workspace/registry.ts";
 import { openScope, resolveScope, type OpenRepo, type OpenScope, type ScopeSelector } from "../workspace/scope.ts";
 import { ApiError, context, feed, fileDetail, graphView, modules, overview, search, symbolDetail } from "./api.ts";
 import { flowView } from "./flow.ts";
+import { mapContext, mapRoute } from "./map-api.ts";
 import index from "./web/index.html";
 
 export const DEFAULT_PORT = 4817;
 const HOST = "127.0.0.1";
 const HEARTBEAT_MS = 15000;
+const MAP_POLL_MS = 400;
 /**
  * Bun closes an idle connection after 10 seconds by default, which is shorter than the SSE
  * heartbeat and far shorter than a GitHub sync of a busy repository. Both looked like the server
@@ -114,6 +116,10 @@ export function apiHandler(server: ServerScope): (req: Request) => Promise<Respo
       if (!repo) throw new ApiError(404, `no repository '${wanted}' is being served`);
       const graph = repo.graph;
       if (route === "events") return sse(server, repo, req);
+      if (route === "map" || route.startsWith("map/") || route.startsWith("agent/")) {
+        const handled = await mapRoute(route, req, mapContext(graph, server.scope, q.get("scope")), json);
+        if (handled) return handled;
+      }
       if (req.method === "POST" && route === "notes") {
         const body = (await req.json().catch(() => null)) as { handle?: string; text?: string; author?: string } | null;
         if (!body || typeof body.handle !== "string" || typeof body.text !== "string") throw new ApiError(400, "needs { handle, text }");
@@ -288,8 +294,22 @@ function sse(server: ServerScope, repo: ServedRepo, req: Request): Response {
       // Every repository's epochs stream on one connection; the client keeps the one it is showing.
       const unsubscribes = server.repos.map((r) => r.watcher?.feed.subscribe((e) => send(`data: ${JSON.stringify({ repo: r.slug, epoch: e.epoch, changed: e.changed })}\n\n`)));
       const beat = setInterval(() => send(": keep-alive\n\n"), HEARTBEAT_MS);
+      // The map and the agent's state change in other processes (the MCP server, hooks, the mod):
+      // poll a cheap fingerprint and name the event \`map\`, so pages that only follow epochs ignore it.
+      const which = new URL(req.url).searchParams.get("scope");
+      let version = "";
+      const poll = setInterval(() => {
+        try {
+          const v = mapContext(repo.graph, server.scope, which).agent.version();
+          if (v !== version) {
+            if (version !== "") send(`event: map\ndata: ${JSON.stringify({ repo: repo.slug, version: v })}\n\n`);
+            version = v;
+          }
+        } catch {}
+      }, MAP_POLL_MS);
       cleanup = () => {
         clearInterval(beat);
+        clearInterval(poll);
         for (const off of unsubscribes) off?.();
         try {
           controller.close();
@@ -307,7 +327,7 @@ function sse(server: ServerScope, repo: ServedRepo, req: Request): Response {
 /** Whether this process is the compiled binary (assets embedded) rather than `bun run` from source. */
 const compiled = import.meta.path.startsWith("/$bunfs") || import.meta.path.startsWith("B:/~BUN");
 
-const SPA_ROUTES = ["/", "/search", "/graph", "/flow", "/symbol", "/symbol/*", "/file", "/file/*", "/modules", "/hotspots", "/usage", "/context", "/workspace", "/git", "/github", "/github/*", "/concepts"];
+const SPA_ROUTES = ["/", "/map", "/search", "/graph", "/flow", "/symbol", "/symbol/*", "/file", "/file/*", "/modules", "/hotspots", "/usage", "/context", "/workspace", "/git", "/github", "/github/*", "/concepts"];
 
 /**
  * Start the UI: `Bun.serve` on 127.0.0.1 with the HTML import, the JSON API and SSE. Paths that try to

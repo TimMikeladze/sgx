@@ -47,6 +47,12 @@ export interface MapNode {
   flags: Flag[];
   ownerAgent: string;
   createdBy: Author;
+  /** Markdown write-up attached by an explanation or a side answer. */
+  doc: string;
+  /** Mermaid diagram attached to the node. */
+  mermaid: string;
+  /** A rewrite of `note` proposed after the node's code changed; the human uses or dismisses it. */
+  proposedNote: string;
   anchors: Anchor[];
   children: MapNode[];
 }
@@ -98,6 +104,9 @@ export interface NodeFields extends AnchorInput {
   chosen?: string;
   flags?: Flag[];
   ownerAgent?: string;
+  doc?: string;
+  mermaid?: string;
+  proposedNote?: string;
 }
 
 export type Result = { ok: true; message: string; node?: MapNode } | { ok: false; message: string };
@@ -128,6 +137,9 @@ interface NodeRow {
   flags: string;
   owner_agent: string;
   created_by: string;
+  doc: string;
+  mermaid: string;
+  proposed_note: string;
 }
 
 const norm = (s: string) => s.trim().toLowerCase();
@@ -153,7 +165,7 @@ export class MapStore {
   private rows(): NodeRow[] {
     return this.db
       .query<NodeRow, [string]>(
-        "SELECT id, parent, position, label, kind, status, note, options_json, chosen, flags, owner_agent, created_by FROM map_nodes WHERE scope = ? ORDER BY position, created_ts",
+        "SELECT id, parent, position, label, kind, status, note, options_json, chosen, flags, owner_agent, created_by, doc, mermaid, proposed_note FROM map_nodes WHERE scope = ? ORDER BY position, created_ts",
       )
       .all(this.scope);
   }
@@ -194,6 +206,9 @@ export class MapStore {
       flags: r.flags ? (r.flags.split(",") as Flag[]) : [],
       ownerAgent: r.owner_agent,
       createdBy: r.created_by as Author,
+      doc: r.doc,
+      mermaid: r.mermaid,
+      proposedNote: r.proposed_note,
       anchors: anchors.get(r.id) ?? [],
       children: (byParent.get(r.id) ?? []).map(build),
     });
@@ -209,6 +224,9 @@ export class MapStore {
       flags: [],
       ownerAgent: "",
       createdBy: "agent",
+      doc: "",
+      mermaid: "",
+      proposedNote: "",
       anchors: [],
       children: (byParent.get(null) ?? []).map(build),
     };
@@ -416,6 +434,10 @@ export class MapStore {
       chosen: fields.chosen !== undefined ? fields.chosen.trim() : node.chosen,
       flags: fields.flags ?? node.flags,
       ownerAgent: fields.ownerAgent ?? node.ownerAgent,
+      doc: fields.doc ?? node.doc,
+      mermaid: fields.mermaid ?? node.mermaid,
+      // Writing the note settles any proposed rewrite.
+      proposedNote: fields.proposedNote ?? (fields.note !== undefined ? "" : node.proposedNote),
     };
     if (typed.kind === "decision" && next.chosen && next.options.length && !next.options.some((o) => norm(o.label) === norm(next.chosen))) {
       return { ok: false, message: `"${next.chosen}" is not an option of "${node.label}" (options: ${next.options.map((o) => o.label).join(" | ")})` };
@@ -423,12 +445,13 @@ export class MapStore {
     this.tx(() => {
       this.db
         .query(
-          "UPDATE map_nodes SET label = ?, kind = ?, status = ?, note = ?, options_json = ?, chosen = ?, flags = ?, owner_agent = ?, updated_ts = ? WHERE scope = ? AND id = ?",
+          "UPDATE map_nodes SET label = ?, kind = ?, status = ?, note = ?, options_json = ?, chosen = ?, flags = ?, owner_agent = ?, doc = ?, mermaid = ?, proposed_note = ?, updated_ts = ? WHERE scope = ? AND id = ?",
         )
-        .run(next.label, typed.kind, typed.status, next.note, JSON.stringify(next.options), next.chosen, next.flags.join(","), next.ownerAgent, Date.now(), this.scope, node.id);
+        .run(next.label, typed.kind, typed.status, next.note, JSON.stringify(next.options), next.chosen, next.flags.join(","), next.ownerAgent, next.doc, next.mermaid, next.proposedNote, Date.now(), this.scope, node.id);
       this.writeAnchors(node.id, anchors, MapStore.anchorKinds(fields));
       const type = typed.kind === "decision" && next.chosen && next.chosen !== node.chosen ? "decide" : "update";
-      this.log(type, node.id, { ...fields, by: actor.by ?? "agent" }, actor);
+      const { doc: _d, mermaid: _m, ...logged } = fields;
+      this.log(type, node.id, { ...logged, ...(fields.doc !== undefined ? { doc: true } : {}), ...(fields.mermaid !== undefined ? { mermaid: true } : {}), by: actor.by ?? "agent" }, actor);
     });
     const message =
       label && label !== node.label
