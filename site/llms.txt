@@ -14,6 +14,8 @@ initialised .sgx/ in /var/folders/k3/bvwcdygn053bktwwbzm9c8vc0000gn/T/sgx-mini-H
 .claude/settings.json: added hooks.PostToolUse (Edit|Write|MultiEdit) → /Users/tim/workspace/sgx/dist/sgx hook post-edit
 .claude/settings.json: added hooks.PreToolUse (Edit|Write|MultiEdit) → /Users/tim/workspace/sgx/dist/sgx hook pre-edit
 .claude/settings.json: added hooks.PostToolUse (Read) → /Users/tim/workspace/sgx/dist/sgx hook post-read
+map: 13 nodes (sgx mindmap; `sgx ui` opens it at /map)
+companion: start Claude Code with `claude --plugin-dir /Users/tim/workspace/sgx/mod` for the live map (what Claude is doing, side questions, branches); /mindmap opens it
 ```
 
 ## Why a graph, not grep
@@ -184,7 +186,7 @@ The same answers reach a person and an agent: `sgx <command>`, `sgx mcp`, `sgx h
 
 ```text
 $ sgx mcp --schema-cost
-sgx mcp schema · 20 tools · 6,692 bytes · ~1,672 tok (est.)
+sgx mcp schema · 21 tools · 7,589 bytes · ~1,897 tok (est.)
 lookup_candidates     440 B  ~110 tok
 lookup_materialize    605 B  ~152 tok
 find                  306 B  ~77 tok
@@ -198,12 +200,14 @@ impact                329 B  ~83 tok
 docs                  297 B  ~75 tok
 changes               132 B  ~33 tok
 check                 218 B  ~55 tok
-recall                412 B  ~103 tok
-where                 430 B  ~107 tok
+verify_edit           149 B  ~38 tok
+recall                438 B  ~110 tok
+where                 450 B  ~112 tok
 git                   333 B  ~84 tok
 pr                    342 B  ~86 tok
 status                309 B  ~78 tok
 note                  261 B  ~66 tok
+mindmap               870 B  ~218 tok
 ```
 
 ## Mirror what you depend on

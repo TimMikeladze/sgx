@@ -174,9 +174,14 @@ export function attachSourceFiles(graph: Graph, row: SourceRow): number {
   return files.length;
 }
 
-/** Drop a source: its rows cascade to files, symbols and edges; the mirror goes with them. */
+/**
+ * Drop a source: its rows cascade to files, symbols and edges; the mirror goes with them. The FTS
+ * index is a virtual table outside the cascade, so its rows go first — left behind, a later symbol
+ * that reuses one of the ids fails to index with a primary-key conflict.
+ */
 export async function removeSource(graph: Graph, row: SourceRow): Promise<void> {
   graph.tx(() => {
+    graph.stmt("DELETE FROM symbols_fts WHERE rowid IN (SELECT s.id FROM symbols s JOIN files f ON f.id = s.file_id WHERE f.source_id = ?)").run(row.id);
     graph.stmt("DELETE FROM files WHERE source_id = ?").run(row.id);
     graph.stmt("DELETE FROM sources WHERE id = ?").run(row.id);
   });

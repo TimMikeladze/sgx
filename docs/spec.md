@@ -516,7 +516,7 @@ embedded assets in the compiled binary). Port: `--port`, else `$PORT`, else
 ### 11. CLI (`src/cli.ts`)
 
 `sgx <command> [--root <dir>] [--json]`: `init`, `index`, `watch`, `find`, `search`,
-`outline`, `show`, `edit`, `map`, `flavors`, `context`, `impact`, `tests`, `check`, `verify-edit`, `docs`, `source`, `hotspots`,
+`outline`, `show`, `edit`, `map`, `mindmap` (the companion map, docs/companion.md), `flavors`, `context`, `impact`, `tests`, `check`, `verify-edit`, `docs`, `source`, `hotspots`,
 `changes`, `note`, `stats`, `enrich`, `where`, `narrate`, `git`, `github`, `workspace`,
 `project`, `repo`, `mcp`, `usage` (with `--by tool|agent|surface|session|repo|project`,
 the last two under a wide scope), `improve`, `hook`, `guard`, `shims`, `trace`, `ui`, `demo`. `--root` defaults to

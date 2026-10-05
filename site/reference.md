@@ -77,7 +77,12 @@ initialised .sgx/ in /var/folders/k3/bvwcdygn053bktwwbzm9c8vc0000gn/T/sgx-mini-H
 .claude/settings.json: added hooks.PostToolUse (Edit|Write|MultiEdit) → /Users/tim/workspace/sgx/dist/sgx hook post-edit
 .claude/settings.json: added hooks.PreToolUse (Edit|Write|MultiEdit) → /Users/tim/workspace/sgx/dist/sgx hook pre-edit
 .claude/settings.json: added hooks.PostToolUse (Read) → /Users/tim/workspace/sgx/dist/sgx hook post-read
+map: 13 nodes (sgx mindmap; `sgx ui` opens it at /map)
+companion: start Claude Code with `claude --plugin-dir /Users/tim/workspace/sgx/mod` for the live map (what Claude is doing, side questions, branches); /mindmap opens it
 ```
+
+The last two lines arrived with the companion map (2026-10-05, from a source checkout): `init`
+seeds a map when an agent is wired and, for Claude Code, prints how to load the companion mod.
 
 `index [--force]` refreshes changed files; `--force` reparses everything. `stats` reports graph size, resolution confidence and timings.
 
@@ -786,6 +791,105 @@ in `.sgx/config.json` turns it off. See `docs/recall.md`; what comes next
 (embeddings, tool-output digests, branch symbols, and the gaps above) is planned
 in `docs/superpowers/plans/2026-09-20-recall-next.md`.
 
+## The map: decisions, ideas and risks beside the code
+
+The graph says what the code *is*; the map says what the agent is *doing* and what you need to
+*decide*. It is a tree of typed nodes — **topic**, **decision** (options, then a choice), **idea**,
+**risk**, **task** — that the agent keeps current while it works, anchored to symbol handles and
+files so every node knows its callers, tests and documents. The design is
+[docs/companion.md](docs/companion.md).
+
+`sgx init` seeds a first map from the architecture lens (one topic per module, anchored to its
+most-used exported symbols) and documents with front matter. Agents edit it through the always-loaded
+`mindmap` MCP tool; you edit it on the page (`sgx ui`, at `/map`) or here. These samples ran on a
+copy of `test/fixtures/mini` (2026-10-05):
+
+```text
+$ sgx mindmap seed
+seeded 11 topics, 0 documents, 0 decisions · 13 nodes
+$ sgx mindmap add "Session store" --parent auth --kind decision --option Memory --option Redis
+added decision "Session store" under "auth"
+$ sgx mindmap needs
+[decision·open] Session store [n14] {Memory | Redis}
+$ sgx mindmap decide "Session store" Redis
+decided "Session store": Redis · recorded in docs/decisions/session-store.md
+$ sgx mindmap freeze legacy --ask
+"legacy" is ask-first: edits to its code wait for your approval
+$ sgx mindmap show auth
+auth [n1]
+3 files · 67 lines
+symbol @rxqer User  src/auth/types.ts:1
+symbol @sn2v2 Session  src/auth/types.ts:10
+symbol @twtp1 login  src/auth/login.ts:14
+callers: 7 in 5 files — validate, SessionStore, SessionStore.get, SessionStore.set, main
+tests: tests/login.ts
+documents: docs/decisions/session-store.md
+children: Session store [n14]
+$ sgx mindmap
+tmp.2g9eWgiPce
+├── auth — 3 files · 67 lines
+│   └── ◆ Session store
+├── src — 2 files · 13 lines
+├── util — 1 file · 8 lines
+├── tests — 1 file · 7 lines
+├── go
+│   ├── cmd — 1 file · 11 lines
+│   └── greeter — 2 files · 33 lines
+├── ui — 1 file · 10 lines
+├── top-level files — 4 files · 45 lines
+├── py
+│   └── app — 4 files · 35 lines
+├── core — 2 files · 10 lines
+└── legacy {ask-first} — 1 file · 8 lines
+```
+
+What the map does to the repository:
+
+- **Grounded.** Topics anchor to handles, so they survive body edits and renames. A node whose
+  anchored body changed reads `~changed`; one whose symbol or file is gone reads `~dangling`.
+- **Decisions become records.** Settling a decision writes `docs/decisions/<slug>.md` with
+  `covers:` front matter for the files it governs, so `check` reports the record stale when that
+  code moves on. An existing `docs/adr/` or `adr/` folder is used instead.
+- **Done means verified.** An agent cannot mark an anchored task `done` until `check` is clean on
+  its files and a test run that covers them passed after its last edit (the post-shell hook records
+  test runs). You can always mark it done yourself.
+- **Frozen and ask-first.** `sgx mindmap freeze <node>` refuses agent edits to the code its subtree
+  anchors (Claude Code and Codex through the pre-edit hook, opencode through its guard plugin, every
+  agent through the MCP `edit` tool). `--ask` queues an approval on the page instead; `approve` lets
+  edits through for an hour. Agents cannot freeze, unfreeze or approve.
+- **Committed.** Every change rewrites `.sgx/map.json` (stable key order), which `.sgx/.gitignore`
+  lets through, so a clone opens with the map.
+- **In every session.** The session-start hook prints what waits on you, what you sent from the
+  page, tasks in progress, frozen areas, stale nodes and the map itself; after a compaction it also
+  says where the agent was working.
+
+`sgx mindmap` subcommands: `view` (default), `show`, `needs`, `decisions|risks|tasks|ideas [--open]`,
+`add`, `update`, `decide`, `move`, `rm`, `focus`, `freeze [--ask]`, `unfreeze`, `approve`, `seed`,
+`mermaid`, `export`, `import` (also reads mind-map-mod's `.claude/codemap/map.json`), `inbox`,
+`post`, `ack`, `events`. With `--project` or `--workspace` the command works on a map above the
+repositories, kept in the registry, whose anchors name their repository (`api:login`).
+
+`sgx.json` takes a `map` object: `commit` (default `true`), `decisionsDir` (default
+`docs/decisions`), `askFirstTimeoutMinutes` (default `0`, wait forever; a positive value allows the
+edit once the question has waited that long).
+
+### Claude Code companion
+
+Claude Code gets more than the map: the page shows what Claude is doing (a live ticker, the plan from
+its todo tools, running subagents, a timeline of each turn), and you can ask beside the main work —
+a question answered on a fork of the session (`$.model.fork`), or a branch: a read-only Explore
+subagent, or a prototype in its own worktree under `.sgx/worktrees`, whose result you Adopt or
+Discard. That half is a Claude Code mod in [mod/](mod/), loaded per session:
+
+```sh
+claude --plugin-dir /path/to/sgx/mod     # sgx init --claude prints the exact line
+```
+
+`/mindmap` in Claude Code starts `sgx ui` for the project if it is not running (it finds a free
+port and records it in `.sgx/ui.json`) and opens `/map`. Without the mod the page still shows the
+map, the live reads and edits from the hooks, decisions and notes; the side and branch controls say
+what they need.
+
 ## Workspaces, projects and repositories
 
 A workspace holds projects; a project holds repositories. Every repository keeps
@@ -1231,7 +1335,7 @@ array punctuation is included in the total; estimates are not tokenizer counts.
 
 ```text
 $ sgx mcp --schema-cost
-sgx mcp schema · 20 tools · 6,692 bytes · ~1,672 tok (est.)
+sgx mcp schema · 21 tools · 7,589 bytes · ~1,897 tok (est.)
 lookup_candidates     440 B  ~110 tok
 lookup_materialize    605 B  ~152 tok
 find                  306 B  ~77 tok
@@ -1245,12 +1349,14 @@ impact                329 B  ~83 tok
 docs                  297 B  ~75 tok
 changes               132 B  ~33 tok
 check                 218 B  ~55 tok
-recall                412 B  ~103 tok
-where                 430 B  ~107 tok
+verify_edit           149 B  ~38 tok
+recall                438 B  ~110 tok
+where                 450 B  ~112 tok
 git                   333 B  ~84 tok
 pr                    342 B  ~86 tok
 status                309 B  ~78 tok
 note                  261 B  ~66 tok
+mindmap               870 B  ~218 tok
 ```
 
 Text-tool responses end with `· epoch N`. `show` and `context` remember sent
@@ -1825,6 +1931,7 @@ The command's real help entry is:
 
 | Screen | What it does |
 | --- | --- |
+| `/map` | The companion map: balanced mind map with the agent's focus and trail, inspector (anchors, callers, tests, changes since HEAD), Needs you, timeline, composer, history; live over the `map` SSE event |
 | `/` | Counts, languages, package flavors/framework symbols, confidence, epoch/history, findings, ledger savings and live feed |
 | `/search?q=context` | Instant symbol search with links to symbols and files |
 | `/symbol/:handle` | Signature/docs, L0–L3 text and estimates, editable anchored notes, source, callers/callees with confidence, tests and co-change |
@@ -1850,7 +1957,10 @@ The typed UI client calls local `/api/*` endpoints for `repos`, `workspace`,
 `stats`, `overview`, `feed`, `changes`, `search`/`find`, `symbol/:handle`,
 `file?path=`, `graph`, `flow`, `modules`, `hotspots`, `context`, `impact`,
 `check`, `notes`, `usage`, `usage/trace`, `usage/sessions`, `git`, `git/commits`, `git/commit/:sha`, `git/authors`,
-`git/owners`, `concepts`, `concept`, `where`, `github`, `github/pr/:number` and `github/touching`; syncing is a
+`git/owners`, `concepts`, `concept`, `where`, `github`, `github/pr/:number`, `github/touching`, and the map's
+`map`, `map/node/:id`, `map/snapshots` (reads) and `map/action`, `map/request`, `map/note`, `map/goal`,
+`map/keep`, `map/dismiss`, `map/seed` (POSTs from the page) with `agent/claim`, `agent/session`, `agent/feed`,
+`agent/node`, `agent/focus`, `agent/snapshot` for the Claude Code mod; syncing is a
 `POST` to `github/sync`, so no read ever triggers one by accident. SSE uses `/api/events`, sending `{repo, epoch, changed}` on connect and after every committed epoch. Request paths cannot escape the
 repository; notes render as text.
 

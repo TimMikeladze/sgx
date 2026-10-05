@@ -146,6 +146,13 @@ test("`sgx source` add, list, show and rm round-trip through the CLI", async () 
   expect(await main(["source", "rm", "vendor", "--root", repo.root], (t) => removed.push(t))).toBe(0);
   expect(existsSync(join(repo.root, ".sgx/sources/vendor"))).toBe(false);
   expect(await readFile(join(repo.root, ".sgx/sources.toml"), "utf8")).not.toContain("vendor");
+  // Its search rows go with it: a leftover one made the next new symbol that reused its id fail to index.
+  const graph = openGraph(repo.root);
+  try {
+    expect(graph.db.query("SELECT COUNT(*) AS n FROM symbols_fts WHERE rowid NOT IN (SELECT id FROM symbols)").get()).toEqual({ n: 0 });
+  } finally {
+    graph.close();
+  }
 });
 
 test("context leaves remote text out unless asked, and then caps its share", async () => {

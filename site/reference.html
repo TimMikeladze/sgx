@@ -337,6 +337,7 @@ footer.site { border-top: 1px solid var(--line); padding-block: 3rem 3.5rem; col
         <p>Contents</p>
         <a href="#install-and-start">Install and start</a>
         <a href="#cli-reference">CLI reference</a>
+        <a href="#the-map-decisions-ideas-and-risks-beside-the-code">The map: decisions, ideas and risks beside the code</a>
         <a href="#workspaces-projects-and-repositories">Workspaces, projects and repositories</a>
         <a href="#language-support">Language support</a>
         <a href="#documents">Documents</a>
@@ -388,7 +389,11 @@ counts are estimates at roughly four characters per token.</p>
 .claude/settings.json: added hooks.SessionStart → /Users/tim/workspace/sgx/dist/sgx hook session-start
 .claude/settings.json: added hooks.PostToolUse (Edit|Write|MultiEdit) → /Users/tim/workspace/sgx/dist/sgx hook post-edit
 .claude/settings.json: added hooks.PreToolUse (Edit|Write|MultiEdit) → /Users/tim/workspace/sgx/dist/sgx hook pre-edit
-.claude/settings.json: added hooks.PostToolUse (Read) → /Users/tim/workspace/sgx/dist/sgx hook post-read</code></pre></figure><p><code>index [--force]</code> refreshes changed files; <code>--force</code> reparses everything. <code>stats</code> reports graph size, resolution confidence and timings.</p>
+.claude/settings.json: added hooks.PostToolUse (Read) → /Users/tim/workspace/sgx/dist/sgx hook post-read
+map: 13 nodes (sgx mindmap; `sgx ui` opens it at /map)
+companion: start Claude Code with `claude --plugin-dir /Users/tim/workspace/sgx/mod` for the live map (what Claude is doing, side questions, branches); /mindmap opens it</code></pre></figure><p>The last two lines arrived with the companion map (2026-10-05, from a source checkout): <code>init</code>
+seeds a map when an agent is wired and, for Claude Code, prints how to load the companion mod.</p>
+<p><code>index [--force]</code> refreshes changed files; <code>--force</code> reparses everything. <code>stats</code> reports graph size, resolution confidence and timings.</p>
 <figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx index</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>indexed 2 of 25 files (+2 ~0 -0) · 25 files · 52 symbols · 68 edges · epoch 2 · 18 ms</code></pre></figure><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx stats</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>epoch 2 · 25 files · 293 lines · 52 symbols · 68 edges · 82 refs
 languages  typescript 9 · json 5 · python 4 · go 3 · javascript 1 · markdown 1 · other 1 · tsx 1
 symbols    function 17 · key 16 · method 6 · interface 5 · class 2 · const 2 · enum 1 · section 1 · struct 1 · type 1
@@ -803,6 +808,87 @@ in <code>.sgx/config.json</code> turns it off. See <code>docs/recall.md</code>; 
 (embeddings, tool-output digests, branch symbols, and the gaps above) is planned
 in <code>docs/superpowers/plans/2026-09-20-recall-next.md</code>.</p>
 </div></section>
+<section class="doc-section" id="the-map-decisions-ideas-and-risks-beside-the-code"><h2>The map: decisions, ideas and risks beside the code</h2><div class="prose"><p>The graph says what the code <em>is</em>; the map says what the agent is <em>doing</em> and what you need to
+<em>decide</em>. It is a tree of typed nodes — <strong>topic</strong>, <strong>decision</strong> (options, then a choice), <strong>idea</strong>,
+<strong>risk</strong>, <strong>task</strong> — that the agent keeps current while it works, anchored to symbol handles and
+files so every node knows its callers, tests and documents. The design is
+<a href="docs/companion.md">docs/companion.md</a>.</p>
+<p><code>sgx init</code> seeds a first map from the architecture lens (one topic per module, anchored to its
+most-used exported symbols) and documents with front matter. Agents edit it through the always-loaded
+<code>mindmap</code> MCP tool; you edit it on the page (<code>sgx ui</code>, at <code>/map</code>) or here. These samples ran on a
+copy of <code>test/fixtures/mini</code> (2026-10-05):</p>
+<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx mindmap seed</code><span class="p-tag">7 commands</span></figcaption><pre class="p-body"><code>seeded 11 topics, 0 documents, 0 decisions · 13 nodes
+<span class="t-prompt">$ </span>sgx mindmap add &quot;Session store&quot; --parent auth --kind decision --option Memory --option Redis
+added decision &quot;Session store&quot; under &quot;auth&quot;
+<span class="t-prompt">$ </span>sgx mindmap needs
+[decision·open] Session store [n14] {Memory | Redis}
+<span class="t-prompt">$ </span>sgx mindmap decide &quot;Session store&quot; Redis
+decided &quot;Session store&quot;: Redis · recorded in docs/decisions/session-store.md
+<span class="t-prompt">$ </span>sgx mindmap freeze legacy --ask
+&quot;legacy&quot; is ask-first: edits to its code wait for your approval
+<span class="t-prompt">$ </span>sgx mindmap show auth
+auth [n1]
+3 files · 67 lines
+symbol <span class="t-handle">@rxqer</span> User  src/auth/types.ts:1
+symbol <span class="t-handle">@sn2v2</span> Session  src/auth/types.ts:10
+symbol <span class="t-handle">@twtp1</span> login  src/auth/login.ts:14
+callers: 7 in 5 files — validate, SessionStore, SessionStore.get, SessionStore.set, main
+tests: tests/login.ts
+documents: docs/decisions/session-store.md
+children: Session store [n14]
+<span class="t-prompt">$ </span>sgx mindmap
+tmp.2g9eWgiPce
+├── auth — 3 files · 67 lines
+│   └── ◆ Session store
+├── src — 2 files · 13 lines
+├── util — 1 file · 8 lines
+├── tests — 1 file · 7 lines
+├── go
+│   ├── cmd — 1 file · 11 lines
+│   └── greeter — 2 files · 33 lines
+├── ui — 1 file · 10 lines
+├── top-level files — 4 files · 45 lines
+├── py
+│   └── app — 4 files · 35 lines
+├── core — 2 files · 10 lines
+└── legacy {ask-first} — 1 file · 8 lines</code></pre></figure><p>What the map does to the repository:</p>
+<ul>
+<li><strong>Grounded.</strong> Topics anchor to handles, so they survive body edits and renames. A node whose
+anchored body changed reads <code>~changed</code>; one whose symbol or file is gone reads <code>~dangling</code>.</li>
+<li><strong>Decisions become records.</strong> Settling a decision writes <code>docs/decisions/&lt;slug&gt;.md</code> with
+<code>covers:</code> front matter for the files it governs, so <code>check</code> reports the record stale when that
+code moves on. An existing <code>docs/adr/</code> or <code>adr/</code> folder is used instead.</li>
+<li><strong>Done means verified.</strong> An agent cannot mark an anchored task <code>done</code> until <code>check</code> is clean on
+its files and a test run that covers them passed after its last edit (the post-shell hook records
+test runs). You can always mark it done yourself.</li>
+<li><strong>Frozen and ask-first.</strong> <code>sgx mindmap freeze &lt;node&gt;</code> refuses agent edits to the code its subtree
+anchors (Claude Code and Codex through the pre-edit hook, opencode through its guard plugin, every
+agent through the MCP <code>edit</code> tool). <code>--ask</code> queues an approval on the page instead; <code>approve</code> lets
+edits through for an hour. Agents cannot freeze, unfreeze or approve.</li>
+<li><strong>Committed.</strong> Every change rewrites <code>.sgx/map.json</code> (stable key order), which <code>.sgx/.gitignore</code>
+lets through, so a clone opens with the map.</li>
+<li><strong>In every session.</strong> The session-start hook prints what waits on you, what you sent from the
+page, tasks in progress, frozen areas, stale nodes and the map itself; after a compaction it also
+says where the agent was working.</li>
+</ul>
+<p><code>sgx mindmap</code> subcommands: <code>view</code> (default), <code>show</code>, <code>needs</code>, <code>decisions|risks|tasks|ideas [--open]</code>,
+<code>add</code>, <code>update</code>, <code>decide</code>, <code>move</code>, <code>rm</code>, <code>focus</code>, <code>freeze [--ask]</code>, <code>unfreeze</code>, <code>approve</code>, <code>seed</code>,
+<code>mermaid</code>, <code>export</code>, <code>import</code> (also reads mind-map-mod&#39;s <code>.claude/codemap/map.json</code>), <code>inbox</code>,
+<code>post</code>, <code>ack</code>, <code>events</code>. With <code>--project</code> or <code>--workspace</code> the command works on a map above the
+repositories, kept in the registry, whose anchors name their repository (<code>api:login</code>).</p>
+<p><code>sgx.json</code> takes a <code>map</code> object: <code>commit</code> (default <code>true</code>), <code>decisionsDir</code> (default
+<code>docs/decisions</code>), <code>askFirstTimeoutMinutes</code> (default <code>0</code>, wait forever; a positive value allows the
+edit once the question has waited that long).</p>
+<h4 class="sub" id="claude-code-companion">Claude Code companion</h4><p>Claude Code gets more than the map: the page shows what Claude is doing (a live ticker, the plan from
+its todo tools, running subagents, a timeline of each turn), and you can ask beside the main work —
+a question answered on a fork of the session (<code>$.model.fork</code>), or a branch: a read-only Explore
+subagent, or a prototype in its own worktree under <code>.sgx/worktrees</code>, whose result you Adopt or
+Discard. That half is a Claude Code mod in <a href="mod/">mod/</a>, loaded per session:</p>
+<figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>claude --plugin-dir /path/to/sgx/mod     # sgx init --claude prints the exact line</code></pre></figure><p><code>/mindmap</code> in Claude Code starts <code>sgx ui</code> for the project if it is not running (it finds a free
+port and records it in <code>.sgx/ui.json</code>) and opens <code>/map</code>. Without the mod the page still shows the
+map, the live reads and edits from the hooks, decisions and notes; the side and branch controls say
+what they need.</p>
+</div></section>
 <section class="doc-section" id="workspaces-projects-and-repositories"><h2>Workspaces, projects and repositories</h2><div class="prose"><p>A workspace holds projects; a project holds repositories. Every repository keeps
 its own <code>.sgx/graph.db</code>, so nothing about indexing, watching or the ledger
 changes and a repository still works entirely on its own. The registry that
@@ -1068,7 +1154,7 @@ hit lines marked <code>&gt;</code>. An agent would otherwise have called <code>s
 session&#39;s context.</p>
 <p><code>sgx mcp --schema-cost</code> measures the actual SDK <code>tools/list</code> response. JSON
 array punctuation is included in the total; estimates are not tokenizer counts.</p>
-<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx mcp --schema-cost</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>sgx mcp schema · 20 tools · 6,692 bytes · ~1,672 tok (est.)
+<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx mcp --schema-cost</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>sgx mcp schema · 21 tools · 7,589 bytes · ~1,897 tok (est.)
 lookup_candidates     440 B  ~110 tok
 lookup_materialize    605 B  ~152 tok
 find                  306 B  ~77 tok
@@ -1082,12 +1168,14 @@ impact                329 B  ~83 tok
 docs                  297 B  ~75 tok
 changes               132 B  ~33 tok
 check                 218 B  ~55 tok
-recall                412 B  ~103 tok
-where                 430 B  ~107 tok
+verify_edit           149 B  ~38 tok
+recall                438 B  ~110 tok
+where                 450 B  ~112 tok
 git                   333 B  ~84 tok
 pr                    342 B  ~86 tok
 status                309 B  ~78 tok
-note                  261 B  ~66 tok</code></pre></figure><p>Text-tool responses end with <code>· epoch N</code>. <code>show</code> and <code>context</code> remember sent
+note                  261 B  ~66 tok
+mindmap               870 B  ~218 tok</code></pre></figure><p>Text-tool responses end with <code>· epoch N</code>. <code>show</code> and <code>context</code> remember sent
 body hashes for this server session: unchanged source becomes a one-line
 <code>≡ unchanged since sent</code> reference; changed bodies are resent and marked changed.
 <code>show</code>&#39;s <code>fresh=true</code> bypasses deduplication. Compaction resets the ledger.
@@ -1486,7 +1574,7 @@ checkout, <code>bun run demo</code> builds first if the binary is absent and hon
 Rebuild explicitly after source edits when a binary already exists.
 <code>sgx demo --root /path/to/sgx --port 4817</code> can locate the checkout explicitly.
 The command&#39;s real help entry is:</p>
-<figure class="panel"><figcaption class="p-bar"><code>text</code></figcaption><pre class="p-body"><code>  demo      index sgx's own repository and serve the UI on $PORT</code></pre></figure><div class="table-wrap"><table><thead><tr><th>Screen</th><th>What it does</th></tr></thead><tbody><tr><td><code>/</code></td><td>Counts, languages, package flavors/framework symbols, confidence, epoch/history, findings, ledger savings and live feed</td></tr><tr><td><code>/search?q=context</code></td><td>Instant symbol search with links to symbols and files</td></tr><tr><td><code>/symbol/:handle</code></td><td>Signature/docs, L0–L3 text and estimates, editable anchored notes, source, callers/callees with confidence, tests and co-change</td></tr><tr><td><code>/file/*</code></td><td>File outline and source ladder, symbol links, imports/importers, the pull requests in flight on the file, tests and notes</td></tr><tr><td><code>/graph</code></td><td>Bounded Cosmos.gl symbol graph; seed, depth, limit and relationship filters in the URL; selection shows visible neighbours and file links</td></tr><tr><td><code>/flow</code></td><td>xyflow lenses over the same graph: an architecture map of module containers with imports and cycles, and a feature-flow pipeline staged from entry points; lens, expansion, seed and depth in the URL</td></tr><tr><td><code>/modules</code></td><td>Directory dependency matrix; rows depend on columns, cycles highlighted, click a count to see contributing edges</td></tr><tr><td><code>/hotspots</code></td><td>TanStack scatter chart and table; churn versus square-root complexity, square-root fan-in radius, directory colors and filters</td></tr><tr><td><code>/usage</code></td><td>How agents are using sgx: calls over time, latency against tokens returned, the per-tool table, what follows what, repeated arguments, errors, sessions and the live trace</td></tr><tr><td><code>/context</code></td><td>Task and budget (200–64,000 estimated tokens), exact agent-facing output, budget usage and dropped candidates</td></tr><tr><td><code>/concepts</code></td><td>The concept vocabulary, how many symbols carry each, a question box answered from the index, and every assignment with its confidence</td></tr><tr><td><code>/workspace</code></td><td>Every served repository with counts, branch and published packages, and the cross-repo import links between them</td></tr><tr><td><code>/git</code></td><td>Working tree, the commit stream with a selected commit&#39;s files, and the author table</td></tr><tr><td><code>/github</code></td><td>Pull requests and issues from the API; <code>/github/:number</code> opens one pull request&#39;s files, symbols, blast radius, tests, downstream repositories and suggested reviewers</td></tr></tbody></table></div><p>All pages refetch on SSE epoch events. The sidebar offers Auto/Light/Dark;
+<figure class="panel"><figcaption class="p-bar"><code>text</code></figcaption><pre class="p-body"><code>  demo      index sgx's own repository and serve the UI on $PORT</code></pre></figure><div class="table-wrap"><table><thead><tr><th>Screen</th><th>What it does</th></tr></thead><tbody><tr><td><code>/map</code></td><td>The companion map: balanced mind map with the agent&#39;s focus and trail, inspector (anchors, callers, tests, changes since HEAD), Needs you, timeline, composer, history; live over the <code>map</code> SSE event</td></tr><tr><td><code>/</code></td><td>Counts, languages, package flavors/framework symbols, confidence, epoch/history, findings, ledger savings and live feed</td></tr><tr><td><code>/search?q=context</code></td><td>Instant symbol search with links to symbols and files</td></tr><tr><td><code>/symbol/:handle</code></td><td>Signature/docs, L0–L3 text and estimates, editable anchored notes, source, callers/callees with confidence, tests and co-change</td></tr><tr><td><code>/file/*</code></td><td>File outline and source ladder, symbol links, imports/importers, the pull requests in flight on the file, tests and notes</td></tr><tr><td><code>/graph</code></td><td>Bounded Cosmos.gl symbol graph; seed, depth, limit and relationship filters in the URL; selection shows visible neighbours and file links</td></tr><tr><td><code>/flow</code></td><td>xyflow lenses over the same graph: an architecture map of module containers with imports and cycles, and a feature-flow pipeline staged from entry points; lens, expansion, seed and depth in the URL</td></tr><tr><td><code>/modules</code></td><td>Directory dependency matrix; rows depend on columns, cycles highlighted, click a count to see contributing edges</td></tr><tr><td><code>/hotspots</code></td><td>TanStack scatter chart and table; churn versus square-root complexity, square-root fan-in radius, directory colors and filters</td></tr><tr><td><code>/usage</code></td><td>How agents are using sgx: calls over time, latency against tokens returned, the per-tool table, what follows what, repeated arguments, errors, sessions and the live trace</td></tr><tr><td><code>/context</code></td><td>Task and budget (200–64,000 estimated tokens), exact agent-facing output, budget usage and dropped candidates</td></tr><tr><td><code>/concepts</code></td><td>The concept vocabulary, how many symbols carry each, a question box answered from the index, and every assignment with its confidence</td></tr><tr><td><code>/workspace</code></td><td>Every served repository with counts, branch and published packages, and the cross-repo import links between them</td></tr><tr><td><code>/git</code></td><td>Working tree, the commit stream with a selected commit&#39;s files, and the author table</td></tr><tr><td><code>/github</code></td><td>Pull requests and issues from the API; <code>/github/:number</code> opens one pull request&#39;s files, symbols, blast radius, tests, downstream repositories and suggested reviewers</td></tr></tbody></table></div><p>All pages refetch on SSE epoch events. The sidebar offers Auto/Light/Dark;
 mobile navigation becomes a horizontal strip. <code>/</code> opens search; <code>⌘K</code> focuses
 the jump box, and <code>g</code> followed by a navigation hint changes screens.
 Hotspot bubbles can spread horizontally up to 0.32 commits to separate overlaps;
@@ -1495,7 +1583,10 @@ tooltips and the table retain exact values.</p>
 <code>stats</code>, <code>overview</code>, <code>feed</code>, <code>changes</code>, <code>search</code>/<code>find</code>, <code>symbol/:handle</code>,
 <code>file?path=</code>, <code>graph</code>, <code>flow</code>, <code>modules</code>, <code>hotspots</code>, <code>context</code>, <code>impact</code>,
 <code>check</code>, <code>notes</code>, <code>usage</code>, <code>usage/trace</code>, <code>usage/sessions</code>, <code>git</code>, <code>git/commits</code>, <code>git/commit/:sha</code>, <code>git/authors</code>,
-<code>git/owners</code>, <code>concepts</code>, <code>concept</code>, <code>where</code>, <code>github</code>, <code>github/pr/:number</code> and <code>github/touching</code>; syncing is a
+<code>git/owners</code>, <code>concepts</code>, <code>concept</code>, <code>where</code>, <code>github</code>, <code>github/pr/:number</code>, <code>github/touching</code>, and the map&#39;s
+<code>map</code>, <code>map/node/:id</code>, <code>map/snapshots</code> (reads) and <code>map/action</code>, <code>map/request</code>, <code>map/note</code>, <code>map/goal</code>,
+<code>map/keep</code>, <code>map/dismiss</code>, <code>map/seed</code> (POSTs from the page) with <code>agent/claim</code>, <code>agent/session</code>, <code>agent/feed</code>,
+<code>agent/node</code>, <code>agent/focus</code>, <code>agent/snapshot</code> for the Claude Code mod; syncing is a
 <code>POST</code> to <code>github/sync</code>, so no read ever triggers one by accident. SSE uses <code>/api/events</code>, sending <code>{repo, epoch, changed}</code> on connect and after every committed epoch. Request paths cannot escape the
 repository; notes render as text.</p>
 <p>Every endpoint takes <code>?repo=&lt;slug&gt;</code>, defaulting to the first repository served;
