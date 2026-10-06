@@ -1,4 +1,4 @@
-// The live feed the browser companion shows: what Claude read, explained, drew or mapped.
+// The live feed the map page shows: what Claude read, explained, drew or mapped.
 // Pure: callers read and write the JSON file.
 
 export type FeedEvent = {

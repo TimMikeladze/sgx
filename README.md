@@ -78,11 +78,11 @@ initialised .sgx/ in /var/folders/k3/bvwcdygn053bktwwbzm9c8vc0000gn/T/sgx-mini-H
 .claude/settings.json: added hooks.PreToolUse (Edit|Write|MultiEdit) → /Users/tim/workspace/sgx/dist/sgx hook pre-edit
 .claude/settings.json: added hooks.PostToolUse (Read) → /Users/tim/workspace/sgx/dist/sgx hook post-read
 map: 13 nodes (sgx mindmap; `sgx ui` opens it at /map)
-companion: start Claude Code with `claude --plugin-dir /Users/tim/workspace/sgx/mod` for the live map (what Claude is doing, side questions, branches); /mindmap opens it
+mod: `sgx init --global` installs the sgx mod for the live map (what Claude is doing, side questions, branches); /mindmap opens it. One session only: `claude --plugin-dir /Users/tim/workspace/sgx/mod`
 ```
 
 The last two lines arrived with the companion map (2026-10-05, from a source checkout): `init`
-seeds a map when an agent is wired and, for Claude Code, prints how to load the companion mod.
+seeds a map when an agent is wired and, for Claude Code, points at the sgx mod, which `sgx init --global` installs.
 
 `index [--force]` refreshes changed files; `--force` reparses everything. `stats` reports graph size, resolution confidence and timings.
 
@@ -875,17 +875,23 @@ repositories, kept in the registry, whose anchors name their repository (`api:lo
 `docs/decisions`), `askFirstTimeoutMinutes` (default `0`, wait forever; a positive value allows the
 edit once the question has waited that long).
 
-### Claude Code companion
+### The sgx mod for Claude Code
 
 Claude Code gets more than the map: the page shows what Claude is doing (a live ticker, the plan from
 its todo tools, running subagents, a timeline of each turn), and you can ask beside the main work —
 a question answered on a fork of the session (`$.model.fork`), or a branch: a read-only Explore
 subagent, or a prototype in its own worktree under `.sgx/worktrees`, whose result you Adopt or
-Discard. That half is a Claude Code mod in [mod/](mod/), loaded per session:
+Discard. That half lives in [mod/](mod/), which is the one Claude Code plugin sgx installs: `sgx`,
+carrying the mod and every sgx hook ([docs/plugin.md](docs/plugin.md)). `sgx init --global` installs
+it through the checkout's own marketplace ([.claude-plugin/marketplace.json](.claude-plugin/marketplace.json)):
 
 ```sh
-claude --plugin-dir /path/to/sgx/mod     # sgx init --claude prints the exact line
+sgx init --global                        # runs: claude plugin marketplace add <sgx> && claude plugin install sgx@sgx
+claude --plugin-dir /path/to/sgx/mod     # or: one session only, nothing installed
 ```
+
+The plugin loads in place from the checkout, so edits to `mod/` reach the next session (or
+`/reload-plugins`) with no reinstall. `sgx eject --global` uninstalls it.
 
 `/mindmap` in Claude Code starts `sgx ui` for the project if it is not running (it finds a free
 port and records it in `.sgx/ui.json`) and opens `/map`. Without the mod the page still shows the
@@ -1681,8 +1687,8 @@ per-repo `sgx init`:
 
 | Agent | File | What is merged |
 | --- | --- | --- |
-| Claude Code | `~/.claude.json` | `mcpServers.sgx`, at user scope |
-| Claude Code | `~/.claude/settings.json` | the `SessionStart` and `PostToolUse` hooks |
+| Claude Code | the `sgx` plugin (`sgx@sgx`) | every hook plus the mod, in one install ([docs/plugin.md](docs/plugin.md)) |
+| Claude Code | `~/.claude.json` | `mcpServers.sgx`, at user scope, classic mode only |
 | Codex | `~/.codex/config.toml` | `[mcp_servers.sgx]` and the same two hooks |
 | fx | `~/.fx/mcp.json`, `~/.fx/AGENTS.md` | the server, and the block that stands in for the hooks fx has no place for |
 | opencode | `~/.config/opencode/opencode.json`, `~/.config/opencode/AGENTS.md` | the server, and the same shared block |
@@ -1700,9 +1706,7 @@ has a `.sgx/`. `SGX_DISABLE=1` in the environment turns sgx off anywhere. Detail
 ```text
 $ sgx init --global
 initialised .sgx/ in /tmp/sgx-mini-iEgWrz · up to date · 26 files · 51 symbols · 68 edges · epoch 3 · 89 ms
-~/.claude.json: added mcpServers.sgx → /Users/tim/workspace/sgx/dist/sgx mcp
-~/.claude/settings.json: added hooks.SessionStart → /Users/tim/workspace/sgx/dist/sgx hook session-start --git-only
-~/.claude/settings.json: added hooks.PostToolUse (Edit|Write|MultiEdit) → /Users/tim/workspace/sgx/dist/sgx hook post-edit --git-only
+claude plugin sgx@sgx: installed the sgx plugin: hooks and mod, loaded in place from /Users/tim/workspace/sgx/mod
 ~/.codex/config.toml: added mcp_servers.sgx → /Users/tim/workspace/sgx/dist/sgx mcp
 ~/.codex/config.toml: added hooks.SessionStart → /Users/tim/workspace/sgx/dist/sgx hook session-start --git-only
 ~/.codex/config.toml: added hooks.PostToolUse (apply_patch|Edit|Write|MultiEdit) → /Users/tim/workspace/sgx/dist/sgx hook post-edit --git-only

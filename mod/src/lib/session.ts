@@ -1,4 +1,4 @@
-// What Claude is doing in this session, for the browser companion: turn status, the plan
+// What Claude is doing in this session, for the map page: turn status, the plan
 // (TodoWrite / Task tools), subagents, the node Claude works in and the files it touched.
 // Pure reducers: the mod reads session.json, applies one, writes it back.
 
@@ -59,7 +59,7 @@ export function parseSession(text: string | undefined): Session {
   }
 }
 
-/** The marker the companion puts in prompts it submits, so the page can follow its own request. */
+/** The marker the mod puts in prompts it submits, so the page can follow its own request. */
 export const reqMarker = (req: string) => `[codemap ${req}]`
 export const reqOf = (text: string) => /\[codemap (r-[\w-]+)\]/.exec(text)?.[1]
 

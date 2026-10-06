@@ -1,4 +1,4 @@
-// The Claude-only half of the sgx companion (docs/companion.md §8). sgx owns the map, its storage
+// The Claude-only half of sgx (docs/companion.md §8). sgx owns the map, its storage
 // and the page; this feature tells the page what Claude is doing (turn, plan, subagents, live
 // ticker, timeline) and answers the page's requests that need Claude Code itself: side questions
 // on a fork of the session, branches run by subagents, prototypes in worktrees, and main-loop
@@ -155,9 +155,9 @@ export function requestPrompt(map: MapView, req: InboxRequest): string | undefin
   const from = `From the codemap page${req.req ? ` ${reqMarker(req.req)}` : ''}:`
   switch (req.kind) {
     case 'explain':
-      return `${from} explain ${about}. Read the relevant code first, then call mcp__sgx-companion__explain with the write-up.${attach} Reply in chat with one line.`
+      return `${from} explain ${about}. Read the relevant code first, then call mcp__sgx__explain with the write-up.${attach} Reply in chat with one line.`
     case 'diagram':
-      return `${from} draw a diagram of ${about}. Read the relevant code, then call mcp__sgx-companion__diagram.${attach} Reply in chat with one line.`
+      return `${from} draw a diagram of ${about}. Read the relevant code, then call mcp__sgx__diagram.${attach} Reply in chat with one line.`
     case 'map':
       return `${from} explore ${about} and expand the mind map under it with ${MAP_TOOL} (add child nodes with notes, anchored to their symbols or files). Reply in chat with one line.`
     case 'ideas':
@@ -165,7 +165,7 @@ export function requestPrompt(map: MapView, req: InboxRequest): string | undefin
     case 'risks':
       return `${from} review ${about} for risks: bugs, edge cases, security, performance, missing tests. Read the code first. Add each real finding as a ${MAP_TOOL} node with kind "risk"${node ? ` under node "${node.id}"` : ''}, a one-line note and its files. Reply in chat with one line.`
     case 'ask':
-      return req.question?.trim() ? `${from} about ${about}: ${req.question.trim()}\nAnswer by calling mcp__sgx-companion__explain.${attach} Reply in chat with one line.` : undefined
+      return req.question?.trim() ? `${from} about ${about}: ${req.question.trim()}\nAnswer by calling mcp__sgx__explain.${attach} Reply in chat with one line.` : undefined
     case 'prompt': {
       const text = req.question?.trim()
       if (!text) return undefined
@@ -360,8 +360,8 @@ async function suggestConcepts(kit: Kit, answer: string): Promise<void> {
 
 const filePath = (input: Record<string, unknown>) => (typeof input.file_path === 'string' ? input.file_path : undefined)
 
-export const companion = defineFeature({
-  id: 'companion',
+export const live = defineFeature({
+  id: 'live',
   start: async kit => {
     // A session that died mid-turn would otherwise show "working" forever.
     await updateSession(kit, s => (s.status === 'idle' ? s : { ...s, status: 'idle', turn: undefined, question: undefined }))

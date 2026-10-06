@@ -43,7 +43,7 @@ export function agentCommand(path: string | null = Bun.which("sgx")): { command:
   return self;
 }
 
-const shellQuote = (s: string): string => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`);
+export const shellQuote = (s: string): string => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`);
 
 const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -117,7 +117,7 @@ export function mergeMcp(config: Json, self = selfCommand()): string[] {
   return [`added mcpServers.sgx → ${[self.command, ...self.args, "mcp"].map(shellQuote).join(" ")}`];
 }
 
-interface HookSpec {
+export interface HookSpec {
   event: string;
   matcher?: string;
   sub: string;
@@ -145,7 +145,7 @@ export const GUARD_MATCHER = "Bash|Grep|Glob|Read";
 /** sgx's own MCP tools, for the trace. */
 export const TRACE_MATCHER = "mcp__sgx__.*";
 
-const HOOKS: HookSpec[] = [
+export const HOOKS: HookSpec[] = [
   { event: "SessionStart", sub: "session-start", modal: true },
   { event: "PostToolUse", matcher: "Edit|Write|MultiEdit", sub: "post-edit" },
   // Push, not pull (the agent-harness plan §4, removed in 14587b2): callers, tests and
@@ -241,18 +241,18 @@ export interface ClaudeInitResult {
 }
 
 /** Merge sgx into the repo's `.mcp.json` and `.claude/settings.json`; never overwrites, never leaves the repo. */
-/** Where the Claude Code companion mod ships: `mod/` beside `src/` in a checkout or the npm package. */
-export function companionModDir(): string | null {
+/** Where the sgx mod for Claude Code ships: `mod/` beside `src/` in a checkout or the npm package. */
+export function modDir(): string | null {
   const dir = resolve(import.meta.dir, "../../mod");
   return existsSync(join(dir, ".claude-plugin", "plugin.json")) ? dir : null;
 }
 
 /**
- * After \`init --claude\`: the map, and how to load the companion that shows what Claude is doing on it
- * (docs/companion.md §8). Claude Code loads mods per session, so this is a line to run, not a file to write.
+ * After \`init --claude\`: the map, and the sgx mod that shows what Claude is doing on it
+ * (docs/companion.md §8). The mod itself is installed by `init --global` (src/claude/global.ts), not per repository.
  */
-export function companionLines(root: string, claude: boolean): string[] {
-  const mod = companionModDir();
+export function modLines(root: string, claude: boolean): string[] {
+  const mod = modDir();
   const seeded = (() => {
     const graph = openGraph(root);
     try {
@@ -267,7 +267,7 @@ export function companionLines(root: string, claude: boolean): string[] {
   })();
   return [
     `map: ${seeded} nodes (sgx mindmap; \`sgx ui\` opens it at /map)`,
-    ...(!claude ? [] : [mod ? `companion: start Claude Code with \`claude --plugin-dir ${mod}\` for the live map (what Claude is doing, side questions, branches); /mindmap opens it` : "companion: the Claude Code mod ships in sgx's checkout under mod/ (claude --plugin-dir <sgx>/mod)"]),
+    ...(!claude ? [] : [mod ? `mod: \`sgx init --global\` installs the sgx mod for the live map (what Claude is doing, side questions, branches); /mindmap opens it. One session only: \`claude --plugin-dir ${mod}\`` : "mod: the sgx mod ships in sgx's checkout under mod/; `sgx init --global` from there installs it"]),
   ];
 }
 
@@ -348,7 +348,7 @@ export const initCommand: Command = {
     }
     if (fx) lines.push(`note: ${fx.note}`);
     if (global) lines.push("note: global hooks carry --git-only — they stay silent outside a git repository");
-    if (claude || codex || fx || opencode) lines.push(...companionLines(ctx.root, Boolean(claude)));
+    if (claude || codex || fx || opencode) lines.push(...modLines(ctx.root, Boolean(claude)));
     ctx.out(lines.join("\n"));
     return 0;
   },

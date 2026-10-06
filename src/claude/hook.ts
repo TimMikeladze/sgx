@@ -14,7 +14,8 @@ import { resetLedgers } from "../watch/ledger.ts";
 import { guard, guardMode, normalise, type ReadTally } from "./guard.ts";
 import { decideTransparent } from "./transparent.ts";
 import { loadState, recordCall, saveState, WIDE_PROMPT, wideNote } from "./adaptive.ts";
-import { agentCommand } from "./init.ts";
+import { agentCommand, SYNC_ARGS, selfCommand } from "./init.ts";
+import { pluginPlan } from "./plugin.ts";
 import { postTool } from "./trace.ts";
 import { preEditBrief, readPrefetch } from "./brief.ts";
 import { mapPreEdit, mapSessionDigest, mapShell, mapTouch } from "../map/hooks.ts";
@@ -249,7 +250,7 @@ export async function postEdit(root: string, input: HookInput): Promise<string> 
   }
 }
 
-const USAGE = "usage: sgx hook session-start | post-edit | pre-tool | post-tool | post-shell | prompt | pre-edit | post-read [--git-only]  (reads Claude Code's hook JSON on stdin)";
+const USAGE = "usage: sgx hook session-start | post-edit | pre-tool | post-tool | post-shell | prompt | pre-edit | post-read [--git-only] [--plugin]  (reads Claude Code's hook JSON on stdin)";
 const SUBS = new Set(["session-start", "post-edit", "pre-tool", "post-tool", "post-shell", "prompt", "pre-edit", "post-read"]);
 
 /** The pre-edit brief as hook JSON: `additionalContext` on PreToolUse, empty when there is nothing to say. */
@@ -440,9 +441,19 @@ export const hookCommand: Command = {
   owner: "T7",
   async run(ctx) {
     const [which = ""] = ctx.args;
-    const gitOnly = ctx.args.includes("--git-only");
-    const auto = ctx.args.includes("--auto");
-    const transparent = auto || ctx.args.includes("--transparent");
+    // From the `sgx` plugin (docs/plugin.md): its hooks are static, so the mode is decided here.
+    const plugin = ctx.args.includes("--plugin");
+    if (plugin && !hookApplies(ctx.root, true)) return 0;
+    const plan = plugin ? pluginPlan(ctx.root, which) : null;
+    if (plugin && !plan) return 0;
+    if (plugin && which === "source-sync") {
+      const self = selfCommand();
+      Bun.spawnSync([self.command, ...self.args, ...SYNC_ARGS], { cwd: ctx.root, stdout: "inherit", stderr: "inherit" });
+      return 0;
+    }
+    const gitOnly = plugin || ctx.args.includes("--git-only");
+    const auto = plan ? plan.auto : ctx.args.includes("--auto");
+    const transparent = auto || (plan ? plan.transparent : ctx.args.includes("--transparent"));
     const modeAt = ctx.args.indexOf("--mode");
     const mode = modeAt >= 0 ? ctx.args[modeAt + 1] : undefined;
     if (!SUBS.has(which)) {

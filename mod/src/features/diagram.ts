@@ -1,11 +1,11 @@
 import { defineFeature, toolName, type Kit } from '../framework/index.tsx'
 import { normalize, parseDiagramJson, toAscii, toMarkdown, toMermaid, type Diagram } from '../lib/diagram.ts'
-import { attachToNode, browserLive, pushFeed } from './companion.ts'
+import { attachToNode, browserLive, pushFeed } from './live.ts'
 import { sliceLines } from '../lib/explain.ts'
 
 export const PANE = 'diagram'
 
-/** Browser companion when open, else the terminal pane. */
+/** The map page when open, else the terminal pane. */
 async function publish(kit: Kit, d: Diagram, title: string, nodeRef?: unknown): Promise<boolean> {
   const mermaid = toMermaid(d)
   const nodeId = await attachToNode(kit, nodeRef, { mermaid })

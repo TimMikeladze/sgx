@@ -5,6 +5,6 @@ export type View = { title: string; markdown: string; updatedAt: number }
 
 declare module 'claude-code' {
   interface PluginState {
-    'sgx-companion': { views: Record<string, View> }
+    'sgx': { views: Record<string, View> }
   }
 }

@@ -9,7 +9,7 @@ import type { EngineInterface, On } from 'claude-code'
 
 import type { View } from '../../types'
 
-export const PLUGIN = 'sgx-companion' as const
+export const PLUGIN = 'sgx' as const
 export const MODEL = 'sonnet'
 const MAX_MARKDOWN = 9_500
 
@@ -38,7 +38,7 @@ export type Kit = {
   cwd: () => Promise<string>
   /** The session's project root: where it started. Unlike cwd, a shell `cd` does not move it. */
   project: () => Promise<string>
-  /** The mod's own folder (for files it ships, like the companion server). */
+  /** The mod's own folder (for files it ships, like the map server). */
   root: () => string
   sleep: (ms: number) => Promise<void>
   /** Runs `fn` every `ms` until the module reloads. */
@@ -60,7 +60,7 @@ export type CommandDef = {
 }
 
 export type ToolDef = {
-  /** Listed to the model as mcp__sgx-companion__<name>. */
+  /** Listed to the model as mcp__sgx__<name>. */
   name: string
   description: string
   inputSchema: Record<string, unknown>
@@ -117,7 +117,7 @@ export const defineFeature = (feature: Feature): Feature => feature
 
 export const toolName = (name: string): `mcp__${typeof PLUGIN}__${string}` => `mcp__${PLUGIN}__${name}`
 
-const views = atom({ plugin: 'sgx-companion', key: 'views' } as const, {} as Record<string, View>)
+const views = atom({ plugin: 'sgx', key: 'views' } as const, {} as Record<string, View>)
 
 function makeKit($: EngineInterface): Kit {
   return {
@@ -151,7 +151,7 @@ function makeKit($: EngineInterface): Kit {
     // dispatch, and the engine refuses it), so the submit runs from a timer just after.
     submit: text => {
       $.clock.after(50, () =>
-        $.prompt.submit({ text }).catch(err => $.ui.toast(`sgx-companion: could not prompt Claude (${String(err).slice(0, 80)})`)),
+        $.prompt.submit({ text }).catch(err => $.ui.toast(`sgx: could not prompt Claude (${String(err).slice(0, 80)})`)),
       )
     },
     read: path => $.fs.read(path),

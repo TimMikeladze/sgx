@@ -1,5 +1,5 @@
 import { defineFeature, toolName, type Kit } from '../framework/index.tsx'
-import { attachToNode, browserLive, pushFeed } from './companion.ts'
+import { attachToNode, browserLive, pushFeed } from './live.ts'
 import { MODES, buildPrompt, describeTarget, parseExplainArgs, sliceLines, type Mode } from '../lib/explain.ts'
 
 export const PANE = 'explain'
@@ -11,7 +11,7 @@ const HELP = [
   '  target:  path, path:10-40, diff, free text (Claude investigates), or nothing to use the mouse selection',
 ].join('\n')
 
-/** Sends an explanation to the browser companion when it is open, else to the terminal pane. */
+/** Sends an explanation to the map page when it is open, else to the terminal pane. */
 export async function publish(kit: Kit, title: string, markdown: string, nodeRef?: unknown): Promise<'browser' | 'pane' | 'none'> {
   const nodeId = await attachToNode(kit, nodeRef, { doc: markdown })
   if (await browserLive(kit)) {
@@ -23,7 +23,7 @@ export async function publish(kit: Kit, title: string, markdown: string, nodeRef
 
 async function present(kit: Kit, mode: Mode, subject: string, markdown: string): Promise<string> {
   const where = await publish(kit, `Explain · ${mode} · ${subject}`, markdown)
-  return where === 'none' ? markdown : `Explanation (${mode}) of ${subject} is in the ${where === 'browser' ? 'browser companion' : 'Explain pane'}.`
+  return where === 'none' ? markdown : `Explanation (${mode}) of ${subject} is in the ${where === 'browser' ? 'map page' : 'Explain pane'}.`
 }
 
 export const explain = defineFeature({
@@ -96,7 +96,7 @@ export const explain = defineFeature({
         const markdown = String(input.markdown ?? '')
         if (!markdown.trim()) throw new Error('markdown is empty')
         const where = await publish(kit, title, markdown, input.node)
-        return where === 'none' ? `Saved "${title}"; the user can open it with /explain show.` : `Shown in the ${where === 'browser' ? 'browser companion' : 'Explain pane'} as "${title}".`
+        return where === 'none' ? `Saved "${title}"; the user can open it with /explain show.` : `Shown in the ${where === 'browser' ? 'map page' : 'Explain pane'} as "${title}".`
       },
     },
   ],

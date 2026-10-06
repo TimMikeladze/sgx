@@ -1,0 +1,16 @@
+{
+  "name": "sgx",
+  "owner": {
+    "name": "Tim Mikeladze"
+  },
+  "metadata": {
+    "description": "sgx's Claude Code companion mod, loaded in place from this checkout"
+  },
+  "plugins": [
+    {
+      "name": "sgx",
+      "source": "./mod",
+      "description": "sgx for Claude Code: what Claude is doing on the map page, side questions on a fork, branches and prototypes, /mindmap"
+    }
+  ]
+}

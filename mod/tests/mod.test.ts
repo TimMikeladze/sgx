@@ -1,7 +1,7 @@
 import type { CommandRunInput, On, TurnCompleteInput } from 'claude-code'
 import { describe, expect, mock, test } from 'claude-code/testing'
 
-import { requestPrompt } from '../src/features/companion.ts'
+import { requestPrompt } from '../src/features/live.ts'
 import type { MapView, TreeNode } from '../src/lib/tree.ts'
 
 const CWD = '/work/shop'
@@ -212,7 +212,7 @@ describe('after a turn', () => {
 describe('tools and commands', () => {
   test('explain attaches its write-up to the node through sgx', async ($, on) => {
     const w = world(on, { map: mapOf(node('n1', 'Auth')) })
-    await $.tool.call({ tool: 'mcp__sgx-companion__explain', title: 'Auth', markdown: '# Auth', node: 'Auth' } as never)
+    await $.tool.call({ tool: 'mcp__sgx__explain', title: 'Auth', markdown: '# Auth', node: 'Auth' } as never)
     expect(w.posted('agent/node')).toContainEqual({ node: 'n1', doc: '# Auth', focus: true })
     expect(w.posted('agent/feed').at(-1)).toMatchObject({ kind: 'explain', title: 'Auth', nodeId: 'n1' })
   })

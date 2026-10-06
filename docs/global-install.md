@@ -8,8 +8,10 @@ per-repo setup.
 
 | Agent | File | What is merged |
 | --- | --- | --- |
-| Claude Code | `~/.claude.json` | `mcpServers.sgx` (user scope — available in every project) |
-| Claude Code | `~/.claude/settings.json` | `SessionStart` and `PostToolUse` hooks, both with `--git-only` |
+| Claude Code | `claude plugin …` | the `sgx` plugin (`sgx@sgx`): every hook and the mod, see below |
+| Claude Code | `~/.sgx/plugin.json`, `~/.sgx/plugin-command` | the mode and the sgx the plugin's hooks run |
+| Claude Code | `~/.claude.json` | `mcpServers.sgx` (user scope), classic mode only |
+| Claude Code | `~/.claude/settings.json` | sgx hooks only when the plugin can't be installed; otherwise old ones are removed |
 | Codex | `~/.codex/config.toml` | `[mcp_servers.sgx]` plus the same two hooks |
 | fx | `~/.fx/mcp.json`, `~/.fx/AGENTS.md` | the server, and the block that stands in for hooks fx cannot run |
 | opencode | `~/.config/opencode/opencode.json`, `~/.config/opencode/AGENTS.md` | the server, and the same shared block — opencode has no command hooks either |
@@ -26,6 +28,24 @@ tables. Then it writes them fresh. Use it after an upgrade, a moved checkout, or
 Code's mode. Entries that are not sgx's are left as they are.
 `--global` and the repo-local flags are independent; `sgx init --global` with no agent flag
 wires all four.
+
+## The sgx plugin
+
+Claude Code gets one plugin, `sgx`, holding the hooks and the mod (the Claude Code half of the map,
+[companion.md](companion.md)); how its static hooks pick a mode per call is in [plugin.md](plugin.md).
+Claude Code only loads plugins from a marketplace or `--plugin-dir`. The checkout is its own marketplace
+(`.claude-plugin/marketplace.json`, plugin source `./mod`), so `--global` runs
+
+```sh
+claude plugin marketplace add <checkout>
+claude plugin install sgx@sgx --scope user
+```
+
+which records `extraKnownMarketplaces.sgx` and `enabledPlugins["sgx@sgx"]` in
+`~/.claude/settings.json`. A directory marketplace loads the plugin in place, not from a cached
+copy: edits to `mod/` reach the next session or `/reload-plugins`. Both commands are idempotent.
+No `claude` on PATH, or a compiled binary outside a checkout, falls back to writing the hooks into
+`~/.claude/settings.json` as before. `sgx eject --global` uninstalls the plugin and its marketplace.
 
 ## `--git-only`
 

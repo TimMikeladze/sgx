@@ -1,7 +1,7 @@
 // `/mindmap`: open the sgx map page beside the terminal, and a few toggles. Editing the map is
 // sgx's job (the `mindmap` MCP tool for Claude, `sgx mindmap` in a shell, the page for you).
 import { defineFeature, type Kit } from '../framework/index.tsx'
-import { ensureServer, loadMap, openBrowser } from './companion.ts'
+import { ensureServer, loadMap, openBrowser } from './live.ts'
 import { flatten } from '../lib/tree.ts'
 
 const HELP = [

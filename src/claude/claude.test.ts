@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { GIT_ENV, fixtureWithHistory, type TempRepo } from "../../test/helpers/repo.ts";
 import { main } from "../cli.ts";
 import { openGraph } from "../db/graph.ts";
@@ -11,7 +11,9 @@ import { forgetReads, sessionReads } from "./hook.ts";
 import { initClaude } from "./init.ts";
 import { CODEX_EDIT_MATCHER, initCodex, mergeCodex } from "./codex.ts";
 import { FX_APPROVAL_NOTE, FX_END, FX_START, initFx, mergeAgents } from "./fx.ts";
-import { initGlobal } from "./global.ts";
+import { MOD_PLUGIN, initGlobal, installMod, type ClaudeCli } from "./global.ts";
+import { pluginHooksJson, pluginPlan } from "./plugin.ts";
+import { ejectGlobal } from "./eject.ts";
 import { initOpencode, mergeOpencode } from "./opencode.ts";
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -504,6 +506,61 @@ test("init --global wires all four agents under HOME with --git-only hooks, and 
 
   const again = await initGlobal({ home, mode: "classic" });
   expect(again.flatMap((r) => r.changes)).toEqual([]);
+});
+
+test("init --global installs the sgx plugin, which carries the hooks instead of settings.json", async () => {
+  const home = await mkdtemp(join(tmpdir(), "sgx-home-"));
+  cleanups.push(() => rm(home, { recursive: true, force: true }));
+  // Hooks an earlier `init --global` put in settings.json move into the plugin.
+  await initGlobal({ home, claude: true, claudeCli: () => null });
+  const calls: string[][] = [];
+  let installed = false;
+  const cli: ClaudeCli = (args) => {
+    calls.push(args);
+    if (args[1] !== "install") return { ok: true, output: "added" };
+    const out = installed ? "already installed" : "installed";
+    installed = true;
+    return { ok: true, output: out };
+  };
+
+  const first = await initGlobal({ home, claude: true, mode: "auto", syncSources: true, claudeCli: cli });
+  const repo = resolve(import.meta.dir, "../..");
+  expect(calls).toEqual([["plugin", "marketplace", "add", repo], ["plugin", "install", MOD_PLUGIN, "--scope", "user"]]);
+  expect(first.find((r) => r.file === `claude plugin ${MOD_PLUGIN}`)!.changes[0]).toContain("installed the sgx plugin");
+  expect(first.find((r) => r.file === "~/.claude/settings.json")!.changes[0]).toMatch(/^removed \d+ sgx hooks: the sgx plugin runs them now$/);
+  expect(JSON.parse(await readFile(join(home, ".claude", "settings.json"), "utf8")).hooks).toEqual({});
+  expect(JSON.parse(await readFile(join(home, ".sgx", "plugin.json"), "utf8"))).toEqual({ wiring: "auto", syncSources: true });
+  expect(await readFile(join(home, ".sgx", "plugin-command"), "utf8")).toMatch(/sgx|cli\.ts/);
+
+  const again = await initGlobal({ home, claude: true, mode: "auto", syncSources: true, claudeCli: cli });
+  expect(again.filter((r) => r.file !== "~/.sgx").flatMap((r) => r.changes)).toEqual([]);
+
+  // `eject --global` takes the plugin back out with what was recorded for it.
+  const out = await ejectGlobal({ home, claude: true, claudeCli: cli });
+  expect(out.find((r) => r.file === `claude plugin ${MOD_PLUGIN}`)!.changes).toContain(`uninstalled ${MOD_PLUGIN}`);
+  expect(calls.at(-2)).toEqual(["plugin", "uninstall", MOD_PLUGIN, "--scope", "user"]);
+  expect(existsSync(join(home, ".sgx", "plugin.json"))).toBe(false);
+
+  // No `claude` on PATH, or no checkout: the hooks fall back to settings.json.
+  expect(installMod(() => null).result.changes[0]).toContain(`claude plugin install ${MOD_PLUGIN}`);
+  expect(installMod(cli, null).installed).toBe(false);
+});
+
+test("the plugin's hooks.json lists every sgx hook, and each decides its mode per repository", async () => {
+  expect(JSON.parse(await readFile(resolve(import.meta.dir, "../../mod/hooks/hooks.json"), "utf8"))).toEqual(pluginHooksJson());
+  const r = await repo();
+  expect(pluginPlan(r.root, "pre-tool", {})).toBeNull(); // push: no guard
+  expect(pluginPlan(r.root, "pre-tool", { wiring: "auto" })).toEqual({ auto: true, transparent: false });
+  expect(pluginPlan(r.root, "post-edit", { wiring: "auto" })).toEqual({ auto: false, transparent: false });
+  expect(pluginPlan(r.root, "session-start", { wiring: "auto" })).toEqual({ auto: true, transparent: false });
+  expect(pluginPlan(r.root, "session-start", {})).toEqual({ auto: false, transparent: true });
+  expect(pluginPlan(r.root, "post-tool", { wiring: "auto" })).toBeNull(); // trace is classic-only
+  expect(pluginPlan(r.root, "source-sync", {})).toBeNull();
+  expect(pluginPlan(r.root, "source-sync", { syncSources: true })).not.toBeNull();
+  // A repository wired by `sgx init --claude` runs its own hooks; the plugin's twins stay silent.
+  await initClaude(r.root, { mode: "push" });
+  expect(pluginPlan(r.root, "session-start", {})).toBeNull();
+  expect(pluginPlan(r.root, "pre-tool", { wiring: "classic" })).not.toBeNull();
 });
 
 test("init --global --codex writes only Codex's config, and a malformed file aborts with nothing written", async () => {

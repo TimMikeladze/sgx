@@ -13,6 +13,11 @@
  *    the home directory, checked before the first write.
  * 3. The hooks carry `--git-only`, because a global hook fires wherever an agent is started,
  *    including `$HOME` and scratch directories. See `docs/global-install.md`.
+ *
+ * For Claude Code the hooks ride in the `sgx` plugin (`mod/`, docs/plugin.md), installed through the
+ * checkout's own directory marketplace via the `claude` CLI; settings.json gets them only when the
+ * plugin can't be installed. A directory marketplace loads the plugin in place, so edits to `mod/`
+ * reach the next session without a reinstall.
  */
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -20,8 +25,10 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { mergeCodex } from "./codex.ts";
 import { mergeAgents } from "./fx.ts";
-import { mergeMcp, mergeSettings, readJson, selfCommand, agentCommand, writeJson, type Json, dropMcp, type WiringMode } from "./init.ts";
+import { modDir, mergeMcp, mergeSettings, readJson, selfCommand, agentCommand, writeJson, type Json, dropMcp, type WiringMode } from "./init.ts";
 import { resetLine, stripAgentsBlock, stripClaudeHooks, stripCodex, stripServer } from "./reset.ts";
+import { writePluginSettings } from "./plugin.ts";
+import { sgxHome } from "../workspace/registry.ts";
 import { mergeOpencode, writeOpencodePlugin } from "./opencode.ts";
 
 export interface GlobalInitResult {
@@ -44,7 +51,45 @@ export interface GlobalOptions extends GlobalTargets {
   reset?: boolean;
   /** The home directory to write under; the real one unless a test names another. */
   home?: string;
+  /**
+   * Runs `claude plugin …` to install the sgx mod. Defaults to the real CLI only when writing
+   * under the real home, so a test that names `home` never touches the user's Claude Code.
+   */
+  claudeCli?: ClaudeCli | null;
 }
+
+/** Run `claude <args>`; `null` when there is no `claude` on PATH. */
+export type ClaudeCli = (args: string[]) => { ok: boolean; output: string } | null;
+
+export const realClaudeCli: ClaudeCli = (args) => {
+  const bin = Bun.which("claude");
+  if (!bin) return null;
+  const r = Bun.spawnSync([bin, ...args], { stdout: "pipe", stderr: "pipe" });
+  return { ok: r.exitCode === 0, output: `${r.stdout.toString()}${r.stderr.toString()}`.trim() };
+};
+
+export const MOD_PLUGIN = "sgx@sgx";
+
+/**
+ * Register the checkout as the `sgx` marketplace and install the sgx mod at user scope. Both
+ * commands are idempotent, so a re-run reports the mod as already installed.
+ */
+export function installMod(cli: ClaudeCli, dir: string | null = modDir()): { result: GlobalInitResult; installed: boolean } {
+  const file = `claude plugin ${MOD_PLUGIN}`;
+  const no = (change: string) => ({ result: { file, changes: [change] }, installed: false });
+  const marketplace = dir ? dirname(dir) : null;
+  if (!marketplace || !existsSync(join(marketplace, ".claude-plugin", "marketplace.json"))) {
+    return no("skipped: the sgx plugin ships only in an sgx checkout (mod/ plus .claude-plugin/marketplace.json); hooks go to settings.json instead");
+  }
+  const add = cli(["plugin", "marketplace", "add", marketplace]);
+  if (!add) return no(`skipped: no \`claude\` on PATH, so hooks go to settings.json; for the plugin run \`claude plugin marketplace add ${marketplace}\` then \`claude plugin install ${MOD_PLUGIN}\` and \`sgx init --global\` again`);
+  if (!add.ok) return no(`failed: claude plugin marketplace add: ${lastLine(add.output)}`);
+  const install = cli(["plugin", "install", MOD_PLUGIN, "--scope", "user"]);
+  if (!install?.ok) return no(`failed: claude plugin install: ${lastLine(install?.output ?? "")}`);
+  return { result: { file, changes: /already installed/.test(install.output) ? [] : [`installed the sgx plugin: hooks and mod, loaded in place from ${dir}`] }, installed: true };
+}
+
+const lastLine = (text: string) => text.split("\n").filter(Boolean).at(-1) ?? "no output";
 
 /** Fail unless the path is inside `home`, so a surprising `$HOME` never scatters files elsewhere. */
 export function assertWithinHome(home: string, path: string): void {
@@ -72,6 +117,7 @@ export async function initGlobal(opts: GlobalOptions = {}): Promise<GlobalInitRe
   const want = { claude: all || !!opts.claude, codex: all || !!opts.codex, fx: all || !!opts.fx, opencode: all || !!opts.opencode };
   const self = selfCommand();
   const mode = opts.mode ?? "push";
+  const sgxDir = opts.home === undefined ? sgxHome() : join(home, ".sgx");
   const wiring = { syncSources: opts.syncSources, gitOnly: true, auto: mode === "auto", transparent: mode === "transparent", push: mode === "push" };
 
   const paths = {
@@ -110,7 +156,20 @@ export async function initGlobal(opts: GlobalOptions = {}): Promise<GlobalInitRe
       const cleared = opts.reset ? stripServer(data) : 0;
       return [...reset(cleared), ...(mode === "classic" ? mergeMcp(data, self) : dropMcp(data))];
     });
-    await jsonMerge(paths.claudeSettings, (data) => [...reset(opts.reset ? stripClaudeHooks(data) : 0), ...mergeSettings(data, self, wiring)]);
+    // The `sgx` plugin carries the hooks (docs/plugin.md). Installed before settings.json is read,
+    // since `claude plugin install` writes `enabledPlugins` there.
+    const cli = opts.claudeCli === undefined ? (opts.home === undefined ? realClaudeCli : null) : opts.claudeCli;
+    const plugin = cli ? installMod(cli) : null;
+    results.push(...(plugin ? [plugin.result] : []));
+    if (plugin?.installed) {
+      writes.push({ path: sgxDir, write: async () => writePluginSettings(sgxDir, { wiring: mode, syncSources: !!opts.syncSources }, self) });
+      await jsonMerge(paths.claudeSettings, (data) => {
+        const moved = stripClaudeHooks(data);
+        return moved ? [`removed ${moved} sgx hook${moved === 1 ? "" : "s"}: the sgx plugin runs them now`] : [];
+      });
+    } else {
+      await jsonMerge(paths.claudeSettings, (data) => [...reset(opts.reset ? stripClaudeHooks(data) : 0), ...mergeSettings(data, self, wiring)]);
+    }
   }
   if (want.codex) {
     const stripped = opts.reset ? stripCodex(await readText(paths.codex)) : { toml: await readText(paths.codex), removed: 0 };

@@ -15,7 +15,7 @@ initialised .sgx/ in /var/folders/k3/bvwcdygn053bktwwbzm9c8vc0000gn/T/sgx-mini-H
 .claude/settings.json: added hooks.PreToolUse (Edit|Write|MultiEdit) → /Users/tim/workspace/sgx/dist/sgx hook pre-edit
 .claude/settings.json: added hooks.PostToolUse (Read) → /Users/tim/workspace/sgx/dist/sgx hook post-read
 map: 13 nodes (sgx mindmap; `sgx ui` opens it at /map)
-companion: start Claude Code with `claude --plugin-dir /Users/tim/workspace/sgx/mod` for the live map (what Claude is doing, side questions, branches); /mindmap opens it
+mod: `sgx init --global` installs the sgx mod for the live map (what Claude is doing, side questions, branches); /mindmap opens it. One session only: `claude --plugin-dir /Users/tim/workspace/sgx/mod`
 ```
 
 ## Why a graph, not grep

@@ -16,7 +16,8 @@ import { dirname, join, relative } from "node:path";
 import type { Command } from "../cli.ts";
 import { parseFlags } from "../index/cli.ts";
 import { updateConfigFile } from "../index/config.ts";
-import { assertWithinHome } from "./global.ts";
+import { assertWithinHome, MOD_PLUGIN, realClaudeCli, type ClaudeCli } from "./global.ts";
+import { sgxHome } from "../workspace/registry.ts";
 import { assertWithinRepo, readJson, writeJson, type Json } from "./init.ts";
 import { OPENCODE_PLUGIN_MARK } from "./opencode.ts";
 import { resetLine, stripAgentsBlock, stripClaudeHooks, stripCodex, stripServer } from "./reset.ts";
@@ -159,6 +160,24 @@ export async function ejectRepo(root: string, opts: EjectOptions = {}): Promise<
 export interface GlobalEjectOptions extends EjectOptions {
   /** The home directory to eject from; the real one unless a test names another. */
   home?: string;
+  /** Runs `claude plugin …`; the real CLI only under the real home, as in `initGlobal`. */
+  claudeCli?: ClaudeCli | null;
+}
+
+/** Uninstall the `sgx` plugin and its marketplace, and drop what `init --global` recorded for it. */
+function ejectClaudePlugin(cli: ClaudeCli | null, sgxDir: string): EjectResult {
+  const changes: string[] = [];
+  for (const name of ["plugin.json", "plugin-command"]) {
+    const path = join(sgxDir, name);
+    if (existsSync(path)) {
+      rmSync(path, { force: true });
+      changes.push(`removed ${path}`);
+    }
+  }
+  const out = cli?.(["plugin", "uninstall", MOD_PLUGIN, "--scope", "user"]);
+  if (out?.ok) changes.push(`uninstalled ${MOD_PLUGIN}`);
+  if (cli?.(["plugin", "marketplace", "remove", "sgx"])?.ok) changes.push("removed the sgx marketplace");
+  return { file: `claude plugin ${MOD_PLUGIN}`, changes };
 }
 
 /**
@@ -203,6 +222,8 @@ export async function ejectGlobal(opts: GlobalEjectOptions = {}): Promise<EjectR
   if (want.claude) {
     results.push(await stripJson(paths.claudeMcp, (data) => stripServerMap(data)));
     results.push(await stripJson(paths.claudeSettings, stripSettings));
+    const cli = opts.claudeCli === undefined ? (opts.home === undefined ? realClaudeCli : null) : opts.claudeCli;
+    results.push(ejectClaudePlugin(cli, opts.home === undefined ? sgxHome() : join(home, ".sgx")));
   }
   if (want.codex) results.push(await stripText(paths.codex, stripCodex));
   if (want.fx) {

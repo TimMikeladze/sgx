@@ -1,7 +1,7 @@
 {
-  "name": "sgx-companion",
+  "name": "sgx",
   "version": "0.1.0",
-  "description": "Claude Code half of the sgx map: what Claude is doing on the map page, side questions on a fork, branches and prototypes, /mindmap",
+  "description": "sgx for Claude Code: what Claude is doing on the map page, side questions on a fork, branches and prototypes, /mindmap",
   "author": {
     "name": "Tim Mikeladze"
   },
