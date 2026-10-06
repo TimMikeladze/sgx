@@ -1,4 +1,4 @@
-// The Claude-only half of sgx (docs/companion.md §8). sgx owns the map, its storage
+// The Claude-only half of sgx (docs/map.md §8). sgx owns the map, its storage
 // and the page; this feature tells the page what Claude is doing (turn, plan, subagents, live
 // ticker, timeline) and answers the page's requests that need Claude Code itself: side questions
 // on a fork of the session, branches run by subagents, prototypes in worktrees, and main-loop

@@ -1,5 +1,5 @@
 /**
- * The map's part in the agent hooks (docs/companion.md §6.2). Each function takes the already-opened
+ * The map's part in the agent hooks (docs/map.md §6.2). Each function takes the already-opened
  * graph and never throws past the hook: a broken map must not break the agent's turn.
  */
 import type { Graph } from "../db/graph.ts";

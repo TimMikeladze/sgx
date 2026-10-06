@@ -141,7 +141,7 @@ try {
   const hook = JSON.parse(await run(["hook", "post-edit"], JSON.stringify({ tool_name: "Edit", tool_input: { file_path: join(repo.root, path) } })));
   assert(hook.hookSpecificOutput?.hookEventName === "PostToolUse" && hook.hookSpecificOutput.additionalContext.includes("signature-changed"), "invalid hook JSON");
   pass("post-edit hook JSON");
-  // The companion map: seeded by init, decided into an ADR, frozen against edits, in the session digest.
+  // The map: seeded by init, decided into an ADR, frozen against edits, in the session digest.
   const seeded = JSON.parse(await run(["mindmap", "--json"]));
   assert(seeded.children.length > 0, "init did not seed the map");
   await run(["mindmap", "add", "Session store", "--kind", "decision", "--option", "Memory", "--option", "Redis", "--file", "src/auth/store.ts"]);

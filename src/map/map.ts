@@ -1,5 +1,5 @@
 /**
- * The companion map (docs/companion.md §5): a tree of typed nodes an agent curates beside the code,
+ * The map (docs/map.md §5): a tree of typed nodes an agent curates beside the code,
  * stored in SQLite and anchored to symbols. Ported from mind-map-mod's pure `lib/mindmap.ts`: same
  * kinds, statuses and node addressing, but every operation writes rows and appends a `map_events` row
  * instead of returning a new tree.

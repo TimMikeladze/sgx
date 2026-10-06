@@ -1,4 +1,4 @@
-/** `sgx mindmap`: the companion map from the shell (docs/companion.md §11). */
+/** `sgx mindmap`: the map from the shell (docs/map.md §11). */
 import { readFileSync, writeFileSync } from "node:fs";
 import type { CliContext, Command } from "../cli.ts";
 import type { Graph } from "../db/graph.ts";
@@ -148,8 +148,8 @@ async function run(ctx: CliContext, store: MapStore, graph: Graph | null): Promi
 }
 
 export const mindmapCommand: Command = {
-  summary: "the companion map: topics, decisions, ideas, risks, tasks anchored to code (view, add, decide, seed, …)",
-  owner: "companion",
+  summary: "the map: topics, decisions, ideas, risks, tasks anchored to code (view, add, decide, seed, …)",
+  owner: "map",
   ownScope: true,
   async run(ctx) {
     if (ctx.args[0] === "--help" || ctx.args[0] === "help") {

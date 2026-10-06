@@ -32,7 +32,7 @@ wires all four.
 ## The sgx plugin
 
 Claude Code gets one plugin, `sgx`, holding the hooks and the mod (the Claude Code half of the map,
-[companion.md](companion.md)); how its static hooks pick a mode per call is in [plugin.md](plugin.md).
+[map.md](map.md)); how its static hooks pick a mode per call is in [plugin.md](plugin.md).
 Claude Code only loads plugins from a marketplace or `--plugin-dir`. The checkout is its own marketplace
 (`.claude-plugin/marketplace.json`, plugin source `./mod`), so `--global` runs
 

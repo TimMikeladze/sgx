@@ -1,5 +1,5 @@
 /**
- * Staleness (docs/companion.md §5): a node whose anchored symbol body changed since it was anchored
+ * Staleness (docs/map.md §5): a node whose anchored symbol body changed since it was anchored
  * is `changed`; one whose symbol or file no longer exists is `dangling`. Deterministic, so `check` can
  * report it like an outdated document, and only flagged nodes are worth a model rewrite.
  */

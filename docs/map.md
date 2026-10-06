@@ -1,4 +1,4 @@
-# Companion: the live map, merged into sgx
+# The map: live, merged into sgx
 
 Status: built (2026-10-05) on branch `companion` — see §17 for where the build departs from this plan
 Source project: `mind-map-mod` (Claude Code function-hook mod, ~2.9k lines), folded into this repository.
@@ -87,7 +87,7 @@ mod/                 Claude Code mod (from mind-map-mod/mod), extras only
   src/framework/     defineFeature, mount, Kit (unchanged)
   src/features/      side, branches, session, concepts, handoff, explain, diagram
   register.tsx
-docs/companion.md    this file
+docs/map.md          this file
 ```
 
 `mind-map-mod/mod/src/lib/feed.ts`, its Bun server and `.claude/codemap/*` storage are deleted.
@@ -147,7 +147,7 @@ loads it. `init` imports it when present, so a cloned repository opens with its 
 
 ## 4. Core library (`src/core.ts`)
 
-One entrypoint that the mod, UI and tests import. No CLI shell-outs anywhere in the companion.
+One entrypoint that the mod, UI and tests import. No CLI shell-outs anywhere in the map.
 
 ```ts
 export { openGraph } from "./db/graph"
@@ -478,7 +478,7 @@ Total ≈ 16 days. Each milestone ends green on `bun test`, `typecheck` and the 
 
 Where the implementation departs from the plan above, and why.
 
-- **Names.** `sgx mindmap` already prints the token-budgeted repo map, so the companion CLI is
+- **Names.** `sgx mindmap` already prints the token-budgeted repo map, so the map CLI is
   `sgx mindmap`. The MCP tool is `mindmap`; the inbox is two of its actions (`inbox`, `ack`) instead
   of a second tool, which keeps the always-loaded schema at ~870 bytes (`sgx mcp --schema-cost`).
   `freeze`, `unfreeze` and `approve` are not in the tool's enum: they are the human's controls.

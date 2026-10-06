@@ -1,5 +1,5 @@
 /**
- * `/map`: the companion mind map (docs/companion.md §7.1). The map of the code an agent curates,
+ * `/map`: the mind map (docs/map.md §7.1). The map of the code an agent curates,
  * where the agent is working and what it left to the human, all editable in place. State comes
  * from `/api/map` and refetches on the stream's named `map` event; the pure pieces live in `@/map`.
  */

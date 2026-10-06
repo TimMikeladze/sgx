@@ -1,5 +1,5 @@
 /**
- * A first map, so an agent edits one instead of inventing one (docs/companion.md §5). Modules from
+ * A first map, so an agent edits one instead of inventing one (docs/map.md §5). Modules from
  * the `/flow` architecture lens become topics anchored to their most-used exported symbols; documents
  * with front matter become topics anchored to themselves; decision records become decided nodes.
  */

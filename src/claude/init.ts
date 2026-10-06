@@ -249,7 +249,7 @@ export function modDir(): string | null {
 
 /**
  * After \`init --claude\`: the map, and the sgx mod that shows what Claude is doing on it
- * (docs/companion.md §8). The mod itself is installed by `init --global` (src/claude/global.ts), not per repository.
+ * (docs/map.md §8). The mod itself is installed by `init --global` (src/claude/global.ts), not per repository.
  */
 export function modLines(root: string, claude: boolean): string[] {
   const mod = modDir();

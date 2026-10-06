@@ -185,7 +185,7 @@ test("schema cost: every tool, sizes measured on the real tools/list, CLI prints
   // an edit at ~5x the price of input (P3). The four tools marked `anthropic/alwaysLoad` carry ~38
   // bytes each so a deferring client has them before the first search; the rest load on first use.
   // `verify_edit` (2026-09-22) is the 21st tool: ~100 bytes, no arguments, for one verdict on an edit.
-  // `mindmap` (2026-10-05, docs/companion.md) is the 22nd: ~870 bytes, always loaded, because the map
+  // `mindmap` (2026-10-05, docs/map.md) is the 22nd: ~870 bytes, always loaded, because the map
   // the user watches only stays current if the agent can write it without a ToolSearch first.
   expect(cost.bytes).toBeLessThan(7650);
   expect(cost.tokens).toBe(Math.ceil(cost.tokens));

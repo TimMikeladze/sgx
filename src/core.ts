@@ -1,5 +1,5 @@
 /**
- * Library entrypoint (docs/companion.md §4). The Claude Code mod, the UI and tests import sgx from
+ * Library entrypoint (docs/map.md §4). The Claude Code mod, the UI and tests import sgx from
  * here instead of shelling out to the CLI. Every function takes an opened graph; none reads globals.
  */
 export { openGraph, type Graph } from "./db/graph.ts";

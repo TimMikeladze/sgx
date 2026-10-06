@@ -1,5 +1,5 @@
 /**
- * `/api/map/*` and `/api/agent/*` (docs/companion.md §7.3). The page reads the map with what sgx knows
+ * `/api/map/*` and `/api/agent/*` (docs/map.md §7.3). The page reads the map with what sgx knows
  * about it and posts the human's edits and requests; the Claude Code mod posts what the agent is doing
  * and claims the requests only it can answer (side questions, branches). Everything is scoped by
  * `?scope=` (`repo`, default, or `workspace` when several repositories are served).

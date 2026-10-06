@@ -1,5 +1,5 @@
 /**
- * Anchor resolvers (docs/companion.md §5). A repository map anchors to handles in its own graph. A
+ * Anchor resolvers (docs/map.md §5). A repository map anchors to handles in its own graph. A
  * project or workspace map anchors across member repositories: symbol targets are `<repo>:@handle`,
  * paths are `<repo>:<path>`, and an agent names them the same way (`api:login`, `web:src/app.tsx`).
  */

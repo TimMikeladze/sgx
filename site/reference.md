@@ -81,7 +81,7 @@ map: 13 nodes (sgx mindmap; `sgx ui` opens it at /map)
 mod: `sgx init --global` installs the sgx mod for the live map (what Claude is doing, side questions, branches); /mindmap opens it. One session only: `claude --plugin-dir /Users/tim/workspace/sgx/mod`
 ```
 
-The last two lines arrived with the companion map (2026-10-05, from a source checkout): `init`
+The last two lines arrived with the map (2026-10-05, from a source checkout): `init`
 seeds a map when an agent is wired and, for Claude Code, points at the sgx mod, which `sgx init --global` installs.
 
 `index [--force]` refreshes changed files; `--force` reparses everything. `stats` reports graph size, resolution confidence and timings.
@@ -797,7 +797,7 @@ The graph says what the code *is*; the map says what the agent is *doing* and wh
 *decide*. It is a tree of typed nodes — **topic**, **decision** (options, then a choice), **idea**,
 **risk**, **task** — that the agent keeps current while it works, anchored to symbol handles and
 files so every node knows its callers, tests and documents. The design is
-[docs/companion.md](docs/companion.md).
+[docs/map.md](docs/map.md).
 
 `sgx init` seeds a first map from the architecture lens (one topic per module, anchored to its
 most-used exported symbols) and documents with front matter. Agents edit it through the always-loaded
@@ -1937,7 +1937,7 @@ The command's real help entry is:
 
 | Screen | What it does |
 | --- | --- |
-| `/map` | The companion map: balanced mind map with the agent's focus and trail, inspector (anchors, callers, tests, changes since HEAD), Needs you, timeline, composer, history; live over the `map` SSE event |
+| `/map` | The map: balanced mind map with the agent's focus and trail, inspector (anchors, callers, tests, changes since HEAD), Needs you, timeline, composer, history; live over the `map` SSE event |
 | `/` | Counts, languages, package flavors/framework symbols, confidence, epoch/history, findings, ledger savings and live feed |
 | `/search?q=context` | Instant symbol search with links to symbols and files |
 | `/symbol/:handle` | Signature/docs, L0–L3 text and estimates, editable anchored notes, source, callers/callees with confidence, tests and co-change |

@@ -1,5 +1,5 @@
 /**
- * Committed form of a map (`.sgx/map.json`, docs/companion.md §3): nodes and anchors, no events or
+ * Committed form of a map (`.sgx/map.json`, docs/map.md §3): nodes and anchors, no events or
  * inbox. Keys are written in a fixed order so diffs stay readable. `importMap` also reads the old
  * mind-map-mod `.claude/codemap/map.json`, turning its `files` into file anchors where they exist.
  */

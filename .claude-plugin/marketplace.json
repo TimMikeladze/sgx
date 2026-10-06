@@ -4,7 +4,7 @@
     "name": "Tim Mikeladze"
   },
   "metadata": {
-    "description": "sgx's Claude Code companion mod, loaded in place from this checkout"
+    "description": "sgx for Claude Code: the mod and every hook, loaded in place from this checkout"
   },
   "plugins": [
     {

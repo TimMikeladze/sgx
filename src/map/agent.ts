@@ -1,5 +1,5 @@
 /**
- * Agent-side state the page shows next to the map (docs/companion.md §7–8): the session (turn, plan,
+ * Agent-side state the page shows next to the map (docs/map.md §7–8): the session (turn, plan,
  * subagents, branches) and goal as JSON values, the timeline feed, and page requests. The Claude Code
  * mod writes these through the UI server; other agents never do, so the page hides what needs them.
  */

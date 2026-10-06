@@ -1,5 +1,5 @@
 /**
- * What the map does to the repository around it (docs/companion.md §10 v1): the committed
+ * What the map does to the repository around it (docs/map.md §10 v1): the committed
  * `.sgx/map.json`, decisions written as ADRs that `check` holds the code to, task completion gated on
  * a clean check and passing tests, frozen and ask-first topics, and the digest an agent reads when a
  * session starts. Repository scope only: these need a graph and a working tree.

@@ -35,7 +35,7 @@ export interface sgxConfig {
    * generic criteria when the names meet.
    */
   concepts: Record<string, string>;
-  /** The companion map (docs/companion.md §16). */
+  /** The map (docs/map.md §16). */
   map: MapConfig;
 }
 

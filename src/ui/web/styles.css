@@ -182,7 +182,7 @@
   opacity: 0.45;
 }
 
-/* ---- /map: the companion mind map ---------------------------------------------------------- */
+/* ---- /map: the mind map ---------------------------------------------------------- */
 :root {
   /* Node kinds and the eight top-level branch hues, muted so the accent (the agent) stays the loud thing. */
   --m-decision: var(--warn);

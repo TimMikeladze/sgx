@@ -386,7 +386,7 @@ export async function startUiServer(opts: UiOptions): Promise<UiServer> {
     }
   }
   const s = server;
-  // The Claude Code mod finds the server through this file (docs/companion.md §8).
+  // The Claude Code mod finds the server through this file (docs/map.md §8).
   const uiFile = join(repos[0]!.root, SGX_DIR, "ui.json");
   try {
     writeFileSync(uiFile, JSON.stringify({ url: `http://${HOST}:${s.port}`, pid: process.pid, root: repos[0]!.root }));

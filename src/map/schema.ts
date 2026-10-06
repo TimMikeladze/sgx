@@ -1,5 +1,5 @@
 /**
- * Map tables (docs/companion.md §3). One schema for every scope: a repository's own map lives in its
+ * Map tables (docs/map.md §3). One schema for every scope: a repository's own map lives in its
  * `graph.db` under scope `""`; project and workspace maps live in the registry under `project:<slug>`
  * and `workspace:<slug>`. `IF NOT EXISTS` so the registry, which has no migration table, can apply it
  * on every open.
@@ -60,7 +60,7 @@ CREATE INDEX IF NOT EXISTS map_inbox_pending ON map_inbox(scope, status);
 `;
 
 /**
- * What the agent is doing, for the page (docs/companion.md §8): one JSON value per key (`session`,
+ * What the agent is doing, for the page (docs/map.md §8): one JSON value per key (`session`,
  * `goal`, `mod`), and the timeline feed. Written by the Claude Code mod through the UI server.
  */
 export const AGENT_SQL = `

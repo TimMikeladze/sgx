@@ -1,5 +1,5 @@
 /**
- * Which map a command works on (docs/companion.md §16.1). One repository: its own `graph.db`, scope
+ * Which map a command works on (docs/map.md §16.1). One repository: its own `graph.db`, scope
  * `""`. A project: the registry, scope `project:<workspace>/<project>`. A workspace or `--all`: the
  * registry, scope `workspace:<workspace>`. Scoped maps anchor across member repositories.
  */

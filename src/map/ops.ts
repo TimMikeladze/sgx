@@ -1,6 +1,6 @@
 /**
  * One action surface for the map, shared by the MCP `mindmap` tool, `sgx mindmap` and the UI's
- * `/api/map` (docs/companion.md §6). Every write goes through here so policy (gates, records,
+ * `/api/map` (docs/map.md §6). Every write goes through here so policy (gates, records,
  * frozen flags) and the committed `.sgx/map.json` stay consistent whoever made the change.
  */
 import type { Graph } from "../db/graph.ts";
