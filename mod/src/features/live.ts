@@ -59,25 +59,39 @@ export async function serverUrl(kit: Kit): Promise<string | undefined> {
 export const browserLive = async (kit: Kit) => (await serverUrl(kit)) !== undefined
 
 /** Starts `sgx ui` for this project unless one runs; resolves its URL. */
-export async function ensureServer(kit: Kit): Promise<string> {
+/**
+ * The running map server, or start one. A hook has a 10 s budget and `kit.sleep` spends it, while
+ * `sgx ui` on a cold start or a large repository can take longer. So this never waits for the
+ * server: it starts it and returns `starting`, and the shell it started it from opens `open`
+ * (a page path) in the browser once `.sgx/ui.json` names the new server.
+ */
+export async function ensureServer(kit: Kit, open?: string): Promise<{ url: string } | { starting: true; log: string }> {
   const existing = await serverUrl(kit)
-  if (existing) return existing
+  if (existing) return { url: existing }
   const root = await kit.project()
   let mcp: string | undefined
   try {
     mcp = await kit.read(`${root}/.mcp.json`)
   } catch {
-    // no .mcp.json: sgx on PATH
+    // no .mcp.json: sgx on PATH (the plugin puts its own bin/sgx there)
   }
   const cmd = [...sgxCommand(mcp), 'ui', '--port', '0', '--root', root]
-  const started = await kit.exec(['sh', '-c', 'mkdir -p "$1/.sgx"; shift; nohup "$@" >"$0" 2>&1 &', `${root}/.sgx/ui.log`, root, ...cmd])
+  const log = `${root}/.sgx/ui.log`
+  const script = [
+    'root=$1; log=$2; page=$3; shift 3',
+    // ui.json names a server that did not answer: drop it so the wait below sees the new one.
+    'mkdir -p "$root/.sgx"; rm -f "$root/.sgx/ui.json"',
+    'nohup "$@" >"$log" 2>&1 &',
+    '[ -z "$page" ] && exit 0',
+    '( i=0; while [ $i -lt 240 ]; do',
+    '    url=$(sed -n \'s/.*"url":"\\([^"]*\\)".*/\\1/p\' "$root/.sgx/ui.json" 2>/dev/null)',
+    '    if [ -n "$url" ]; then open "$url$page" 2>/dev/null || xdg-open "$url$page"; break; fi',
+    '    sleep 0.5; i=$((i+1))',
+    '  done ) >/dev/null 2>&1 &',
+  ].join('\n')
+  const started = await kit.exec(['sh', '-c', script, 'sh', root, log, open ?? '', ...cmd])
   if (started.exitCode !== 0) throw new Error(`could not start sgx ui: ${started.stderr.trim()}`)
-  for (let i = 0; i < 60; i++) {
-    await kit.sleep(250)
-    const url = await serverUrl(kit)
-    if (url) return url
-  }
-  throw new Error(`sgx ui did not come up; see ${root}/.sgx/ui.log (is sgx installed? run \`sgx init --claude\`)`)
+  return { starting: true, log }
 }
 
 export async function openBrowser(kit: Kit, url: string): Promise<void> {

@@ -223,4 +223,15 @@ describe('tools and commands', () => {
     expect(w.exec.calls).toContainEqual(['open', `${URL}/map`])
     expect((await $.command.run(typed('mindmap', 'needs'))).text).toBe('◆ Store [n1]\n    options: Redis | Cookies')
   })
+
+  test('/mindmap with no server answers at once and leaves the browser to the start script', async ($, on) => {
+    // A hook has 10 s and `sgx ui` can take longer to come up: the command must not wait for it.
+    const w = world(on, { server: false })
+    const reply = (await $.command.run(typed('mindmap'))).text
+    expect(reply).toContain('Starting the map for this project')
+    const start = w.exec.calls.find(c => c[0] === 'sh')!
+    expect(start.slice(3, 7)).toEqual(['sh', CWD, `${CWD}/.sgx/ui.log`, '/map'])
+    expect(start.slice(-5)).toEqual(['ui', '--port', '0', '--root', CWD])
+    expect(w.exec.calls.filter(c => c[0] === 'open')).toEqual([])
+  })
 })

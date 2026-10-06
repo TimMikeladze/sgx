@@ -34,9 +34,10 @@ export const mapcommand = defineFeature({
         switch ((sub || 'open').toLowerCase()) {
           case 'open':
           case 'show': {
-            const url = await ensureServer(kit)
-            await openBrowser(kit, `${url}/map`)
-            return `Live map: ${url}/map`
+            const server = await ensureServer(kit, '/map')
+            if ('starting' in server) return `Starting the map for this project; it opens in your browser when ready (log: ${server.log}).`
+            await openBrowser(kit, `${server.url}/map`)
+            return `Live map: ${server.url}/map`
           }
           case 'needs':
             return needs(kit)
