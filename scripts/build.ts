@@ -1,7 +1,7 @@
 import tailwind from "bun-plugin-tailwind";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { cosmosGlCompat } from "./build-plugins.ts";
+import { adhocSign, cosmosGlCompat } from "./build-plugins.ts";
 
 const root = join(import.meta.dir, "..");
 
@@ -32,4 +32,5 @@ if (!result.success) {
   for (const log of result.logs) console.error(log);
   process.exit(1);
 }
+adhocSign(join(root, "dist/sgx"));
 console.log(`built ${join("dist", "sgx")}`);
