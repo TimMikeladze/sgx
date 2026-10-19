@@ -1,6 +1,5 @@
 *
 !.gitignore
-!map.json
 !notes/
 !notes/**
 !reviews/

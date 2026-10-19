@@ -1,7 +1,7 @@
 ---
 kind: gotcha
 title: Every v1 diff is against HEAD, so committed branch work shows no change
-status: proposed
+status: retired
 anchors:
   - src/analysis/diff.ts#workingChanges@muv8nmeq
 by: claude df3fe11b 2026-10-19

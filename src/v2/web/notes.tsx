@@ -196,7 +196,7 @@ function NoteDetail({ note }: { note: NoteView }) {
 
       <Section title="Anchored to" className="mt-7">
         {n.anchorStates.length === 0 ? (
-          <p className="text-[12.5px] text-mut">Not anchored. Agents only find it through sgx v2 ask.</p>
+          <p className="text-[12.5px] text-mut">Not anchored. Agents only find it through sgx ask.</p>
         ) : (
           <ul className="flex flex-col gap-1">
             {n.anchorStates.map((a, i) => (

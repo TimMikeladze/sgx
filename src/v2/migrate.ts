@@ -1,5 +1,5 @@
 /**
- * `sgx v2 import-v1`: bring v1's knowledge forward once (docs/v2/design.md, "What happens to v1").
+ * `sgx import-v1`: bring v1's knowledge forward once (docs/v2/design.md, "What happens to v1").
  * v1 `notes` rows become gotchas, map decisions become decisions (or questions when nothing was
  * chosen) and map risks become gotchas, each anchored to the symbols and files v1 anchored it to.
  * The v1 database is read, never changed; a title that already exists is skipped, so running it

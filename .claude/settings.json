@@ -5,64 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/Users/tim/.bun/bin/bun /Users/tim/workspace/sgx/src/cli.ts hook session-start --transparent"
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/Users/tim/.bun/bin/bun /Users/tim/workspace/sgx/src/cli.ts v2 hook"
-          }
-        ]
-      }
-    ],
-    "PostToolUse": [
-      {
-        "matcher": "Edit|Write|MultiEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/Users/tim/.bun/bin/bun /Users/tim/workspace/sgx/src/cli.ts hook post-edit"
-          }
-        ]
-      },
-      {
-        "matcher": "Read",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/Users/tim/.bun/bin/bun /Users/tim/workspace/sgx/src/cli.ts hook post-read"
-          }
-        ]
-      },
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/Users/tim/.bun/bin/bun /Users/tim/workspace/sgx/src/cli.ts hook post-shell"
-          }
-        ]
-      }
-    ],
-    "PreToolUse": [
-      {
-        "matcher": "Edit|Write|MultiEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/Users/tim/.bun/bin/bun /Users/tim/workspace/sgx/src/cli.ts hook pre-edit"
-          }
-        ]
-      },
-      {
-        "matcher": "Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/Users/tim/.bun/bin/bun /Users/tim/workspace/sgx/src/cli.ts v2 hook"
+            "command": "/Users/tim/.bun/bin/bun /Users/tim/workspace/sgx/src/cli.ts hook"
           }
         ]
       }
@@ -72,26 +15,18 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/Users/tim/.bun/bin/bun /Users/tim/workspace/sgx/src/cli.ts hook prompt"
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/Users/tim/.bun/bin/bun /Users/tim/workspace/sgx/src/cli.ts v2 hook"
+            "command": "/Users/tim/.bun/bin/bun /Users/tim/workspace/sgx/src/cli.ts hook"
           }
         ]
       }
     ],
-    "PostToolUseFailure": [
+    "PreToolUse": [
       {
-        "matcher": "Bash",
+        "matcher": "Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch",
         "hooks": [
           {
             "type": "command",
-            "command": "/Users/tim/.bun/bin/bun /Users/tim/workspace/sgx/src/cli.ts hook post-shell"
+            "command": "/Users/tim/.bun/bin/bun /Users/tim/workspace/sgx/src/cli.ts hook"
           }
         ]
       }

@@ -182,6 +182,6 @@ export function startBrief(notes: Note[], sessions: SessionView[], current: stri
   for (const n of answered.slice(0, 3)) lines.push(`Decided recently: ${n.title} [.sgx/notes/${n.slug}.md]`);
   const open = own.filter((n) => n.kind === "question" && n.status !== "retired").length;
   if (open) lines.push(`${open === 1 ? "1 open question waits" : `${open} open questions wait`} on a person; don't decide ${open === 1 ? "it" : "them"} yourself.`);
-  if (own.length) lines.push(`This repo keeps ${own.length} note${own.length === 1 ? "" : "s"}; sgx shows the ones for a file when you open it. Record a decision, rule or gotcha the next agent needs with \`sgx v2 note <kind> "<title>" --on <path#symbol> --body "<why>"\`.`);
+  if (own.length) lines.push(`This repo keeps ${own.length} note${own.length === 1 ? "" : "s"}; sgx shows the ones for a file when you open it. Record a decision, rule or gotcha the next agent needs with \`sgx note <kind> "<title>" --on <path#symbol> --body "<why>"\`.`);
   return lines.join("\n");
 }

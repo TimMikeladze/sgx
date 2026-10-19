@@ -209,7 +209,7 @@ function Teammates({ o }: { o: Overview }) {
     <Section title="Teammates' agents" aside={<span title={relay.url}>{relay.error ? <span className="text-bad">relay unreachable</span> : relay.fetched ? `synced ${ago(relay.fetched)}` : "not synced yet"}</span>}>
       {relay.error && <p className="mb-2 text-[12px] text-bad">{relay.error}</p>}
       {working.length + ended.length === 0 ? (
-        <Empty title="No teammate sessions in the last day">Clones that ran `sgx v2 relay join {relay.url}` show up here while their agents work.</Empty>
+        <Empty title="No teammate sessions in the last day">Clones that ran `sgx relay join {relay.url}` show up here while their agents work.</Empty>
       ) : (
         <ul className="flex flex-col divide-y divide-line overflow-hidden rounded-lg border border-line bg-panel">
           {[...working, ...ended].map((s) => (

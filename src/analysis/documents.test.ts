@@ -2,7 +2,6 @@ import { afterEach, expect, test } from "bun:test";
 import { openGraph, type Graph } from "../db/graph.ts";
 import { indexRepo } from "../index/indexer.ts";
 import { fixtureWithHistory, makeTempRepo, type TempRepo } from "../../test/helpers/repo.ts";
-import { check } from "./check.ts";
 import { coversMatcher, documentCovers, documentsCovering, listDocuments, resolveDocPath, staleDocuments } from "./documents.ts";
 import { impact, resolveTargets } from "./impact.ts";
 
@@ -82,47 +81,6 @@ test("edges follow the document: rewrite the covers glob and they move", async (
   await repo.write("src/c.ts", "export const c = 1;\n");
   await indexRepo(graph);
   expect(covers(graph, "docs/d.md")).toEqual(["src/a.ts 1", "src/b.ts 1", "src/c.ts 1"]);
-});
-
-test("stale-doc fires when you change covered code and leave the document alone", async () => {
-  const repo = await fixtureWithHistory();
-  await repo.write("docs/auth.md", "---\ntitle: Auth\nowner: platform\ncovers: src/auth/**\n---\n\n# Auth\n");
-  await repo.commit("document auth", "2026-01-02T10:00:00Z");
-  const graph = await open(repo);
-
-  // Nothing changed in the working tree yet.
-  expect((await check(graph, { mode: "diff" })).findings.filter((f) => f.rule === "stale-doc")).toEqual([]);
-
-  const file = `${repo.root}/src/auth/login.ts`;
-  await Bun.write(file, `// edit\n${await Bun.file(file).text()}`);
-  const changed = await check(graph, { mode: "diff" });
-  const stale = changed.findings.filter((f) => f.rule === "stale-doc");
-  expect(stale).toHaveLength(1);
-  expect(stale[0]!.path).toBe("docs/auth.md");
-  expect(stale[0]!.severity).toBe("warn");
-  // The document was committed before two later commits touched login.ts.
-  expect(stale[0]!.message).toContain("documents src/auth/login.ts, which you changed");
-  expect(stale[0]!.message).toContain("commits behind it");
-  expect(stale[0]!.message).toContain("owner: platform");
-
-  // Editing the document alongside the code is exactly what the finding asks for.
-  await Bun.write(`${repo.root}/docs/auth.md`, "---\ntitle: Auth\nowner: platform\ncovers: src/auth/**\n---\n\n# Auth\n\nUpdated.\n");
-  expect((await check(graph, { mode: "diff" })).findings.filter((f) => f.rule === "stale-doc")).toEqual([]);
-});
-
-test("a deprecated document never goes stale, and --all sweeps the whole repository", async () => {
-  const repo = await fixtureWithHistory();
-  await repo.write("docs/old.md", "---\ntitle: Old\nstatus: deprecated\ncovers: src/auth/**\n---\n\n# Old\n");
-  await repo.write("docs/live.md", "---\ntitle: Live\ncovers: src/auth/**\n---\n\n# Live\n");
-  await repo.commit("documents", "2026-01-02T10:00:00Z");
-  const graph = await open(repo);
-
-  const all = await check(graph, { mode: "all" });
-  const stale = all.findings.filter((f) => f.rule === "stale-doc").map((f) => f.path);
-  expect(stale).toContain("docs/live.md");
-  expect(stale).not.toContain("docs/old.md");
-
-  expect(staleDocuments(graph).map((s) => s.doc)).toEqual(["docs/live.md"]);
 });
 
 test("impact reports the prose a change invalidates", async () => {

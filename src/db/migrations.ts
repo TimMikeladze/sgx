@@ -3,7 +3,7 @@
  * in `migrations`. Never edit an applied migration; append a new one.
  */
 
-import { AGENT_MIGRATION, MAP_SQL } from "../map/schema.ts";
+import { AGENT_MIGRATION, MAP_SQL } from "./map-schema.ts";
 
 export interface Migration {
   id: number;

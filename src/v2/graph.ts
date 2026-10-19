@@ -700,7 +700,7 @@ export class GraphView {
   }
 }
 
-/** Text for `sgx v2 graph`: the node, then one line per relation with its first few neighbours. */
+/** Text for `sgx graph`: the node, then one line per relation with its first few neighbours. */
 export function renderNeighbourhood(h: Neighbourhood, now = Date.now()): string {
   const ago = (ts?: number): string => {
     if (!ts) return "";

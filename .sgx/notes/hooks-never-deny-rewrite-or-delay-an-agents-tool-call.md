@@ -3,8 +3,7 @@ kind: rule
 title: "Hooks never deny, rewrite or delay an agent's tool call"
 status: proposed
 anchors:
-  - src/claude/guard.ts#guard@2a2xmdpk
-  - src/v2/hook.ts#handleHook@2ic80yjo
+  - src/v2/hook.ts#handleHook@1wof9qk9
 by: claude df3fe11b 2026-10-19
 created: 2026-10-19
 ---

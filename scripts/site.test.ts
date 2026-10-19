@@ -32,7 +32,7 @@ const prose = (html: string) => html.replace(/<pre[\s\S]*?<\/pre>/g, "");
 test("the README splits into a title, a hero and its sections", () => {
   const doc = parseDoc(README);
   expect(doc.title).toBe("sgx");
-  expect(doc.intro).toContain("A live code knowledge graph");
+  expect(doc.intro).toContain("keeps what a team learns about its code");
   expect(doc.sections.length).toBeGreaterThan(5);
   expect(doc.sections.map((s) => s.title)).toContain("Install and start");
   // A `##` inside a fenced block is markdown, not a section boundary.
@@ -96,15 +96,15 @@ test("the landing page argues the case and hands the documentation on", () => {
   expect(new Set(PAGE.sections.map((s) => s.id)).size).toBe(PAGE.sections.length);
   // The README's own sections live on the reference page now, and this page links to it.
   expect(html).toContain(`href="${REFERENCE}"`);
-  expect(html).toContain(`href="${REFERENCE}#boundaries-and-spec-reconciliation"`);
+  expect(html).toContain(`href="${REFERENCE}#limitations"`);
   // Every cross-page link the content writes must land on a section the reference page renders.
   const ids = new Set(doc.sections.map((s) => s.id));
   for (const m of html.matchAll(new RegExp(`href="${REFERENCE}#([a-z0-9-]+)"`, "g"))) expect(ids).toContain(m[1]!);
 
   // Terminal output renders in a panel with the command on its bar, and the numbers are the run's.
   expect(html).toContain('<figure class="panel">');
-  expect(html).toContain("<code>sgx context login --budget 200</code>");
-  expect(html).toContain("<code>sgx hook post-edit</code>");
+  expect(html).toContain("<code>sgx graph src/auth/login.ts#login</code>");
+  expect(html).toContain("<code>sgx handoff 01a15179</code>");
   expect(prose(html)).not.toMatch(/^#{1,4} /m);
 });
 
@@ -222,7 +222,7 @@ test("the reference page carries every README section", () => {
     expect(html).toContain(`<section class="doc-section" id="${s.id}">`);
     expect(html).toContain(`<a href="#${s.id}">`);
   }
-  expect(html).toContain("<code>sgx find login --limit 3</code>");
+  expect(html).toContain("<code>sgx brief src/auth/login.ts</code>");
   // Tables render as tables, not as pipes, and no markdown heading syntax survives.
   expect(html).toContain("<table>");
   expect(prose(html)).not.toMatch(/^\| /m);
@@ -311,13 +311,12 @@ test("the agent-readable siblings are written from the same references", () => {
   const llms = renderLlms(doc, OPTS);
   // Every capability reaches llms.txt with its example, and the examples are the README's.
   for (const section of PAGE.sections) expect(llms).toContain(`## ${section.title}`);
-  expect(llms).toContain("$ sgx find login --limit 3");
+  expect(llms).toContain("$ sgx review");
   expect(llms).toContain(url(OPTS, REFERENCE));
 
   const agents = renderAgents(doc, OPTS);
-  expect(agents).toContain("bunx sgx.sh init --global");
   expect(agents).not.toContain("bun link");
-  expect(agents).toContain("| `find` |");
+  expect(agents).toContain("- `ask`:");
   expect(agents).toContain("bunx sgx.sh init --claude");
 
   const paths = ["index.html", REFERENCE, "llms.txt", "AGENTS.md"];

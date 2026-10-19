@@ -1,7 +1,7 @@
 ---
 kind: gotcha
 title: A page request on the map is marked done when the mod claims it, not when it is answered
-status: proposed
+status: retired
 anchors:
   - src/map/agent.ts#AgentStore.claim@2v59z0ok
 by: claude df3fe11b 2026-10-19

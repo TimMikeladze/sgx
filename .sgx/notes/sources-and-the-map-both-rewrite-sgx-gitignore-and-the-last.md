@@ -1,7 +1,7 @@
 ---
 kind: gotcha
 title: Sources and the map both rewrite .sgx/.gitignore and the last writer wins
-status: proposed
+status: retired
 anchors:
   - src/sources/store.ts#writeManifest@2jlcrnhp
   - src/map/policy.ts#allowMapInGitignore@3vm8ondt

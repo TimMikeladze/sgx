@@ -1,0 +1,99 @@
+@import "tailwindcss";
+
+/* sgx design system: every colour lives here as a light-dark() token; screens use the utilities below. */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#fbfbfa, #0c0d0f);
+  --panel: light-dark(#ffffff, #111316);
+  --side: light-dark(#f4f4f2, #0a0b0d);
+  --line: light-dark(#e6e5e1, #1f2226);
+  --line2: light-dark(#efeeea, #171a1d);
+  --tx: light-dark(#1c1d1f, #e8e9ea);
+  --mut: light-dark(#6b6d72, #8b8f96);
+  --dim: light-dark(#9a9ca1, #5f636a);
+  --acc: light-dark(#4f5bd5, #8a93f5);
+  --accbg: light-dark(#eceefc, #1a1d33);
+  --ok: light-dark(#2f9e6b, #4cc38a);
+  --warn: light-dark(#c98a1b, #e5b04a);
+  --bad: light-dark(#d1453b, #f0706a);
+  --info: light-dark(#3a86c8, #6cb0ea);
+  --hov: light-dark(#efeeeb, #16181c);
+  --on-acc: light-dark(#ffffff, #0c0d0f);
+  /* Categorical chart colors stay within the single indigo accent and neutral palette. */
+  --chart-category-2: light-dark(#8189dc, #666fc2);
+  --chart-category-3: light-dark(#6b6d72, #b7bac2);
+  --chart-category-4: light-dark(#b0b5ed, #4b528e);
+  --chart-category-5: light-dark(#353c8b, #c3c8ff);
+  --chart-category-6: light-dark(#a3a3a0, #737570);
+  --sans: Inter, -apple-system, "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+:root.light {
+  color-scheme: light;
+}
+:root.dark {
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-side: var(--side);
+  --color-line: var(--line);
+  --color-line2: var(--line2);
+  --color-tx: var(--tx);
+  --color-mut: var(--mut);
+  --color-dim: var(--dim);
+  --color-acc: var(--acc);
+  --color-accbg: var(--accbg);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --color-info: var(--info);
+  --color-hov: var(--hov);
+  --color-on-acc: var(--on-acc);
+  /* shadcn/ui variable names, mapped onto the tokens */
+  --color-background: var(--bg);
+  --color-foreground: var(--tx);
+  --color-card: var(--panel);
+  --color-card-foreground: var(--tx);
+  --color-popover: var(--panel);
+  --color-popover-foreground: var(--tx);
+  --color-primary: var(--acc);
+  --color-primary-foreground: var(--on-acc);
+  --color-secondary: var(--panel);
+  --color-secondary-foreground: var(--tx);
+  --color-muted: var(--hov);
+  --color-muted-foreground: var(--mut);
+  --color-accent: var(--hov);
+  --color-accent-foreground: var(--tx);
+  --color-destructive: var(--bad);
+  --color-border: var(--line);
+  --color-input: var(--line);
+  --color-ring: var(--acc);
+  --font-sans: var(--sans);
+  --font-mono: var(--mono);
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+}
+
+@layer base {
+  * {
+    margin: 0;
+    border-color: var(--line);
+  }
+  body {
+    background: var(--bg);
+    color: var(--tx);
+    font: 13px/1.45 var(--sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  ::selection {
+    background: var(--accbg);
+  }
+  :focus-visible {
+    outline: 1px solid var(--acc);
+    outline-offset: 1px;
+  }
+}

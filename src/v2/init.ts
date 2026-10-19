@@ -1,14 +1,16 @@
 /**
- * `sgx v2 init`: wire the v2 hooks and MCP server into Claude Code and Codex for this repository.
+ * `sgx init`: wire the hooks and the MCP server into Claude Code, Codex and opencode for this repository.
  * Existing entries are kept, sgx's own are added only when missing, so a second run changes
  * nothing. Nothing outside the repository is touched, and `--dry-run` writes nothing at all.
  */
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { assertWithinRepo, selfCommand, shellQuote } from "../claude/init.ts";
+import { assertWithinRepo, selfCommand, shellQuote } from "./self.ts";
 import { agentsBlock, AGENTS_END, AGENTS_START, allowInSgxGitignore, NOTES_INDEX, readNotes, writeNotesIndex, type Note } from "./notes.ts";
 
-export const MCP_ID = "sgx-v2";
+export const MCP_ID = "sgx";
+/** The id the MCP server had while it ran beside v1; init replaces it and eject removes it. */
+const LEGACY_MCP_ID = "sgx-v2";
 /** Claude's read and edit tools plus Codex's `apply_patch`: every way an agent opens or changes a file. */
 export const TOUCH_MATCHER = "Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch";
 
@@ -18,14 +20,32 @@ export interface Self {
   args: string[];
 }
 
-const hookLine = (self: Self): string => [self.command, ...self.args, "v2", "hook"].map(shellQuote).join(" ");
-const isOurs = (h: Json): boolean => typeof h?.command === "string" && /\bv2 hook\b/.test(h.command);
+const hookLine = (self: Self): string => [self.command, ...self.args, "hook"].map(shellQuote).join(" ");
+/** The hook as this sgx writes it: the command ends in `hook`. */
+const isOurs = (h: Json): boolean => typeof h?.command === "string" && /(?:sgx|cli\.ts)'?\s+hook$/.test(h.command);
+/** Any sgx hook, including v1's (`hook session-start`, `hook pre-edit`) and the `v2 hook` of the side-by-side release. */
+const isSgxHook = (h: Json): boolean => typeof h?.command === "string" && /(?:sgx|cli\.ts)'?\s+(?:v2\s+)?hook\b/.test(h.command);
+const CODEX_HOOK = /(?:sgx|cli\.ts) hook"/;
+const CODEX_ANY_HOOK = /(?:sgx|cli\.ts) (?:v2 )?hook\b/;
 
-/** Add the three v2 hook entries to a Claude Code settings object, leaving everything else as it is. */
+/**
+ * Add the three hook entries to a Claude Code settings object. Older sgx hooks (v1's, or `v2 hook`)
+ * would run commands that no longer exist, so they are taken out; everything else is left as it is.
+ */
 export function mergeClaudeSettings(settings: Json, self: Self = selfCommand()): { settings: Json; changes: string[] } {
   const out: Json = structuredClone(settings ?? {});
   out.hooks ??= {};
   const changes: string[] = [];
+  for (const [event, list] of Object.entries(out.hooks as Record<string, Json[]>)) {
+    if (!Array.isArray(list)) continue;
+    const kept = list
+      .map((entry) => (Array.isArray(entry?.hooks) ? { ...entry, hooks: entry.hooks.filter((h: Json) => isOurs(h) || !isSgxHook(h)) } : entry))
+      .filter((entry) => !Array.isArray(entry?.hooks) || entry.hooks.length > 0);
+    if (kept.length === list.length && kept.every((e, i) => e.hooks?.length === list[i]?.hooks?.length)) continue;
+    changes.push(`remove an older sgx hook from hooks.${event}`);
+    if (kept.length) out.hooks[event] = kept;
+    else delete out.hooks[event];
+  }
   const want: [string, string | undefined][] = [
     ["SessionStart", undefined],
     ["UserPromptSubmit", undefined],
@@ -36,7 +56,7 @@ export function mergeClaudeSettings(settings: Json, self: Self = selfCommand()):
     if (list.some((entry) => Array.isArray(entry?.hooks) && entry.hooks.some(isOurs))) continue;
     list.push({ ...(matcher ? { matcher } : {}), hooks: [{ type: "command", command: hookLine(self) }] });
     out.hooks[event] = list;
-    changes.push(`hooks.${event}${matcher ? ` (${matcher})` : ""} → ${hookLine(self)}`);
+    changes.push(`add hooks.${event}${matcher ? ` (${matcher})` : ""} → ${hookLine(self)}`);
   }
   return { settings: out, changes };
 }
@@ -44,9 +64,16 @@ export function mergeClaudeSettings(settings: Json, self: Self = selfCommand()):
 export function mergeMcpJson(mcp: Json, self: Self = selfCommand()): { mcp: Json; changes: string[] } {
   const out: Json = structuredClone(mcp ?? {});
   out.mcpServers ??= {};
-  if (out.mcpServers[MCP_ID]) return { mcp: out, changes: [] };
-  out.mcpServers[MCP_ID] = { command: self.command, args: [...self.args, "v2", "mcp"] };
-  return { mcp: out, changes: [`mcpServers.${MCP_ID} → ${[self.command, ...self.args, "v2", "mcp"].map(shellQuote).join(" ")}`] };
+  const changes: string[] = [];
+  if (out.mcpServers[LEGACY_MCP_ID]) {
+    delete out.mcpServers[LEGACY_MCP_ID];
+    changes.push(`remove mcpServers.${LEGACY_MCP_ID}`);
+  }
+  // v1's own entry has the same id and the same `mcp` argument, so it now starts this server.
+  if (out.mcpServers[MCP_ID]) return { mcp: out, changes };
+  out.mcpServers[MCP_ID] = { command: self.command, args: [...self.args, "mcp"] };
+  changes.push(`add mcpServers.${MCP_ID} → ${[self.command, ...self.args, "mcp"].map(shellQuote).join(" ")}`);
+  return { mcp: out, changes };
 }
 
 const tomlString = (s: string): string => `"${s.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
@@ -56,35 +83,42 @@ export function mergeCodexToml(toml: string, self: Self = selfCommand()): { toml
   const blocks: string[] = [];
   const changes: string[] = [];
   if (!new RegExp(`^\\s*\\[mcp_servers\\.${MCP_ID.replace("-", "\\-")}\\]`, "m").test(toml)) {
-    blocks.push([`[mcp_servers.${MCP_ID}]`, `command = ${tomlString(self.command)}`, `args = [${[...self.args, "v2", "mcp"].map(tomlString).join(", ")}]`, "startup_timeout_sec = 30"].join("\n"));
-    changes.push(`mcp_servers.${MCP_ID}`);
+    blocks.push([`[mcp_servers.${MCP_ID}]`, `command = ${tomlString(self.command)}`, `args = [${[...self.args, "mcp"].map(tomlString).join(", ")}]`, "startup_timeout_sec = 30"].join("\n"));
+    changes.push(`add mcp_servers.${MCP_ID}`);
   }
-  if (!/\bv2 hook\b/.test(toml)) {
+  if (!CODEX_HOOK.test(toml)) {
     const cmd = tomlString(hookLine(self));
     blocks.push(["[[hooks.SessionStart]]", 'matcher = "startup|resume"', "", "[[hooks.SessionStart.hooks]]", 'type = "command"', `command = ${cmd}`].join("\n"));
     blocks.push(["[[hooks.PreToolUse]]", `matcher = ${tomlString(TOUCH_MATCHER)}`, "", "[[hooks.PreToolUse.hooks]]", 'type = "command"', `command = ${cmd}`].join("\n"));
-    changes.push("hooks.SessionStart", `hooks.PreToolUse (${TOUCH_MATCHER})`);
+    changes.push("add hooks.SessionStart", `add hooks.PreToolUse (${TOUCH_MATCHER})`);
   }
   if (!blocks.length) return { toml, changes };
   return { toml: `${toml.trim() ? `${toml.replace(/\s*$/, "")}\n\n` : ""}${blocks.join("\n\n")}\n`, changes };
 }
 
-/** Marks the opencode plugin and the AGENTS.md block as sgx v2's, so a re-run refreshes only its own. */
-export const OPENCODE_MARK = "// sgx v2: generated by `sgx v2 init --opencode`";
+/** Marks the opencode plugin as sgx's, so a re-run refreshes only its own. */
+export const OPENCODE_MARK = "// sgx: generated by `sgx init --opencode`";
+const OPENCODE_MARKED = /^\/\/ sgx( v2)?: generated by/;
+const PLUGIN_FILE = ".opencode/plugins/sgx-notes.js";
+const LEGACY_PLUGIN_FILE = ".opencode/plugins/sgx-v2.js";
 
 export function mergeOpencodeJson(config: Json, self: Self = selfCommand()): { config: Json; changes: string[] } {
   const out: Json = structuredClone(config ?? {});
   const changes: string[] = [];
   out.mcp ??= {};
+  if (out.mcp[LEGACY_MCP_ID]) {
+    delete out.mcp[LEGACY_MCP_ID];
+    changes.push(`remove mcp.${LEGACY_MCP_ID}`);
+  }
   if (!out.mcp[MCP_ID]) {
-    out.mcp[MCP_ID] = { type: "local", command: [self.command, ...self.args, "v2", "mcp"], enabled: true, timeout: 30_000 };
-    changes.push(`mcp.${MCP_ID}`);
+    out.mcp[MCP_ID] = { type: "local", command: [self.command, ...self.args, "mcp"], enabled: true, timeout: 30_000 };
+    changes.push(`add mcp.${MCP_ID}`);
   }
   // opencode 2 has no hook to show a note when a file is opened; its instructions carry the index.
   const instructions: string[] = Array.isArray(out.instructions) ? out.instructions : [];
   if (!instructions.includes(NOTES_INDEX)) {
     out.instructions = [...instructions, NOTES_INDEX];
-    changes.push(`instructions += ${NOTES_INDEX}`);
+    changes.push(`add ${NOTES_INDEX} to instructions`);
   }
   return { config: out, changes };
 }
@@ -108,7 +142,7 @@ const paths = new Map();
 const notesFor = (sessionID, filePath, cwd) => {
   try {
     const payload = JSON.stringify({ hook_event_name: "PreToolUse", session_id: sessionID, tool_name: "Read", tool_input: { file_path: filePath } });
-    const p = spawnSync(SGX[0], [...SGX.slice(1), "v2", "hook"], { input: payload, cwd, encoding: "utf8", timeout: 10000 });
+    const p = spawnSync(SGX[0], [...SGX.slice(1), "hook"], { input: payload, cwd, encoding: "utf8", timeout: 10000 });
     const out = (p.stdout ?? "").trim();
     return out ? JSON.parse(out).hookSpecificOutput?.additionalContext ?? "" : "";
   } catch {
@@ -137,7 +171,7 @@ export default SgxV2;
 
 export function mergeAgentsMd(text: string, notes: Note[] = []): { text: string; changes: string[] } {
   if (text.includes(AGENTS_START)) return { text, changes: [] };
-  return { text: `${text.trim() ? `${text.replace(/\s*$/, "")}\n\n` : ""}${agentsBlock(notes)}\n`, changes: ["sgx v2 block with the notes index"] };
+  return { text: `${text.trim() ? `${text.replace(/\s*$/, "")}\n\n` : ""}${agentsBlock(notes)}\n`, changes: ["add the sgx block with the notes index"] };
 }
 
 export interface InitResult {
@@ -183,11 +217,11 @@ export async function initV2(root: string, opts: { claude?: boolean; codex?: boo
     const c = mergeCodexToml(existsSync(path) ? readFileSync(path, "utf8") : "", self);
     if (c.changes.length) write(path, c.toml);
     // Codex ignores a project's .codex/config.toml until the project is trusted.
-    results.push({ file: ".codex/config.toml", changes: c.changes, ...(c.changes.length ? { note: `${opts.dryRun ? "would add" : "added"} ${c.changes.join("; ")}. Codex reads it only once this repository is trusted: open it in Codex once and trust it, or add it under [projects] in ~/.codex/config.toml` } : {}) });
+    results.push({ file: ".codex/config.toml", changes: c.changes, ...(c.changes.length ? { note: `${opts.dryRun ? "would " : ""}${c.changes.join("; ")}. Codex reads it only once this repository is trusted: open it in Codex once and trust it, or add it under [projects] in ~/.codex/config.toml` } : {}) });
   }
   if (opts.opencode) {
     const configPath = join(root, "opencode.json");
-    const pluginPath = join(root, ".opencode", "plugins", "sgx-v2.js");
+    const pluginPath = join(root, PLUGIN_FILE);
     const agentsPath = join(root, "AGENTS.md");
     await assertWithinRepo(root, [configPath, dirname(pluginPath), pluginPath, agentsPath]);
     const c = mergeOpencodeJson(readJson(configPath), self);
@@ -199,11 +233,11 @@ export async function initV2(root: string, opts: { claude?: boolean; codex?: boo
     // opencode 2 calls only a plugin's setup(), and its setup API for tool results is not published;
     // there the notes reach the agent through the MCP tools and the AGENTS.md instruction instead.
     const major = opts.opencodeMajor ?? opencodeMajor();
-    if (major >= 2) results.push({ file: ".opencode/plugins/sgx-v2.js", changes: [], note: `skipped: opencode ${major} plugins can't change tool results through a published API; the notes index in opencode.json instructions carries the notes instead` });
-    else if (current !== null && !current.startsWith(OPENCODE_MARK)) results.push({ file: ".opencode/plugins/sgx-v2.js", changes: [] });
+    if (major >= 2) results.push({ file: PLUGIN_FILE, changes: [], note: `skipped: opencode ${major} plugins can't change tool results through a published API; the notes index in opencode.json instructions carries the notes instead` });
+    else if (current !== null && !OPENCODE_MARKED.test(current)) results.push({ file: PLUGIN_FILE, changes: [] });
     else {
       if (current !== plugin) write(pluginPath, plugin);
-      results.push({ file: ".opencode/plugins/sgx-v2.js", changes: current === plugin ? [] : ["notes appended to read, edit and write results"] });
+      results.push({ file: PLUGIN_FILE, changes: current === plugin ? [] : ["add the plugin that appends notes to read, edit and write results"] });
     }
     const a = mergeAgentsMd(existsSync(agentsPath) ? readFileSync(agentsPath, "utf8") : "", readNotes(root));
     if (a.changes.length) write(agentsPath, a.text);
@@ -216,7 +250,7 @@ export async function initV2(root: string, opts: { claude?: boolean; codex?: boo
   return results;
 }
 
-/** Remove sgx v2's own wiring and nothing else. Files left empty by the removal are kept, emptied. */
+/** Remove sgx's own wiring, v1's and the side-by-side release's included, and nothing else. Files left empty are kept, emptied. */
 export async function ejectV2(root: string, opts: { dryRun?: boolean } = {}): Promise<InitResult[]> {
   const results: InitResult[] = [];
   const write = (path: string, text: string) => {
@@ -229,7 +263,7 @@ export async function ejectV2(root: string, opts: { dryRun?: boolean } = {}): Pr
     for (const [event, list] of Object.entries((settings.hooks ?? {}) as Record<string, Json[]>)) {
       if (!Array.isArray(list)) continue;
       const kept = list
-        .map((entry) => (Array.isArray(entry?.hooks) ? { ...entry, hooks: entry.hooks.filter((h: Json) => !isOurs(h)) } : entry))
+        .map((entry) => (Array.isArray(entry?.hooks) ? { ...entry, hooks: entry.hooks.filter((h: Json) => !isSgxHook(h)) } : entry))
         .filter((entry) => !Array.isArray(entry?.hooks) || entry.hooks.length > 0);
       if (kept.length !== list.length) changes.push(`hooks.${event}`);
       if (kept.length) settings.hooks[event] = kept;
@@ -243,9 +277,10 @@ export async function ejectV2(root: string, opts: { dryRun?: boolean } = {}): Pr
     if (!existsSync(path)) continue;
     const json = readJson(path);
     const changes: string[] = [];
-    if (json[key]?.[MCP_ID]) {
-      delete json[key][MCP_ID];
-      changes.push(`${key}.${MCP_ID}`);
+    for (const id of [MCP_ID, LEGACY_MCP_ID]) {
+      if (!json[key]?.[id]) continue;
+      delete json[key][id];
+      changes.push(`${key}.${id}`);
     }
     if (Array.isArray(json.instructions) && json.instructions.includes(NOTES_INDEX)) {
       json.instructions = json.instructions.filter((i: string) => i !== NOTES_INDEX);
@@ -267,19 +302,19 @@ export async function ejectV2(root: string, opts: { dryRun?: boolean } = {}): Pr
     for (const block of blocks) {
       if (dropNext) {
         dropNext = false;
-        if (/\bv2 hook\b/.test(block)) {
+        if (CODEX_ANY_HOOK.test(block)) {
           removed++;
           continue;
         }
       }
-      if (new RegExp(`^\\s*\\[mcp_servers\\.${MCP_ID.replace("-", "\\-")}\\]`).test(block)) {
+      if (new RegExp(`^\\s*\\[mcp_servers\\.(?:${MCP_ID}|${LEGACY_MCP_ID.replace("-", "\\-")})\\]`).test(block)) {
         removed++;
         continue;
       }
       if (/^\s*\[\[hooks\.\w+\]\]/.test(block) && !/\.hooks\]\]/.test(block.split("\n")[0]!) && !/command/.test(block)) {
         // A matcher-only table: drop it when the sub-table after it is ours.
         const at = blocks.indexOf(block);
-        if (/\bv2 hook\b/.test(blocks[at + 1] ?? "")) {
+        if (CODEX_ANY_HOOK.test(blocks[at + 1] ?? "")) {
           dropNext = true;
           continue;
         }
@@ -287,12 +322,13 @@ export async function ejectV2(root: string, opts: { dryRun?: boolean } = {}): Pr
       kept.push(block);
     }
     if (removed) write(tomlPath, `${kept.join("\n\n").replace(/\s*$/, "")}\n`);
-    results.push({ file: ".codex/config.toml", changes: removed ? [`${removed} sgx v2 blocks`] : [] });
+    results.push({ file: ".codex/config.toml", changes: removed ? [`${removed} sgx blocks`] : [] });
   }
-  const pluginPath = join(root, ".opencode", "plugins", "sgx-v2.js");
-  if (existsSync(pluginPath) && readFileSync(pluginPath, "utf8").startsWith(OPENCODE_MARK)) {
+  for (const file of [PLUGIN_FILE, LEGACY_PLUGIN_FILE]) {
+    const pluginPath = join(root, file);
+    if (!existsSync(pluginPath) || !OPENCODE_MARKED.test(readFileSync(pluginPath, "utf8"))) continue;
     if (!opts.dryRun) unlinkSync(pluginPath);
-    results.push({ file: ".opencode/plugins/sgx-v2.js", changes: ["removed"] });
+    results.push({ file, changes: ["removed"] });
   }
   const agentsPath = join(root, "AGENTS.md");
   if (existsSync(agentsPath)) {
@@ -301,7 +337,7 @@ export async function ejectV2(root: string, opts: { dryRun?: boolean } = {}): Pr
     const b = text.indexOf(AGENTS_END);
     if (a >= 0 && b > a) {
       write(agentsPath, `${text.slice(0, a).replace(/\s*$/, "")}${text.slice(b + AGENTS_END.length).replace(/^\s*/, "\n") || "\n"}`.replace(/^\n+/, ""));
-      results.push({ file: "AGENTS.md", changes: ["sgx v2 block"] });
+      results.push({ file: "AGENTS.md", changes: ["sgx block"] });
     }
   }
   return results;

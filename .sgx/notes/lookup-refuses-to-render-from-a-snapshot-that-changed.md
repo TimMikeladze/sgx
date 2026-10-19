@@ -1,7 +1,7 @@
 ---
 kind: rule
 title: Lookup refuses to render from a snapshot that changed
-status: proposed
+status: retired
 anchors:
   - src/lookup/materialize.ts#lookupMaterialize@3owbru0p
 by: claude df3fe11b 2026-10-19

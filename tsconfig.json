@@ -13,10 +13,7 @@
     "resolveJsonModule": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "types": ["bun"],
-    "paths": {
-      "@/*": ["./src/ui/web/*"]
-    }
+    "types": ["bun"]
   },
   "include": ["src", "test", "scripts"],
   "exclude": ["node_modules", "dist", "test/fixtures"]

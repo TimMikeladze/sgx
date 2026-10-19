@@ -6,7 +6,6 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
-import { cleanPrompt } from "../recall/transcripts.ts";
 
 export type Agent = "claude" | "codex";
 export type CommandKind = "test" | "check" | "note" | "other";
@@ -67,6 +66,15 @@ const CHECK = /(?<![\w/.-])(tsc|typecheck|type-check|eslint|biome|ruff|mypy|carg
 const NOTE = /\bsgx\s+(v2\s+)?note\b/;
 const WORKTREE = /^((?:\.worktrees|\.claude\/worktrees)\/[^/]+)(?:\/|$)/;
 /** Lines that arrive as user turns but were written by the harness, not the person. */
+/** Harness noise in a prompt (reminders, hook output, command wrappers) is not what was asked. */
+export function cleanPrompt(text: string): string {
+  return text
+    .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "")
+    .replace(/<(local-command-[a-z]+|command-[a-z]+)>[\s\S]*?<\/\1>/g, "")
+    .replace(/<\/?pasted_content[^>]*>/g, "")
+    .trim();
+}
+
 const HARNESS = /^(\[SYSTEM NOTIFICATION|<task-notification>|Tool loaded\.|Caveat:|\[Request interrupted)/;
 
 /** What a shell line runs: its first line, so a heredoc body that mentions `bun test` is not a test run. */

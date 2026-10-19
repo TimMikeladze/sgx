@@ -1,5 +1,5 @@
 /**
- * `sgx v2 …`: the redesign's commands (docs/v2/design.md), beside the v1 CLI until v1 is removed.
+ * `sgx …`: the redesign's commands (docs/v2/design.md), beside the v1 CLI until v1 is removed.
  * Every command takes `--json`; read commands refresh the index for what they touch, not the repo.
  */
 import { gitSync } from "../git/git.ts";
@@ -14,47 +14,62 @@ import { buildReview, renderReview } from "./review.ts";
 import { GraphView, renderNeighbourhood } from "./graph.ts";
 import { readReviews, saveReview, VERDICTS, type Verdict } from "./reviews.ts";
 import { readSessions } from "./sessions.ts";
+import { linkCommits } from "./commit-links.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-const SELF_PREFIX = " v2";
+const SELF_PREFIX = "";
 
-export const V2_HELP = `sgx v2: project memory for people and agents (docs/v2/design.md)
+export const V2_HELP = `sgx: project memory for people and agents (docs/v2/design.md)
 
-  sgx v2 ask "<question>" [--explain] how does X work, where is X, why: notes, areas, code, history,
-                                     sessions; --explain has Claude write a cited answer from them
-  sgx v2 brief <path>... | "<task>"  notes, owners, callers, tests and recent sessions for paths
-  sgx v2 note <kind> "<title>" [--on <path#symbol|path>]... [--body <text>|-]
-                                     kinds: ${KINDS.join(", ")}; agents' notes start proposed
-  sgx v2 notes [--kind k] [--status s] [--changed]
-  sgx v2 accept|retire <slug>        change a note's status (accepting re-pins its anchors)
-  sgx v2 answer <slug> "<choice>"    turn a question into an accepted decision
-  sgx v2 review [--base <ref>] [--pr]  the change against its base: reach, checks, notes
-  sgx v2 review --save --verdict approved|changes|comment [--comment <text>]
-                                     write the packet to .sgx/reviews/ to commit with the change
-  sgx v2 graph <id|path|path#symbol|sha|text>
-                                     the knowledge graph around a node: code, notes, commits,
-                                     people, reviews, sessions (--mermaid for a flowchart)
-  sgx v2 sessions [--limit n]        agent sessions in this repo, from their transcripts
-  sgx v2 handoff [<session>]         the session as Markdown another agent can continue from
-  sgx v2 digest [--days 7]           what happened: sessions, commits, notes, questions, stale notes
-  sgx v2 gaps                        busy areas with no decision, rule or gotcha yet
-  sgx v2 distill <session> [--dry-run] [--model sonnet]
-                                     draft up to three proposed notes from a finished session
-                                     (calls the claude CLI; --dry-run writes nothing)
-  sgx v2 areas                       the atlas: areas, purposes, owners, activity
-  sgx v2 ui [--port n]               the v2 web UI
-  sgx v2 init [--claude] [--codex] [--opencode] [--dry-run]
-                                     wire the hooks and the MCP server into this repository
-  sgx v2 relay serve [--port 4830] [--token t] [--data file]
-                                     the team relay: who's agent is working on what, no code
-  sgx v2 relay join <url> [--token t] [--name n] | status | leave
-                                     send this clone's sessions to a relay and read teammates'
-  sgx v2 reanchor [--dry-run]        follow symbols that moved or were renamed
-  sgx v2 import-v1 [--dry-run]       v1 notes and map decisions and risks, as v2 notes
-  sgx v2 eject [--dry-run]           remove sgx v2's hooks, MCP entries and AGENTS.md block, nothing else
-  sgx v2 mcp                         MCP server on stdio: ask, graph, brief, review, note
-  sgx v2 hook                        hook entry point (JSON on stdin); \`sgx v2 hooks\` prints the settings`;
+Set up
+  sgx init [--claude] [--codex] [--opencode] [--dry-run]
+                                  wire the hooks and the MCP server into this repository
+  sgx eject [--dry-run]           remove sgx's hooks, MCP entries and AGENTS.md block, nothing else
+  sgx ui [--port n]               the web UI on 127.0.0.1:4827, or the next free port
+
+Ask
+  sgx ask "<question>" [--explain]
+                                  how does X work, where is X, why: notes, areas, code, history,
+                                  sessions; --explain has Claude write a cited answer from them
+  sgx brief <path>... | "<task>"  notes, owners, callers, tests and recent sessions for paths
+  sgx graph <id|path|path#symbol|sha|text> [--mermaid]
+                                  everything connected to a node: code, notes, commits, people,
+                                  reviews, sessions
+  sgx areas                       the atlas: areas, purposes, owners, activity
+  sgx gaps                        busy areas with no decision, rule or gotcha yet
+
+Write down what the code doesn't say
+  sgx note <kind> "<title>" [--on <path#symbol|path>]... [--body <text>|-]
+                                  kinds: ${KINDS.join(", ")}; agents' notes start proposed
+  sgx notes [--kind k] [--status s] [--changed]
+  sgx accept|retire <slug>        change a note's status (accepting re-pins its anchors)
+  sgx answer <slug> "<choice>"    turn a question into an accepted decision
+  sgx distill <session> [--dry-run] [--model sonnet]
+                                  draft up to three proposed notes from a finished session
+  sgx reanchor [--dry-run]        follow symbols that moved or were renamed
+
+Agent work
+  sgx sessions [--limit n]        agent sessions in this repo, from their transcripts
+  sgx review [--base <ref>] [--pr]
+                                  the change against its base: reach, checks, notes
+  sgx review --save --verdict approved|changes|comment [--comment <text>]
+                                  write the packet to .sgx/reviews/ to commit with the change
+  sgx handoff [<session>]         the session as Markdown another agent can continue from
+  sgx digest [--days 7]           sessions, commits, notes, questions and stale notes
+
+Team
+  sgx relay serve [--port 4830] [--token t] [--data file]
+                                  who's agent is working on what, shared between clones; no code
+  sgx relay join <url> [--token t] [--name n] | status | leave
+  sgx github sync                 pull requests and issues for the graph (needs GITHUB_TOKEN)
+
+Plumbing
+  sgx index                       index or refresh this repository (the UI and MCP server keep it current)
+  sgx import-v1 [--dry-run]       v1's notes and map decisions and risks, as notes
+  sgx mcp                         MCP server on stdio: ask, graph, brief, review, note
+  sgx hook                        hook entry point (JSON on stdin); \`sgx hooks\` prints the settings
+  sgx --version`;
 
 /** The flags each command reads. Any other flag is an error, so a mistyped or misplaced one is never silently ignored. */
 const COMMAND_FLAGS: Record<string, string[]> = {
@@ -74,7 +89,7 @@ const COMMAND_FLAGS: Record<string, string[]> = {
   relay: ["port", "token", "data", "host", "name"],
 };
 const COMMON_FLAGS = ["json", "no-refresh"];
-const COMMANDS = new Set(["accept", "answer", "areas", "ask", "brief", "digest", "distill", "eject", "gaps", "graph", "handoff", "help", "hook", "hooks", "import-v1", "init", "mcp", "note", "notes", "reanchor", "relay", "retire", "review", "sessions", "ui"]);
+const COMMANDS = new Set(["accept", "answer", "areas", "ask", "brief", "digest", "distill", "eject", "gaps", "github", "graph", "handoff", "help", "hook", "hooks", "import-v1", "index", "init", "mcp", "note", "notes", "reanchor", "relay", "retire", "review", "sessions", "ui"]);
 
 function distance(a: string, b: string): number {
   let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
@@ -114,6 +129,12 @@ export function parseArgs(args: string[]): Parsed {
   return { pos, flags };
 }
 
+/**
+ * Repositories wired by v1 still run `sgx hook session-start --transparent` and the like. A hook must
+ * never fail the agent's turn, so anything after `hook` is ignored and stdin decides.
+ */
+export const commandArgs = (args: string[]): Parsed => (args[0] === "hook" ? { pos: ["hook"], flags: new Map() } : parseArgs(args));
+
 const one = (p: Parsed, name: string): string | undefined => p.flags.get(name)?.at(-1);
 
 /** Who is writing: the agent session when an agent runs the command, else the git user. */
@@ -133,9 +154,9 @@ async function readStdin(): Promise<string> {
 export async function runV2(root: string, args: string[], out: (s: string) => void = (s) => console.log(s), jsonFlag = false): Promise<number> {
   let p: Parsed;
   try {
-    p = parseArgs(args);
+    p = commandArgs(args);
   } catch (e) {
-    console.error(`sgx v2: ${(e as Error).message}`);
+    console.error(`sgx: ${(e as Error).message}`);
     return 2;
   }
   const json = jsonFlag || p.flags.has("json");
@@ -174,13 +195,13 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
     const codex = p.flags.has("codex");
     const opencode = p.flags.has("opencode");
     const results = await initV2(root, { claude: p.flags.has("claude") || (!codex && !opencode), codex, opencode, dryRun: p.flags.has("dry-run") });
-    emit(results, results.map((r) => (r.note ? `${r.file}: ${r.note}` : r.changes.length ? `${r.file}: ${p.flags.has("dry-run") ? "would add" : "added"} ${r.changes.join("; ")}` : `${r.file}: already wired`)).join("\n"));
+    emit(results, results.map((r) => (r.note ? `${r.file}: ${r.note}` : r.changes.length ? `${r.file}: ${p.flags.has("dry-run") ? "would " : ""}${r.changes.join("; ")}` : `${r.file}: already wired`)).join("\n"));
     return 0;
   }
   if (cmd === "eject") {
     const { ejectV2 } = await import("./init.ts");
     const results = await ejectV2(root, { dryRun: p.flags.has("dry-run") });
-    emit(results, results.map((r) => `${r.file}: ${r.changes.length ? `${p.flags.has("dry-run") ? "would remove" : "removed"} ${r.changes.join("; ")}` : "nothing of sgx v2's"}`).join("\n") || "no sgx v2 wiring found");
+    emit(results, results.map((r) => `${r.file}: ${r.changes.length ? `${p.flags.has("dry-run") ? "would remove" : "removed"} ${r.changes.join("; ")}` : "nothing of sgx's"}`).join("\n") || "no sgx wiring found");
     return 0;
   }
   if (cmd === "mcp") {
@@ -207,6 +228,7 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
     if (!p.flags.has("no-refresh")) {
       try {
         await indexRepo(graph);
+        await linkCommits(graph);
       } catch (err) {
         // The UI or MCP server's watcher can hold the write lock past busy_timeout. A graph one
         // edit behind beats a command that dies, so carry on with what is indexed.
@@ -317,7 +339,7 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
         const id = view.resolve(q);
         const hood = id ? view.neighbourhood(id) : null;
         if (!hood) {
-          console.error(`sgx v2: nothing in the graph matches "${q}"`);
+          console.error(`sgx: nothing in the graph matches "${q}"`);
           return 1;
         }
         if (p.flags.has("mermaid")) {
@@ -346,7 +368,7 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
       }
       case "distill": {
         const id = rest[0];
-        if (!id) return usage("distill needs a session id (or its first characters) from sgx v2 sessions");
+        if (!id) return usage("distill needs a session id (or its first characters) from sgx sessions");
         const sessions = readSessions(root);
         const s = sessions.find((x) => x.id === id) ?? sessions.find((x) => x.id.startsWith(id));
         if (!s) return usage(`no session ${id}`);
@@ -375,7 +397,7 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
         }
         if (sub === "status" || !sub) {
           const c = relay.readRelayConfig(root);
-          if (!c) return usage("not joined to a relay: sgx v2 relay join <url>");
+          if (!c) return usage("not joined to a relay: sgx relay join <url>");
           const cache = await relay.syncRelay(graph, readSessions(root), relay.relayPerson(root));
           const team = relay.teammates(root);
           emit({ relay: c.url, error: cache?.error, team }, [`relay ${c.url}${cache?.error ? `: ${cache.error}` : ""}`, ...(team.length ? team.map((s) => `${s.state === "working" ? "working" : "ended  "} ${s.person} · ${s.agent}${s.branch ? ` · ${s.branch}` : ""}: ${s.intent.slice(0, 80)}  [${s.files.slice(0, 3).join(", ")}${s.files.length > 3 ? ", …" : ""}]`) : ["no teammate sessions in the last day"])].join("\n"));
@@ -422,6 +444,18 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
         emit(r, [...r.written.map((n) => `${p.flags.has("dry-run") ? "would import" : "imported"} ${n.kind} (${n.status}): ${n.title}`), ...r.skipped.map((x) => `skipped ${x}`)].join("\n") || "nothing in v1's notes or map to import");
         return 0;
       }
+      case "index": {
+        const s = graph.stmt<{ files: number; symbols: number }, []>("SELECT (SELECT count(*) FROM files) AS files, (SELECT count(*) FROM symbols) AS symbols").get()!;
+        emit({ epoch: graph.epoch(), ...s }, `indexed ${root}: ${s.files} files, ${s.symbols} symbols, epoch ${graph.epoch()}`);
+        return 0;
+      }
+      case "github": {
+        if (rest[0] !== "sync") return usage("github has one command: sync");
+        const { syncGithub } = await import("../github/sync.ts");
+        const r = await syncGithub(graph);
+        emit(r, `${r.slug}: ${r.pulls} pull requests (${r.open} open), ${r.issues} issues (${r.openIssues} open) from ${r.provider}`);
+        return 0;
+      }
       case "areas": {
         const at = buildAtlas(graph, readNotes(root, graph), readSessions(root));
         emit(at, [`${at.project.name}: ${at.project.summary}`, "", ...at.areas.map((a) => `${a.key.padEnd(18)} ${String(a.files).padStart(3)} files  ${String(a.commits90).padStart(3)} commits/90d  ${a.purpose || "no description yet"}`)].join("\n"));
@@ -442,7 +476,7 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
 }
 
 function usage(msg: string): number {
-  console.error(`sgx v2: ${msg}\n\n${V2_HELP}`);
+  console.error(`sgx: ${msg}\n\n${V2_HELP}`);
   return 2;
 }
 

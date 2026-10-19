@@ -2,7 +2,7 @@
  * `bun scripts/memory-ab.ts`: the memory benchmark from docs/v2/design.md ("How we'll know"). Each
  * task's right answer depends on something written in a note and nowhere in the code. Both arms get
  * the same repository, `.sgx/notes/` included; the plain arm has no sgx wiring, the v2 arm is wired by
- * `sgx v2 init --claude` (hooks plus the MCP server). Checks are deterministic: they read the code
+ * `sgx init --claude` (hooks plus the MCP server). Checks are deterministic: they read the code
  * the agent left behind and its final message, no judge model.
  *
  *   bun scripts/memory-ab.ts                      every task, both arms, --repeat 3
@@ -17,7 +17,7 @@ import { openGraph } from "../src/db/graph.ts";
 import { indexRepo } from "../src/index/indexer.ts";
 import { slugify, writeNote, type NewNote } from "../src/v2/notes.ts";
 
-/** plain: no sgx. v2: `sgx v2 init --claude`. claudemd: every note pasted into CLAUDE.md, what teams do today. */
+/** plain: no sgx. v2: `sgx init --claude`. claudemd: every note pasted into CLAUDE.md, what teams do today. */
 type Arm = "plain" | "v2" | "claudemd";
 const HERE = join(import.meta.dir, "..");
 const argv = process.argv.slice(2);
@@ -140,7 +140,7 @@ async function run(task: Task, arm: Arm, n: number, from: string): Promise<Row> 
     writeFileSync(join(dir, "CLAUDE.md"), `# Project knowledge\n\n${body.join("\n")}\n`);
   }
   if (arm === "v2") {
-    const init = Bun.spawnSync(["bun", join(HERE, "src/cli.ts"), "v2", "init", "--claude"], { cwd: dir, env: cleanEnv(), stdout: "pipe", stderr: "pipe" });
+    const init = Bun.spawnSync(["bun", join(HERE, "src/cli.ts"), "init", "--claude"], { cwd: dir, env: cleanEnv(), stdout: "pipe", stderr: "pipe" });
     if (init.exitCode !== 0) throw new Error(`init failed: ${init.stderr.toString()}`);
   }
   const args = [

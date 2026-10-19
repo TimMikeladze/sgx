@@ -62,7 +62,7 @@ export function renderHandoff(graph: Graph, s: SessionView, notes: Note[]): stri
     ...(questions.length ? questions.map((n) => `- ${n.title}`) : ["- none recorded"]),
     "",
     "## To continue",
-    paths.length ? `Run \`sgx v2 brief ${paths.slice(0, 5).join(" ")}\` for the notes, owners, callers and tests of these files, then \`sgx v2 review\` before finishing.` : "Run `sgx v2 review` to see the current change.",
+    paths.length ? `Run \`sgx brief ${paths.slice(0, 5).join(" ")}\` for the notes, owners, callers and tests of these files, then \`sgx review\` before finishing.` : "Run `sgx review` to see the current change.",
     "",
   ];
   return out.join("\n");
