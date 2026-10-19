@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
-import { columnsFor, layered } from "../layout.ts";
+import { transitiveReduction, columnsFor, layered } from "../layout.ts";
 import type { Area, Atlas, ReviewPacket } from "./api.ts";
 import { agentName, cn, LiveDot } from "./ui.tsx";
 
@@ -12,7 +12,7 @@ export const LENSES: { id: Lens; label: string }[] = [
 ];
 
 export const LEGEND: Record<Lens, string> = {
-  structure: "Each box is an area of the code. An arrow points from an area to an area it imports, so the areas on the right are what the rest is built on; darker arrows carry more import statements, and imports made by tests aren't drawn. “imports 7 · imported by 2” counts other areas. Hover a box to see only its arrows, numbered with their import statements. A green dot means an agent working now has edited files there.",
+  structure: "Each box is an area of the code, and an arrow points to an area it imports: further right, or lower in a column, is what the rest is built on. An arrow a longer chain already implies is left out, and so are imports made by tests; hover a box for all of its imports, numbered, and how many areas import it. A green dot means an agent working now has edited files there.",
   activity: "Shading is commits in the last 90 days. A green dot means an agent working now has edited files there.",
   knowledge: "Counts are notes anchored in each area: decisions, rules, gotchas, concepts and open questions. Amber means a note's code changed since it was written.",
   change: "Filled areas hold the change. An amber arrow points from an area that calls changed code to the area it calls into, with the number of callers.",
@@ -36,11 +36,12 @@ interface Pt {
 
 const PAD = 40;
 
-function geometry(a: Pt, b: Pt, W: number, H: number): { d: string; mid: Pt; at: (t: number) => Pt } {
+/** `ay` and `by` place the ends along the boxes' sides (0..1 of the height), so arrows into one box don't share an arrowhead. */
+function geometry(a: Pt, b: Pt, W: number, H: number, ay = 0.5, by = 0.5): { d: string; mid: Pt; at: (t: number) => Pt } {
   let p0: Pt, p1: Pt, p2: Pt, p3: Pt;
   if (b.x > a.x + 1) {
-    p0 = { x: a.x + W, y: a.y + H / 2 };
-    p3 = { x: b.x, y: b.y + H / 2 };
+    p0 = { x: a.x + W, y: a.y + H * ay };
+    p3 = { x: b.x, y: b.y + H * by };
     const dx = (p3.x - p0.x) / 2;
     p1 = { x: p0.x + dx, y: p0.y };
     p2 = { x: p3.x - dx, y: p3.y };
@@ -50,6 +51,12 @@ function geometry(a: Pt, b: Pt, W: number, H: number): { d: string; mid: Pt; at:
     p3 = { x: b.x + W, y: b.y + H / 2 };
     p1 = { x: p0.x - 70, y: p0.y + 46 };
     p2 = { x: p3.x + 70, y: p3.y + 46 };
+  } else if (b.y > a.y && b.y - a.y < H * 1.6) {
+    // The box right below in the same column: a short arrow down, which reads like one to the right.
+    p0 = { x: a.x + W * ay, y: a.y + H };
+    p3 = { x: b.x + W * by, y: b.y };
+    p1 = { x: p0.x, y: p0.y + (p3.y - p0.y) / 2 };
+    p2 = { x: p3.x, y: p3.y - (p3.y - p0.y) / 2 };
   } else {
     const side = a.y < b.y ? 1 : -1;
     p0 = { x: a.x, y: a.y + H / 2 + (side * H) / 4 };
@@ -74,7 +81,8 @@ export function AtlasGraph({ atlas, lens, selected, onSelect, review, className,
   const fitted = useRef("");
   const drag = useRef<{ x: number; y: number; vx: number; vy: number; moved: boolean } | null>(null);
   const cols = columnsFor(atlas.areas.length, size.w, size.h);
-  const layout = useMemo(() => layered(atlas.areas.map((a) => a.key), atlas.edges.filter((e) => !e.weak), cols), [atlas.areas, atlas.edges, cols]);
+  // Ranked by the same reduced edges that are drawn at rest, so those arrows run left to right.
+  const layout = useMemo(() => layered(atlas.areas.map((a) => a.key), transitiveReduction(atlas.edges), cols), [atlas.areas, atlas.edges, cols]);
   const { nodes, width: GW, height: GH, nodeW: W, nodeH: H } = layout;
   const pos = useMemo(() => new Map(nodes.map((n) => [n.key, n])), [nodes]);
   const areas = useMemo(() => new Map(atlas.areas.map((a) => [a.key, a])), [atlas.areas]);
@@ -155,6 +163,7 @@ export function AtlasGraph({ atlas, lens, selected, onSelect, review, className,
   }, [focus, atlas.edges]);
   const maxCommits = Math.max(1, ...atlas.areas.map((a) => a.commits90));
   const maxCount = Math.max(1, ...atlas.edges.map((e) => e.count));
+  const reduced = useMemo(() => transitiveReduction(atlas.edges), [atlas.edges]);
   // Zoomed out, a box shows only its name, drawn at a readable size; the hover card carries the rest.
   const small = view.k < 0.8;
 
@@ -170,12 +179,28 @@ export function AtlasGraph({ atlas, lens, selected, onSelect, review, className,
       drawn.push({ key: `r:${r.from}>${r.to}`, ...g, tone: "warn", opacity: on ? 0.95 : 0.15, w: width(r.callers) + 0.5, label: `${r.callers} caller${r.callers === 1 ? "" : "s"}` });
     }
   }
-  for (const e of atlas.edges) {
+  // At rest only the arrows no longer chain already implies are drawn (a transitive reduction), so
+  // the picture is the layering; every import of a box is one hover away, numbered.
+  const shown = focus ? atlas.edges.filter((e) => e.from === focus || e.to === focus) : reduced;
+  // Spread each box's arrow ends down its side, ordered by where the other end sits.
+  const ends = new Map<string, number>();
+  const spread = (list: typeof atlas.edges, side: "from" | "to") => {
+    const by = new Map<string, typeof atlas.edges>();
+    for (const e of list) by.set(e[side], [...(by.get(e[side]) ?? []), e]);
+    for (const [, l] of by) {
+      const other = side === "from" ? "to" : "from";
+      l.sort((x, y) => (pos.get(x[other])?.y ?? 0) - (pos.get(y[other])?.y ?? 0));
+      l.forEach((e, i) => ends.set(`${side}:${e.from}>${e.to}`, l.length === 1 ? 0.5 : 0.25 + (0.5 * i) / (l.length - 1)));
+    }
+  };
+  spread(shown, "from");
+  spread(shown, "to");
+  for (const e of shown) {
     const a = pos.get(e.from);
     const b = pos.get(e.to);
     if (!a || !b) continue;
     const touches = focus && (e.from === focus || e.to === focus);
-    const g = geometry(a, b, W, H);
+    const g = geometry(a, b, W, H, ends.get(`from:${e.from}>${e.to}`), ends.get(`to:${e.from}>${e.to}`));
     if (lens === "change") {
       drawn.push({ key: e.from + e.to, ...g, tone: "mut", opacity: touches ? 0.5 : 0.06, w: 1 });
       continue;
@@ -183,8 +208,7 @@ export function AtlasGraph({ atlas, lens, selected, onSelect, review, className,
     // Direction is carried by the dash as well as the colour: solid out of the focused area, dashed into it.
     // Each count sits near the other area, so a crowd of arrows on the focused box doesn't stack its labels.
     if (focus) drawn.push({ key: e.from + e.to, d: g.d, mid: touches ? g.at(e.from === focus ? 0.78 : 0.22) : g.mid, tone: touches ? (e.from === focus ? "acc" : "info") : "mut", opacity: touches ? 0.95 : 0.05, w: width(e.count), ...(touches ? { label: `${e.count}`, dashed: e.to === focus } : {}) });
-    // At rest every arrow is drawn, so "imported by 9" is nine arrows; heavier imports draw darker.
-    else drawn.push({ key: e.from + e.to, ...g, tone: "mut", opacity: e.weak ? 0.14 : 0.2 + 0.35 * Math.min(1, e.count / maxCount), w: width(e.count) });
+    else drawn.push({ key: e.from + e.to, ...g, tone: "mut", opacity: 0.3 + 0.35 * Math.min(1, e.count / maxCount), w: width(e.count) });
   }
   // Highlighted arrows draw last so they sit above the faded ones.
   drawn.sort((a, b) => a.opacity - b.opacity);
@@ -201,9 +225,14 @@ export function AtlasGraph({ atlas, lens, selected, onSelect, review, className,
       const r = reachedBy.get(a.key);
       return r ? `${r} caller${r === 1 ? "" : "s"} into the change` : "";
     }
+    return `${a.files} file${a.files === 1 ? "" : "s"}`;
+  };
+  // The import counts are for the hover card: at rest the drawing shows the reduced arrows, and a
+  // count on the box that doesn't match them reads as a mistake.
+  const counts = (a: Area): string => {
     const uses = atlas.edges.filter((e) => e.from === a.key).length;
     const used = atlas.edges.filter((e) => e.to === a.key).length;
-    return `${a.files} files · imports ${uses} · imported by ${used}`;
+    return `imports ${uses} area${uses === 1 ? "" : "s"}, imported by ${used}`;
   };
 
   const shortFooter = (a: Area): string => {
@@ -235,7 +264,8 @@ export function AtlasGraph({ atlas, lens, selected, onSelect, review, className,
       <svg width={size.w} height={size.h} className="block" role="img" aria-label={`Atlas of ${atlas.project.name}: ${atlas.areas.length} areas and the imports between them`}>
         <defs>
           {(["acc", "info", "warn", "mut"] as const).map((t) => (
-            <marker key={t} id={`arrow-${t}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            // Sized in user space: a stroke-relative head grows with a heavy arrow and stacks into a blob.
+            <marker key={t} id={`arrow-${t}`} viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
               <path d="M0,0 L10,5 L0,10 z" fill={`var(--${t === "mut" ? "dim" : t})`} />
             </marker>
           ))}
@@ -319,7 +349,7 @@ export function AtlasGraph({ atlas, lens, selected, onSelect, review, className,
         >
           <p className="font-mono text-[12.5px] font-semibold text-tx">{card.key}</p>
           <p className={cn("mt-1 line-clamp-3 text-[12.5px] leading-[1.45]", card.purpose ? "text-tx" : "italic text-mut")}>{card.purpose || "No description yet"}</p>
-          <p className="mt-1.5 text-[12px] text-mut">{footer(card)}</p>
+          <p className="mt-1.5 text-[12px] text-mut">{lens === "structure" ? `${footer(card)} · ${counts(card)}` : footer(card)}</p>
           {card.working.length > 0 && <p className="mt-1 text-[12px] text-ok">{card.working.map(agentName).join(", ")} working here now</p>}
         </div>
       )}

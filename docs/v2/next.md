@@ -78,6 +78,24 @@ Each of these was found by running sgx on this repository, then fixed with a tes
   Concept notes now describe `src`, `src/flavors`, `src/analysis`, `src/db`, `src/git` and
   `src/watch`, whose header comments described v1.
 
+### The atlas and file graph, read blind
+
+A fresh agent shown only screenshots, with no other context, answered comprehension questions and
+rated each picture. The atlas went from 2 of 5 to 3 of 5 to the version below; the file graph from
+4 to 4.
+
+- The atlas draws, at rest, only the arrows no longer chain implies (a transitive reduction over
+  strongly connected components, so a cycle keeps its edges and an edge into it isn't lost), and
+  ranks areas by those same arrows. Every import of a box is still one hover away, numbered.
+- Columns are cut between dependency levels where the fewest arrows would land inside a column, then
+  where columns stay even; inside a column, earlier levels sit higher, so an import there points
+  down. Boxes are narrower so four columns fit at a readable size.
+- Arrow ends are spread down a box's side, so arrows into `src/db` don't share one arrowhead.
+- Imports made by test files aren't architecture and aren't drawn; `src/v2` no longer imports
+  `src/root.ts`, which made `src` and `src/v2` import each other.
+- The file graph draws one line per group; links between neighbours show on hover. Capped groups
+  have "show all".
+
 ## v1 removed
 
 This tree has no v1: `sgx <command>` runs `src/v2/cli.ts`. [cut.md](cut.md) says what stayed and

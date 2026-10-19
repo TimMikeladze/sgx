@@ -17,11 +17,13 @@ export interface Layout {
   nodeH: number;
 }
 
-export const NODE_W = 232;
+export const NODE_W = 196;
 export const NODE_H = 88;
-const GAP_X = 96;
+const GAP_X = 64;
 const GAP_Y = 26;
 const MAX_COLUMNS = 5;
+/** What one area over an even column share costs, against 100 for an arrow inside a column. */
+export const TALL_COST = 150;
 
 /**
  * A small Sugiyama layout: break cycles by dropping the lighter edge of each back edge found in a
@@ -62,14 +64,16 @@ export function layered(keys: string[], edges: { from: string; to: string; count
   const linked = new Set(edges.flatMap((e) => [e.from, e.to]));
   const maxRank = Math.max(0, ...rank.values());
   for (const k of keys) if (!linked.has(k)) rank.set(k, maxRank + (maxRank > 0 ? 1 : 0));
-  // Long dependency chains make a ribbon; bin ranks into a few columns so the atlas fits a screen.
-  // Columns take equal shares of the areas in rank order, which keeps importers left of what they import.
+  // Long dependency chains make a ribbon; group consecutive ranks into a few columns so the atlas
+  // fits a screen. An edge inside one column has to loop around its side, so the cut points are the
+  // ones that leave the fewest edges inside a column, then the ones that keep columns even.
   const top = Math.max(0, ...rank.values());
   const bins = Math.max(1, Math.min(maxColumns, top + 1, keys.length));
-  const per = Math.ceil(keys.length / bins);
-  [...keys]
-    .sort((a, b) => rank.get(a)! - rank.get(b)! || out.get(b)!.length - out.get(a)!.length || a.localeCompare(b))
-    .forEach((k, i) => rank.set(k, Math.floor(i / per)));
+  const column = columnsOfRanks(top + 1, bins, keys.map((k) => rank.get(k)!), edges.filter((e) => rank.has(e.from) && rank.has(e.to)).map((e) => [rank.get(e.from)!, rank.get(e.to)!] as const));
+  // Within a column, earlier ranks sit higher: an import between two areas of one column then points
+  // down, the way it points right between columns.
+  const level = new Map(rank);
+  for (const k of keys) rank.set(k, column[rank.get(k)!]!);
   const columns = new Map<number, string[]>();
   for (const k of keys) columns.set(rank.get(k)!, [...(columns.get(rank.get(k)!) ?? []), k]);
   const ranks = [...columns.keys()].sort((a, b) => a - b);
@@ -87,7 +91,7 @@ export function layered(keys: string[], edges: { from: string; to: string; count
         const ns = neighbours.get(k)!.filter((n) => rank.get(n) !== r);
         return [k, ns.length ? ns.reduce((s, n) => s + pos.get(n)!, 0) / ns.length : pos.get(k)!];
       }));
-      col.sort((a, b) => bc.get(a)! - bc.get(b)!);
+      col.sort((a, b) => level.get(a)! - level.get(b)! || bc.get(a)! - bc.get(b)!);
       col.forEach((k, i) => pos.set(k, i));
     }
   }
@@ -100,6 +104,115 @@ export function layered(keys: string[], edges: { from: string; to: string; count
     col.forEach((key, i) => nodes.push({ key, rank: ci, x: ci * (NODE_W + GAP_X), y: offset + i * (NODE_H + GAP_Y) }));
   });
   return { nodes, width: ranks.length * (NODE_W + GAP_X) - GAP_X, height, nodeW: NODE_W, nodeH: NODE_H };
+}
+
+/**
+ * The edges no longer path already implies: drop A→C when A reaches C another way. On an import
+ * graph this leaves the layering, which is what a reader of the atlas at rest needs. Cycles are
+ * collapsed first (Tarjan), since inside one every edge is implied by the others: edges within a
+ * cycle are all kept, and between two groups the heaviest edge stands for the rest.
+ */
+export function transitiveReduction<E extends { from: string; to: string; count?: number }>(edges: E[]): E[] {
+  const nodes = [...new Set(edges.flatMap((e) => [e.from, e.to]))];
+  const out = new Map<string, string[]>(nodes.map((n) => [n, []]));
+  for (const e of edges) out.get(e.from)!.push(e.to);
+  // Tarjan's strongly connected components.
+  const comp = new Map<string, number>();
+  const index = new Map<string, number>();
+  const low = new Map<string, number>();
+  const stack: string[] = [];
+  const on = new Set<string>();
+  let counter = 0;
+  let comps = 0;
+  const strong = (v: string): void => {
+    index.set(v, counter);
+    low.set(v, counter++);
+    stack.push(v);
+    on.add(v);
+    for (const w of out.get(v)!) {
+      if (!index.has(w)) {
+        strong(w);
+        low.set(v, Math.min(low.get(v)!, low.get(w)!));
+      } else if (on.has(w)) low.set(v, Math.min(low.get(v)!, index.get(w)!));
+    }
+    if (low.get(v) === index.get(v)) {
+      for (;;) {
+        const w = stack.pop()!;
+        on.delete(w);
+        comp.set(w, comps);
+        if (w === v) break;
+      }
+      comps++;
+    }
+  };
+  for (const n of nodes) if (!index.has(n)) strong(n);
+  // The condensed graph is acyclic, so its reduction is unique.
+  const between = new Map<string, E>();
+  const cout = new Map<number, Set<number>>();
+  for (const e of edges) {
+    const a = comp.get(e.from)!;
+    const b = comp.get(e.to)!;
+    if (a === b) continue;
+    const k = `${a}>${b}`;
+    const cur = between.get(k);
+    if (!cur || (e.count ?? 1) > (cur.count ?? 1)) between.set(k, e);
+    if (!cout.has(a)) cout.set(a, new Set());
+    cout.get(a)!.add(b);
+  }
+  const implied = (from: number, to: number): boolean => {
+    const seen = new Set([from]);
+    const todo = [...(cout.get(from) ?? [])].filter((t) => t !== to);
+    while (todo.length) {
+      const v = todo.pop()!;
+      if (v === to) return true;
+      if (seen.has(v)) continue;
+      seen.add(v);
+      todo.push(...(cout.get(v) ?? []));
+    }
+    return false;
+  };
+  const keep = new Set<E>(edges.filter((e) => comp.get(e.from) === comp.get(e.to)));
+  for (const [k, e] of between) {
+    const [a, b] = k.split(">").map(Number) as [number, number];
+    if (!implied(a, b)) keep.add(e);
+  }
+  return edges.filter((e) => keep.has(e));
+}
+
+/**
+ * Split ranks 0..n-1 into `bins` runs of consecutive ranks. Minimises the edges whose two ends land in
+ * one run, then how far the tallest run exceeds an even share. Returns the run for each rank.
+ */
+export function columnsOfRanks(n: number, bins: number, nodeRanks: number[], edgeRanks: readonly (readonly [number, number])[], tall = TALL_COST): number[] {
+  const size = Array.from({ length: n }, (_, r) => nodeRanks.filter((x) => x === r).length);
+  const even = Math.ceil(nodeRanks.length / bins);
+  const cost = (i: number, j: number): number => {
+    let inside = 0;
+    for (const [a, b] of edgeRanks) if (a >= i && a <= j && b >= i && b <= j) inside++;
+    let height = 0;
+    for (let r = i; r <= j; r++) height += size[r]!;
+    return inside * 100 + tall * Math.max(0, height - even) ** 2;
+  };
+  // best[b][j]: the cheapest split of ranks 0..j-1 into b runs.
+  const best = Array.from({ length: bins + 1 }, () => Array<number>(n + 1).fill(Number.POSITIVE_INFINITY));
+  const cut = Array.from({ length: bins + 1 }, () => Array<number>(n + 1).fill(0));
+  best[0]![0] = 0;
+  for (let b = 1; b <= bins; b++)
+    for (let j = b; j <= n; j++)
+      for (let i = b - 1; i < j; i++) {
+        const c = best[b - 1]![i]! + cost(i, j - 1);
+        if (c < best[b]![j]!) {
+          best[b]![j] = c;
+          cut[b]![j] = i;
+        }
+      }
+  const out = Array<number>(n).fill(0);
+  for (let b = bins, j = n; b > 0; b--) {
+    const i = cut[b]![j]!;
+    for (let r = i; r < j; r++) out[r] = b - 1;
+    j = i;
+  }
+  return out;
 }
 
 /** The column count whose drawing is closest in shape to a `width` × `height` box. */
@@ -115,5 +228,7 @@ export function columnsFor(n: number, width: number, height: number): number {
       best = c;
     }
   }
-  return Math.max(2, best);
+  // Fewer columns than a dependency chain has levels folds the chain into loops down a column's
+  // side; about four areas a column is the most the atlas folds before that costs more than width.
+  return Math.max(2, Math.min(4, Math.ceil(n / 4)), best);
 }

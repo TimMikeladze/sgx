@@ -556,7 +556,7 @@ export function GraphPage({ route }: { route: Route }) {
               </div>
             </div>
             <p className="mt-6 text-[12px] text-mut">
-              Above: what the team wrote down. Left: history. Right: code. Below: agent work. Each line joins the item in the middle to one group; a dashed line is inferred, such as a commit matched to the session that edited its files. Hover a row to see what else on the page it connects to; select it to move there.
+              Above: what the team wrote down. Left: history. Right: code. Below: agent work. Each line joins the item in the middle to one group; a dashed line is inferred, such as a session matched to the commits it probably made. Dots: indigo for code, amber for notes, blue for documents and pull requests, grey for commits, white for people, green for agent sessions. Hover a row to see what else on the page it connects to; select it to move there.
             </p>
           </div>
           <aside className="min-w-0 border-l border-line pl-6 max-[1200px]:border-l-0 max-[1200px]:border-t max-[1200px]:pl-0 max-[1200px]:pt-5">

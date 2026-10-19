@@ -488,8 +488,3 @@ export function withGraph<T>(root: string, fn: (g: Graph) => T): T {
     g.close();
   }
 }
-
-if (import.meta.main) {
-  const { findRoot } = await import("../root.ts");
-  process.exit(await runV2(findRoot(), process.argv.slice(2)));
-}

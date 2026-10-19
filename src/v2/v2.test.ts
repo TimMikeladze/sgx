@@ -20,7 +20,7 @@ import { importV1 } from "./migrate.ts";
 import { buildDigest, knowledgeGaps, renderDigest, renderHandoff } from "./handoff.ts";
 import { renderMermaid } from "./graph.ts";
 import { supersedeNote } from "./notes.ts";
-import { columnsFor, layered } from "./layout.ts";
+import { columnsOfRanks, columnsFor, layered, transitiveReduction } from "./layout.ts";
 import { anchorStates, freshness, parseAnchor, formatAnchor, parseNote, readNotes, reanchorNotes, serializeNote, slugify, updateNote, writeNote } from "./notes.ts";
 import { buildReview } from "./review.ts";
 import { coAuthors, GraphView } from "./graph.ts";
@@ -272,6 +272,14 @@ describe("atlas and ask", () => {
     const tall = layered(keys, atlas.edges, columnsFor(keys.length, 400, 1200));
     expect(wide.nodes.map((n) => n.key).sort()).toEqual([...keys].sort());
     expect(new Set(tall.nodes.map((n) => n.rank)).size).toBeLessThanOrEqual(new Set(wide.nodes.map((n) => n.rank)).size);
+    // Three imports between ranks 0 and 1 and one between 1 and 2: the cut goes where the three are,
+    // though an even split by area count would put ranks 0 and 1 together.
+    expect(columnsOfRanks(3, 2, [0, 1, 2], [[0, 1], [0, 1], [0, 1], [1, 2]])).toEqual([0, 1, 1]);
+    // At rest the atlas draws a→b→c, not the a→c that chain already implies.
+    const e = (from: string, to: string) => ({ from, to });
+    expect(transitiveReduction([e("a", "b"), e("b", "c"), e("a", "c")])).toEqual([e("a", "b"), e("b", "c")]);
+    // Inside a cycle every edge is implied by the others; the cycle's edges stay, and an edge into it isn't lost.
+    expect(transitiveReduction([e("w", "i"), e("i", "x"), e("x", "r"), e("r", "i"), e("w", "x")])).toEqual([e("w", "i"), e("i", "x"), e("x", "r"), e("r", "i")]);
     const cli = wide.nodes.find((n) => n.key === "src")!;
     const authNode = wide.nodes.find((n) => n.key === "src/auth")!;
     expect(cli.rank).toBeLessThanOrEqual(authNode.rank);
