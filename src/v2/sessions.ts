@@ -54,7 +54,7 @@ export interface SessionView extends Session {
   state: "working" | "ended";
 }
 
-const CACHE_VERSION = 9;
+const CACHE_VERSION = 10;
 const MAX_EVENTS = 400;
 const MAX_FILES = 80;
 const MAX_BYTES = 64 * 1024 * 1024;
@@ -343,7 +343,8 @@ export function readCodex(text: string, file: string, root: string): Session | n
     const ts = Date.parse(m.timestamp ?? "") || 0;
     const p = m.payload ?? {};
     if (m.type === "session_meta") {
-      if (typeof p.id === "string") b.s.id = p.id;
+      // A sub-agent's rollout replays its parent's session_meta after its own: the first one is this file's.
+      if (typeof p.id === "string" && b.s.id === file) b.s.id = p.id;
       if (typeof p.cwd === "string") b.setCwd(p.cwd);
       if (typeof p.git?.branch === "string") b.s.branch = p.git.branch;
       continue;

@@ -67,6 +67,8 @@ Each of these was found by running sgx on this repository, then fixed with a tes
 - The relay shows on Now as "Teammates' agents", under Needs you.
 - `sgx hook` ignores whatever follows it, so a repository still wired by v1 (`sgx hook
   session-start --transparent`) gets v2's hook instead of a failed one.
+- A Codex sub-agent's rollout replays its parent's `session_meta`, so it took the parent's id and
+  the UI listed one session twice. The first `session_meta` in a file now names the session.
 
 ## v1 removed
 

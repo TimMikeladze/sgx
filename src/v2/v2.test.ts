@@ -180,6 +180,13 @@ describe("sessions from transcripts", () => {
     expect(s.intent).toBe("/goal redesign the review screen");
     expect(s.edited.map((e) => e.path)).toEqual(["src/a.ts"]);
     expect(readCodex(text.replaceAll('"cwd":"/repo"', '"cwd":"/elsewhere"'), "/t/x1.jsonl", root)).toBeNull();
+    // A sub-agent's rollout carries its parent's session_meta too; its id stays its own.
+    const sub = [
+      line({ timestamp: "2026-10-18T10:01:00Z", type: "session_meta", payload: { id: "sub1", cwd: root } }),
+      line({ timestamp: "2026-10-18T10:01:00Z", type: "session_meta", payload: { id: "x1", cwd: root } }),
+      line({ timestamp: "2026-10-18T10:01:01Z", type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "research agent standards" }] } }),
+    ].join("\n");
+    expect(readCodex(sub, "/t/sub1.jsonl", root)?.id).toBe("sub1");
   });
 
   test("commands are classified by what they run, not what a heredoc says", () => {
