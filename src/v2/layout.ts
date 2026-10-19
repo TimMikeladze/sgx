@@ -91,7 +91,22 @@ export function layered(keys: string[], edges: { from: string; to: string; count
         const ns = neighbours.get(k)!.filter((n) => rank.get(n) !== r);
         return [k, ns.length ? ns.reduce((s, n) => s + pos.get(n)!, 0) / ns.length : pos.get(k)!];
       }));
-      col.sort((a, b) => level.get(a)! - level.get(b)! || bc.get(a)! - bc.get(b)!);
+      col.sort((a, b) => bc.get(a)! - bc.get(b)!);
+      // An importer sits above what it imports in the same column, so that arrow points down; other
+      // boxes keep the order that crosses fewest lines.
+      for (let pass = 0; pass < col.length; pass++) {
+        let moved = false;
+        for (const e of edges) {
+          const i = col.indexOf(e.from);
+          const j = col.indexOf(e.to);
+          if (i > j && j >= 0 && level.get(e.from)! < level.get(e.to)!) {
+            col.splice(i, 1);
+            col.splice(j, 0, e.from);
+            moved = true;
+          }
+        }
+        if (!moved) break;
+      }
       col.forEach((k, i) => pos.set(k, i));
     }
   }

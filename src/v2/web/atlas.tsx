@@ -12,7 +12,7 @@ export const LENSES: { id: Lens; label: string }[] = [
 ];
 
 export const LEGEND: Record<Lens, string> = {
-  structure: "Each box is an area of the code, and an arrow points to an area it imports: further right, or lower in a column, is what the rest is built on. An arrow a longer chain already implies is left out, and so are imports made by tests; hover a box for all of its imports, numbered, and how many areas import it. A green dot means an agent working now has edited files there.",
+  structure: "Each box is an area of the code, and an arrow points to an area it imports: further right, or lower in a column, is what the rest is built on. At rest a box shows its forward arrows (or its heaviest import, if none runs forward), leaving out arrows a longer chain implies and imports made by tests; hover a box for all of its imports, numbered. A green dot means an agent working now has edited files there.",
   activity: "Shading is commits in the last 90 days. A green dot means an agent working now has edited files there.",
   knowledge: "Counts are notes anchored in each area: decisions, rules, gotchas, concepts and open questions. Amber means a note's code changed since it was written.",
   change: "Filled areas hold the change. An amber arrow points from an area that calls changed code to the area it calls into, with the number of callers.",
@@ -181,7 +181,27 @@ export function AtlasGraph({ atlas, lens, selected, onSelect, review, className,
   }
   // At rest only the arrows no longer chain already implies are drawn (a transitive reduction), so
   // the picture is the layering; every import of a box is one hover away, numbered.
-  const shown = focus ? atlas.edges.filter((e) => e.from === focus || e.to === focus) : reduced;
+  // At rest only forward arrows: into a column further right, or to the box right below. An arrow
+  // that loops down a column's side or points back (a cycle) can't be followed without the box
+  // highlighted, so those wait for a hover.
+  const forward = (e: { from: string; to: string }): boolean => {
+    const a = pos.get(e.from);
+    const b = pos.get(e.to);
+    if (!a || !b) return false;
+    return b.x > a.x + 1 || (Math.abs(b.x - a.x) <= 1 && b.y > a.y && b.y - a.y < H * 1.6);
+  };
+  const shown = useMemo(() => {
+    if (focus) return atlas.edges.filter((e) => e.from === focus || e.to === focus);
+    const out = reduced.filter(forward);
+    // A box that imports something always shows one arrow, even a loop down its column, so it never
+    // looks unconnected; its heaviest import is the one drawn.
+    for (const a of atlas.areas) {
+      if (out.some((e) => e.from === a.key)) continue;
+      const own = reduced.filter((e) => e.from === a.key).sort((x, y) => y.count - x.count);
+      if (own[0]) out.push(own[0]);
+    }
+    return out;
+  }, [focus, atlas.edges, atlas.areas, reduced, pos]);
   // Spread each box's arrow ends down its side, ordered by where the other end sits.
   const ends = new Map<string, number>();
   const spread = (list: typeof atlas.edges, side: "from" | "to") => {
@@ -225,7 +245,9 @@ export function AtlasGraph({ atlas, lens, selected, onSelect, review, className,
       const r = reachedBy.get(a.key);
       return r ? `${r} caller${r === 1 ? "" : "s"} into the change` : "";
     }
-    return `${a.files} file${a.files === 1 ? "" : "s"}`;
+    // A box whose imports aren't all drawn says so, so a missing arrow isn't read as "doesn't import".
+    const hidden = focus ? 0 : atlas.edges.filter((e) => e.from === a.key).length - shown.filter((e) => e.from === a.key).length;
+    return `${a.files} file${a.files === 1 ? "" : "s"}${hidden > 0 ? ` · ${hidden} more import${hidden === 1 ? "" : "s"} on hover` : ""}`;
   };
   // The import counts are for the hover card: at rest the drawing shows the reduced arrows, and a
   // count on the box that doesn't match them reads as a mistake.
@@ -265,7 +287,7 @@ export function AtlasGraph({ atlas, lens, selected, onSelect, review, className,
         <defs>
           {(["acc", "info", "warn", "mut"] as const).map((t) => (
             // Sized in user space: a stroke-relative head grows with a heavy arrow and stacks into a blob.
-            <marker key={t} id={`arrow-${t}`} viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+            <marker key={t} id={`arrow-${t}`} viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto-start-reverse">
               <path d="M0,0 L10,5 L0,10 z" fill={`var(--${t === "mut" ? "dim" : t})`} />
             </marker>
           ))}
@@ -284,6 +306,17 @@ export function AtlasGraph({ atlas, lens, selected, onSelect, review, className,
                 </text>
               </g>
             ))}
+          {lens === "structure" && nodes.length > 0 && (
+            <>
+              {/* The two ends of the reading direction, on the canvas, so it reads without the caption. */}
+              <text x={Math.min(...nodes.map((n) => n.x))} y={Math.min(...nodes.map((n) => n.y)) - 14} fontSize={11 / Math.min(1, view.k)} fill="var(--dim)" style={{ fontFamily: "var(--sans)" }}>
+                Uses the rest →
+              </text>
+              <text x={Math.max(...nodes.map((n) => n.x)) + W} y={Math.min(...nodes.map((n) => n.y)) - 14} textAnchor="end" fontSize={11 / Math.min(1, view.k)} fill="var(--dim)" style={{ fontFamily: "var(--sans)" }}>
+                ← The rest is built on these
+              </text>
+            </>
+          )}
           {nodes.map((n) => {
             const a = areas.get(n.key);
             if (!a) return null;
