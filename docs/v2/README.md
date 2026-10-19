@@ -262,6 +262,19 @@ file a teammate's agent is editing, the `PreToolUse` hook says whose, on which b
 symbols. A summary not refreshed in 10 minutes counts as ended. The server keeps 24 hours in memory,
 and in `--data <file>` when given.
 
+`bun scripts/relay-two-clones.ts` checks it with two real clones of the test fixture and a headless
+Claude Code session in one of them. In the other clone:
+
+```text
+$ sgx relay status
+relay http://127.0.0.1:4831
+working Sam · claude · main: In src/auth/login.ts, add a one-line comment above the login function saying ses  [src/auth/login.ts]
+```
+
+and the `PreToolUse` hook for an agent about to edit the same file adds: "Sam's claude agent is
+editing src/auth/login.ts right now on main (…). Avoid changing the same symbols, or tell the person
+you are working with."
+
 ## The notes in this repository
 
 `.sgx/notes/` holds 19 notes written while analysing sgx: gotchas found in v1 (`verify-edit` counting
@@ -281,7 +294,7 @@ The root `.gitignore` now ignores `.sgx/*` instead of `.sgx/` and re-includes `.
 | Understand the project | Now: the project's own summary, the atlas of areas with their purposes and how they import each other, who worked on it; `ask`, `brief`, `graph` | five blind reads of screenshots by agents with no context (the last two answered every question correctly, rating the atlas 3 of 5) |
 | Understand what agents did | sessions read from Claude Code and Codex transcripts, the Sessions screen, `handoff`, `digest`, review's "who made it" and test-after-edit checks | this repository's 80 sessions; a review that counts a piped test run by its summary |
 | Store knowledge | notes in `.sgx/notes`, anchored to symbols with body hashes; concept notes as area purposes; `distill`, `reanchor`, `import-v1` | tests for each; 25 notes on this repository |
-| Collaborate | notes and saved reviews are files in git; the relay for teammates' sessions; overlap warnings in hooks and on Now | relay tests and a two-clone run against a local relay |
+| Collaborate | notes and saved reviews are files in git; the relay for teammates' sessions; overlap warnings in hooks and on Now | relay tests; `scripts/relay-two-clones.ts`: a Claude Code session edits `src/auth/login.ts` in one clone, and the other clone's `relay status` and hook name that agent (run twice on 2026-10-19, about $0.03 each) |
 | Make decisions informed | decision and question notes, Decide on Now, supersede with history, notes in briefs and review packets, "changed since written" | tests; the v1 question here was answered and is now a decision |
 | Agent integration | `init` and `eject` for Claude Code, Codex and opencode; three hooks; five MCP tools | Claude Code: 4 of 4 with sgx against 0 of 4 without after the rename, MCP tools called by name; Codex and opencode runs in [agents.md](agents.md) |
 
