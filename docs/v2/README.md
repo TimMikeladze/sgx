@@ -226,9 +226,6 @@ involved. The Codex session that drafted `docs/redesign/` here:
 
 ```text
 $ sgx v2 handoff 01a15179
-# Handoff: /goal act as as expert in the future of agenetic development. fully analzye this project,…
-
-From a codex session (01a15179) on `main`, ended 2026-10-19.
 ...
 ## Checks
 - passed: `bun run typecheck > /tmp/sgx-redesign-typecheck.log 2>&1`
@@ -309,7 +306,8 @@ The root `.gitignore` now ignores `.sgx/*` instead of `.sgx/` and re-includes `.
 - `ask` is lexical: symbol names, docs and lines where two or more of the question's words meet. Concept
   judgments from v1 enrichment are used when they exist.
 - Sessions come from Claude Code and Codex transcripts. Edits made through shell commands (`sed`,
-  heredocs) aren't recorded as edits, and a test run piped into `tail` records `tail`'s exit code.
+  heredocs) aren't recorded as edits. A test run piped into `tail` or `grep` is judged by the
+  runner's own summary (bun, jest, vitest, pytest) when it prints one, else by the pipe's exit code.
 - Review analyses the first 60 changed symbols, shows no reach for deleted symbols, and counts only
   import-bound or same-scope callers (confidence 0.9 and up).
 - Sessions and the shown-notes ledger are JSON caches under `.sgx/v2/`, not the `.sgx/local.db` the

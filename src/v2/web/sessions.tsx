@@ -54,7 +54,9 @@ export function SessionsPage() {
       <p className="text-[12px] text-dim">
         {shown.length} of {rows.length}
       </p>
-      {shown.length === 0 ? (
+      {rows.length === 0 ? (
+        <Empty title="No agent sessions found for this repository">sgx reads Claude Code sessions from ~/.claude/projects and Codex sessions from ~/.codex/sessions whose working directory is this repository. Run an agent here and its session shows up within a few seconds.</Empty>
+      ) : shown.length === 0 ? (
         <Empty title="No session matches">Change the filters.</Empty>
       ) : (
         <ul className="grid grid-cols-2 gap-2 max-[900px]:grid-cols-1">

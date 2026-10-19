@@ -69,6 +69,21 @@ test("an edit under watch bumps the epoch and the feed names the edited symbol",
   await watcher.idle();
 });
 
+test("a commit made while watching reaches the graph's history", async () => {
+  const repo = await fixtureWithHistory();
+  cleanups.push(() => repo.cleanup());
+  const graph = openGraph(repo.root);
+  cleanups.push(() => graph.close());
+  await indexRepo(graph);
+  const watcher = startWatcher(graph, { headPollMs: 50 });
+  cleanups.push(() => watcher.stop());
+  await repo.commit("an empty commit made under watch");
+  const seen = graph.stmt<{ n: number }, []>("SELECT count(*) AS n FROM commits WHERE subject = 'an empty commit made under watch'");
+  for (let i = 0; i < 100 && seen.get()!.n === 0; i++) await new Promise((r) => setTimeout(r, 30));
+  await watcher.idle();
+  expect(seen.get()!.n).toBe(1);
+});
+
 test("one debounced batch of edits is one epoch; a new and a deleted file are picked up; ignored files are not", async () => {
   const { repo, graph } = await open();
   const before = graph.epoch();

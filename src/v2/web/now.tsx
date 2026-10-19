@@ -54,6 +54,7 @@ export function NowPage() {
 
         <div className="flex min-w-0 flex-col gap-6">
           <NeedsYou needs={o.needs} />
+          {o.relay && <Teammates o={o} />}
           <ThisWeek o={o} />
           {o.gaps.length > 0 && (
             <Section title="Busy areas with nothing written down">
@@ -195,6 +196,42 @@ function ThisWeek({ o }: { o: Overview }) {
         </p>
         {d.areas.length > 0 && <p>Busiest: {d.areas.slice(0, 3).map((a) => a.key).join(", ")}.</p>}
       </div>
+    </Section>
+  );
+}
+
+/** Teammates' agent sessions from the relay: what they are on now, so two agents don't edit the same code. */
+function Teammates({ o }: { o: Overview }) {
+  const relay = o.relay!;
+  const working = o.team.filter((s) => s.state === "working");
+  const ended = o.team.filter((s) => s.state !== "working").sort((a, b) => b.ended - a.ended).slice(0, 4);
+  return (
+    <Section title="Teammates' agents" aside={<span title={relay.url}>{relay.error ? <span className="text-bad">relay unreachable</span> : relay.fetched ? `synced ${ago(relay.fetched)}` : "not synced yet"}</span>}>
+      {relay.error && <p className="mb-2 text-[12px] text-bad">{relay.error}</p>}
+      {working.length + ended.length === 0 ? (
+        <Empty title="No teammate sessions in the last day">Clones that ran `sgx v2 relay join {relay.url}` show up here while their agents work.</Empty>
+      ) : (
+        <ul className="flex flex-col divide-y divide-line overflow-hidden rounded-lg border border-line bg-panel">
+          {[...working, ...ended].map((s) => (
+            <li key={`${s.client}:${s.id}`} className="px-3 py-2">
+              <div className="flex items-baseline gap-2 text-[12px]">
+                <LiveDot live={s.state === "working"} />
+                <span className="font-medium text-tx">{s.person}</span>
+                <span className="text-mut">{agentName(s.agent)}</span>
+                {s.branch && <Mono className="text-dim">{s.branch}</Mono>}
+                <span className="ml-auto text-dim">{s.state === "working" ? "working now" : ago(s.ended)}</span>
+              </div>
+              <p className="mt-0.5 truncate text-[12.5px] text-tx">{s.intent || "No prompt recorded"}</p>
+              {s.files.length > 0 && (
+                <p className="mt-0.5 truncate text-[11.5px] text-mut">
+                  {s.files.slice(0, 3).join(", ")}
+                  {s.files.length > 3 ? ` and ${s.files.length - 3} more` : ""}
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
     </Section>
   );
 }

@@ -9,7 +9,7 @@ import { indexRepo } from "../index/indexer.ts";
 import { areaOf } from "./area-key.ts";
 import { buildAtlas, headerSummary } from "./areas.ts";
 import { ask, explain } from "./ask.ts";
-import { parseArgs } from "./cli.ts";
+import { parseArgs, runV2 } from "./cli.ts";
 import { handleHook, touchedPaths } from "./hook.ts";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -25,7 +25,7 @@ import { anchorStates, freshness, parseAnchor, formatAnchor, parseNote, readNote
 import { buildReview } from "./review.ts";
 import { coAuthors, GraphView } from "./graph.ts";
 import { readReviews, saveReview } from "./reviews.ts";
-import { classify, promptText, readClaude, readCodex, testScope, type SessionView } from "./sessions.ts";
+import { classify, testOutcome, promptText, readClaude, readCodex, testScope, type SessionView } from "./sessions.ts";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -187,6 +187,12 @@ describe("sessions from transcripts", () => {
     expect(classify("python3 - <<'EOF'\n# bun test inside a script\nEOF")).toBe("other");
     expect(classify("bun run typecheck")).toBe("check");
     expect(classify("cat /tmp/sgx-typecheck.log")).toBe("other");
+    expect(classify("python3 - <<'EOF'\nprint(1)\nEOF\nbun test src/v2 2>&1 | tail -3")).toBe("test");
+    // A run piped into grep exits 0 when grep matches; its own summary says whether it passed.
+    expect(testOutcome(" 31 pass\n 1 fail\nRan 32 tests")).toBe(false);
+    expect(testOutcome(" 33 pass\n 0 fail")).toBe(true);
+    expect(testOutcome("Tests:       2 failed, 10 passed, 12 total")).toBe(false);
+    expect(testOutcome("no summary here")).toBeNull();
     expect(classify("sed -i '' 's|bun test a|bun test b|' scripts/x.ts")).toBe("other");
     expect(classify('cd ~/repo && bun test "src/v2"')).toBe("test");
     expect(classify('sgx v2 note gotcha "x"')).toBe("note");
@@ -266,6 +272,21 @@ describe("atlas and ask", () => {
   test("the CLI refuses an unknown flag instead of ignoring it", () => {
     expect(() => parseArgs(["notes", "--kindd", "rule"])).toThrow("unknown flag --kindd");
     expect(parseArgs(["note", "rule", "t", "--on", "a", "--on", "b"]).flags.get("on")).toEqual(["a", "b"]);
+  });
+
+  test("a flag another command takes is refused, before anything is written", async () => {
+    const repo = await copyFixture();
+    cleanups.push(repo.cleanup);
+    const err = console.error;
+    const said: string[] = [];
+    console.error = (m: string) => void said.push(m);
+    try {
+      expect(await runV2(repo.root, ["note", "gotcha", "x", "--dry-run"], () => {})).toBe(2);
+    } finally {
+      console.error = err;
+    }
+    expect(said[0]).toContain("note doesn't take --dry-run");
+    expect(existsSync(join(repo.root, ".sgx/notes"))).toBe(false);
   });
 });
 

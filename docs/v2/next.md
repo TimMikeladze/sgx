@@ -41,3 +41,34 @@ all); the screens were checked in Chrome against this repository.
 - Digest: the CLI and "This week" on Now.
 - Explain: 4 seconds through `claude -p`; only cited sources are listed.
 - Mermaid: the CLI and "Copy as Mermaid".
+
+## Round four: what checking it turned up
+
+Each of these was found by running sgx on this repository, then fixed with a test.
+
+- The watcher never re-mined git, so a commit made while the UI ran never reached the graph or the
+  digest. It now reads HEAD every 2 seconds (two file reads) and runs a full pass when it moves.
+- One-off commands (`ask`, `brief`, `review`) indexed only an empty index, so they answered from
+  stale code. They refresh first, and carry on from the last index when the UI's watcher holds the
+  lock (`SQLITE_BUSY`) instead of crashing.
+- A test command after a heredoc wasn't seen (only the first line was classified), and a run piped
+  into `grep` counted as passed whenever grep matched. Commands keep every line outside heredoc
+  bodies; a test's outcome comes from its own summary. This session went from 20 recorded test runs
+  to 57, 16 of them failures.
+- `note --dry-run` wrote a note: every command accepted every flag. Each command now lists the flags
+  it reads and refuses others before writing anything.
+- An unknown command indexed the repository before failing; it now fails at once with the nearest
+  name.
+- A symbol with no commits of its own showed its file's commits as "Commits that changed it"; the
+  group now says "its file".
+- Small output fixes: "1 files", "1 test file that reach", whole minified lines in `ask`, retired
+  notes counted as added this week, and the Sessions screen telling you to change filters when there
+  were no sessions at all.
+- The relay shows on Now as "Teammates' agents", under Needs you.
+
+## v1 removed, on a branch
+
+`/Users/tim/workspace/sgx-v2-only` (branch `v2-only`, uncommitted) is this repository with v1 cut:
+`sgx <command>` is what `sgx v2 <command>` is here. `docs/v2/cut.md` in
+that tree says what stayed and what went. It answers the open question note the second way, so it can
+be tried before choosing.

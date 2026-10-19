@@ -209,7 +209,7 @@ export async function buildReview(graph: Graph, notes: Note[], sessions: Session
   const notRun = tests.filter((t) => t.status === "not run");
   const failed = tests.filter((t) => t.status === "failed");
   if (failed.length) missing.push(`${failed.length} test file${failed.length === 1 ? "" : "s"} failed on the last run after the last edit`);
-  if (notRun.length) missing.push(`${notRun.length} test file${notRun.length === 1 ? "" : "s"} that reach this change ${notRun.length === 1 ? "was" : "were"} not run after the last edit`);
+  if (notRun.length) missing.push(`${notRun.length} test file${notRun.length === 1 ? "" : "s"} that ${notRun.length === 1 ? "reaches" : "reach"} this change ${notRun.length === 1 ? "was" : "were"} not run after the last edit`);
   if (untested.length) missing.push(`${untested.length} changed symbol${untested.length === 1 ? "" : "s"} no test reaches`);
   const stale = governing.filter((g) => g.freshness !== "current" && g.status === "accepted");
   if (stale.length) missing.push(`${stale.length} accepted note${stale.length === 1 ? "" : "s"} anchored to changed code need${stale.length === 1 ? "s" : ""} someone to confirm ${stale.length === 1 ? "it still holds" : "they still hold"}`);
@@ -248,9 +248,10 @@ export function renderReview(r: ReviewPacket, opts: { markdown?: boolean } = {})
   const md = opts.markdown ?? false;
   const h = (t: string): string => (md ? `### ${t}` : t);
   const code = (t: string): string => (md ? `\`${t}\`` : t);
+  const n = (k: number, w: string): string => `${k} ${w}${k === 1 ? "" : "s"}`;
   const out: string[] = [];
   const codeFiles = r.files.filter((f) => !f.path.startsWith(`${NOTES_DIR}/`));
-  out.push(`${md ? "**Change**" : "change"} against ${r.base.label}${r.base.branch ? ` on ${r.base.branch}` : ""}: ${codeFiles.length} files, ${r.symbols.length} symbols, ${r.areas.length} areas`);
+  out.push(`${md ? "**Change**" : "change"} against ${r.base.label}${r.base.branch ? ` on ${r.base.branch}` : ""}: ${n(codeFiles.length, "file")}, ${n(r.symbols.length, "symbol")}, ${n(r.areas.length, "area")}`);
   if (r.missing.length) {
     out.push("", h("Needs attention"));
     for (const m of r.missing) out.push(`- ${m}`);
@@ -260,7 +261,6 @@ export function renderReview(r: ReviewPacket, opts: { markdown?: boolean } = {})
     for (const s of r.sessions) out.push(`- ${s.agent}${s.state === "working" ? " (still working)" : ""}: ${s.intent.replace(/\s+/g, " ").slice(0, 160)}`);
   }
   out.push("", h("Areas"));
-  const n = (k: number, w: string): string => `${k} ${w}${k === 1 ? "" : "s"}`;
   for (const a of r.areas) out.push(`- ${code(a.key)}: ${n(a.files, "file")}, ${n(a.symbols, "symbol")}`);
   const reached = r.symbols.filter((s) => s.callers > 0).slice(0, 12);
   if (reached.length) {

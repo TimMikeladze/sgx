@@ -17,6 +17,8 @@ import { readSessions } from "./sessions.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
+const SELF_PREFIX = " v2";
+
 export const V2_HELP = `sgx v2: project memory for people and agents (docs/v2/design.md)
 
   sgx v2 ask "<question>" [--explain] how does X work, where is X, why: notes, areas, code, history,
@@ -54,13 +56,43 @@ export const V2_HELP = `sgx v2: project memory for people and agents (docs/v2/de
   sgx v2 mcp                         MCP server on stdio: ask, graph, brief, review, note
   sgx v2 hook                        hook entry point (JSON on stdin); \`sgx v2 hooks\` prints the settings`;
 
+/** The flags each command reads. Any other flag is an error, so a mistyped or misplaced one is never silently ignored. */
+const COMMAND_FLAGS: Record<string, string[]> = {
+  init: ["claude", "codex", "opencode", "dry-run"],
+  eject: ["dry-run"],
+  ui: ["port"],
+  ask: ["explain", "model"],
+  graph: ["mermaid"],
+  note: ["on", "body", "by", "status", "supersedes"],
+  notes: ["kind", "status", "changed"],
+  distill: ["dry-run", "model"],
+  reanchor: ["dry-run"],
+  "import-v1": ["dry-run"],
+  sessions: ["limit"],
+  review: ["base", "pr", "save", "verdict", "comment"],
+  digest: ["days"],
+  relay: ["port", "token", "data", "host", "name"],
+};
+const COMMON_FLAGS = ["json", "no-refresh"];
+const COMMANDS = new Set(["accept", "answer", "areas", "ask", "brief", "digest", "distill", "eject", "gaps", "graph", "handoff", "help", "hook", "hooks", "import-v1", "init", "mcp", "note", "notes", "reanchor", "relay", "retire", "review", "sessions", "ui"]);
+
+function distance(a: string, b: string): number {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j]! + 1, cur[j - 1]! + 1, prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length]!;
+}
+
 interface Parsed {
   pos: string[];
   flags: Map<string, string[]>;
 }
 
 const VALUED = new Set(["on", "body", "status", "by", "kind", "base", "limit", "port", "supersedes", "verdict", "comment", "model", "days", "token", "name", "data", "host"]);
-const BOOLEAN = new Set(["pr", "changed", "json", "save", "claude", "codex", "opencode", "dry-run", "explain", "mermaid"]);
+const BOOLEAN = new Set(["pr", "changed", "json", "save", "claude", "codex", "opencode", "dry-run", "explain", "mermaid", "no-refresh"]);
 
 export function parseArgs(args: string[]): Parsed {
   const pos: string[] = [];
@@ -109,6 +141,26 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
   const json = jsonFlag || p.flags.has("json");
   const [cmd, ...rest] = p.pos;
   const emit = (value: unknown, text: string): void => out(json ? JSON.stringify(value, null, 2) : text);
+  if (cmd && !COMMANDS.has(cmd)) {
+    const near = [...COMMANDS].find((c) => distance(c, cmd) <= 2);
+    console.error(`sgx: no command "${cmd}"${near ? `; did you mean ${near}?` : ""} (sgx${SELF_PREFIX} help lists them)`);
+    return 2;
+  }
+  if (cmd) {
+    const allowed = new Set([...COMMON_FLAGS, ...(COMMAND_FLAGS[cmd] ?? [])]);
+    const extra = [...p.flags.keys()].find((f) => !allowed.has(f));
+    if (extra) {
+      console.error(`sgx: ${cmd} doesn't take --${extra}${COMMAND_FLAGS[cmd] ? ` (it takes ${COMMAND_FLAGS[cmd]!.map((f) => `--${f}`).join(", ")})` : ""}`);
+      return 2;
+    }
+  }
+  if (cmd === "relay" && rest[0] === "serve") {
+    // The relay holds no repository of its own, so it starts without opening an index.
+    const { serveRelay } = await import("./relay.ts");
+    const r = serveRelay({ ...(one(p, "port") ? { port: Number(one(p, "port")) } : {}), ...(one(p, "token") ? { token: one(p, "token")! } : {}), ...(one(p, "data") ? { data: one(p, "data")! } : {}), ...(one(p, "host") ? { hostname: one(p, "host")! } : {}) });
+    out(`relay listening on ${r.url}${one(p, "token") ? " (token required)" : ""}\nteammates run: sgx${SELF_PREFIX} relay join http://<this machine>:${new URL(r.url).port}${one(p, "token") ? " --token <token>" : ""}`);
+    await new Promise(() => {});
+  }
   if (!cmd || cmd === "help") {
     out(V2_HELP);
     return 0;
@@ -150,7 +202,18 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
       if (res) out(JSON.stringify(res));
       return 0;
     }
-    if (!graph.getMeta("epoch") || graph.epoch() === 0) await indexRepo(graph);
+    // Incremental: files whose hash is unchanged are skipped, so this costs a stat pass, and answers
+    // are about the code as it is now rather than as it was when something last indexed it.
+    if (!p.flags.has("no-refresh")) {
+      try {
+        await indexRepo(graph);
+      } catch (err) {
+        // The UI or MCP server's watcher can hold the write lock past busy_timeout. A graph one
+        // edit behind beats a command that dies, so carry on with what is indexed.
+        if ((err as { code?: unknown } | null)?.code !== "SQLITE_BUSY") throw err;
+        console.error("sgx: the index is busy in another process; answering from it as last indexed");
+      }
+    }
     switch (cmd) {
       case "ask": {
         const q = rest.join(" ").trim();
@@ -299,12 +362,6 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
       case "relay": {
         const relay = await import("./relay.ts");
         const sub = rest[0];
-        if (sub === "serve") {
-          const r = relay.serveRelay({ ...(one(p, "port") ? { port: Number(one(p, "port")) } : {}), ...(one(p, "token") ? { token: one(p, "token")! } : {}), ...(one(p, "data") ? { data: one(p, "data")! } : {}), ...(one(p, "host") ? { hostname: one(p, "host")! } : {}) });
-          out(`sgx v2 relay listening on ${r.url}${one(p, "token") ? " (token required)" : ""}\nteammates run: sgx v2 relay join http://<this machine>:${new URL(r.url).port}${one(p, "token") ? " --token <token>" : ""}`);
-          await new Promise(() => {});
-          return 0;
-        }
         if (sub === "join") {
           if (!rest[1]) return usage("relay join needs the relay's URL");
           const c = relay.joinRelay(root, rest[1], { ...(one(p, "token") ? { token: one(p, "token")! } : {}), ...(one(p, "name") ? { name: one(p, "name")! } : {}) });

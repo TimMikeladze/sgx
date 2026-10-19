@@ -255,6 +255,9 @@ function conceptSymbols(graph: Graph, q: string[]): SymbolHit[] {
   return out;
 }
 
+/** A code line in terminal output: long generated or minified lines would bury the rest. */
+const clipLine = (t: string, n = 160): string => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
+
 export function renderAnswer(a: Answer): string {
   const lines: string[] = [];
   if (a.notes.length) {
@@ -277,7 +280,7 @@ export function renderAnswer(a: Answer): string {
     lines.push("Code");
     for (const s of a.symbols) {
       lines.push(`  ${s.kind} ${s.qualname}  ${s.path}:${s.line}${s.via === "concept" ? `  (concept ${s.matched[0]})` : ""}`);
-      if (s.excerpt) lines.push(`    ${s.excerptLine}: ${s.excerpt}`);
+      if (s.excerpt) lines.push(`    ${s.excerptLine}: ${clipLine(s.excerpt)}`);
     }
   };
   const history = (): void => {

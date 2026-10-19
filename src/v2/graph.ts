@@ -355,14 +355,15 @@ export class GraphView {
     return rows.map((r) => ({ node: this.commit(r), ...(r.insertions !== undefined ? { label: `+${r.insertions} −${r.deletions ?? 0}` } : {}) }));
   }
 
-  private historyGroups(b: Builder, rows: (CommitRow & { insertions?: number; deletions?: number })[], ownersOf: string | null, prefix = false): void {
-    b.group("commits", "Commits that changed it", this.commitItems(rows), { cap: 10 });
+  /** `of` names what the rows are about: a symbol with no commits of its own shows its file's, and says so. */
+  private historyGroups(b: Builder, rows: (CommitRow & { insertions?: number; deletions?: number })[], ownersOf: string | null, prefix = false, of = "it"): void {
+    b.group("commits", `Commits that changed ${of}`, this.commitItems(rows), { cap: 10 });
     const agents = new Map<string, number>();
     for (const r of rows) for (const a of coAuthors(r.body)) if (a.agent) agents.set(a.id, (agents.get(a.id) ?? 0) + 1);
     if (ownersOf === null) {
       const authors = new Map<string, number>();
       for (const r of rows) authors.set(r.author_email, (authors.get(r.author_email) ?? 0) + 1);
-      b.group("people", "People who changed it", [
+      b.group("people", `People who changed ${of}`, [
         ...[...authors].sort((x, y) => y[1] - x[1]).map(([email, n]) => ({ node: this.person(email), label: `${n} commit${n === 1 ? "" : "s"}` })),
         ...[...agents].map(([id, n]) => ({ node: this.person(id.replace(/^person:/, "")), label: `co-authored ${n}` })),
       ]);
@@ -457,7 +458,7 @@ export class GraphView {
     const concepts = this.db<{ concept: string; confidence: number }>("SELECT concept, confidence FROM symbol_concepts WHERE symbol_id = ? ORDER BY confidence DESC", s.id);
     b.group("concepts", "Concepts it was judged into", concepts.map((c) => ({ node: this.concept(c.concept), label: `${Math.round(c.confidence * 100)}%` })));
     const commits = this.commitsOfSymbol(s.handle);
-    this.historyGroups(b, commits.length ? commits : this.commitsOf(s.path), null);
+    this.historyGroups(b, commits.length ? commits : this.commitsOf(s.path), null, false, commits.length ? "it" : "its file");
     b.group("sessions", "Agent sessions that edited its file", this.c.sessions.filter((x) => x.edited.some((e) => e.path === s.path)).map((x) => ({ node: this.session(x) })), { inferred: true });
     return { qualname: s.qualname, kind: s.kind, path: s.path, line: s.line, end: s.end, signature: s.signature, doc: s.doc, exported: !!s.exported, commitsFrom: commits.length ? "symbol" : "file" };
   }
