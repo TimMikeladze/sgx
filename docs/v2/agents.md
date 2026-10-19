@@ -56,6 +56,23 @@ This is two tasks on a 23-file fixture, written so the note matters, at n of 3 t
 mechanism works and costs nothing extra on these tasks; it does not show how often notes matter on
 real work. The A/B harness's larger task sets are the next place to run it.
 
+### After v1 was removed
+
+The wiring changed names when v1 went: the hook is `sgx hook`, the MCP server's id is `sgx`. The same
+two tasks, rerun on 2026-10-19 with `sgx init --claude` from the v2-only tree (Claude Code, `sonnet`,
+two runs each, $0.21 in all, rows in
+[benchmarks/2026-10-19-memory-after-cut.jsonl](benchmarks/2026-10-19-memory-after-cut.jsonl)):
+
+| Task | Arm | Passed | Turns | Input tokens | Cost per run |
+|---|---|---|---|---|---|
+| separator | plain | 0 of 2 | 5.0 | 25,364 | $0.026 |
+| separator | sgx | 2 of 2 | 5.0 | 28,652 | $0.030 |
+| no-retry | plain | 0 of 2 | 3.5 | 24,742 | $0.024 |
+| no-retry | sgx | 2 of 2 | 3.0 | 18,572 | $0.026 |
+
+In a separate session asked to use the tools, Claude Code connected the server as `sgx`, loaded
+`mcp__sgx__graph` and `mcp__sgx__ask` through ToolSearch and answered from them ($0.025).
+
 ## Claude Code
 
 - Hooks: verified above. `SessionStart` prints nothing in a repository with no other agents and no

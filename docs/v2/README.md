@@ -274,9 +274,20 @@ The root `.gitignore` now ignores `.sgx/*` instead of `.sgx/` and re-includes `.
 `.sgx/reviews/`, so notes and saved reviews can be committed. That also un-hides `.sgx/map.json` and `.sgx/.gitignore`, which v1's own
 `.sgx/.gitignore` already re-includes.
 
+## What each goal has, and what checked it
+
+| Goal | What exists | Checked by |
+|---|---|---|
+| Understand the project | Now: the project's own summary, the atlas of areas with their purposes and how they import each other, who worked on it; `ask`, `brief`, `graph` | five blind reads of screenshots by agents with no context (the last two answered every question correctly, rating the atlas 3 of 5) |
+| Understand what agents did | sessions read from Claude Code and Codex transcripts, the Sessions screen, `handoff`, `digest`, review's "who made it" and test-after-edit checks | this repository's 80 sessions; a review that counts a piped test run by its summary |
+| Store knowledge | notes in `.sgx/notes`, anchored to symbols with body hashes; concept notes as area purposes; `distill`, `reanchor`, `import-v1` | tests for each; 25 notes on this repository |
+| Collaborate | notes and saved reviews are files in git; the relay for teammates' sessions; overlap warnings in hooks and on Now | relay tests and a two-clone run against a local relay |
+| Make decisions informed | decision and question notes, Decide on Now, supersede with history, notes in briefs and review packets, "changed since written" | tests; the v1 question here was answered and is now a decision |
+| Agent integration | `init` and `eject` for Claude Code, Codex and opencode; three hooks; five MCP tools | Claude Code: 4 of 4 with sgx against 0 of 4 without after the rename, MCP tools called by name; Codex and opencode runs in [agents.md](agents.md) |
+
 ## Checked
 
-- `bun test src/v2`: 31 pass. They cover the note format, anchor freshness through edit, accept and
+- `bun test src/v2`: 35 pass. They cover the note format, anchor freshness through edit, accept and
   delete, the once-per-session hook, prompt matching, Claude Code and Codex transcript parsing,
   command classification, the review packet on HEAD and on a feature branch, test status going from
   not run to passed, the atlas and its layout, `ask`, the CLI refusing an unknown flag, and the graph:
@@ -285,10 +296,9 @@ The root `.gitignore` now ignores `.sgx/*` instead of `.sgx/` and re-includes `.
   over an in-memory transport, `init` merging and idempotence, Codex patch paths in the hook, and
   distill's validation with a stand-in model, eject, import from v1, re-anchoring a moved function,
   edit and replace, handoff, digest and gaps, explain with a stand-in model, and Mermaid output.
-- `bun test`: 592 pass, 1 skip, 2 fail. Both failures predate this work:
-  `src/claude/transparent.test.ts:107` (listed in the earlier audit) and
-  `src/claude/launcher.test.ts:54`, an untracked test from before this session exercising
-  `mod/bin/sgx`.
+- `bun test`: 198 pass, 0 fail: the v2 tests plus the engine tests that survived the cut (parse,
+  index, git history, the watcher, documents, flavors, GitHub, the landing page). The two that failed
+  before the cut tested v1's launcher and transparent mode and went with them.
 - `bun run typecheck`: clean.
 - In Chrome against this repository: Now, Atlas (hover, select, the inspector, lens switch), Graph
   (a symbol, a file, an area, a commit, the Claude agent, a session, a saved review; hover
