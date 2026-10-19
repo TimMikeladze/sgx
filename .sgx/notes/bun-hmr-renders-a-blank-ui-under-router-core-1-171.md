@@ -1,7 +1,7 @@
 ---
 kind: gotcha
 title: Bun HMR renders a blank UI under router-core 1.171
-status: proposed
+status: retired
 anchors:
   - src/ui/server.ts#startUiServer@p7zsj0z8
 by: claude df3fe11b 2026-10-19

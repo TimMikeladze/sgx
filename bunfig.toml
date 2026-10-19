@@ -1,9 +1,6 @@
 [serve.static]
-plugins = ["bun-plugin-tailwind", "./scripts/bun-plugin-cosmos.ts"]
+plugins = ["bun-plugin-tailwind"]
 
 [test]
 timeout = 30000
 preload = ["./test/helpers/preload.ts"]
-# mod/tests run inside the Claude Code engine (`claude plugin test mod`), not under bun. mod/unit is
-# bun-only and named *.spec.ts so `claude plugin test`, which takes every *.test.ts, skips it.
-pathIgnorePatterns = ["mod/tests/**", "mod/.claude-plugin/**"]

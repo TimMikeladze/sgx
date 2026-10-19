@@ -9,7 +9,7 @@ import { indexRepo } from "../index/indexer.ts";
 import { areaOf } from "./area-key.ts";
 import { buildAtlas, headerSummary } from "./areas.ts";
 import { ask, explain } from "./ask.ts";
-import { parseArgs } from "./cli.ts";
+import { commandArgs, parseArgs, runV2 } from "./cli.ts";
 import { handleHook, touchedPaths } from "./hook.ts";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -25,7 +25,7 @@ import { anchorStates, freshness, parseAnchor, formatAnchor, parseNote, readNote
 import { buildReview } from "./review.ts";
 import { coAuthors, GraphView } from "./graph.ts";
 import { readReviews, saveReview } from "./reviews.ts";
-import { classify, promptText, readClaude, readCodex, testScope, type SessionView } from "./sessions.ts";
+import { classify, testOutcome, promptText, readClaude, readCodex, testScope, type SessionView } from "./sessions.ts";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -187,9 +187,15 @@ describe("sessions from transcripts", () => {
     expect(classify("python3 - <<'EOF'\n# bun test inside a script\nEOF")).toBe("other");
     expect(classify("bun run typecheck")).toBe("check");
     expect(classify("cat /tmp/sgx-typecheck.log")).toBe("other");
+    expect(classify("python3 - <<'EOF'\nprint(1)\nEOF\nbun test src/v2 2>&1 | tail -3")).toBe("test");
+    // A run piped into grep exits 0 when grep matches; its own summary says whether it passed.
+    expect(testOutcome(" 31 pass\n 1 fail\nRan 32 tests")).toBe(false);
+    expect(testOutcome(" 33 pass\n 0 fail")).toBe(true);
+    expect(testOutcome("Tests:       2 failed, 10 passed, 12 total")).toBe(false);
+    expect(testOutcome("no summary here")).toBeNull();
     expect(classify("sed -i '' 's|bun test a|bun test b|' scripts/x.ts")).toBe("other");
     expect(classify('cd ~/repo && bun test "src/v2"')).toBe("test");
-    expect(classify('sgx v2 note gotcha "x"')).toBe("note");
+    expect(classify('sgx note gotcha "x"')).toBe("note");
     expect(testScope("bun test src/v2 --timeout 5")).toEqual(["src/v2"]);
     expect(promptText("<command-name>/goal</command-name><command-args>ship it</command-args>")).toBe("/goal ship it");
   });
@@ -266,6 +272,23 @@ describe("atlas and ask", () => {
   test("the CLI refuses an unknown flag instead of ignoring it", () => {
     expect(() => parseArgs(["notes", "--kindd", "rule"])).toThrow("unknown flag --kindd");
     expect(parseArgs(["note", "rule", "t", "--on", "a", "--on", "b"]).flags.get("on")).toEqual(["a", "b"]);
+  });
+
+  test("a flag another command takes is refused, before anything is written", async () => {
+    const repo = await copyFixture();
+    cleanups.push(repo.cleanup);
+    const err = console.error;
+    const said: string[] = [];
+    console.error = (m: string) => void said.push(m);
+    try {
+      expect(await runV2(repo.root, ["note", "gotcha", "x", "--dry-run"], () => {})).toBe(2);
+    } finally {
+      console.error = err;
+    }
+    expect(said[0]).toContain("note doesn't take --dry-run");
+    // A hook wired by v1 passes a subcommand and flags; they are ignored rather than refused.
+    expect(commandArgs(["hook", "session-start", "--transparent"])).toEqual({ pos: ["hook"], flags: new Map() });
+    expect(existsSync(join(repo.root, ".sgx/notes"))).toBe(false);
   });
 });
 
@@ -395,9 +418,9 @@ describe("agent integration", () => {
     const settings = JSON.parse(readFileSync(join(repo.root, ".claude/settings.json"), "utf8"));
     expect(settings.model).toBe("opus");
     expect(settings.hooks.PreToolUse).toHaveLength(2);
-    expect(settings.hooks.SessionStart[0].hooks[0].command).toBe("/usr/local/bin/sgx v2 hook");
-    expect(JSON.parse(readFileSync(join(repo.root, ".mcp.json"), "utf8")).mcpServers["sgx-v2"]).toEqual({ command: "/usr/local/bin/sgx", args: ["v2", "mcp"] });
-    expect(readFileSync(join(repo.root, ".codex/config.toml"), "utf8")).toContain("[mcp_servers.sgx-v2]");
+    expect(settings.hooks.SessionStart[0].hooks[0].command).toBe("/usr/local/bin/sgx hook");
+    expect(JSON.parse(readFileSync(join(repo.root, ".mcp.json"), "utf8")).mcpServers.sgx).toEqual({ command: "/usr/local/bin/sgx", args: ["mcp"] });
+    expect(readFileSync(join(repo.root, ".codex/config.toml"), "utf8")).toContain("[mcp_servers.sgx]");
     expect((await initV2(repo.root, { self, codex: true })).flatMap((r) => r.changes)).toEqual([]);
     expect(mergeClaudeSettings(settings, self).changes).toEqual([]);
     expect(mergeCodexToml(readFileSync(join(repo.root, ".codex/config.toml"), "utf8"), self).changes).toEqual([]);
@@ -409,15 +432,15 @@ describe("agent integration", () => {
     const self = { command: "/usr/local/bin/sgx", args: [] };
     await repo.write("AGENTS.md", "# Our rules\n\nUse pnpm.\n");
     const two = await initV2(repo.root, { self, claude: false, opencode: true, opencodeMajor: 2 });
-    expect(JSON.parse(readFileSync(join(repo.root, "opencode.json"), "utf8")).mcp["sgx-v2"]).toEqual({ type: "local", command: ["/usr/local/bin/sgx", "v2", "mcp"], enabled: true, timeout: 30000 });
+    expect(JSON.parse(readFileSync(join(repo.root, "opencode.json"), "utf8")).mcp.sgx).toEqual({ type: "local", command: ["/usr/local/bin/sgx", "mcp"], enabled: true, timeout: 30000 });
     const agents = readFileSync(join(repo.root, "AGENTS.md"), "utf8");
     expect(agents).toStartWith("# Our rules\n\nUse pnpm.");
-    expect(agents).toContain("The sgx-v2 MCP tools give the full note");
-    expect(two.find((r) => r.file.endsWith("sgx-v2.js"))!.note).toContain("skipped");
+    expect(agents).toContain("The sgx MCP tools give the full note");
+    expect(two.find((r) => r.file.endsWith("sgx-notes.js"))!.note).toContain("skipped");
     expect(mergeAgentsMd(agents).changes).toEqual([]);
     expect(mergeOpencodeJson(JSON.parse(readFileSync(join(repo.root, "opencode.json"), "utf8")), self).changes).toEqual([]);
     await initV2(repo.root, { self, claude: false, opencode: true, opencodeMajor: 1 });
-    const plugin = readFileSync(join(repo.root, ".opencode/plugins/sgx-v2.js"), "utf8");
+    const plugin = readFileSync(join(repo.root, ".opencode/plugins/sgx-notes.js"), "utf8");
     expect(plugin).toContain('"tool.execute.after"');
     expect(plugin).toContain('import { spawnSync } from "node:child_process"');
   });
@@ -438,7 +461,22 @@ describe("agent integration", () => {
     expect(readFileSync(join(repo.root, ".codex/config.toml"), "utf8")).toBe('[profile]\nmodel = "x"\n');
     expect(readFileSync(join(repo.root, "AGENTS.md"), "utf8")).toBe("# Our rules\n\nUse pnpm.\n");
     expect(JSON.parse(readFileSync(join(repo.root, "opencode.json"), "utf8"))).toEqual({ mcp: {} });
-    expect(existsSync(join(repo.root, ".opencode/plugins/sgx-v2.js"))).toBe(false);
+    expect(existsSync(join(repo.root, ".opencode/plugins/sgx-notes.js"))).toBe(false);
+  });
+
+  test("init replaces v1's hooks and the side-by-side sgx-v2 entry, and leaves other hooks alone", async () => {
+    const repo = await copyFixture();
+    cleanups.push(repo.cleanup);
+    const self = { command: "/usr/local/bin/sgx", args: [] };
+    const v1 = (sub: string) => ({ hooks: [{ type: "command", command: `/usr/local/bin/bun /x/src/cli.ts ${sub}` }] });
+    await repo.write(".claude/settings.json", JSON.stringify({ hooks: { SessionStart: [v1("hook session-start --transparent"), v1("v2 hook")], PostToolUse: [v1("hook post-edit")], PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "my-guard" }] }] } }));
+    await repo.write(".mcp.json", JSON.stringify({ mcpServers: { "sgx-v2": { command: "x", args: ["v2", "mcp"] } } }));
+    await initV2(repo.root, { self });
+    const settings = JSON.parse(readFileSync(join(repo.root, ".claude/settings.json"), "utf8"));
+    expect(settings.hooks.SessionStart).toEqual([{ hooks: [{ type: "command", command: "/usr/local/bin/sgx hook" }] }]);
+    expect(settings.hooks.PostToolUse).toBeUndefined();
+    expect(settings.hooks.PreToolUse[0]).toEqual({ matcher: "Bash", hooks: [{ type: "command", command: "my-guard" }] });
+    expect(Object.keys(JSON.parse(readFileSync(join(repo.root, ".mcp.json"), "utf8")).mcpServers)).toEqual(["sgx"]);
   });
 
   test("a Codex patch counts as touching every file it names", async () => {
@@ -529,7 +567,7 @@ describe("round three", () => {
     expect(h).toContain("FAILED: `bun test tests`");
     expect(h).toContain("No passing test run after the last code edit.");
     expect(h).toContain("- Should tokens expire?");
-    expect(h).toContain("sgx v2 brief src/auth/login.ts");
+    expect(h).toContain("sgx brief src/auth/login.ts");
     const atlas = buildAtlas(graph, readNotes(repo.root), [s]);
     const d = buildDigest(graph, atlas, readNotes(repo.root), [s], [], 7, now);
     expect(d.sessions).toEqual([{ agent: "codex", count: 1, working: 0, edited: 1 }]);
@@ -590,5 +628,22 @@ describe("the relay", () => {
     expect(relayTouch(repo.root, "src/auth/login.ts", now + 11 * 60_000)).toBe("");
     const all = (await (await handler(new Request(`http://relay/v1/sessions?repo=${teammate.repo}`, { headers: { authorization: "Bearer t0k" } }))).json()) as { sessions: { id: string }[] };
     expect(all.sessions.map((s) => s.id).sort()).toEqual(["mine1", "theirs1"]);
+  });
+});
+
+describe("commits linked to symbols", () => {
+  test("each commit's hunks land on the symbols they changed, once", async () => {
+    const { linkCommits } = await import("./commit-links.ts");
+    const repo = await fixtureWithHistory();
+    cleanups.push(repo.cleanup);
+    const graph = await indexed(repo);
+    const first = await linkCommits(graph);
+    expect(first).toBeGreaterThan(0);
+    expect(await linkCommits(graph)).toBe(0);
+    const notes = readNotes(repo.root, graph);
+    const view = new GraphView({ graph, notes, reviews: [], sessions: [], atlas: buildAtlas(graph, notes, []) });
+    // The fixture's tweaks append to the file, so they land on its module symbol.
+    const handle = graph.stmt<{ handle: string }, []>("SELECT s.handle FROM symbols s JOIN files f ON f.id = s.file_id WHERE f.path = 'src/auth/login.ts' AND s.kind = 'module'").get()!.handle;
+    expect(view.commitsOfSymbol(handle).map((c) => c.subject)).toEqual(expect.arrayContaining(["auth tweak 1", "auth tweak 2", "auth tweak 3"]));
   });
 });

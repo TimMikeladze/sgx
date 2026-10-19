@@ -1,5 +1,5 @@
 /**
- * `sgx v2 distill` (docs/v2/design.md, "Sessions"): turn a finished agent session into at most three
+ * `sgx distill` (docs/v2/design.md, "Sessions"): turn a finished agent session into at most three
  * proposed notes, so knowledge gets written without anyone stopping to write it. A model drafts them
  * from the session's intent, edits, the commands that failed before they passed, and its last
  * message; sgx keeps only notes whose kind and anchors check out, and every one lands as `proposed`

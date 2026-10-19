@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { openGraph, type Graph } from "../db/graph.ts";
 import { indexRepo } from "../index/indexer.ts";
 import { startWatcher } from "../watch/watcher.ts";
+import { linkCommits } from "./commit-links.ts";
 import { areaOf, buildAtlas } from "./areas.ts";
 import { ask } from "./ask.ts";
 import { briefPaths } from "./brief.ts";
@@ -128,7 +129,9 @@ const bad = (message: string, status = 400): Response => json({ error: message }
 export async function serveV2(root: string, port?: number): Promise<{ url: string; stop: () => void }> {
   const graph = openGraph(root);
   if (graph.epoch() === 0) await indexRepo(graph);
-  const watcher = startWatcher(graph, { debounceMs: 300 });
+  // A commit lands as a full index pass (the watcher follows HEAD); link its hunks to symbols then.
+  const watcher = startWatcher(graph, { debounceMs: 300, onIndexed: () => void linkCommits(graph).catch(() => {}) });
+  void linkCommits(graph).catch(() => {});
   // Whoever clicks in the page is a person, even when an agent started the server: attribute to git's user.
   const person = (): string => author(root, {});
   const load = () => {
@@ -363,7 +366,7 @@ export async function serveV2(root: string, port?: number): Promise<{ url: strin
     }
   }
   const url = `http://${HOST}:${server!.port}`;
-  console.log(`sgx v2 ui · ${root}\nlistening on ${url}`);
+  console.log(`sgx ui · ${root}\nlistening on ${url}`);
   return {
     url,
     stop: () => {

@@ -6,6 +6,7 @@ import type { ReviewPacket } from "../review.ts";
 import type { ActivityItem, NeedItem } from "../server.ts";
 import type { Digest } from "../handoff.ts";
 import type { Explained } from "../ask.ts";
+import type { RelayEntry } from "../relay.ts";
 import type { Session } from "../sessions.ts";
 import type { GNode, Neighbourhood } from "../graph.ts";
 import type { SavedReview } from "../reviews.ts";
@@ -26,6 +27,8 @@ export interface Overview {
   activity: ActivityItem[];
   gaps: { key: string; purpose: string; commits90: number; sessions14: number }[];
   digest: Digest;
+  team: RelayEntry[];
+  relay: { url: string; fetched: number; error?: string } | null;
 }
 
 export interface AreaDetail {

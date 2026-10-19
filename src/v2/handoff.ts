@@ -62,7 +62,7 @@ export function renderHandoff(graph: Graph, s: SessionView, notes: Note[]): stri
     ...(questions.length ? questions.map((n) => `- ${n.title}`) : ["- none recorded"]),
     "",
     "## To continue",
-    paths.length ? `Run \`sgx v2 brief ${paths.slice(0, 5).join(" ")}\` for the notes, owners, callers and tests of these files, then \`sgx v2 review\` before finishing.` : "Run `sgx v2 review` to see the current change.",
+    paths.length ? `Run \`sgx brief ${paths.slice(0, 5).join(" ")}\` for the notes, owners, callers and tests of these files, then \`sgx review\` before finishing.` : "Run `sgx review` to see the current change.",
     "",
   ];
   return out.join("\n");
@@ -105,7 +105,7 @@ export function buildDigest(graph: Graph, atlas: Atlas, notes: Note[], sessions:
     sessions: [...byAgent].map(([agent, v]) => ({ agent, ...v })).sort((a, b) => b.count - a.count),
     commits: { total: commits.length, agent: commits.filter((c) => /co-authored-by:[^\n]*(claude|codex|copilot)/i.test(c.body)).length, authors: [...new Set(commits.map((c) => c.author_name))] },
     areas: [...keys].map((key) => ({ key, commits: areaCommits.get(key) ?? 0, sessions: areaSessions.get(key) ?? 0 })).sort((a, b) => b.commits + 3 * b.sessions - (a.commits + 3 * a.sessions)).slice(0, 6),
-    notesAdded: own.filter((n) => n.created && Date.parse(n.created) >= since - 86_400_000).map((n) => ({ kind: n.kind, title: n.title, status: n.status, slug: n.slug })),
+    notesAdded: own.filter((n) => n.status !== "retired" && n.created && Date.parse(n.created) >= since - 86_400_000).map((n) => ({ kind: n.kind, title: n.title, status: n.status, slug: n.slug })),
     questions: own.filter((n) => n.kind === "question" && n.status !== "retired").map((n) => ({ title: n.title, slug: n.slug })),
     stale: own.filter((n) => n.status === "accepted" && freshness(anchorStates(graph, n)) !== "current").map((n) => ({ title: n.title, slug: n.slug })),
     reviews: reviews.filter((r) => Date.parse(r.created) >= since - 86_400_000).map((r) => ({ title: r.title, verdict: r.verdict, slug: r.slug })),

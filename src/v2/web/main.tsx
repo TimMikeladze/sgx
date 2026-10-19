@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { Component, StrictMode, useCallback, useEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { applyTheme, storedTheme, useTheme } from "../../ui/web/lib/theme.ts";
+import { applyTheme, storedTheme, useTheme } from "./lib/theme.ts";
 import { api } from "./api.ts";
 import { AskDialog } from "./ask.tsx";
 import { AtlasPage } from "./atlas-page.tsx";

@@ -1,4 +1,4 @@
-@import "../../ui/web/styles.css";
+@import "./base.css";
 @source "./";
 
 /* v2 additions on top of design system v1. Explanatory text is larger than v1's 13px data text. */

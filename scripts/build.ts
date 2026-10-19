@@ -1,13 +1,13 @@
 import tailwind from "bun-plugin-tailwind";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { adhocSign, cosmosGlCompat } from "./build-plugins.ts";
+import { adhocSign } from "./build-plugins.ts";
 
 const root = join(import.meta.dir, "..");
 
 /**
  * Entrypoints of the compiled binary: the CLI and the parse worker (so Bun Workers run inside the
- * binary). The UI is embedded through the HTML import in src/ui/server.ts, bundled with Tailwind.
+ * binary). The UI is embedded through the HTML import in src/v2/server.ts, bundled with Tailwind.
  */
 const entrypoints = [join(root, "src/cli.ts")];
 for (const optional of ["src/parse/worker.ts"]) {
@@ -20,7 +20,7 @@ mkdirSync(join(root, "dist"), { recursive: true });
 const result = await Bun.build({
   entrypoints,
   compile: { outfile: join(root, "dist/sgx") },
-  plugins: [tailwind, cosmosGlCompat(root)],
+  plugins: [tailwind],
   // Minified: the UI bundle and the CLI are ~10 MB of JS before it and ~5 MB less after, against a
   // binary whose other 74 MB (Bun runtime, tree-sitter grammars) no build flag can shrink. The cost
   // is mangled names in stack traces; hooks and the CLI report `err.message`, so little is lost.

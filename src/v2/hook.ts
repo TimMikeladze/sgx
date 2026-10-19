@@ -89,9 +89,9 @@ export async function handleHook(graph: Graph, input: HookInput, opts: { now?: n
   return { hookSpecificOutput: { hookEventName: event, additionalContext: text } };
 }
 
-/** Claude Code settings that wire these hooks; `sgx v2 hooks` prints them for a person to merge. */
+/** Claude Code settings that wire these hooks; `sgx hooks` prints them for a person to merge. */
 export function claudeHooks(command: string): Record<string, unknown> {
-  const hook = [{ type: "command", command: `${command} v2 hook` }];
+  const hook = [{ type: "command", command: `${command} hook` }];
   return {
     hooks: {
       SessionStart: [{ hooks: hook }],

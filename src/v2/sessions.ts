@@ -6,7 +6,6 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
-import { cleanPrompt } from "../recall/transcripts.ts";
 
 export type Agent = "claude" | "codex";
 export type CommandKind = "test" | "check" | "note" | "other";
@@ -55,7 +54,7 @@ export interface SessionView extends Session {
   state: "working" | "ended";
 }
 
-const CACHE_VERSION = 8;
+const CACHE_VERSION = 9;
 const MAX_EVENTS = 400;
 const MAX_FILES = 80;
 const MAX_BYTES = 64 * 1024 * 1024;
@@ -67,15 +66,49 @@ const CHECK = /(?<![\w/.-])(tsc|typecheck|type-check|eslint|biome|ruff|mypy|carg
 const NOTE = /\bsgx\s+(v2\s+)?note\b/;
 const WORKTREE = /^((?:\.worktrees|\.claude\/worktrees)\/[^/]+)(?:\/|$)/;
 /** Lines that arrive as user turns but were written by the harness, not the person. */
+/** Harness noise in a prompt (reminders, hook output, command wrappers) is not what was asked. */
+export function cleanPrompt(text: string): string {
+  return text
+    .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "")
+    .replace(/<(local-command-[a-z]+|command-[a-z]+)>[\s\S]*?<\/\1>/g, "")
+    .replace(/<\/?pasted_content[^>]*>/g, "")
+    .trim();
+}
+
 const HARNESS = /^(\[SYSTEM NOTIFICATION|<task-notification>|Tool loaded\.|Caveat:|\[Request interrupted)/;
 
 /** What a shell line runs: its first line, so a heredoc body that mentions `bun test` is not a test run. */
-const commandLine = (cmd: string): string =>
-  cmd
-    .split("\n")[0]!
-    .replace(/<<-?\s*['"]?\w+['"]?.*$/, "")
-    // Quoted text is an argument, not a command: `sed -i 's|bun test|…|'` runs sed.
-    .replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, "''");
+/**
+ * The command as the shell runs it: heredoc bodies are input, not commands, so they are dropped and
+ * every other line is kept (a `bun test` after a heredoc still ran). Quoted text is an argument, not
+ * a command: `sed -i 's|bun test|…|'` runs sed.
+ */
+const commandLine = (cmd: string): string => {
+  const lines: string[] = [];
+  let until: string | null = null;
+  for (const line of cmd.split("\n")) {
+    if (until !== null) {
+      if (line.trim() === until) until = null;
+      continue;
+    }
+    const heredoc = /<<-?\s*['"]?(\w+)['"]?/.exec(line);
+    if (heredoc) until = heredoc[1]!;
+    lines.push(line.replace(/<<-?\s*['"]?\w+['"]?.*$/, ""));
+  }
+  return lines.join(" ; ").replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, "''");
+};
+
+/**
+ * What a test run's own summary says, when it prints one. A run piped into `grep` or `tail` exits
+ * with the pipe's status, so the summary is the better witness. Null when there is no summary.
+ */
+export function testOutcome(output: string): boolean | null {
+  if (/^\s*[1-9]\d* fail\s*$/m.test(output) || /^\(fail\) /m.test(output)) return false;
+  if (/\bTests?:?\s+[1-9]\d* failed\b/.test(output) || /\b[1-9]\d* failed\b.*\bin [\d.]+s\b/.test(output) || /^FAILED /m.test(output)) return false;
+  if (/^\s*0 fail\s*$/m.test(output) && /^\s*\d+ pass\s*$/m.test(output)) return true;
+  if (/\bTests?:?\s+\d+ passed\b/.test(output) || /\b\d+ passed\b.*\bin [\d.]+s\b/.test(output)) return true;
+  return null;
+}
 
 export function classify(raw: string): CommandKind {
   const cmd = commandLine(raw);
@@ -203,9 +236,10 @@ class Builder {
     this.push({ ts, kind: "subagent", text: text.slice(0, 200) });
   }
 
-  result(id: string, ok: boolean): void {
+  result(id: string, ok: boolean, output = ""): void {
     const p = this.pending.get(id);
     if (!p) return;
+    if (p.cmd?.kind === "test" && output) ok = testOutcome(output) ?? ok;
     if (p.cmd) p.cmd.ok = ok;
     p.event.ok = ok;
     this.pending.delete(id);
@@ -254,7 +288,7 @@ export function readClaude(text: string, file: string, root: string): Session | 
     if (m.type === "user") {
       if (typeof msg.content === "string") b.prompt(msg.content, ts);
       else if (Array.isArray(msg.content)) {
-        for (const c of msg.content) if (c?.type === "tool_result" && typeof c.tool_use_id === "string") b.result(c.tool_use_id, !c.is_error);
+        for (const c of msg.content) if (c?.type === "tool_result" && typeof c.tool_use_id === "string") b.result(c.tool_use_id, !c.is_error, typeof c.content === "string" ? c.content : textBlocks(Array.isArray(c.content) ? c.content : [], ["text"]));
         const t = textBlocks(msg.content, ["text"]);
         if (t) b.prompt(t, ts);
       }
@@ -349,7 +383,7 @@ export function readCodex(text: string, file: string, root: string): Session | n
     } else if (p.type === "custom_tool_call_output" || p.type === "function_call_output") {
       const out = typeof p.output === "string" ? p.output : JSON.stringify(p.output ?? "");
       const code = EXIT.exec(out);
-      if (typeof p.call_id === "string" && code) b.result(p.call_id, code[1] === "0");
+      if (typeof p.call_id === "string" && code) b.result(p.call_id, code[1] === "0", out);
     }
   }
   const s = b.done();

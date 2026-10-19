@@ -1,9 +1,9 @@
 ---
 kind: decision
 title: Push is the default wiring for Claude Code
-status: proposed
+status: retired
 anchors:
-  - src/claude/init.ts#modeOf@220v6kf1
+  - src/v2/init.ts#mergeClaudeSettings@afvqsdkj
 by: claude df3fe11b 2026-10-19
 created: 2026-10-19
 ---

@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
-import { cn } from "../../ui/web/lib/utils.ts";
+import { cn } from "./lib/utils.ts";
 import type { NoteView } from "./api.ts";
 
 export { cn };

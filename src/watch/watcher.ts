@@ -4,6 +4,7 @@ import type { Graph } from "../db/graph.ts";
 import { loadConfig } from "../index/config.ts";
 import { listFiles } from "../index/files.ts";
 import { indexRepo, type IndexResult } from "../index/indexer.ts";
+import { gitHeadFast } from "../git/git.ts";
 import type { ParsePool } from "../parse/pool.ts";
 import { syncAll, type SyncResult } from "../sources/sync.ts";
 import { ChangeFeed, changeBatch } from "./feed.ts";
@@ -12,6 +13,11 @@ const SKIP_SEGMENTS = new Set(["node_modules", ".git", "dist", "build", ".sgx", 
 /** Files whose change alters the file set itself: the next batch is a full pass. */
 const RESCAN_FILES = new Set([".gitignore", "sgx.json"]);
 
+/**
+ * How often HEAD is read. `.git` is skipped by the file watch, and a partial index never mines
+ * history, so without this a commit made while watching never reaches the graph.
+ */
+export const HEAD_POLL_MS = 2000;
 /** How often `syncSources` looks for a source past its TTL. Nothing is fetched until one is. */
 export const DEFAULT_SYNC_EVERY_MS = 15 * 60 * 1000;
 /** One tick may spend this long fetching; what it does not reach waits for the next one. */
@@ -34,6 +40,8 @@ export interface WatchOptions {
   syncEveryMs?: number;
   /** Called after a tick that fetched or failed; a tick with nothing due is silent. */
   onSourceSync?: (results: SyncResult[]) => void;
+  /** How often HEAD is read for new commits. Default `HEAD_POLL_MS`. */
+  headPollMs?: number;
 }
 
 export interface Watcher {
@@ -158,6 +166,22 @@ export function startWatcher(graph: Graph, opts: WatchOptions = {}): Watcher {
     void tick();
   }
 
+  // Two file reads per tick; a moved HEAD makes the next batch a full pass, which re-mines history.
+  let lastHead = graph.getMeta("git_head") ?? "";
+  const headTimer = existsSync(join(root, ".git"))
+    ? setInterval(() => {
+        if (stopped || running) return;
+        void gitHeadFast(root).then((head) => {
+          if (!head || head === lastHead) return;
+          lastHead = head;
+          if (head === graph.getMeta("git_head")) return;
+          rescan = true;
+          schedule();
+        });
+      }, opts.headPollMs ?? HEAD_POLL_MS)
+    : undefined;
+  headTimer?.unref?.();
+
   const fsw = watch(root, { recursive: true }, (_event, name) => {
     if (!name || stopped) return;
     const rel = String(name).replaceAll("\\", "/");
@@ -191,6 +215,7 @@ export function startWatcher(graph: Graph, opts: WatchOptions = {}): Watcher {
       stopped = true;
       clearTimeout(timer);
       if (syncTimer) clearInterval(syncTimer);
+      if (headTimer) clearInterval(headTimer);
       fsw.close();
       await running;
       await syncing;

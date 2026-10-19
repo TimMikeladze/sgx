@@ -1,7 +1,7 @@
 ---
 kind: concept
 title: What src/workspace is for
-status: proposed
+status: retired
 anchors:
   - src/workspace/
 by: claude df3fe11b 2026-10-19

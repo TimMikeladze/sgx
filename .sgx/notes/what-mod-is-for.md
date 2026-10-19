@@ -1,7 +1,7 @@
 ---
 kind: concept
 title: What mod is for
-status: proposed
+status: retired
 anchors:
   - mod/
 by: claude df3fe11b 2026-10-19

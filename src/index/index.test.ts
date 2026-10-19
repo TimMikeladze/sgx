@@ -12,7 +12,6 @@ import { findSymbols } from "./search.ts";
 import { graphStats } from "./stats.ts";
 import { compileMatchers, loadConfig } from "./config.ts";
 import { renderFind } from "../render/find.ts";
-import { main } from "../cli.ts";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -606,39 +605,6 @@ test("partial index of given files only touches those files", async () => {
   expect(findSymbols(graph, "extra")[0]!.path).toBe("src/util/format.ts");
   rmSync(join(repo.root, "src/util/format.ts"));
   expect((await indexRepo(graph, { files: ["src/util/format.ts"] })).removed).toBe(1);
-});
-
-test("CLI: index, find and stats in text and --json", async () => {
-  const { repo } = await history();
-  const run = async (...args: string[]) => {
-    const out: string[] = [];
-    const code = await main([...args, "--root", repo.root], (t) => out.push(t));
-    return { code, out: out.join("\n") };
-  };
-  const idx = await run("index");
-  expect(idx.code).toBe(0);
-  expect(idx.out).toMatch(/^indexed 23 of 23 files \(\+23 ~0 -0\) · 23 files · \d+ symbols · \d+ edges · epoch 1 · \d+ ms · history mined$/);
-  expect((await run("index")).out).toMatch(/^up to date · 23 files/);
-  const found = await run("find", "login", "--limit", "3");
-  expect(found.out.split("\n")).toHaveLength(3);
-  expect(found.out.split("\n")[0]).toMatch(/^@\S{5} fn +login\(user: User, opts: LoginOpts = \{\}\): Session +src\/auth\/login\.ts:17$/);
-  const json = JSON.parse((await run("find", "login", "--json")).out);
-  expect(json[0]).toMatchObject({ name: "login", kind: "function", path: "src/auth/login.ts", line: 17 });
-  const stats = JSON.parse((await run("stats", "--json")).out);
-  expect(stats).toMatchObject({ epoch: 1, files: 23 });
-  expect((await run("status")).out).toContain("epoch 1 · 23 files");
-  const nr = await run("find", "login", "--no-refresh");
-  expect(nr.code).toBe(0);
-  const errors: unknown[] = [];
-  const orig = console.error;
-  console.error = (...a: unknown[]) => void errors.push(a.join(" "));
-  try {
-    expect((await run("find")).code).toBe(2);
-    expect((await run("find", "x", "--limit", "0")).code).toBe(2);
-  } finally {
-    console.error = orig;
-  }
-  expect(errors).toHaveLength(2);
 });
 
 test("makeTempRepo without history still indexes", async () => {

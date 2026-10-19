@@ -10,6 +10,7 @@ import pkg from "../../package.json" with { type: "json" };
 import { openGraph, type Graph } from "../db/graph.ts";
 import { indexRepo } from "../index/indexer.ts";
 import { startWatcher } from "../watch/watcher.ts";
+import { linkCommits } from "./commit-links.ts";
 import { buildAtlas } from "./areas.ts";
 import { ask, renderAnswer } from "./ask.ts";
 import { briefPaths, renderBrief } from "./brief.ts";
@@ -129,7 +130,9 @@ export function createV2Server(graph: Graph): McpServer {
 export async function serveV2Mcp(root: string): Promise<void> {
   const graph = openGraph(root);
   if (graph.epoch() === 0) await indexRepo(graph);
-  const watcher = startWatcher(graph, { debounceMs: 300 });
+  // A commit lands as a full index pass (the watcher follows HEAD); link its hunks to symbols then.
+  const watcher = startWatcher(graph, { debounceMs: 300, onIndexed: () => void linkCommits(graph).catch(() => {}) });
+  void linkCommits(graph).catch(() => {});
   writeNotesIndex(root);
   // While an agent has this server open, its sessions reach the relay and teammates' come back.
   const stopRelay = startRelaySync(graph, () => readSessions(root), () => relayPerson(root));

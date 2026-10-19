@@ -13,8 +13,6 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.4.2"
-      # The shim tests drive a fake fx through /bin/zsh, as the real one runs; the runner image has no zsh.
-      - run: sudo apt-get install -y -qq zsh
       - run: bun install --frozen-lockfile
 
       - name: typecheck
@@ -28,20 +26,5 @@ jobs:
       - name: build the landing page
         run: bun run site
 
-      # The end-to-end run drives the compiled binary. It sets its own SGX_HOME and SGX_OFFLINE,
-      # so it never touches a registry or the network; GitHub and semantic data come from the
-      # recorded fixtures in test/fixtures/.
-      - name: end to end
-        run: bun run e2e
-
-      # The context packer is the product. A silent recall regression is the failure that matters
-      # most and the one a type checker cannot see.
-      - name: context eval
-        run: bun run eval:context --min-recall 0.70
-
-      # Recorded, not gated. The latency targets are wall-clock on an M-series Mac; a shared runner
-      # measured the post-edit hook at 416 ms against 140 ms locally, which says nothing about the
-      # code. The numbers stay in the log so a catastrophic regression is visible, and
-      # `bun run bench --check` remains the gate on hardware we control.
-      - name: benchmark (recorded, not gated)
-        run: bun run bench
+      - name: build the binary
+        run: bun run build

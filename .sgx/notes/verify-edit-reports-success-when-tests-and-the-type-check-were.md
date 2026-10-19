@@ -1,7 +1,7 @@
 ---
 kind: gotcha
 title: verify-edit reports success when tests and the type-check were skipped
-status: proposed
+status: retired
 anchors:
   - src/analysis/verify.ts#verifyEdit@38qoz071
 by: claude df3fe11b 2026-10-19

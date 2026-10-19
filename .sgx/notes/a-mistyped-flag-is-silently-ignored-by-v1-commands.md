@@ -1,7 +1,7 @@
 ---
 kind: gotcha
 title: A mistyped flag is silently ignored by v1 commands
-status: proposed
+status: retired
 anchors:
   - src/index/cli.ts#parseFlags@df7gn3pb
 by: claude df3fe11b 2026-10-19

@@ -174,9 +174,9 @@ function renderSection(section: Section, blocks: Block[], index: number, opts: O
     case "steps":
       return `${open}${head(section.id, section.title, section.lede)}
 <ol class="steps">${section.steps
-        .map((step, i) => {
+        .map((step) => {
           resolve({ command: step.command }, blocks);
-          return `<li><span class="step-n">${String(i + 1).padStart(2, "0")}</span><h3>${inline(step.title)}</h3><p>${inline(step.body)}</p><p class="step-cmd"><span aria-hidden="true">$</span> <code>${escape(step.command)}</code></p></li>`;
+          return `<li><h3>${inline(step.title)}</h3><p>${inline(step.body)}</p><p class="step-cmd"><span aria-hidden="true">$</span> <code>${escape(step.command)}</code></p></li>`;
         })
         .join("")}</ol>${close}`;
 
@@ -910,14 +910,12 @@ export function renderLlms(doc: Doc, opts: Options): string {
   return out.join("\n");
 }
 
-/** How an agent should use sgx: install, the smallest real run, the tools, and the three mistakes. */
+/** How an agent should use sgx: install, the smallest real run, the tools, and what to get right. */
 export function renderAgents(doc: Doc, opts: Options): string {
   const content = opts.page ?? PAGE;
   const blocks = parseBlocks([doc.intro, ...doc.sections.map((s) => s.body)].join("\n\n"));
-  const install = resolve({ contains: "bunx sgx.sh init --global" }, blocks);
-  const first = resolve({ command: "sgx find login --limit 3" }, blocks);
-  const tools = doc.sections.find((s) => s.id === slug("MCP: agent tools and schema cost"));
-  const table = (tools?.body.match(/^\|[\s\S]*?\n\n/m) ?? [""])[0].trim();
+  const install = resolve({ contains: "bunx sgx.sh init --claude" }, blocks);
+  const first = resolve({ command: "sgx brief src/auth/login.ts" }, blocks);
   return [
     `# ${doc.title} for agents`,
     "",
@@ -929,25 +927,27 @@ export function renderAgents(doc: Doc, opts: Options): string {
     install.text,
     "```",
     "",
-    "`bunx sgx.sh init --claude` merges the MCP server and both hooks into the repository's own config; `--global` wires the agents themselves, once, for every repository.",
-    "",
-    "## The smallest useful run",
+    "## Before you change a file",
     "",
     "```" + first.lang,
     first.text,
     "```",
     "",
-    "Handles like `@twtp1` are stable ids: pass one back to `show` instead of searching again.",
+    "With the hooks wired you get the same notes when you read the file; `brief` adds owners, callers and tests.",
     "",
     "## Tools",
     "",
-    table,
+    "- `ask`: how does X work, where is X, why is X like this; answers from notes, code, history and sessions.",
+    "- `brief`: notes, owners, callers and tests for the paths you are about to change.",
+    "- `graph`: everything connected to a file, symbol, commit, person, note or session.",
+    "- `review`: the current change's reach, the tests not run since the last edit, and the notes it touches.",
+    "- `note`: record a decision, rule, gotcha or concept the next agent needs; it starts proposed.",
     "",
-    "## Three mistakes that waste the context window",
+    "## What to get right",
     "",
-    "1. Grepping the repository instead of `where` / `find`, and reading a whole file instead of `outline` / `show`. `sgx improve` measures exactly this and rewrites the session instructions.",
-    "2. Treating an edge as type-checked. Resolution is syntactic, every edge carries a confidence, and inferred ones print `~`.",
-    "3. Asking `where` before `sgx enrich`. Without the semantic layer it reports a finding, not an answer.",
+    "- Follow a rule or decision note for the file you are changing; if you think it no longer holds, say so instead of working around it.",
+    "- Leave a question note to a person. Don't decide it in code.",
+    "- Run `review` before you say you are done, and run the tests it lists as not run.",
     "",
     `Full reference: ${url(opts, REFERENCE)}`,
     "",

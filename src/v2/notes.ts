@@ -393,21 +393,21 @@ export function renderNotesIndex(notes: Note[]): string {
   const head = [
     "# What this repository knows (sgx)",
     "",
-    "Rules, gotchas and decisions recorded for this code. When you work on a file named below, read the note first: call the sgx-v2 `brief` tool with the file's path, or read it in `.sgx/notes/`. Leave questions to a person.",
+    "Rules, gotchas and decisions recorded for this code. When you work on a file named below, read the note first: call the sgx `brief` tool with the file's path, or read it in `.sgx/notes/`. Leave questions to a person.",
     "",
   ];
   return `${[...head, ...(lines.length ? lines : ["(no notes yet)"])].join("\n")}${live.length > INDEX_MAX ? `\n- …and ${live.length - INDEX_MAX} more in .sgx/notes/` : ""}\n`;
 }
 
-export const AGENTS_START = "<!-- sgx v2 -->";
-export const AGENTS_END = "<!-- /sgx v2 -->";
+export const AGENTS_START = "<!-- sgx -->";
+export const AGENTS_END = "<!-- /sgx -->";
 
 /** The marked AGENTS.md block: what to call, then the notes index. Hosts with no hook read it every turn. */
 export function agentsBlock(notes: Note[]): string {
   const index = renderNotesIndex(notes).split("\n").slice(4).join("\n").trim();
   return [
     AGENTS_START,
-    "This repository keeps decisions, rules and gotchas the code doesn't show as notes in `.sgx/notes/`. The ones below apply to the files named; follow them when you change those files. The sgx-v2 MCP tools give the full note (`brief` with a path), answer how, where and why (`ask`), show a file's history (`graph`), check a change before you finish (`review`) and record a new note (`note`). Leave questions to a person.",
+    "This repository keeps decisions, rules and gotchas the code doesn't show as notes in `.sgx/notes/`. The ones below apply to the files named; follow them when you change those files. The sgx MCP tools give the full note (`brief` with a path), answer how, where and why (`ask`), show a file's history (`graph`), check a change before you finish (`review`) and record a new note (`note`). Leave questions to a person.",
     "",
     index,
     AGENTS_END,
