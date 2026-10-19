@@ -1,0 +1,377 @@
+/**
+ * The v2 web UI server (docs/v2/design.md, "People"): a JSON API over notes, sessions, the atlas
+ * and the review packet, plus one SSE stream that says "something changed" when the index epoch,
+ * the notes directory or an agent transcript moves. Loopback only, like v1.
+ */
+import { existsSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { openGraph, type Graph } from "../db/graph.ts";
+import { indexRepo } from "../index/indexer.ts";
+import { startWatcher } from "../watch/watcher.ts";
+import { areaOf, buildAtlas } from "./areas.ts";
+import { ask } from "./ask.ts";
+import { briefPaths } from "./brief.ts";
+import { author } from "./cli.ts";
+import { anchorStates, findNote, freshness, KINDS, NOTES_DIR, readNotes, reanchorNotes, STATUSES, supersedeNote, updateNote, writeNote, type Note, type NoteKind, type NoteStatus } from "./notes.ts";
+import { buildDigest, knowledgeGaps, renderDigest, renderHandoff } from "./handoff.ts";
+import { renderMermaid } from "./graph.ts";
+import { buildReview, renderReview } from "./review.ts";
+import { GraphView } from "./graph.ts";
+import { readReviews, saveReview, VERDICTS, type Verdict } from "./reviews.ts";
+import { gitSync } from "../git/git.ts";
+import { readSessions, transcriptSources, type SessionView } from "./sessions.ts";
+import { readRelayCache, readRelayConfig, relayOverlaps, relayPerson, startRelaySync, teammates, type RelayEntry } from "./relay.ts";
+import index from "./web/index.html";
+
+const HOST = "127.0.0.1";
+export const V2_PORT = 4827;
+const POLL_MS = 1500;
+const CODE = /\.(ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|cs|php|rb|lua)$/;
+const TESTISH = /(^|\/)(test|tests|__tests__)\/|\.(test|spec)\.[a-z]+$/;
+
+export interface NeedItem {
+  kind: "question" | "proposed" | "stale" | "unverified" | "overlap";
+  title: string;
+  detail: string;
+  /** Where the UI should go: a note slug, a session id, or the review. */
+  link: { note?: string; session?: string; review?: boolean };
+  ts: number;
+}
+
+function noteView(graph: Graph, n: Note) {
+  const states = n.source === "note" ? anchorStates(graph, n) : n.anchors.map((anchor) => ({ anchor, state: "current" as const }));
+  return { ...n, freshness: n.source === "note" ? freshness(states) : "current", anchorStates: states, area: n.anchors[0] ? anchorArea(n.anchors[0].path) : "" };
+}
+
+const strip = ({ events: _e, ...s }: SessionView) => s;
+
+/** A directory anchor names its own area (`mod/` is `mod`); a file anchor is in its directory's. */
+const anchorArea = (path: string): string => (path.endsWith("/") ? areaOf(`${path}x`) : areaOf(path));
+
+export function needs(graph: Graph, notes: Note[], sessions: SessionView[], now = Date.now(), team: RelayEntry[] = []): NeedItem[] {
+  const out: NeedItem[] = [];
+  const created = (n: Note): number => Date.parse(n.created) || 0;
+  for (const n of notes) {
+    if (n.source !== "note" || n.status === "retired") continue;
+    if (n.kind === "question") out.push({ kind: "question", title: n.title, detail: `asked by ${n.by || "someone"}; agents won't decide it`, link: { note: n.slug }, ts: created(n) });
+    else if (n.status === "proposed") out.push({ kind: "proposed", title: n.title, detail: `${n.kind} proposed by ${n.by || "someone"}`, link: { note: n.slug }, ts: created(n) });
+    else {
+      const f = freshness(anchorStates(graph, n));
+      if (f !== "current") out.push({ kind: "stale", title: n.title, detail: `accepted ${n.kind}; its code ${f === "missing" ? "is gone" : "changed"} since, confirm it still holds`, link: { note: n.slug }, ts: created(n) });
+    }
+  }
+  for (const s of sessions) {
+    // Prose and config edits don't call for a test run; code edits do.
+    const code = s.edited.filter((e) => CODE.test(e.path) && !TESTISH.test(e.path));
+    if (s.state === "working" || now - s.ended > 3 * 86_400_000 || !code.length) continue;
+    const lastEdit = Math.max(...code.map((e) => e.ts));
+    const tested = s.commands.some((c) => c.kind === "test" && c.ts >= lastEdit && c.ok);
+    if (!tested) out.push({ kind: "unverified", title: s.intent.replace(/\s+/g, " ").slice(0, 120) || s.id, detail: `${s.agent} edited ${code.length} code file${code.length === 1 ? "" : "s"} and ended with no passing test run after its last edit`, link: { session: s.id }, ts: s.ended });
+  }
+  const working = sessions.filter((s) => s.state === "working");
+  for (let i = 0; i < working.length; i++)
+    for (let j = i + 1; j < working.length; j++) {
+      const a = working[i]!;
+      const b = working[j]!;
+      const shared = a.edited.filter((e) => b.edited.some((x) => x.path === e.path)).map((e) => e.path);
+      if (shared.length) out.push({ kind: "overlap", title: `${a.agent} and ${b.agent} are editing the same files`, detail: shared.slice(0, 3).join(", "), link: { session: a.id }, ts: now });
+    }
+  for (const o of relayOverlaps(sessions, team)) out.push({ kind: "overlap", title: `${o.remote.person}'s ${o.remote.agent} agent and your ${o.local.agent} agent are editing the same files`, detail: `${o.files.slice(0, 3).join(", ")}${o.remote.branch ? ` (theirs on ${o.remote.branch})` : ""}`, link: { session: o.local.id }, ts: now });
+  const order = { overlap: 0, question: 1, stale: 2, unverified: 3, proposed: 4 } as const;
+  return out.sort((x, y) => order[x.kind] - order[y.kind] || y.ts - x.ts);
+}
+
+export interface ActivityItem {
+  id: string;
+  kind: "session" | "commit";
+  lane: string;
+  who: "Claude" | "Codex" | "Person";
+  start: number;
+  end: number;
+  label: string;
+}
+
+const ACTIVITY_DAYS = 30;
+
+/** Sessions as intervals and commits as points over the last 30 days, for the timeline on Now. */
+export function activity(graph: Graph, sessions: SessionView[], now = Date.now()): ActivityItem[] {
+  const since = now - ACTIVITY_DAYS * 86_400_000;
+  const out: ActivityItem[] = [];
+  for (const s of sessions) {
+    if (s.ended < since || !s.started) continue;
+    const who = s.agent === "codex" ? "Codex" : "Claude";
+    // A session shorter than the bar's minimum still has to be visible at a 30-day scale.
+    out.push({ id: `session:${s.id}`, kind: "session", lane: `${who === "Codex" ? "Codex" : "Claude Code"} sessions`, who, start: Math.max(since, s.started), end: Math.max(s.ended, s.started + 3 * 3_600_000), label: s.intent.replace(/\s+/g, " ").slice(0, 100) || s.id });
+  }
+  const commits = graph.stmt<{ sha: string; subject: string; body: string; author_name: string; ts: number }, [number]>("SELECT sha, subject, body, author_name, author_ts AS ts FROM commits WHERE author_ts >= ? ORDER BY author_ts").all(Math.floor(since / 1000));
+  for (const c of commits) {
+    const who = /co-authored-by:\s*[^\n]*claude/i.test(c.body) ? "Claude" : /co-authored-by:\s*[^\n]*codex/i.test(c.body) ? "Codex" : "Person";
+    out.push({ id: `commit:${c.sha}`, kind: "commit", lane: "Commits", who, start: c.ts * 1000, end: c.ts * 1000, label: `${c.subject} (${c.author_name}${who === "Person" ? "" : ` with ${who}`})` });
+  }
+  return out;
+}
+
+/** A cheap fingerprint of everything the UI shows: epoch, notes, transcripts. */
+function fingerprint(graph: Graph, root: string): string {
+  const dir = join(root, NOTES_DIR);
+  let notes = "";
+  if (existsSync(dir)) for (const f of readdirSync(dir)) notes += `${f}:${statSync(join(dir, f)).mtimeMs};`;
+  const rdir = join(root, ".sgx", "reviews");
+  if (existsSync(rdir)) for (const f of readdirSync(rdir)) notes += `r${f};`;
+  const t = transcriptSources(root).slice(0, 5).map((s) => `${s.size}`).join(",");
+  return `${graph.epoch()}|${notes}|${t}`;
+}
+
+const json = (value: unknown, status = 200): Response => Response.json(value, { status, headers: { "cache-control": "no-store" } });
+const bad = (message: string, status = 400): Response => json({ error: message }, status);
+
+export async function serveV2(root: string, port?: number): Promise<{ url: string; stop: () => void }> {
+  const graph = openGraph(root);
+  if (graph.epoch() === 0) await indexRepo(graph);
+  const watcher = startWatcher(graph, { debounceMs: 300 });
+  // Whoever clicks in the page is a person, even when an agent started the server: attribute to git's user.
+  const person = (): string => author(root, {});
+  const load = () => {
+    const notes = readNotes(root, graph);
+    const sessions = readSessions(root);
+    return { notes, sessions };
+  };
+
+  const stopRelay = startRelaySync(graph, () => readSessions(root), () => relayPerson(root));
+  const relayStatus = () => {
+    const c = readRelayConfig(root);
+    const cache = readRelayCache(root);
+    return c ? { url: c.url, fetched: cache?.fetched ?? 0, ...(cache?.error ? { error: cache.error } : {}) } : null;
+  };
+
+  const api = async (req: Request, path: string, url: URL): Promise<Response> => {
+    const q = (k: string) => url.searchParams.get(k) ?? "";
+    if (req.method === "GET") {
+      switch (path) {
+        case "overview": {
+          const { notes, sessions } = load();
+          const atlas = buildAtlas(graph, notes, sessions);
+          return json({ atlas, sessions: sessions.slice(0, 40).map(strip), needs: needs(graph, notes, sessions, Date.now(), teammates(root)), team: teammates(root), relay: relayStatus(), notes: notes.filter((n) => n.source === "note").length, author: person(), activity: activity(graph, sessions), gaps: knowledgeGaps(atlas, notes), digest: buildDigest(graph, atlas, notes, sessions, readReviews(root), 7) });
+        }
+        case "area": {
+          const { notes, sessions } = load();
+          const atlas = buildAtlas(graph, notes, sessions);
+          const area = atlas.areas.find((a) => a.key === q("key"));
+          if (!area) return bad(`no area ${q("key")}`, 404);
+          const inArea = (p: string) => areaOf(p.replace(/\/+$/, "")) === area.key || p.replace(/\/+$/, "") === area.key;
+          return json({
+            area,
+            incoming: atlas.edges.filter((e) => e.to === area.key).sort((a, b) => b.count - a.count),
+            outgoing: atlas.edges.filter((e) => e.from === area.key).sort((a, b) => b.count - a.count),
+            notes: notes.filter((n) => n.status !== "retired" && n.anchors.some((a) => inArea(a.path))).map((n) => noteView(graph, n)),
+            sessions: sessions.filter((s) => s.edited.some((e) => inArea(e.path))).slice(0, 12).map(strip),
+          });
+        }
+        case "sessions":
+          return json(load().sessions.map(strip));
+        case "session": {
+          const { notes, sessions } = load();
+          const s = sessions.find((x) => x.id === q("id"));
+          if (!s) return bad(`no session ${q("id")}`, 404);
+          const lastEdit = s.edited.length ? Math.max(...s.edited.map((e) => e.ts)) : 0;
+          const written = notes.filter((n) => s.edited.some((e) => e.path === n.file) || n.by.includes(s.id.slice(0, 8)));
+          return json({ session: s, areas: [...new Set(s.edited.map((e) => areaOf(e.path)))], lastEdit, testedAfter: s.commands.some((c) => c.kind === "test" && c.ok && c.ts >= lastEdit), notes: written.map((n) => noteView(graph, n)) });
+        }
+        case "notes":
+          return json(load().notes.map((n) => noteView(graph, n)));
+        case "note": {
+          const n = findNote(readNotes(root, graph), q("slug"));
+          if (!n) return bad(`no note ${q("slug")}`, 404);
+          const { notes, sessions } = load();
+          const paths = [...new Set(n.anchors.map((a) => a.path).filter((p) => existsSync(join(root, p)) && statSync(join(root, p)).isFile()))].slice(0, 3);
+          // What touched the note's code after it was written: the evidence for "still holds".
+          const since = (Date.parse(n.created) || 0) / 1000;
+          const view = new GraphView({ graph, notes, reviews: [], sessions, atlas: { project: { name: "", summary: "" }, areas: [], edges: [] } });
+          const commits = [...new Map(paths.flatMap((p) => view.commitsOf(p)).filter((c) => c.author_ts >= since).map((c) => [c.sha, { sha: c.sha, subject: c.subject, author: c.author_name, ts: c.author_ts * 1000, insertions: c.insertions, deletions: c.deletions }])).values()].sort((a, b) => b.ts - a.ts).slice(0, 12);
+          return json({ note: noteView(graph, n), brief: briefPaths(graph, [], sessions, paths), commitsSince: commits, supersededBy: notes.filter((x) => x.supersedes === n.slug).map((x) => x.slug) });
+        }
+        case "session/handoff": {
+          const { notes, sessions } = load();
+          const sess = sessions.find((x) => x.id === q("id"));
+          if (!sess) return bad(`no session ${q("id")}`, 404);
+          return new Response(renderHandoff(graph, sess, notes), { headers: { "content-type": "text/markdown; charset=utf-8" } });
+        }
+        case "digest": {
+          const { notes, sessions } = load();
+          const days = Number(q("days") || 7);
+          const d = buildDigest(graph, buildAtlas(graph, notes, sessions), notes, sessions, readReviews(root), Number.isInteger(days) && days > 0 ? days : 7);
+          if (q("format") === "md") return new Response(renderDigest(d), { headers: { "content-type": "text/markdown; charset=utf-8" } });
+          return json(d);
+        }
+        case "review": {
+          const { notes, sessions } = load();
+          const base = q("base");
+          const r = await buildReview(graph, notes, sessions, base ? { base } : {});
+          if (q("format") === "pr") return new Response(renderReview(r, { markdown: true }), { headers: { "content-type": "text/markdown; charset=utf-8" } });
+          return json(r);
+        }
+        case "graph": {
+          const { notes, sessions } = load();
+          const view = new GraphView({ graph, notes, reviews: readReviews(root), sessions, atlas: buildAtlas(graph, notes, sessions) });
+          const id = view.resolve(q("id"));
+          const hood = id ? view.neighbourhood(id) : null;
+          if (!hood) return bad(`nothing in the graph matches "${q("id")}"`, 404);
+          if (q("format") === "mermaid") return new Response(renderMermaid(hood), { headers: { "content-type": "text/plain; charset=utf-8" } });
+          return json(hood);
+        }
+        case "graph/search": {
+          const { notes, sessions } = load();
+          const view = new GraphView({ graph, notes, reviews: readReviews(root), sessions, atlas: buildAtlas(graph, notes, sessions) });
+          return json(view.search(q("q"), 24));
+        }
+        case "reviews":
+          return json(readReviews(root).map(({ body: _b, ...r }) => r));
+        case "ask": {
+          const question = q("q").trim();
+          if (!question) return bad("ask needs ?q=");
+          const { notes, sessions } = load();
+          return json(ask(graph, buildAtlas(graph, notes, sessions), notes, sessions, question, readReviews(root)));
+        }
+      }
+    }
+    if (req.method === "POST") {
+      let body: Record<string, unknown>;
+      try {
+        body = (await req.json()) as Record<string, unknown>;
+      } catch {
+        return bad("the body must be JSON");
+      }
+      const slug = String(body.slug ?? "");
+      try {
+        switch (path) {
+          case "note/status": {
+            const status = String(body.status) as NoteStatus;
+            if (!STATUSES.includes(status)) return bad(`status must be one of ${STATUSES.join(", ")}`);
+            return json(updateNote(root, graph, slug, { status }));
+          }
+          case "note/answer": {
+            const choice = String(body.choice ?? "").trim();
+            const n = findNote(readNotes(root), slug);
+            if (!n || n.kind !== "question") return bad("answer needs the slug of a question");
+            if (!choice) return bad("answer needs the choice");
+            return json(updateNote(root, graph, n.slug, { kind: "decision", status: "accepted", body: `${n.body}\n\nDecision: ${choice} (${person()})`.trim() }));
+          }
+          case "note/edit": {
+            const anchors = Array.isArray(body.anchors) ? body.anchors.map(String) : undefined;
+            return json(updateNote(root, graph, slug, { ...(body.title !== undefined ? { title: String(body.title) } : {}), ...(body.kind ? { kind: String(body.kind) as NoteKind } : {}), ...(body.body !== undefined ? { body: String(body.body) } : {}), ...(anchors ? { anchors } : {}) }));
+          }
+          case "note/supersede": {
+            const kind = String(body.kind) as NoteKind;
+            if (!KINDS.includes(kind)) return bad(`kind must be one of ${KINDS.join(", ")}`);
+            return json(supersedeNote(root, graph, slug, { kind, title: String(body.title ?? ""), body: String(body.body ?? ""), anchors: Array.isArray(body.anchors) ? body.anchors.map(String) : [], by: person(), status: "accepted" }));
+          }
+          case "note/reanchor":
+            return json(reanchorNotes(root, graph, { slug }));
+          case "ask/explain": {
+            const question = String(body.q ?? "").trim();
+            if (!question) return bad("explain needs q");
+            const { notes, sessions } = load();
+            const { explain } = await import("./ask.ts");
+            const { ClaudeCli } = await import("./distill.ts");
+            return json(await explain(ask(graph, buildAtlas(graph, notes, sessions), notes, sessions, question, readReviews(root)), new ClaudeCli(String(body.model ?? "sonnet"))));
+          }
+          case "session/distill": {
+            const { notes, sessions } = load();
+            const sess = sessions.find((x) => x.id === String(body.id ?? ""));
+            if (!sess) return bad(`no session ${String(body.id ?? "")}`, 404);
+            const { distill, ClaudeCli } = await import("./distill.ts");
+            const r = await distill(graph, sess, notes, new ClaudeCli(String(body.model ?? "sonnet")));
+            return json({ written: r.written, rejected: r.rejected, model: r.model });
+          }
+          case "review/save": {
+            const verdict = String(body.verdict) as Verdict;
+            if (!VERDICTS.includes(verdict)) return bad(`verdict must be one of ${VERDICTS.join(", ")}`);
+            const { notes, sessions } = load();
+            const packet = await buildReview(graph, notes, sessions, body.base ? { base: String(body.base) } : {});
+            const head = gitSync(root, ["rev-parse", "HEAD"]).stdout.trim();
+            return json(saveReview(root, packet, { verdict, comment: String(body.comment ?? ""), by: person(), head }));
+          }
+          case "note": {
+            const kind = String(body.kind) as NoteKind;
+            if (!KINDS.includes(kind)) return bad(`kind must be one of ${KINDS.join(", ")}`);
+            const anchors = Array.isArray(body.anchors) ? body.anchors.map(String) : [];
+            return json(writeNote(root, graph, { kind, title: String(body.title ?? ""), body: String(body.body ?? ""), anchors, by: person(), status: body.status === "accepted" ? "accepted" : "proposed" }));
+          }
+        }
+      } catch (e) {
+        return bad((e as Error).message);
+      }
+    }
+    return bad(`no ${req.method} /api/${path}`, 404);
+  };
+
+  const events = (): Response => {
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const stream = new ReadableStream({
+      start(ctrl) {
+        const enc = new TextEncoder();
+        let last = fingerprint(graph, root);
+        ctrl.enqueue(enc.encode(`data: ${JSON.stringify({ at: Date.now() })}\n\n`));
+        timer = setInterval(() => {
+          try {
+            const fp = fingerprint(graph, root);
+            if (fp !== last) {
+              last = fp;
+              ctrl.enqueue(enc.encode(`data: ${JSON.stringify({ at: Date.now() })}\n\n`));
+            } else ctrl.enqueue(enc.encode(": keep-alive\n\n"));
+          } catch {
+            clearInterval(timer);
+          }
+        }, POLL_MS);
+      },
+      cancel() {
+        clearInterval(timer);
+      },
+    });
+    return new Response(stream, { headers: { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" } });
+  };
+
+  let server: ReturnType<typeof Bun.serve> | undefined;
+  const wanted = port ?? (process.env.PORT ? Number(process.env.PORT) : V2_PORT);
+  // A taken port is someone else's app: try the next ones, then let the OS pick.
+  for (const p of [wanted, wanted + 1, wanted + 2, 0]) {
+    try {
+      server = Bun.serve({
+        hostname: HOST,
+        port: p,
+        idleTimeout: 120,
+        development: { hmr: false, console: true },
+        routes: { "/": index },
+        async fetch(req) {
+          const url = new URL(req.url);
+          const host = req.headers.get("host") ?? "";
+          if (!/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host)) return new Response("loopback only", { status: 403 });
+          if (url.pathname === "/api/events") return events();
+          if (url.pathname.startsWith("/api/")) {
+            try {
+              return await api(req, url.pathname.slice(5), url);
+            } catch (e) {
+              return bad((e as Error).message, 500);
+            }
+          }
+          return new Response("not found", { status: 404 });
+        },
+      });
+      break;
+    } catch (e) {
+      if (p === 0) throw e;
+    }
+  }
+  const url = `http://${HOST}:${server!.port}`;
+  console.log(`sgx v2 ui · ${root}\nlistening on ${url}`);
+  return {
+    url,
+    stop: () => {
+      stopRelay();
+      server?.stop(true);
+      void watcher.stop();
+      graph.close();
+    },
+  };
+}
+

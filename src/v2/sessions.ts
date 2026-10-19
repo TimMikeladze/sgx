@@ -1,0 +1,471 @@
+/**
+ * Sessions (docs/v2/design.md): what each agent run did in this repository, read from the
+ * transcripts the agent hosts already write. Nothing here needs the agent's cooperation, and
+ * nothing leaves the machine. A session is evidence for review, never shared knowledge by itself.
+ */
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { isAbsolute, join, relative } from "node:path";
+import { cleanPrompt } from "../recall/transcripts.ts";
+
+export type Agent = "claude" | "codex";
+export type CommandKind = "test" | "check" | "note" | "other";
+
+export interface Command {
+  ts: number;
+  cmd: string;
+  ok: boolean;
+  kind: CommandKind;
+  /** Paths a test command named; empty means it ran the whole suite. */
+  scope: string[];
+}
+
+export interface SessionEvent {
+  ts: number;
+  kind: "prompt" | "edit" | "command" | "subagent" | "message";
+  text: string;
+  path?: string;
+  ok?: boolean;
+}
+
+export interface Session {
+  id: string;
+  agent: Agent;
+  file: string;
+  cwd: string;
+  /** Repository-relative worktree directory when the session ran in one. */
+  worktree: string;
+  branch: string;
+  started: number;
+  ended: number;
+  intent: string;
+  prompts: number;
+  /** Each edited path with the time of its last edit. */
+  edited: { path: string; ts: number; count: number }[];
+  reads: number;
+  /** Files read through the read tool, most read first. */
+  read: { path: string; count: number }[];
+  commands: Command[];
+  outcome: string;
+  subagents: number;
+  events: SessionEvent[];
+}
+
+export interface SessionView extends Session {
+  state: "working" | "ended";
+}
+
+const CACHE_VERSION = 8;
+const MAX_EVENTS = 400;
+const MAX_FILES = 80;
+const MAX_BYTES = 64 * 1024 * 1024;
+export const WORKING_MS = 5 * 60_000;
+
+const TEST = /\b(bun|npm|pnpm|yarn)\s+(run\s+)?test\b|\bvitest\b|\bjest\b|\bpytest\b|\bgo\s+test\b|\bcargo\s+test\b|\bplaywright\s+test\b/;
+// A word inside a path or file name ("sgx-typecheck.log") is not the command.
+const CHECK = /(?<![\w/.-])(tsc|typecheck|type-check|eslint|biome|ruff|mypy|cargo\s+check|go\s+vet)(?![\w.-])/;
+const NOTE = /\bsgx\s+(v2\s+)?note\b/;
+const WORKTREE = /^((?:\.worktrees|\.claude\/worktrees)\/[^/]+)(?:\/|$)/;
+/** Lines that arrive as user turns but were written by the harness, not the person. */
+const HARNESS = /^(\[SYSTEM NOTIFICATION|<task-notification>|Tool loaded\.|Caveat:|\[Request interrupted)/;
+
+/** What a shell line runs: its first line, so a heredoc body that mentions `bun test` is not a test run. */
+const commandLine = (cmd: string): string =>
+  cmd
+    .split("\n")[0]!
+    .replace(/<<-?\s*['"]?\w+['"]?.*$/, "")
+    // Quoted text is an argument, not a command: `sed -i 's|bun test|…|'` runs sed.
+    .replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, "''");
+
+export function classify(raw: string): CommandKind {
+  const cmd = commandLine(raw);
+  if (NOTE.test(cmd)) return "note";
+  if (TEST.test(cmd)) return "test";
+  if (CHECK.test(cmd)) return "check";
+  return "other";
+}
+
+/** The paths a test command names, so a review knows whether `bun test src/x` covered a file. */
+export function testScope(raw: string): string[] {
+  const m = /\btest\b(.*)$/.exec(commandLine(raw).split(/&&|\|\||;|\|/).find((part) => TEST.test(part)) ?? "");
+  if (!m) return [];
+  return m[1]!
+    .split(/\s+/)
+    .filter((t) => t && !t.startsWith("-") && /[/.]/.test(t) && !/^\d/.test(t))
+    .map((t) => t.replace(/^\.\//, "").replace(/^["']|["']$/g, ""));
+}
+
+/** A slash command's name and arguments are the intent; `cleanPrompt` would drop both. */
+export function promptText(raw: string): string {
+  const name = /<command-name>([\s\S]*?)<\/command-name>/.exec(raw)?.[1]?.trim();
+  const args = /<command-args>([\s\S]*?)<\/command-args>/.exec(raw)?.[1]?.trim();
+  if (name && args) return `${name.startsWith("/") ? name : `/${name}`} ${args}`;
+  const text = cleanPrompt(raw);
+  if (!text || HARNESS.test(text) || text.startsWith("<")) return "";
+  return text;
+}
+
+class Builder {
+  s: Session;
+  private pending = new Map<string, { cmd?: Command; event: SessionEvent }>();
+  private edits = new Map<string, { ts: number; count: number }>();
+  constructor(
+    private readonly root: string,
+    agent: Agent,
+    file: string,
+  ) {
+    this.s = { id: file, agent, file, cwd: "", worktree: "", branch: "", started: 0, ended: 0, intent: "", prompts: 0, edited: [], reads: 0, read: [], commands: [], outcome: "", subagents: 0, events: [] };
+  }
+
+  at(ts: number): void {
+    if (!ts) return;
+    if (!this.s.started || ts < this.s.started) this.s.started = ts;
+    if (ts > this.s.ended) this.s.ended = ts;
+  }
+
+  setCwd(cwd: string): void {
+    if (this.s.cwd || !cwd) return;
+    this.s.cwd = cwd;
+    const rel = relative(this.root, cwd);
+    const wt = WORKTREE.exec(rel);
+    if (wt) this.s.worktree = wt[1]!;
+  }
+
+  /** Repository-relative path, or "" for anything outside the repository. */
+  rel(p: string): string {
+    if (!p) return "";
+    const abs = isAbsolute(p) ? p : join(this.s.cwd || this.root, p);
+    let r = relative(this.root, abs);
+    if (r.startsWith("..") || isAbsolute(r)) return "";
+    const wt = WORKTREE.exec(r);
+    if (wt) r = r.slice(wt[0].length);
+    return r;
+  }
+
+  private push(e: SessionEvent): void {
+    if (this.s.events.length < MAX_EVENTS) this.s.events.push(e);
+  }
+
+  prompt(raw: string, ts: number): void {
+    const text = promptText(raw);
+    if (!text) return;
+    this.at(ts);
+    this.s.prompts++;
+    if (!this.s.intent) this.s.intent = text.slice(0, 600);
+    this.push({ ts, kind: "prompt", text: text.slice(0, 400) });
+  }
+
+  /** A goal set on the thread is the intent, even when the first typed prompt was "start it". */
+  goal(text: string, ts: number): void {
+    this.at(ts);
+    if (!this.goalText) this.goalText = text.trim();
+    this.push({ ts, kind: "prompt", text: `/goal ${text.trim()}`.slice(0, 400) });
+  }
+  private goalText = "";
+
+  message(text: string, ts: number): void {
+    if (!text.trim()) return;
+    this.at(ts);
+    this.s.outcome = text.trim().slice(0, 2000);
+  }
+
+  edit(path: string, ts: number): void {
+    const rel = this.rel(path);
+    if (!rel) return;
+    this.at(ts);
+    const prev = this.edits.get(rel);
+    this.edits.set(rel, { ts: Math.max(ts, prev?.ts ?? 0), count: (prev?.count ?? 0) + 1 });
+    this.push({ ts, kind: "edit", text: rel, path: rel });
+  }
+
+  private readCounts = new Map<string, number>();
+  read(path = ""): void {
+    this.s.reads++;
+    const rel = this.rel(path);
+    if (rel) this.readCounts.set(rel, (this.readCounts.get(rel) ?? 0) + 1);
+  }
+
+  command(cmd: string, ts: number, id?: string): void {
+    const text = cmd.trim();
+    if (!text) return;
+    this.at(ts);
+    const kind = classify(text);
+    const c: Command = { ts, cmd: text.slice(0, 300), ok: true, kind, scope: kind === "test" ? testScope(text) : [] };
+    this.s.commands.push(c);
+    const event: SessionEvent = { ts, kind: "command", text: c.cmd, ok: true };
+    this.push(event);
+    if (id) this.pending.set(id, { cmd: c, event });
+  }
+
+  subagent(text: string, ts: number): void {
+    this.at(ts);
+    this.s.subagents++;
+    this.push({ ts, kind: "subagent", text: text.slice(0, 200) });
+  }
+
+  result(id: string, ok: boolean): void {
+    const p = this.pending.get(id);
+    if (!p) return;
+    if (p.cmd) p.cmd.ok = ok;
+    p.event.ok = ok;
+    this.pending.delete(id);
+  }
+
+  done(): Session {
+    if (this.goalText && this.s.intent.length < 40) this.s.intent = `/goal ${this.goalText}`.slice(0, 600);
+    this.s.edited = [...this.edits].map(([path, v]) => ({ path, ...v })).sort((a, b) => b.ts - a.ts);
+    this.s.read = [...this.readCounts]
+      .map(([path, count]) => ({ path, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 80);
+    if (this.s.outcome) this.s.events.push({ ts: this.s.ended, kind: "message", text: this.s.outcome.slice(0, 600) });
+    return this.s;
+  }
+}
+
+const textBlocks = (content: unknown, types: string[]): string =>
+  Array.isArray(content)
+    ? content
+        .filter((c: any) => c && types.includes(c.type) && typeof c.text === "string")
+        .map((c: any) => c.text)
+        .join("\n")
+    : typeof content === "string"
+      ? content
+      : "";
+
+/** One Claude Code transcript. Subagent turns (`isSidechain`) are counted, not followed. */
+export function readClaude(text: string, file: string, root: string): Session | null {
+  const b = new Builder(root, "claude", file);
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    let m: any;
+    try {
+      m = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (typeof m.sessionId === "string" && b.s.id === file) b.s.id = m.sessionId;
+    if (typeof m.cwd === "string") b.setCwd(m.cwd);
+    if (typeof m.gitBranch === "string" && m.gitBranch && m.gitBranch !== "HEAD") b.s.branch = m.gitBranch;
+    if (m.isSidechain || m.isMeta) continue;
+    const ts = Date.parse(m.timestamp ?? "") || 0;
+    const msg = m.message;
+    if (!msg) continue;
+    if (m.type === "user") {
+      if (typeof msg.content === "string") b.prompt(msg.content, ts);
+      else if (Array.isArray(msg.content)) {
+        for (const c of msg.content) if (c?.type === "tool_result" && typeof c.tool_use_id === "string") b.result(c.tool_use_id, !c.is_error);
+        const t = textBlocks(msg.content, ["text"]);
+        if (t) b.prompt(t, ts);
+      }
+    } else if (m.type === "assistant" && Array.isArray(msg.content)) {
+      const said = textBlocks(msg.content, ["text"]);
+      if (said) b.message(said, ts);
+      for (const c of msg.content) {
+        if (c?.type !== "tool_use") continue;
+        const input = c.input ?? {};
+        switch (c.name) {
+          case "Read":
+            b.read(String(input.file_path ?? ""));
+            break;
+          case "Edit":
+          case "Write":
+          case "MultiEdit":
+          case "NotebookEdit":
+            b.edit(String(input.file_path ?? input.notebook_path ?? ""), ts);
+            break;
+          case "Bash":
+            b.command(String(input.command ?? ""), ts, c.id);
+            break;
+          case "Task":
+          case "Agent":
+            b.subagent(String(input.description ?? input.prompt ?? "subagent"), ts);
+            break;
+        }
+      }
+    }
+  }
+  const s = b.done();
+  return s.cwd && (s.intent || s.edited.length || s.commands.length) ? s : null;
+}
+
+// Inside a code-mode `exec` call the patch is a JS string literal, so its newlines arrive as `\\n`.
+const PATCH_FILE = /\*\*\* (?:Add|Update|Delete) File: ([^\n\\"]+)/g;
+const GOAL = /User set the goal: "([\s\S]*?)"\s*(?:User set goal status|<\/codex_internal_context>)/;
+const EXEC_CMD = /\bcmd\s*:\s*"((?:[^"\\]|\\.)*)"/g;
+const EXIT = /(?:Process exited with code|exit[_ ]code"?:?\s*)(\d+)/i;
+
+/** One Codex rollout. Codex logs every session in one tree, so the caller filters by `cwd`. */
+export function readCodex(text: string, file: string, root: string): Session | null {
+  const b = new Builder(root, "codex", file);
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    let m: any;
+    try {
+      m = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const ts = Date.parse(m.timestamp ?? "") || 0;
+    const p = m.payload ?? {};
+    if (m.type === "session_meta") {
+      if (typeof p.id === "string") b.s.id = p.id;
+      if (typeof p.cwd === "string") b.setCwd(p.cwd);
+      if (typeof p.git?.branch === "string") b.s.branch = p.git.branch;
+      continue;
+    }
+    if (m.type === "turn_context" && typeof p.cwd === "string") b.setCwd(p.cwd);
+    if (m.type !== "response_item") continue;
+    if (p.type === "message" && p.role === "user") {
+      const text = textBlocks(p.content, ["input_text", "text"]);
+      const goal = GOAL.exec(text)?.[1];
+      if (goal) b.goal(goal, ts);
+      else b.prompt(text.replace(/^# AGENTS\.md instructions[\s\S]*$/, ""), ts);
+    }
+    else if (p.type === "message" && p.role === "assistant") b.message(textBlocks(p.content, ["output_text", "text"]), ts);
+    else if (p.type === "custom_tool_call" || p.type === "function_call") {
+      const input = typeof p.input === "string" ? p.input : typeof p.arguments === "string" ? p.arguments : JSON.stringify(p.arguments ?? {});
+      for (const f of input.matchAll(PATCH_FILE)) b.edit(f[1]!.trim(), ts);
+      const id = typeof p.call_id === "string" ? p.call_id : undefined;
+      let parsed: any = null;
+      try {
+        parsed = JSON.parse(input);
+      } catch {
+        // custom tool input is code, not JSON
+      }
+      const direct = parsed && (typeof parsed.cmd === "string" ? parsed.cmd : Array.isArray(parsed.command) ? parsed.command.join(" ") : typeof parsed.command === "string" ? parsed.command : "");
+      if (direct) b.command(direct, ts, id);
+      else
+        for (const c of input.matchAll(EXEC_CMD)) {
+          let cmd = c[1]!;
+          try {
+            cmd = JSON.parse(`"${cmd}"`);
+          } catch {
+            // a JS escape JSON doesn't know; the raw text is close enough to show
+          }
+          b.command(cmd, ts, id);
+        }
+      if (p.name === "spawn_agent") b.subagent(String(parsed?.task_name ?? "agent"), ts);
+    } else if (p.type === "custom_tool_call_output" || p.type === "function_call_output") {
+      const out = typeof p.output === "string" ? p.output : JSON.stringify(p.output ?? "");
+      const code = EXIT.exec(out);
+      if (typeof p.call_id === "string" && code) b.result(p.call_id, code[1] === "0");
+    }
+  }
+  const s = b.done();
+  if (!s.cwd || !(s.cwd === root || s.cwd.startsWith(`${root}/`))) return null;
+  return s.intent || s.edited.length || s.commands.length ? s : null;
+}
+
+/** Claude Code names a project directory after its path with every other character hyphenated. */
+export const claudeSlug = (root: string): string => root.replaceAll(/[^A-Za-z0-9]/g, "-");
+
+interface SourceFile {
+  path: string;
+  agent: Agent;
+  size: number;
+  mtime: number;
+}
+
+/** Transcript files that can belong to this repository or a worktree inside it, newest first. */
+export function transcriptSources(root: string, home = homedir()): SourceFile[] {
+  const out: SourceFile[] = [];
+  const add = (path: string, agent: Agent): void => {
+    try {
+      const st = statSync(path);
+      if (st.size <= MAX_BYTES) out.push({ path, agent, size: st.size, mtime: st.mtimeMs });
+    } catch {
+      // vanished between listing and stat
+    }
+  };
+  const projects = join(home, ".claude", "projects");
+  const slug = claudeSlug(root);
+  if (existsSync(projects)) {
+    for (const dir of readdirSync(projects)) {
+      if (dir !== slug && !dir.startsWith(`${slug}--`)) continue;
+      const full = join(projects, dir);
+      for (const f of readdirSync(full)) if (f.endsWith(".jsonl")) add(join(full, f), "claude");
+    }
+  }
+  const codex = join(home, ".codex", "sessions");
+  const walk = (dir: string, depth: number): void => {
+    if (depth > 4 || !existsSync(dir)) return;
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) walk(p, depth + 1);
+      else if (e.name.endsWith(".jsonl")) add(p, "codex");
+    }
+  };
+  try {
+    walk(codex, 0);
+  } catch {
+    // an unreadable sessions tree is no evidence
+  }
+  return out.sort((a, b) => b.mtime - a.mtime);
+}
+
+interface Cache {
+  version: number;
+  files: Record<string, { size: number; mtime: number; session: Session | null }>;
+}
+
+const cachePath = (root: string): string => join(root, ".sgx", "v2", "sessions.json");
+
+/**
+ * Sessions in this repository, newest first. Each transcript is parsed once per size and mtime;
+ * the parsed sessions are cached under `.sgx/v2/`, which is local and rebuildable.
+ */
+export function readSessions(root: string, opts: { home?: string; limit?: number; now?: number } = {}): SessionView[] {
+  const now = opts.now ?? Date.now();
+  const path = cachePath(root);
+  let cache: Cache = { version: CACHE_VERSION, files: {} };
+  try {
+    const raw = JSON.parse(readFileSync(path, "utf8")) as Cache;
+    if (raw.version === CACHE_VERSION) cache = raw;
+  } catch {
+    // no cache yet
+  }
+  const next: Cache = { version: CACHE_VERSION, files: {} };
+  const sessions: SessionView[] = [];
+  let parsedCodex = 0;
+  for (const src of transcriptSources(root, opts.home)) {
+    if (sessions.length >= (opts.limit ?? MAX_FILES)) break;
+    const hit = cache.files[src.path];
+    let session: Session | null;
+    if (hit && hit.size === src.size && hit.mtime === src.mtime) session = hit.session;
+    else {
+      // Codex keeps every repository's sessions in one tree; a file that never names this root is skipped unread.
+      if (src.agent === "codex" && ++parsedCodex > 400) continue;
+      let text: string;
+      try {
+        text = readFileSync(src.path, "utf8");
+      } catch {
+        continue;
+      }
+      if (src.agent === "codex" && !text.includes(`"cwd":"${root}`)) session = null;
+      else session = src.agent === "claude" ? readClaude(text, src.path, root) : readCodex(text, src.path, root);
+    }
+    next.files[src.path] = { size: src.size, mtime: src.mtime, session };
+    if (session) sessions.push({ ...session, state: now - src.mtime < WORKING_MS ? "working" : "ended" });
+  }
+  try {
+    mkdirSync(join(root, ".sgx", "v2"), { recursive: true });
+    writeFileSync(path, JSON.stringify(next));
+  } catch {
+    // a read-only checkout still answers, it just parses again next time
+  }
+  return sessions.sort((a, b) => b.ended - a.ended);
+}
+
+/** The last test run after `since` that ran `testFile`: the whole suite, or a filter naming it. */
+export function testRunAfter(sessions: Session[], testFile: string, since: number): Command | null {
+  let best: Command | null = null;
+  for (const s of sessions)
+    for (const c of s.commands) {
+      if (c.kind !== "test" || c.ts < since) continue;
+      // `bun test <filter>` runs every test file whose path contains the filter.
+      if (c.scope.length && !c.scope.some((p) => testFile.includes(p))) continue;
+      if (!best || c.ts > best.ts) best = c;
+    }
+  return best;
+}

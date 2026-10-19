@@ -8,6 +8,14 @@
             "command": "/Users/tim/.bun/bin/bun /Users/tim/workspace/sgx/src/cli.ts hook session-start --transparent"
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/Users/tim/.bun/bin/bun /Users/tim/workspace/sgx/src/cli.ts v2 hook"
+          }
+        ]
       }
     ],
     "PostToolUse": [
@@ -48,6 +56,15 @@
             "command": "/Users/tim/.bun/bin/bun /Users/tim/workspace/sgx/src/cli.ts hook pre-edit"
           }
         ]
+      },
+      {
+        "matcher": "Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/Users/tim/.bun/bin/bun /Users/tim/workspace/sgx/src/cli.ts v2 hook"
+          }
+        ]
       }
     ],
     "UserPromptSubmit": [
@@ -56,6 +73,14 @@
           {
             "type": "command",
             "command": "/Users/tim/.bun/bin/bun /Users/tim/workspace/sgx/src/cli.ts hook prompt"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/Users/tim/.bun/bin/bun /Users/tim/workspace/sgx/src/cli.ts v2 hook"
           }
         ]
       }

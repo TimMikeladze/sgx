@@ -29,6 +29,7 @@ import { improveCommand } from "./improve/cli.ts";
 import { mindmapCommand } from "./map/cli.ts";
 import { recallCommand } from "./recall/cli.ts";
 import { usageCommand } from "./telemetry/cli.ts";
+import { runV2 } from "./v2/cli.ts";
 import { outcomeOfExit, recordCliRun } from "./telemetry/record.ts";
 
 export const VERSION: string = pkg.version;
@@ -134,8 +135,11 @@ export const COMMANDS: Record<string, Command> = {
   demo: demoCommand,
 };
 
+/** The redesign's commands (docs/v2/design.md); hidden until they replace the table above. */
+const v2Command: Command = { summary: "the v2 redesign: ask, brief, note, review, sessions, areas, ui", owner: "v2", ownScope: true, run: (ctx) => runV2(ctx.root, ctx.args, ctx.out, ctx.json) };
+
 /** Developer commands: runnable, but not part of the spec's command table or the help text. */
-export const HIDDEN_COMMANDS: Record<string, Command> = { parse: parseCommand, status: statsCommand, shim: shimCommand };
+export const HIDDEN_COMMANDS: Record<string, Command> = { parse: parseCommand, status: statsCommand, shim: shimCommand, v2: v2Command };
 
 export function helpText(): string {
   const width = Math.max(...Object.keys(COMMANDS).map((c) => c.length));

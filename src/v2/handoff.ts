@@ -1,0 +1,140 @@
+/**
+ * Handoffs and digests (docs/v2/next.md): the two summaries people pass around. A handoff is one
+ * session written so another agent or person can pick the work up; a digest is what happened in the
+ * repository over the last few days. Both are Markdown built from the session, the notes, git and
+ * saved reviews; no model writes them.
+ */
+import type { Graph } from "../db/graph.ts";
+import { symbolsOfFiles } from "../analysis/diff.ts";
+import { areaOf } from "./area-key.ts";
+import type { Atlas } from "./areas.ts";
+import { anchorStates, freshness, notesFor, type Note } from "./notes.ts";
+import type { SavedReview } from "./reviews.ts";
+import type { SessionView } from "./sessions.ts";
+
+const CODE = /\.(ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|kt|cs|php|rb|lua|swift)$/;
+const day = (ts: number): string => (ts ? new Date(ts).toISOString().slice(0, 10) : "");
+const plural = (n: number, w: string): string => `${n} ${w}${n === 1 ? "" : "s"}`;
+const line = (s: string, n = 200): string => {
+  const t = s.replace(/\s+/g, " ").trim();
+  return t.length > n ? `${t.slice(0, n - 1)}…` : t;
+};
+
+export function renderHandoff(graph: Graph, s: SessionView, notes: Note[]): string {
+  const edited = s.edited.filter((e) => !e.path.startsWith(".sgx/"));
+  const paths = edited.map((e) => e.path);
+  const areas = [...new Set(paths.map(areaOf))];
+  const symbols = symbolsOfFiles(graph, paths)
+    .filter((x) => !["module", "key", "section", "element", "selector", "property"].includes(x.kind) && x.parentId === null)
+    .slice(0, 20);
+  const code = edited.filter((e) => CODE.test(e.path));
+  const lastEdit = code.length ? Math.max(...code.map((e) => e.ts)) : 0;
+  const tests = s.commands.filter((c) => c.kind === "test" || c.kind === "check");
+  const passedAfter = s.commands.some((c) => c.kind === "test" && c.ok && c.ts >= lastEdit);
+  const prompts = [...new Set(s.events.filter((e) => e.kind === "prompt").map((e) => line(e.text, 300)))];
+  const known = [...new Set(paths.flatMap((p) => notesFor(notes, p)))];
+  const written = notes.filter((n) => n.source === "note" && (paths.includes(n.file) || n.by.includes(s.id.slice(0, 8))));
+  const questions = [...known, ...written].filter((n, i, all) => n.kind === "question" && all.indexOf(n) === i);
+  const out = [
+    `# Handoff: ${line(s.intent.split("\n")[0] ?? "", 90) || s.id}`,
+    "",
+    `From a ${s.agent} session (${s.id.slice(0, 8)})${s.branch ? ` on \`${s.branch}\`` : ""}${s.worktree ? ` in \`${s.worktree}\`` : ""}, ${s.state === "working" ? "still working" : `ended ${day(s.ended)}`}.`,
+    "",
+    "## What was asked",
+    ...prompts.slice(0, 6).map((p) => `- ${p}`),
+    "",
+    "## What changed",
+    ...(edited.length ? [`${plural(edited.length, "file")} in ${areas.map((a) => `\`${a}\``).join(", ")}:`, ...edited.slice(0, 25).map((e) => `- \`${e.path}\` (${plural(e.count, "edit")})`)] : ["No edits through the edit tools."]),
+    ...(symbols.length ? ["", `Symbols in those files: ${symbols.map((x) => `\`${x.qualname}\``).join(", ")}.`] : []),
+    "",
+    "## Checks",
+    ...(tests.length ? tests.slice(-8).map((c) => `- ${c.ok ? "passed" : "FAILED"}: \`${line(c.cmd.split("\n")[0]!, 120)}\``) : ["- none run"]),
+    `- ${code.length ? (passedAfter ? "A test run passed after the last code edit." : "No passing test run after the last code edit.") : edited.length ? "Only docs and config edited." : "Nothing edited."}`,
+    "",
+    "## What the team knows about these files",
+    ...(known.length ? known.map((n) => `- ${n.kind}: ${n.title}${n.status === "proposed" ? " (proposed)" : ""}${n.source === "note" && freshness(anchorStates(graph, n)) !== "current" ? " (its code changed since)" : ""}`) : ["- no notes on these files"]),
+    ...(written.length ? ["", "Written in this session:", ...written.map((n) => `- ${n.kind}: ${n.title}`)] : []),
+    "",
+    "## Where it ended",
+    s.outcome ? line(s.outcome, 1500) : "No final message.",
+    "",
+    "## Open questions",
+    ...(questions.length ? questions.map((n) => `- ${n.title}`) : ["- none recorded"]),
+    "",
+    "## To continue",
+    paths.length ? `Run \`sgx v2 brief ${paths.slice(0, 5).join(" ")}\` for the notes, owners, callers and tests of these files, then \`sgx v2 review\` before finishing.` : "Run `sgx v2 review` to see the current change.",
+    "",
+  ];
+  return out.join("\n");
+}
+
+export interface Digest {
+  days: number;
+  since: number;
+  sessions: { agent: string; count: number; working: number; edited: number }[];
+  commits: { total: number; agent: number; authors: string[] };
+  areas: { key: string; commits: number; sessions: number }[];
+  notesAdded: { kind: string; title: string; status: string; slug: string }[];
+  questions: { title: string; slug: string }[];
+  stale: { title: string; slug: string }[];
+  reviews: { title: string; verdict: string; slug: string }[];
+}
+
+export function buildDigest(graph: Graph, atlas: Atlas, notes: Note[], sessions: SessionView[], reviews: SavedReview[], days = 7, now = Date.now()): Digest {
+  const since = now - days * 86_400_000;
+  const recent = sessions.filter((s) => s.ended >= since);
+  const byAgent = new Map<string, { count: number; working: number; edited: number }>();
+  for (const s of recent) {
+    const a = byAgent.get(s.agent) ?? { count: 0, working: 0, edited: 0 };
+    a.count++;
+    if (s.state === "working") a.working++;
+    a.edited += s.edited.length;
+    byAgent.set(s.agent, a);
+  }
+  const commits = graph.stmt<{ sha: string; author_name: string; body: string }, [number]>("SELECT sha, author_name, body FROM commits WHERE author_ts >= ?").all(Math.floor(since / 1000));
+  const commitFiles = graph.stmt<{ path: string }, [number]>("SELECT cf.path FROM commit_files cf JOIN commits c ON c.sha = cf.sha WHERE c.author_ts >= ?").all(Math.floor(since / 1000));
+  const areaCommits = new Map<string, number>();
+  for (const f of commitFiles) areaCommits.set(areaOf(f.path), (areaCommits.get(areaOf(f.path)) ?? 0) + 1);
+  const areaSessions = new Map<string, number>();
+  for (const s of recent) for (const a of new Set(s.edited.map((e) => areaOf(e.path)))) areaSessions.set(a, (areaSessions.get(a) ?? 0) + 1);
+  const keys = new Set([...areaCommits.keys(), ...areaSessions.keys()].filter((k) => atlas.areas.some((a) => a.key === k)));
+  const own = notes.filter((n) => n.source === "note");
+  return {
+    days,
+    since,
+    sessions: [...byAgent].map(([agent, v]) => ({ agent, ...v })).sort((a, b) => b.count - a.count),
+    commits: { total: commits.length, agent: commits.filter((c) => /co-authored-by:[^\n]*(claude|codex|copilot)/i.test(c.body)).length, authors: [...new Set(commits.map((c) => c.author_name))] },
+    areas: [...keys].map((key) => ({ key, commits: areaCommits.get(key) ?? 0, sessions: areaSessions.get(key) ?? 0 })).sort((a, b) => b.commits + 3 * b.sessions - (a.commits + 3 * a.sessions)).slice(0, 6),
+    notesAdded: own.filter((n) => n.created && Date.parse(n.created) >= since - 86_400_000).map((n) => ({ kind: n.kind, title: n.title, status: n.status, slug: n.slug })),
+    questions: own.filter((n) => n.kind === "question" && n.status !== "retired").map((n) => ({ title: n.title, slug: n.slug })),
+    stale: own.filter((n) => n.status === "accepted" && freshness(anchorStates(graph, n)) !== "current").map((n) => ({ title: n.title, slug: n.slug })),
+    reviews: reviews.filter((r) => Date.parse(r.created) >= since - 86_400_000).map((r) => ({ title: r.title, verdict: r.verdict, slug: r.slug })),
+  };
+}
+
+export function renderDigest(d: Digest): string {
+  const out = [`# The last ${plural(d.days, "day")} (since ${day(d.since)})`, ""];
+  out.push("## Agent work");
+  if (!d.sessions.length) out.push("No agent sessions.");
+  for (const s of d.sessions) out.push(`- ${s.agent}: ${plural(s.count, "session")}${s.working ? `, ${s.working} working now` : ""}, ${plural(s.edited, "file")} edited`);
+  out.push("", "## Commits", `${plural(d.commits.total, "commit")}${d.commits.total ? `, ${d.commits.agent} co-authored by an agent, by ${d.commits.authors.join(", ")}` : ""}.`);
+  if (d.areas.length) out.push("", "## Busiest areas", ...d.areas.map((a) => `- \`${a.key}\`: ${plural(a.commits, "file change")} in commits, ${plural(a.sessions, "agent session")}`));
+  out.push("", "## Knowledge");
+  out.push(d.notesAdded.length ? `${plural(d.notesAdded.length, "note")} added:` : "No notes added.");
+  for (const n of d.notesAdded.slice(0, 15)) out.push(`- ${n.kind} (${n.status}): ${n.title}`);
+  if (d.questions.length) out.push("", `Open questions for a person:`, ...d.questions.map((q) => `- ${q.title}`));
+  if (d.stale.length) out.push("", "Accepted notes whose code changed (confirm or retire):", ...d.stale.map((q) => `- ${q.title}`));
+  if (d.reviews.length) out.push("", "Reviews saved:", ...d.reviews.map((r) => `- ${r.verdict}: ${r.title}`));
+  return `${out.join("\n")}\n`;
+}
+
+/** Busy areas with no notes: where the next note is most likely to save someone time. */
+export function knowledgeGaps(atlas: Atlas, notes: Note[]): { key: string; purpose: string; commits90: number; sessions14: number }[] {
+  const covered = new Set<string>();
+  for (const n of notes) if (n.source === "note" && n.status !== "retired" && n.kind !== "concept") for (const a of n.anchors) covered.add(areaOf(a.path.endsWith("/") ? `${a.path}x` : a.path));
+  return atlas.areas
+    .filter((a) => !covered.has(a.key) && a.key !== "(root)" && a.commits90 + a.sessions14 > 0)
+    .map((a) => ({ key: a.key, purpose: a.purpose, commits90: a.commits90, sessions14: a.sessions14 }))
+    .sort((a, b) => b.commits90 + 5 * b.sessions14 - (a.commits90 + 5 * a.sessions14))
+    .slice(0, 6);
+}

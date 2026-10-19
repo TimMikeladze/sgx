@@ -1,0 +1,87 @@
+import type { Area, AreaEdge, Atlas } from "../areas.ts";
+import type { Answer } from "../ask.ts";
+import type { FileBrief } from "../brief.ts";
+import type { AnchorState, Freshness, Note } from "../notes.ts";
+import type { ReviewPacket } from "../review.ts";
+import type { ActivityItem, NeedItem } from "../server.ts";
+import type { Digest } from "../handoff.ts";
+import type { Explained } from "../ask.ts";
+import type { Session } from "../sessions.ts";
+import type { GNode, Neighbourhood } from "../graph.ts";
+import type { SavedReview } from "../reviews.ts";
+
+export type { ActivityItem, Answer, Area, Digest, Explained, AreaEdge, Atlas, FileBrief, NeedItem, Neighbourhood, ReviewPacket, SavedReview };
+export type GraphNode = GNode;
+
+export type SessionRow = Omit<Session, "events"> & { state: "working" | "ended" };
+export type FullSession = Session & { state: "working" | "ended" };
+export type NoteView = Note & { freshness: Freshness; anchorStates: AnchorState[]; area: string };
+
+export interface Overview {
+  atlas: Atlas;
+  sessions: SessionRow[];
+  needs: NeedItem[];
+  notes: number;
+  author: string;
+  activity: ActivityItem[];
+  gaps: { key: string; purpose: string; commits90: number; sessions14: number }[];
+  digest: Digest;
+}
+
+export interface AreaDetail {
+  area: Area;
+  incoming: AreaEdge[];
+  outgoing: AreaEdge[];
+  notes: NoteView[];
+  sessions: SessionRow[];
+}
+
+export interface SessionDetail {
+  session: FullSession;
+  areas: string[];
+  lastEdit: number;
+  testedAfter: boolean;
+  notes: NoteView[];
+}
+
+async function get<T>(path: string): Promise<T> {
+  const res = await fetch(`/api/${path}`);
+  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `${res.status} on /api/${path}`);
+  return (await res.json()) as T;
+}
+
+async function post<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(`/api/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) throw new Error(data.error ?? `${res.status} on /api/${path}`);
+  return data;
+}
+
+const enc = encodeURIComponent;
+
+export const api = {
+  overview: () => get<Overview>("overview"),
+  area: (key: string) => get<AreaDetail>(`area?key=${enc(key)}`),
+  session: (id: string) => get<SessionDetail>(`session?id=${enc(id)}`),
+  sessions: () => get<SessionRow[]>("sessions"),
+  notes: () => get<NoteView[]>("notes"),
+  note: (slug: string) => get<{ note: NoteView; brief: FileBrief[]; commitsSince: { sha: string; subject: string; author: string; ts: number; insertions: number; deletions: number }[]; supersededBy: string[] }>(`note?slug=${enc(slug)}`),
+  editNote: (slug: string, change: { title?: string; kind?: Note["kind"]; body?: string; anchors?: string[] }) => post<Note>("note/edit", { slug, ...change }),
+  supersede: (slug: string, n: { kind: Note["kind"]; title: string; body: string; anchors: string[] }) => post<{ note: Note; retired: Note }>("note/supersede", { slug, ...n }),
+  reanchor: (slug: string) => post<{ moved: { from: string; to: string; how: string }[]; ambiguous: string[] }>("note/reanchor", { slug }),
+  handoff: async (id: string) => (await fetch(`/api/session/handoff?id=${enc(id)}`)).text(),
+  digestMarkdown: async (days = 7) => (await fetch(`/api/digest?days=${days}&format=md`)).text(),
+  explain: (q: string) => post<Explained>("ask/explain", { q }),
+  graphMermaid: async (id: string) => (await fetch(`/api/graph?id=${enc(id)}&format=mermaid`)).text(),
+  review: (base = "") => get<ReviewPacket>(`review${base ? `?base=${enc(base)}` : ""}`),
+  reviewMarkdown: async (base = "") => (await fetch(`/api/review?format=pr${base ? `&base=${enc(base)}` : ""}`)).text(),
+  ask: (q: string) => get<Answer>(`ask?q=${enc(q)}`),
+  graph: (id: string) => get<Neighbourhood>(`graph?id=${enc(id)}`),
+  graphSearch: (q: string) => get<GNode[]>(`graph/search?q=${enc(q)}`),
+  reviews: () => get<Omit<SavedReview, "body">[]>("reviews"),
+  distill: (id: string) => post<{ written: Note[]; rejected: string[]; model: string }>("session/distill", { id }),
+  saveReview: (verdict: SavedReview["verdict"], comment: string) => post<SavedReview>("review/save", { verdict, comment }),
+  setStatus: (slug: string, status: Note["status"]) => post<Note>("note/status", { slug, status }),
+  answer: (slug: string, choice: string) => post<Note>("note/answer", { slug, choice }),
+  createNote: (n: { kind: Note["kind"]; title: string; body: string; anchors: string[] }) => post<{ note: Note; unknown: string[] }>("note", n),
+};

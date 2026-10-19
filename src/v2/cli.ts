@@ -1,0 +1,404 @@
+/**
+ * `sgx v2 …`: the redesign's commands (docs/v2/design.md), beside the v1 CLI until v1 is removed.
+ * Every command takes `--json`; read commands refresh the index for what they touch, not the repo.
+ */
+import { gitSync } from "../git/git.ts";
+import { openGraph, type Graph } from "../db/graph.ts";
+import { indexRepo } from "../index/indexer.ts";
+import { buildAtlas } from "./areas.ts";
+import { ask, renderAnswer } from "./ask.ts";
+import { briefPaths, renderBrief } from "./brief.ts";
+import { claudeHooks, handleHook, type HookInput } from "./hook.ts";
+import { anchorStates, findNote, freshness, KINDS, readNotes, STATUSES, updateNote, writeNote, type NoteKind, type NoteStatus } from "./notes.ts";
+import { buildReview, renderReview } from "./review.ts";
+import { GraphView, renderNeighbourhood } from "./graph.ts";
+import { readReviews, saveReview, VERDICTS, type Verdict } from "./reviews.ts";
+import { readSessions } from "./sessions.ts";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
+export const V2_HELP = `sgx v2: project memory for people and agents (docs/v2/design.md)
+
+  sgx v2 ask "<question>" [--explain] how does X work, where is X, why: notes, areas, code, history,
+                                     sessions; --explain has Claude write a cited answer from them
+  sgx v2 brief <path>... | "<task>"  notes, owners, callers, tests and recent sessions for paths
+  sgx v2 note <kind> "<title>" [--on <path#symbol|path>]... [--body <text>|-]
+                                     kinds: ${KINDS.join(", ")}; agents' notes start proposed
+  sgx v2 notes [--kind k] [--status s] [--changed]
+  sgx v2 accept|retire <slug>        change a note's status (accepting re-pins its anchors)
+  sgx v2 answer <slug> "<choice>"    turn a question into an accepted decision
+  sgx v2 review [--base <ref>] [--pr]  the change against its base: reach, checks, notes
+  sgx v2 review --save --verdict approved|changes|comment [--comment <text>]
+                                     write the packet to .sgx/reviews/ to commit with the change
+  sgx v2 graph <id|path|path#symbol|sha|text>
+                                     the knowledge graph around a node: code, notes, commits,
+                                     people, reviews, sessions (--mermaid for a flowchart)
+  sgx v2 sessions [--limit n]        agent sessions in this repo, from their transcripts
+  sgx v2 handoff [<session>]         the session as Markdown another agent can continue from
+  sgx v2 digest [--days 7]           what happened: sessions, commits, notes, questions, stale notes
+  sgx v2 gaps                        busy areas with no decision, rule or gotcha yet
+  sgx v2 distill <session> [--dry-run] [--model sonnet]
+                                     draft up to three proposed notes from a finished session
+                                     (calls the claude CLI; --dry-run writes nothing)
+  sgx v2 areas                       the atlas: areas, purposes, owners, activity
+  sgx v2 ui [--port n]               the v2 web UI
+  sgx v2 init [--claude] [--codex] [--opencode] [--dry-run]
+                                     wire the hooks and the MCP server into this repository
+  sgx v2 relay serve [--port 4830] [--token t] [--data file]
+                                     the team relay: who's agent is working on what, no code
+  sgx v2 relay join <url> [--token t] [--name n] | status | leave
+                                     send this clone's sessions to a relay and read teammates'
+  sgx v2 reanchor [--dry-run]        follow symbols that moved or were renamed
+  sgx v2 import-v1 [--dry-run]       v1 notes and map decisions and risks, as v2 notes
+  sgx v2 eject [--dry-run]           remove sgx v2's hooks, MCP entries and AGENTS.md block, nothing else
+  sgx v2 mcp                         MCP server on stdio: ask, graph, brief, review, note
+  sgx v2 hook                        hook entry point (JSON on stdin); \`sgx v2 hooks\` prints the settings`;
+
+interface Parsed {
+  pos: string[];
+  flags: Map<string, string[]>;
+}
+
+const VALUED = new Set(["on", "body", "status", "by", "kind", "base", "limit", "port", "supersedes", "verdict", "comment", "model", "days", "token", "name", "data", "host"]);
+const BOOLEAN = new Set(["pr", "changed", "json", "save", "claude", "codex", "opencode", "dry-run", "explain", "mermaid"]);
+
+export function parseArgs(args: string[]): Parsed {
+  const pos: string[] = [];
+  const flags = new Map<string, string[]>();
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (!a.startsWith("--")) {
+      pos.push(a);
+      continue;
+    }
+    const [name, inline] = a.slice(2).split("=", 2) as [string, string | undefined];
+    if (VALUED.has(name)) {
+      const v = inline ?? args[++i];
+      if (v === undefined) throw new Error(`--${name} needs a value`);
+      flags.set(name, [...(flags.get(name) ?? []), v]);
+    } else if (BOOLEAN.has(name)) flags.set(name, ["1"]);
+    else throw new Error(`unknown flag --${name}`);
+  }
+  return { pos, flags };
+}
+
+const one = (p: Parsed, name: string): string | undefined => p.flags.get(name)?.at(-1);
+
+/** Who is writing: the agent session when an agent runs the command, else the git user. */
+export function author(root: string, env: Record<string, string | undefined> = process.env): string {
+  const day = new Date().toISOString().slice(0, 10);
+  if (env.CLAUDE_CODE_SESSION_ID) return `claude ${env.CLAUDE_CODE_SESSION_ID.slice(0, 8)} ${day}`;
+  const codex = env.CODEX_THREAD_ID ?? env.CODEX_SESSION_ID;
+  if (codex) return `codex ${codex.slice(0, 8)} ${day}`;
+  const name = gitSync(root, ["config", "user.name"]).stdout.trim();
+  return name ? `${name} ${day}` : day;
+}
+
+async function readStdin(): Promise<string> {
+  return await new Response(Bun.stdin.stream()).text();
+}
+
+export async function runV2(root: string, args: string[], out: (s: string) => void = (s) => console.log(s), jsonFlag = false): Promise<number> {
+  let p: Parsed;
+  try {
+    p = parseArgs(args);
+  } catch (e) {
+    console.error(`sgx v2: ${(e as Error).message}`);
+    return 2;
+  }
+  const json = jsonFlag || p.flags.has("json");
+  const [cmd, ...rest] = p.pos;
+  const emit = (value: unknown, text: string): void => out(json ? JSON.stringify(value, null, 2) : text);
+  if (!cmd || cmd === "help") {
+    out(V2_HELP);
+    return 0;
+  }
+  if (cmd === "hooks") {
+    out(JSON.stringify(claudeHooks("sgx"), null, 2));
+    return 0;
+  }
+  if (cmd === "init") {
+    const { initV2 } = await import("./init.ts");
+    const codex = p.flags.has("codex");
+    const opencode = p.flags.has("opencode");
+    const results = await initV2(root, { claude: p.flags.has("claude") || (!codex && !opencode), codex, opencode, dryRun: p.flags.has("dry-run") });
+    emit(results, results.map((r) => (r.note ? `${r.file}: ${r.note}` : r.changes.length ? `${r.file}: ${p.flags.has("dry-run") ? "would add" : "added"} ${r.changes.join("; ")}` : `${r.file}: already wired`)).join("\n"));
+    return 0;
+  }
+  if (cmd === "eject") {
+    const { ejectV2 } = await import("./init.ts");
+    const results = await ejectV2(root, { dryRun: p.flags.has("dry-run") });
+    emit(results, results.map((r) => `${r.file}: ${r.changes.length ? `${p.flags.has("dry-run") ? "would remove" : "removed"} ${r.changes.join("; ")}` : "nothing of sgx v2's"}`).join("\n") || "no sgx v2 wiring found");
+    return 0;
+  }
+  if (cmd === "mcp") {
+    const { serveV2Mcp } = await import("./mcp.ts");
+    await serveV2Mcp(root);
+    return 0;
+  }
+  const graph = openGraph(root);
+  try {
+    // The hook must answer in milliseconds; it reads the index as it is and never refreshes it.
+    if (cmd === "hook") {
+      let input: HookInput = {};
+      try {
+        input = JSON.parse((await readStdin()) || "{}");
+      } catch {
+        return 0;
+      }
+      const res = await handleHook(graph, input);
+      if (res) out(JSON.stringify(res));
+      return 0;
+    }
+    if (!graph.getMeta("epoch") || graph.epoch() === 0) await indexRepo(graph);
+    switch (cmd) {
+      case "ask": {
+        const q = rest.join(" ").trim();
+        if (!q) return usage("ask needs a question");
+        const notes = readNotes(root, graph);
+        const sessions = readSessions(root);
+        const a = ask(graph, buildAtlas(graph, notes, sessions), notes, sessions, q, readReviews(root));
+        if (p.flags.has("explain")) {
+          const { explain } = await import("./ask.ts");
+          const { ClaudeCli } = await import("./distill.ts");
+          const e = await explain(a, new ClaudeCli(one(p, "model") ?? "sonnet"));
+          emit(e, `${e.text}\n\n${e.sources.map((x) => `[${x.n}] ${x.kind} ${x.label}  ${x.ref}`).join("\n")}`);
+          return 0;
+        }
+        emit(a, renderAnswer(a));
+        return 0;
+      }
+      case "brief": {
+        if (!rest.length) return usage("brief needs paths or a task");
+        const notes = readNotes(root, graph);
+        const sessions = readSessions(root);
+        let paths = rest.filter((r) => existsSync(join(root, r)));
+        if (!paths.length) {
+          const a = ask(graph, buildAtlas(graph, notes, sessions), notes, sessions, rest.join(" "));
+          paths = [...new Set(a.symbols.map((s) => s.path))].slice(0, 3);
+          if (!paths.length) {
+            emit(a, renderAnswer(a));
+            return 0;
+          }
+        }
+        const b = briefPaths(graph, notes, sessions, paths);
+        emit(b, renderBrief(b));
+        return 0;
+      }
+      case "note": {
+        const [kind, ...title] = rest;
+        if (!kind || !KINDS.includes(kind as NoteKind)) return usage(`note needs a kind: ${KINDS.join(", ")}`);
+        if (!title.length) return usage("note needs a title");
+        let body = one(p, "body") ?? "";
+        if (body === "-") body = await readStdin();
+        const status = (one(p, "status") ?? "proposed") as NoteStatus;
+        if (!STATUSES.includes(status)) return usage(`--status must be one of ${STATUSES.join(", ")}`);
+        const { note, unknown } = writeNote(root, graph, {
+          kind: kind as NoteKind,
+          title: title.join(" "),
+          body,
+          anchors: p.flags.get("on") ?? [],
+          by: one(p, "by") ?? author(root),
+          status,
+          ...(one(p, "supersedes") ? { supersedes: one(p, "supersedes")! } : {}),
+        });
+        emit({ note, unknown }, `wrote ${note.file} (${note.kind}, ${note.status})${unknown.length ? `\nnot in the index, kept unpinned: ${unknown.join(", ")}` : ""}`);
+        return 0;
+      }
+      case "notes": {
+        const kind = one(p, "kind");
+        const status = one(p, "status");
+        const rows = readNotes(root, graph)
+          .filter((n) => (!kind || n.kind === kind) && (!status || n.status === status))
+          .map((n) => ({ ...n, freshness: n.source === "note" ? freshness(anchorStates(graph, n)) : "current" }))
+          .filter((n) => !p.flags.has("changed") || n.freshness !== "current");
+        emit(rows, rows.length ? rows.map((n) => `${n.kind.padEnd(8)} ${n.status.padEnd(8)} ${n.freshness === "current" ? "        " : n.freshness.padEnd(8)} ${n.title}  ${n.file}`).join("\n") : "no notes");
+        return 0;
+      }
+      case "accept":
+      case "retire": {
+        const slug = rest[0];
+        if (!slug) return usage(`${cmd} needs a note slug`);
+        const n = updateNote(root, graph, slug, { status: cmd === "accept" ? "accepted" : "retired" });
+        emit(n, `${n.file}: ${n.status}`);
+        return 0;
+      }
+      case "answer": {
+        const [slug, ...choice] = rest;
+        const note = slug ? findNote(readNotes(root), slug) : undefined;
+        if (!note || note.kind !== "question") return usage("answer needs the slug of a question and the choice");
+        if (!choice.length) return usage("answer needs the choice");
+        const n = updateNote(root, graph, note.slug, { kind: "decision", status: "accepted", body: `${note.body}\n\nDecision: ${choice.join(" ")} (${author(root)})`.trim() });
+        emit(n, `${n.file}: decided, ${choice.join(" ")}`);
+        return 0;
+      }
+      case "review": {
+        const r = await buildReview(graph, readNotes(root, graph), readSessions(root), { ...(one(p, "base") ? { base: one(p, "base")! } : {}) });
+        if (p.flags.has("save")) {
+          const verdict = one(p, "verdict") as Verdict | undefined;
+          if (!verdict || !VERDICTS.includes(verdict)) return usage(`--save needs --verdict ${VERDICTS.join("|")}`);
+          const head = gitSync(root, ["rev-parse", "HEAD"]).stdout.trim();
+          const saved = saveReview(root, r, { verdict, comment: one(p, "comment") ?? "", by: author(root), head });
+          emit(saved, `wrote ${saved.file} (${saved.verdict})`);
+          return 0;
+        }
+        emit(r, renderReview(r, { markdown: p.flags.has("pr") }));
+        return 0;
+      }
+      case "graph": {
+        const q = rest.join(" ").trim();
+        if (!q) return usage("graph needs a node: an id, a path, path#symbol, a sha, a note slug or text to search");
+        const notes = readNotes(root, graph);
+        const sessions = readSessions(root);
+        const view = new GraphView({ graph, notes, reviews: readReviews(root), sessions, atlas: buildAtlas(graph, notes, sessions) });
+        const id = view.resolve(q);
+        const hood = id ? view.neighbourhood(id) : null;
+        if (!hood) {
+          console.error(`sgx v2: nothing in the graph matches "${q}"`);
+          return 1;
+        }
+        if (p.flags.has("mermaid")) {
+          const { renderMermaid } = await import("./graph.ts");
+          out(renderMermaid(hood));
+          return 0;
+        }
+        emit(hood, renderNeighbourhood(hood));
+        return 0;
+      }
+      case "sessions": {
+        const limit = Number(one(p, "limit") ?? 15);
+        if (!Number.isInteger(limit) || limit < 1) return usage("--limit needs a positive integer");
+        const ss = readSessions(root).slice(0, limit);
+        emit(
+          ss.map(({ events: _e, ...s }) => s),
+          ss
+            .map((s) => {
+              const tests = s.commands.filter((c) => c.kind === "test");
+              const t = tests.length ? `, tests ${tests.filter((c) => c.ok).length}/${tests.length} passed` : "";
+              return `${s.state === "working" ? "●" : " "} ${s.agent.padEnd(6)} ${new Date(s.ended).toISOString().slice(0, 16).replace("T", " ")}  ${s.edited.length} file${s.edited.length === 1 ? "" : "s"} edited${t}  ${s.intent.replace(/\s+/g, " ").slice(0, 90)}`;
+            })
+            .join("\n") || "no sessions found for this repository",
+        );
+        return 0;
+      }
+      case "distill": {
+        const id = rest[0];
+        if (!id) return usage("distill needs a session id (or its first characters) from sgx v2 sessions");
+        const sessions = readSessions(root);
+        const s = sessions.find((x) => x.id === id) ?? sessions.find((x) => x.id.startsWith(id));
+        if (!s) return usage(`no session ${id}`);
+        const { distill, ClaudeCli } = await import("./distill.ts");
+        const r = await distill(graph, s, readNotes(root, graph), new ClaudeCli(one(p, "model") ?? "sonnet"), { dryRun: p.flags.has("dry-run") });
+        const lines = [
+          ...(p.flags.has("dry-run") ? r.drafts.map((d) => `would write ${d.kind}: ${d.title}${d.anchors.length ? `  [${d.anchors.join(", ")}]` : ""}\n  ${d.body}`) : r.written.map((n) => `wrote ${n.file} (${n.kind}, proposed)`)),
+          ...r.rejected.map((x) => `skipped: ${x}`),
+        ];
+        emit(r, lines.length ? lines.join("\n") : `${r.model} found nothing worth a note in this session`);
+        return 0;
+      }
+      case "relay": {
+        const relay = await import("./relay.ts");
+        const sub = rest[0];
+        if (sub === "serve") {
+          const r = relay.serveRelay({ ...(one(p, "port") ? { port: Number(one(p, "port")) } : {}), ...(one(p, "token") ? { token: one(p, "token")! } : {}), ...(one(p, "data") ? { data: one(p, "data")! } : {}), ...(one(p, "host") ? { hostname: one(p, "host")! } : {}) });
+          out(`sgx v2 relay listening on ${r.url}${one(p, "token") ? " (token required)" : ""}\nteammates run: sgx v2 relay join http://<this machine>:${new URL(r.url).port}${one(p, "token") ? " --token <token>" : ""}`);
+          await new Promise(() => {});
+          return 0;
+        }
+        if (sub === "join") {
+          if (!rest[1]) return usage("relay join needs the relay's URL");
+          const c = relay.joinRelay(root, rest[1], { ...(one(p, "token") ? { token: one(p, "token")! } : {}), ...(one(p, "name") ? { name: one(p, "name")! } : {}) });
+          const cache = await relay.syncRelay(graph, readSessions(root), relay.relayPerson(root));
+          out(cache?.error ? `joined ${c.url}, but the first sync failed: ${cache.error}` : `joined ${c.url}; ${cache?.sessions.length ?? 0} teammate session${cache?.sessions.length === 1 ? "" : "s"} in the last day. The UI and the MCP server sync every 30 seconds.`);
+          return cache?.error ? 1 : 0;
+        }
+        if (sub === "leave") {
+          out(relay.leaveRelay(root) ? "left the relay; nothing more is sent" : "not joined to a relay");
+          return 0;
+        }
+        if (sub === "status" || !sub) {
+          const c = relay.readRelayConfig(root);
+          if (!c) return usage("not joined to a relay: sgx v2 relay join <url>");
+          const cache = await relay.syncRelay(graph, readSessions(root), relay.relayPerson(root));
+          const team = relay.teammates(root);
+          emit({ relay: c.url, error: cache?.error, team }, [`relay ${c.url}${cache?.error ? `: ${cache.error}` : ""}`, ...(team.length ? team.map((s) => `${s.state === "working" ? "working" : "ended  "} ${s.person} · ${s.agent}${s.branch ? ` · ${s.branch}` : ""}: ${s.intent.slice(0, 80)}  [${s.files.slice(0, 3).join(", ")}${s.files.length > 3 ? ", …" : ""}]`) : ["no teammate sessions in the last day"])].join("\n"));
+          return 0;
+        }
+        return usage(`unknown relay command ${sub}`);
+      }
+      case "handoff": {
+        const id = rest[0];
+        const sessions = readSessions(root);
+        const s = id ? (sessions.find((x) => x.id === id) ?? sessions.find((x) => x.id.startsWith(id))) : sessions.find((x) => x.state === "ended" && x.edited.length);
+        if (!s) return usage(id ? `no session ${id}` : "no finished session with edits to hand off");
+        const { renderHandoff } = await import("./handoff.ts");
+        out(renderHandoff(graph, s, readNotes(root, graph)));
+        return 0;
+      }
+      case "digest": {
+        const days = Number(one(p, "days") ?? 7);
+        if (!Number.isInteger(days) || days < 1) return usage("--days needs a positive integer");
+        const notes = readNotes(root, graph);
+        const sessions = readSessions(root);
+        const { buildDigest, renderDigest } = await import("./handoff.ts");
+        const d = buildDigest(graph, buildAtlas(graph, notes, sessions), notes, sessions, readReviews(root), days);
+        emit(d, renderDigest(d));
+        return 0;
+      }
+      case "gaps": {
+        const notes = readNotes(root, graph);
+        const sessions = readSessions(root);
+        const { knowledgeGaps } = await import("./handoff.ts");
+        const g = knowledgeGaps(buildAtlas(graph, notes, sessions), notes);
+        emit(g, g.length ? g.map((x) => `${x.key.padEnd(18)} ${String(x.commits90).padStart(3)} commits/90d  ${x.sessions14} agent session${x.sessions14 === 1 ? "" : "s"}/14d  no decisions, rules or gotchas yet`).join("\n") : "every busy area has at least one note");
+        return 0;
+      }
+      case "reanchor": {
+        const { reanchorNotes } = await import("./notes.ts");
+        const r = reanchorNotes(root, graph, { dryRun: p.flags.has("dry-run") });
+        emit(r, [...r.moved.map((m) => `${p.flags.has("dry-run") ? "would move" : "moved"} ${m.slug}: ${m.from} → ${m.to} (${m.how})`), ...r.ambiguous.map((x) => `ambiguous, left alone: ${x}`)].join("\n") || "every symbol anchor still resolves");
+        return 0;
+      }
+      case "import-v1": {
+        const { importV1 } = await import("./migrate.ts");
+        const r = importV1(graph, { dryRun: p.flags.has("dry-run") });
+        emit(r, [...r.written.map((n) => `${p.flags.has("dry-run") ? "would import" : "imported"} ${n.kind} (${n.status}): ${n.title}`), ...r.skipped.map((x) => `skipped ${x}`)].join("\n") || "nothing in v1's notes or map to import");
+        return 0;
+      }
+      case "areas": {
+        const at = buildAtlas(graph, readNotes(root, graph), readSessions(root));
+        emit(at, [`${at.project.name}: ${at.project.summary}`, "", ...at.areas.map((a) => `${a.key.padEnd(18)} ${String(a.files).padStart(3)} files  ${String(a.commits90).padStart(3)} commits/90d  ${a.purpose || "no description yet"}`)].join("\n"));
+        return 0;
+      }
+      case "ui": {
+        const { serveV2 } = await import("./server.ts");
+        const port = one(p, "port");
+        await serveV2(root, port ? Number(port) : undefined);
+        return await new Promise<number>(() => {});
+      }
+      default:
+        return usage(`unknown command ${cmd}`);
+    }
+  } finally {
+    if (cmd !== "ui") graph.close();
+  }
+}
+
+function usage(msg: string): number {
+  console.error(`sgx v2: ${msg}\n\n${V2_HELP}`);
+  return 2;
+}
+
+export function withGraph<T>(root: string, fn: (g: Graph) => T): T {
+  const g = openGraph(root);
+  try {
+    return fn(g);
+  } finally {
+    g.close();
+  }
+}
+
+if (import.meta.main) {
+  const { findRoot } = await import("../root.ts");
+  process.exit(await runV2(findRoot(), process.argv.slice(2)));
+}

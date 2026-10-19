@@ -1,0 +1,594 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { existsSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { copyFixture, fixtureWithHistory, type TempRepo } from "../../test/helpers/repo.ts";
+import { openGraph, type Graph } from "../db/graph.ts";
+import { indexRepo } from "../index/indexer.ts";
+import { areaOf } from "./area-key.ts";
+import { buildAtlas, headerSummary } from "./areas.ts";
+import { ask, explain } from "./ask.ts";
+import { parseArgs } from "./cli.ts";
+import { handleHook, touchedPaths } from "./hook.ts";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { createV2Server } from "./mcp.ts";
+import { ejectV2, initV2, mergeAgentsMd, mergeClaudeSettings, mergeCodexToml, mergeOpencodeJson } from "./init.ts";
+import { distill, parseDrafts, type Completer } from "./distill.ts";
+import { importV1 } from "./migrate.ts";
+import { buildDigest, knowledgeGaps, renderDigest, renderHandoff } from "./handoff.ts";
+import { renderMermaid } from "./graph.ts";
+import { supersedeNote } from "./notes.ts";
+import { columnsFor, layered } from "./layout.ts";
+import { anchorStates, freshness, parseAnchor, formatAnchor, parseNote, readNotes, reanchorNotes, serializeNote, slugify, updateNote, writeNote } from "./notes.ts";
+import { buildReview } from "./review.ts";
+import { coAuthors, GraphView } from "./graph.ts";
+import { readReviews, saveReview } from "./reviews.ts";
+import { classify, promptText, readClaude, readCodex, testScope, type SessionView } from "./sessions.ts";
+
+const cleanups: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  while (cleanups.length) await cleanups.pop()!();
+});
+
+async function indexed(repo: TempRepo): Promise<Graph> {
+  const graph = openGraph(repo.root);
+  await indexRepo(graph);
+  cleanups.push(async () => graph.close());
+  return graph;
+}
+
+async function emptyHome(): Promise<string> {
+  const home = await mkdtemp(join(tmpdir(), "sgx-v2-home-"));
+  cleanups.push(() => rm(home, { recursive: true, force: true }));
+  return home;
+}
+
+describe("note files", () => {
+  test("anchors and front matter survive a write and a read", () => {
+    expect(parseAnchor("src/a.ts#Store.get@3f9a1c2b")).toEqual({ path: "src/a.ts", qualname: "Store.get", hash: "3f9a1c2b" });
+    expect(parseAnchor("src/lookup/")).toEqual({ path: "src/lookup/" });
+    expect(formatAnchor({ path: "src/a.ts", qualname: "login" })).toBe("src/a.ts#login");
+    const text = serializeNote({ kind: "rule", title: 'Retries: never "auto"', status: "accepted", anchors: [{ path: "src/a.ts", qualname: "login", hash: "abcd1234" }, { path: "src/" }], by: "tim 2026-10-18", created: "2026-10-18", body: "Body with `code`." });
+    const n = parseNote(text, ".sgx/notes/x.md")!;
+    expect(n).toMatchObject({ slug: "x", kind: "rule", title: 'Retries: never "auto"', status: "accepted", by: "tim 2026-10-18", body: "Body with `code`." });
+    expect(n.anchors).toEqual([{ path: "src/a.ts", qualname: "login", hash: "abcd1234" }, { path: "src/" }]);
+  });
+
+  test("an unknown kind is not a note, and slugs end on a word", () => {
+    expect(parseNote("---\nkind: memo\ntitle: x\n---\n", "x.md")).toBeNull();
+    const slug = slugify("verify-edit reports success when tests and the type-check were skipped entirely");
+    expect(slug.length).toBeLessThanOrEqual(64);
+    expect(slug.endsWith("-")).toBe(false);
+    expect(slug.split("-").at(-1)).toMatch(/^(were|skipped|entirely|check|type|the)$/);
+  });
+});
+
+describe("freshness", () => {
+  test("a symbol anchor goes changed when its body changes and current again when accepted", async () => {
+    const repo = await copyFixture();
+    cleanups.push(repo.cleanup);
+    const graph = await indexed(repo);
+    const { note, unknown } = writeNote(repo.root, graph, { kind: "rule", title: "login rejects invalid users", anchors: ["src/auth/login.ts#login", "src/auth/"] });
+    expect(unknown).toEqual([]);
+    expect(note.anchors[0]!.hash).toMatch(/^[0-9a-z]{8}$/);
+    expect(freshness(anchorStates(graph, note))).toBe("current");
+    expect(readFileSync(join(repo.root, ".sgx/.gitignore"), "utf8")).toContain("!notes/**");
+
+    await repo.write("src/auth/login.ts", readFileSync(join(repo.root, "src/auth/login.ts"), "utf8").replace('throw new Error("invalid user");', 'throw new Error("no such user");'));
+    await indexRepo(graph);
+    const read = readNotes(repo.root).find((n) => n.slug === note.slug)!;
+    expect(freshness(anchorStates(graph, read))).toBe("changed");
+
+    const accepted = updateNote(repo.root, graph, note.slug, { status: "accepted" });
+    expect(freshness(anchorStates(graph, accepted))).toBe("current");
+
+    await repo.write("src/auth/login.ts", "export const nothing = 1;\n");
+    await indexRepo(graph);
+    expect(freshness(anchorStates(graph, readNotes(repo.root)[0]!))).toBe("missing");
+  });
+
+  test("a note follows its symbol to a new file or a new name, and an ambiguous match is left alone", async () => {
+    const repo = await copyFixture();
+    cleanups.push(repo.cleanup);
+    const graph = await indexed(repo);
+    writeNote(repo.root, graph, { kind: "rule", title: "validate rejects nameless users", anchors: ["src/auth/login.ts#validate"] });
+    const src = readFileSync(join(repo.root, "src/auth/login.ts"), "utf8");
+    const fn = src.slice(src.indexOf("/** Reject users"), src.indexOf("/**\n * Log a user in"));
+    await repo.write("src/auth/login.ts", `import { validate } from "./validate.ts";\n${src.replace(fn, "")}`);
+    await repo.write("src/auth/validate.ts", `import type { User } from "./types.ts";\n\n${fn}`);
+    await indexRepo(graph);
+    expect(freshness(anchorStates(graph, readNotes(repo.root)[0]!))).toBe("missing");
+    const r = reanchorNotes(repo.root, graph);
+    expect(r.moved).toEqual([expect.objectContaining({ from: expect.stringContaining("src/auth/login.ts#validate"), to: expect.stringContaining("src/auth/validate.ts#validate"), how: "same body" })]);
+    expect(freshness(anchorStates(graph, readNotes(repo.root)[0]!))).toBe("current");
+    expect(reanchorNotes(repo.root, graph).moved).toEqual([]);
+  });
+
+  test("an anchor the index doesn't know is kept unpinned and reported", async () => {
+    const repo = await copyFixture();
+    cleanups.push(repo.cleanup);
+    const graph = await indexed(repo);
+    const { note, unknown } = writeNote(repo.root, graph, { kind: "gotcha", title: "x", anchors: ["src/auth/login.ts#nope"] });
+    expect(unknown).toEqual(["src/auth/login.ts#nope"]);
+    expect(note.anchors[0]!.hash).toBeUndefined();
+  });
+});
+
+describe("hooks", () => {
+  test("a note reaches a session once, before it opens the file, and nothing is added elsewhere", async () => {
+    const repo = await copyFixture();
+    cleanups.push(repo.cleanup);
+    const graph = await indexed(repo);
+    const home = await emptyHome();
+    expect(await handleHook(graph, { hook_event_name: "SessionStart", session_id: "s1" }, { home })).toBeNull();
+    writeNote(repo.root, graph, { kind: "gotcha", title: "Session tokens are not unique", body: "Two logins in one millisecond share a token.", anchors: ["src/auth/login.ts#login"] });
+    const read = { hook_event_name: "PreToolUse", session_id: "s1", tool_name: "Read", tool_input: { file_path: join(repo.root, "src/auth/login.ts") } };
+    const first = await handleHook(graph, read, { home });
+    expect(first?.hookSpecificOutput.hookEventName).toBe("PreToolUse");
+    expect(first?.hookSpecificOutput.additionalContext).toContain("Session tokens are not unique");
+    expect(first?.hookSpecificOutput.additionalContext).toContain("Two logins in one millisecond");
+    expect(await handleHook(graph, read, { home })).toBeNull();
+    expect(await handleHook(graph, { ...read, session_id: "s2" }, { home })).not.toBeNull();
+    expect(await handleHook(graph, { ...read, tool_input: { file_path: join(repo.root, "src/util/format.ts") } }, { home })).toBeNull();
+    expect(await handleHook(graph, { ...read, tool_name: "Bash" }, { home })).toBeNull();
+  });
+
+  test("a prompt about a noted problem brings the note; an unrelated prompt brings nothing", async () => {
+    const repo = await copyFixture();
+    cleanups.push(repo.cleanup);
+    const graph = await indexed(repo);
+    const home = await emptyHome();
+    writeNote(repo.root, graph, { kind: "gotcha", title: "Session tokens collide within one millisecond", anchors: ["src/auth/login.ts#login"] });
+    const hit = await handleHook(graph, { hook_event_name: "UserPromptSubmit", session_id: "p", prompt: "why do session tokens collide sometimes?" }, { home });
+    expect(hit?.hookSpecificOutput.additionalContext).toContain("Session tokens collide");
+    expect(await handleHook(graph, { hook_event_name: "UserPromptSubmit", session_id: "p2", prompt: "add a dark mode toggle to the button" }, { home })).toBeNull();
+  });
+});
+
+describe("sessions from transcripts", () => {
+  const root = "/repo";
+  const line = (o: unknown) => JSON.stringify(o);
+
+  test("a Claude Code transcript gives intent, edits, test results and the last message", () => {
+    const text = [
+      line({ type: "user", sessionId: "c1", cwd: root, gitBranch: "fix-login", timestamp: "2026-10-18T10:00:00Z", message: { role: "user", content: "<system-reminder>noise</system-reminder>fix the login retry" } }),
+      line({ type: "assistant", timestamp: "2026-10-18T10:01:00Z", message: { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "Edit", input: { file_path: "/repo/src/auth/login.ts" } }] } }),
+      line({ type: "assistant", timestamp: "2026-10-18T10:02:00Z", message: { role: "assistant", content: [{ type: "tool_use", id: "t2", name: "Bash", input: { command: "bun test src/auth" } }] } }),
+      line({ type: "user", timestamp: "2026-10-18T10:02:30Z", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t2", content: "Exit code 1\n1 fail", is_error: true }] } }),
+      line({ type: "user", timestamp: "2026-10-18T10:02:40Z", message: { role: "user", content: "[SYSTEM NOTIFICATION - NOT USER INPUT] background task done" } }),
+      line({ type: "assistant", timestamp: "2026-10-18T10:03:00Z", message: { role: "assistant", content: [{ type: "text", text: "Fixed the retry; one test still fails." }] } }),
+      line({ type: "assistant", isSidechain: true, timestamp: "2026-10-18T10:04:00Z", message: { role: "assistant", content: [{ type: "tool_use", id: "t3", name: "Edit", input: { file_path: "/repo/other.ts" } }] } }),
+    ].join("\n");
+    const s = readClaude(text, "/t/c1.jsonl", root)!;
+    expect(s).toMatchObject({ id: "c1", agent: "claude", branch: "fix-login", intent: "fix the login retry", prompts: 1, outcome: "Fixed the retry; one test still fails." });
+    expect(s.edited.map((e) => e.path)).toEqual(["src/auth/login.ts"]);
+    expect(s.commands).toHaveLength(1);
+    expect(s.commands[0]).toMatchObject({ kind: "test", ok: false, scope: ["src/auth"] });
+  });
+
+  test("a Codex rollout gives the goal as intent and the files its patches touched", () => {
+    const patch = 'text(await tools.apply_patch("*** Begin Patch\\n*** Update File: /repo/src/a.ts\\n@@\\n*** End Patch"))';
+    const text = [
+      line({ timestamp: "2026-10-18T10:00:00Z", type: "session_meta", payload: { id: "x1", cwd: root } }),
+      line({ timestamp: "2026-10-18T10:00:01Z", type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "start it" }] } }),
+      line({ timestamp: "2026-10-18T10:00:02Z", type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: '<codex_internal_context source="user_goal"> User set the goal: "redesign the review screen" User set goal status: "active". </codex_internal_context>' }] } }),
+      line({ timestamp: "2026-10-18T10:00:03Z", type: "response_item", payload: { type: "custom_tool_call", call_id: "k1", name: "exec", input: patch } }),
+    ].join("\n");
+    const s = readCodex(text, "/t/x1.jsonl", root)!;
+    expect(s.intent).toBe("/goal redesign the review screen");
+    expect(s.edited.map((e) => e.path)).toEqual(["src/a.ts"]);
+    expect(readCodex(text.replaceAll('"cwd":"/repo"', '"cwd":"/elsewhere"'), "/t/x1.jsonl", root)).toBeNull();
+  });
+
+  test("commands are classified by what they run, not what a heredoc says", () => {
+    expect(classify("cd x && bun test src/v2")).toBe("test");
+    expect(classify("python3 - <<'EOF'\n# bun test inside a script\nEOF")).toBe("other");
+    expect(classify("bun run typecheck")).toBe("check");
+    expect(classify("cat /tmp/sgx-typecheck.log")).toBe("other");
+    expect(classify("sed -i '' 's|bun test a|bun test b|' scripts/x.ts")).toBe("other");
+    expect(classify('cd ~/repo && bun test "src/v2"')).toBe("test");
+    expect(classify('sgx v2 note gotcha "x"')).toBe("note");
+    expect(testScope("bun test src/v2 --timeout 5")).toEqual(["src/v2"]);
+    expect(promptText("<command-name>/goal</command-name><command-args>ship it</command-args>")).toBe("/goal ship it");
+  });
+});
+
+describe("review", () => {
+  test("a changed symbol lists its callers, the note it breaks and the test that was not run, then passed", async () => {
+    const repo = await fixtureWithHistory();
+    cleanups.push(repo.cleanup);
+    const graph = await indexed(repo);
+    writeNote(repo.root, graph, { kind: "rule", title: "login must validate first", anchors: ["src/auth/login.ts#login"], status: "accepted" });
+    await repo.write("src/auth/login.ts", readFileSync(join(repo.root, "src/auth/login.ts"), "utf8").replace('"invalid user"', '"rejected user"'));
+    const r = await buildReview(graph, readNotes(repo.root, graph), []);
+    expect(r.base.label).toBe("HEAD");
+    const login = r.symbols.find((s) => s.qualname === "login")!;
+    expect(login.callers).toBeGreaterThan(0);
+    expect(login.callerAreas).toContain("src");
+    expect(r.reach).toContainEqual(expect.objectContaining({ from: "src", to: "src/auth" }));
+    expect(r.governing[0]).toMatchObject({ title: "login must validate first", freshness: "changed", status: "accepted" });
+    expect(r.tests).toContainEqual({ file: "tests/login.ts", status: "not run" });
+    expect(r.missing.join("\n")).toContain("not run after the last edit");
+    expect(r.proposed.map((p) => p.title)).toEqual(["login must validate first"]);
+
+    const ran: SessionView = { id: "s", agent: "claude", file: "", cwd: repo.root, worktree: "", branch: "", started: 0, ended: Date.now() + 1000, intent: "", prompts: 1, edited: [], reads: 0, read: [], commands: [{ ts: Date.now() + 1000, cmd: "bun test tests/login.ts", ok: true, kind: "test", scope: ["tests/login.ts"] }], outcome: "", subagents: 0, events: [], state: "ended" };
+    const after = await buildReview(graph, readNotes(repo.root, graph), [ran]);
+    expect(after.tests).toContainEqual(expect.objectContaining({ file: "tests/login.ts", status: "passed" }));
+  });
+
+  test("on a feature branch the change is taken from the merge-base, so committed work still shows", async () => {
+    const repo = await fixtureWithHistory();
+    cleanups.push(repo.cleanup);
+    const graph = await indexed(repo);
+    await repo.git("checkout", "-q", "-b", "feature");
+    await repo.write("src/util/format.ts", `${readFileSync(join(repo.root, "src/util/format.ts"), "utf8")}\nexport const shout = (s: string): string => s.toUpperCase();\n`);
+    await repo.commit("add shout", "2026-01-07T10:00:00Z");
+    const r = await buildReview(graph, [], []);
+    expect(r.base.label).toContain("merge-base");
+    expect(r.files.map((f) => f.path)).toContain("src/util/format.ts");
+    expect(r.symbols.map((s) => s.qualname)).toContain("shout");
+  });
+});
+
+describe("atlas and ask", () => {
+  test("areas, purposes from header comments, and a layout that fits the box", async () => {
+    expect(areaOf("src/index/indexer.ts")).toBe("src/index");
+    expect(areaOf("mod/src/lib/x.ts")).toBe("mod");
+    expect(areaOf("README.md")).toBe("(root)");
+    expect(headerSummary("/**\n * Index the repository. Then more.\n */\nexport {}")).toBe("Index the repository.");
+    expect(headerSummary("// eslint-disable\nx")).toBe("");
+
+    const repo = await copyFixture();
+    cleanups.push(repo.cleanup);
+    const graph = await indexed(repo);
+    const atlas = buildAtlas(graph, [], []);
+    const auth = atlas.areas.find((a) => a.key === "src/auth")!;
+    expect(auth.purpose.length).toBeGreaterThan(0);
+    expect(atlas.edges).toContainEqual(expect.objectContaining({ from: "src", to: "src/auth" }));
+
+    const keys = atlas.areas.map((a) => a.key);
+    const wide = layered(keys, atlas.edges, columnsFor(keys.length, 1400, 500));
+    const tall = layered(keys, atlas.edges, columnsFor(keys.length, 400, 1200));
+    expect(wide.nodes.map((n) => n.key).sort()).toEqual([...keys].sort());
+    expect(new Set(tall.nodes.map((n) => n.rank)).size).toBeLessThanOrEqual(new Set(wide.nodes.map((n) => n.rank)).size);
+    const cli = wide.nodes.find((n) => n.key === "src")!;
+    const authNode = wide.nodes.find((n) => n.key === "src/auth")!;
+    expect(cli.rank).toBeLessThanOrEqual(authNode.rank);
+
+    writeNote(repo.root, graph, { kind: "concept", title: "How login sessions work", body: "A session is a token plus the user, kept in the store.", anchors: ["src/auth/"] });
+    const answer = ask(graph, buildAtlas(graph, readNotes(repo.root), []), readNotes(repo.root), [], "how do login sessions work?");
+    expect(answer.notes[0]?.title).toBe("How login sessions work");
+    expect(answer.symbols.map((s) => s.qualname)).toContain("login");
+  });
+
+  test("the CLI refuses an unknown flag instead of ignoring it", () => {
+    expect(() => parseArgs(["notes", "--kindd", "rule"])).toThrow("unknown flag --kindd");
+    expect(parseArgs(["note", "rule", "t", "--on", "a", "--on", "b"]).flags.get("on")).toEqual(["a", "b"]);
+  });
+});
+
+describe("knowledge graph", () => {
+  async function history(): Promise<{ repo: TempRepo; graph: Graph; sha: string }> {
+    const repo = await fixtureWithHistory();
+    cleanups.push(repo.cleanup);
+    await repo.write("src/auth/login.ts", readFileSync(join(repo.root, "src/auth/login.ts"), "utf8").replace('"invalid user"', '"rejected user"'));
+    await repo.commit("fix(auth): say rejected instead of invalid\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>", "2026-01-07T10:00:00Z");
+    const graph = await indexed(repo);
+    const sha = (await repo.git("rev-parse", "HEAD")).trim();
+    return { repo, graph, sha };
+  }
+  const view = (graph: Graph, root: string, sessions: SessionView[] = []) => {
+    const notes = readNotes(root, graph);
+    return new GraphView({ graph, notes, reviews: readReviews(root), sessions, atlas: buildAtlas(graph, notes, sessions) });
+  };
+  const session = (root: string, over: Partial<SessionView>): SessionView => ({ id: "s1", agent: "claude", file: "", cwd: root, worktree: "", branch: "main", started: 0, ended: 0, intent: "fix the login message", prompts: 1, edited: [], reads: 0, read: [], commands: [], outcome: "", subagents: 0, events: [], state: "ended", ...over });
+
+  test("a Co-Authored-By trailer makes the agent a person", () => {
+    expect(coAuthors("x\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nCo-authored-by: Ada <ada@example.com>")).toEqual([
+      { id: "person:agent:claude", name: "Claude (agent)", agent: true },
+      { id: "person:ada@example.com", name: "Ada", agent: false },
+    ]);
+  });
+
+  test("a file's neighbourhood joins its commits, the people and agents who wrote them, and its notes", async () => {
+    const { repo, graph, sha } = await history();
+    writeNote(repo.root, graph, { kind: "gotcha", title: "login error text is matched by the CLI", anchors: ["src/auth/login.ts#login"] });
+    const v = view(graph, repo.root);
+    const hood = v.neighbourhood("file:src/auth/login.ts")!;
+    const group = (key: string) => hood.groups.find((g) => g.key === key);
+    expect(group("commits")!.ids[0]).toBe(`commit:${sha}`);
+    expect(group("people")!.ids).toContain("person:agent:claude");
+    expect(group("symbols")!.ids).toContain("sym:src/auth/login.ts#login");
+    expect(group("notes")!.ids.some((id) => id.startsWith("note:login-error-text"))).toBe(true);
+    expect(group("cochange")!.ids).toContain("file:src/auth/store.ts");
+    expect(hood.links).toContainEqual({ from: "person:agent:claude", to: `commit:${sha}`, rel: "co-authored" });
+  });
+
+  test("a commit links back to its files, symbols and authors; ids resolve from what a person types", async () => {
+    const { repo, graph, sha } = await history();
+    const v = view(graph, repo.root);
+    expect(v.resolve(sha.slice(0, 7))).toBe(`commit:${sha}`);
+    expect(v.resolve("src/auth/login.ts#login")).toBe("sym:src/auth/login.ts#login");
+    expect(v.resolve("src/auth")).toBe("area:src/auth");
+    expect(v.resolve("claude")).toBe("person:agent:claude");
+    const hood = v.neighbourhood(`commit:${sha}`)!;
+    expect(hood.focus.sub).toContain("with Claude");
+    expect(hood.groups.find((g) => g.key === "files")!.ids).toEqual(["file:src/auth/login.ts"]);
+    expect(hood.groups.find((g) => g.key === "people")!.ids).toEqual(["person:author@example.com", "person:agent:claude"]);
+    expect(v.search("say rejected instead of invalid")[0]?.id).toBe(`commit:${sha}`);
+    expect(v.neighbourhood("person:agent:claude")!.groups.find((g) => g.key === "commits")!.ids).toEqual([`commit:${sha}`]);
+  });
+
+  test("a session is matched to the commit it most likely made, and the match is marked inferred", async () => {
+    const { repo, graph, sha } = await history();
+    const at = Date.parse("2026-01-07T10:00:00Z");
+    const s = session(repo.root, { started: at - 20 * 60_000, ended: at + 60_000, edited: [{ path: "src/auth/login.ts", ts: at - 60_000, count: 2 }] });
+    const v = view(graph, repo.root, [s]);
+    const commits = v.neighbourhood("session:s1")!.groups.find((g) => g.key === "commits")!;
+    expect(commits).toMatchObject({ ids: [`commit:${sha}`], inferred: true });
+    expect(v.neighbourhood(`commit:${sha}`)!.groups.find((g) => g.key === "sessions")!.ids).toEqual(["session:s1"]);
+    const elsewhere = session(repo.root, { id: "s2", started: at - 20 * 60_000, ended: at + 60_000, edited: [{ path: "src/util/format.ts", ts: at, count: 1 }] });
+    expect(view(graph, repo.root, [elsewhere]).neighbourhood("session:s2")!.groups.find((g) => g.key === "commits")).toBeUndefined();
+  });
+
+  test("synced pull requests join the files they change and the people who reviewed them", async () => {
+    const { repo, graph } = await history();
+    graph.db.run("INSERT INTO gh_pulls (number, title, state, author, updated_ts, additions, deletions, review_decision) VALUES (42, 'Retry login twice on 503', 'merged', 'octo', 1767787200, 12, 3, 'APPROVED')");
+    graph.db.run("INSERT INTO gh_pull_files (number, path, additions, deletions) VALUES (42, 'src/auth/login.ts', 12, 3)");
+    graph.db.run("INSERT INTO gh_reviews (id, number, author, state, submitted_ts) VALUES ('r1', 42, 'hubot', 'APPROVED', 1767787300)");
+    const v = view(graph, repo.root);
+    expect(v.neighbourhood("file:src/auth/login.ts")!.groups.find((g) => g.key === "prs")).toMatchObject({ ids: ["pr:42"], labels: { "pr:42": "merged, +12 −3" } });
+    const pr = v.neighbourhood("pr:42")!;
+    expect(pr.groups.find((g) => g.key === "people")).toMatchObject({ ids: ["person:gh:octo", "person:gh:hubot"], labels: { "person:gh:hubot": "approved" } });
+    expect(v.resolve("#42")).toBe("pr:42");
+    expect(v.neighbourhood("person:gh:hubot")!.groups.find((g) => g.key === "reviewed")!.ids).toEqual(["pr:42"]);
+  });
+
+  test("a saved review round-trips and shows up on every file it covered", async () => {
+    const { repo, graph, sha } = await history();
+    await repo.write("src/auth/login.ts", readFileSync(join(repo.root, "src/auth/login.ts"), "utf8").replace('"rejected user"', '"unknown user"'));
+    const packet = await buildReview(graph, readNotes(repo.root, graph), []);
+    const saved = saveReview(repo.root, packet, { verdict: "changes", comment: "Needs a test for the new message.", by: "Ada 2026-01-08", head: sha });
+    expect(readFileSync(join(repo.root, ".sgx/.gitignore"), "utf8")).toContain("!reviews/**");
+    const [read] = readReviews(repo.root);
+    expect(read).toMatchObject({ slug: saved.slug, verdict: "changes", by: "Ada 2026-01-08", comment: "Needs a test for the new message.", files: ["src/auth/login.ts"], areas: ["src/auth"] });
+    expect(read!.checks.notRun).toBeGreaterThan(0);
+    expect(read!.body).toContain("**Change**");
+    const v = view(graph, repo.root);
+    expect(v.neighbourhood("file:src/auth/login.ts")!.groups.find((g) => g.key === "reviews")!.ids).toEqual([`review:${saved.slug}`]);
+    expect(v.neighbourhood(`review:${saved.slug}`)!.groups.find((g) => g.key === "head")!.ids).toEqual([`commit:${sha}`]);
+  });
+});
+
+describe("agent integration", () => {
+  test("the MCP server offers five tools, none always-loaded, and a note written through it is attributed to the client", async () => {
+    const repo = await copyFixture();
+    cleanups.push(repo.cleanup);
+    const graph = await indexed(repo);
+    const server = createV2Server(graph);
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "claude-code", version: "2.1" });
+    await Promise.all([server.connect(a), client.connect(b)]);
+    cleanups.push(async () => void (await client.close()));
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name).sort()).toEqual(["ask", "brief", "graph", "note", "review"]);
+    expect(tools.some((t) => (t._meta as Record<string, unknown> | undefined)?.["anthropic/alwaysLoad"])).toBe(false);
+    const wrote = await client.callTool({ name: "note", arguments: { kind: "gotcha", title: "Tokens collide within a millisecond", anchors: ["src/auth/login.ts#login"] } });
+    expect((wrote.content as { text: string }[])[0]!.text).toContain("wrote .sgx/notes/tokens-collide-within-a-millisecond.md");
+    expect(readNotes(repo.root)[0]!.by).toStartWith("claude ");
+    const graphText = (await client.callTool({ name: "graph", arguments: { node: "src/auth/login.ts" } })).content as { text: string }[];
+    expect(graphText[0]!.text).toContain("Tokens collide within a millisecond");
+    const bad = await client.callTool({ name: "graph", arguments: { node: "nothing-like-this-anywhere" } });
+    expect(bad.isError).toBe(true);
+  });
+
+  test("init merges the hooks and MCP entry once, keeps what was there, and writes nothing on a dry run", async () => {
+    const repo = await copyFixture();
+    cleanups.push(repo.cleanup);
+    const self = { command: "/usr/local/bin/sgx", args: [] };
+    await repo.write(".claude/settings.json", JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "my-guard" }] }] }, model: "opus" }));
+    expect((await initV2(repo.root, { dryRun: true, self })).flatMap((r) => r.changes).length).toBe(4);
+    expect(JSON.parse(readFileSync(join(repo.root, ".claude/settings.json"), "utf8")).hooks.SessionStart).toBeUndefined();
+    await initV2(repo.root, { self, codex: true });
+    const settings = JSON.parse(readFileSync(join(repo.root, ".claude/settings.json"), "utf8"));
+    expect(settings.model).toBe("opus");
+    expect(settings.hooks.PreToolUse).toHaveLength(2);
+    expect(settings.hooks.SessionStart[0].hooks[0].command).toBe("/usr/local/bin/sgx v2 hook");
+    expect(JSON.parse(readFileSync(join(repo.root, ".mcp.json"), "utf8")).mcpServers["sgx-v2"]).toEqual({ command: "/usr/local/bin/sgx", args: ["v2", "mcp"] });
+    expect(readFileSync(join(repo.root, ".codex/config.toml"), "utf8")).toContain("[mcp_servers.sgx-v2]");
+    expect((await initV2(repo.root, { self, codex: true })).flatMap((r) => r.changes)).toEqual([]);
+    expect(mergeClaudeSettings(settings, self).changes).toEqual([]);
+    expect(mergeCodexToml(readFileSync(join(repo.root, ".codex/config.toml"), "utf8"), self).changes).toEqual([]);
+  });
+
+  test("init --opencode adds the MCP server and the AGENTS.md instruction, and the plugin only for opencode 1", async () => {
+    const repo = await copyFixture();
+    cleanups.push(repo.cleanup);
+    const self = { command: "/usr/local/bin/sgx", args: [] };
+    await repo.write("AGENTS.md", "# Our rules\n\nUse pnpm.\n");
+    const two = await initV2(repo.root, { self, claude: false, opencode: true, opencodeMajor: 2 });
+    expect(JSON.parse(readFileSync(join(repo.root, "opencode.json"), "utf8")).mcp["sgx-v2"]).toEqual({ type: "local", command: ["/usr/local/bin/sgx", "v2", "mcp"], enabled: true, timeout: 30000 });
+    const agents = readFileSync(join(repo.root, "AGENTS.md"), "utf8");
+    expect(agents).toStartWith("# Our rules\n\nUse pnpm.");
+    expect(agents).toContain("The sgx-v2 MCP tools give the full note");
+    expect(two.find((r) => r.file.endsWith("sgx-v2.js"))!.note).toContain("skipped");
+    expect(mergeAgentsMd(agents).changes).toEqual([]);
+    expect(mergeOpencodeJson(JSON.parse(readFileSync(join(repo.root, "opencode.json"), "utf8")), self).changes).toEqual([]);
+    await initV2(repo.root, { self, claude: false, opencode: true, opencodeMajor: 1 });
+    const plugin = readFileSync(join(repo.root, ".opencode/plugins/sgx-v2.js"), "utf8");
+    expect(plugin).toContain('"tool.execute.after"');
+    expect(plugin).toContain('import { spawnSync } from "node:child_process"');
+  });
+
+  test("eject takes out exactly what init put in", async () => {
+    const repo = await copyFixture();
+    cleanups.push(repo.cleanup);
+    const self = { command: "/usr/local/bin/sgx", args: [] };
+    await repo.write(".claude/settings.json", JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "my-guard" }] }] } }));
+    await repo.write(".codex/config.toml", '[profile]\nmodel = "x"\n');
+    await repo.write("AGENTS.md", "# Our rules\n\nUse pnpm.\n");
+    await repo.write(".mcp.json", JSON.stringify({ mcpServers: { other: { command: "x" } } }));
+    await initV2(repo.root, { self, codex: true, opencode: true, opencodeMajor: 1 });
+    await ejectV2(repo.root);
+    const settings = JSON.parse(readFileSync(join(repo.root, ".claude/settings.json"), "utf8"));
+    expect(settings.hooks).toEqual({ PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "my-guard" }] }] });
+    expect(JSON.parse(readFileSync(join(repo.root, ".mcp.json"), "utf8"))).toEqual({ mcpServers: { other: { command: "x" } } });
+    expect(readFileSync(join(repo.root, ".codex/config.toml"), "utf8")).toBe('[profile]\nmodel = "x"\n');
+    expect(readFileSync(join(repo.root, "AGENTS.md"), "utf8")).toBe("# Our rules\n\nUse pnpm.\n");
+    expect(JSON.parse(readFileSync(join(repo.root, "opencode.json"), "utf8"))).toEqual({ mcp: {} });
+    expect(existsSync(join(repo.root, ".opencode/plugins/sgx-v2.js"))).toBe(false);
+  });
+
+  test("a Codex patch counts as touching every file it names", async () => {
+    expect(touchedPaths({ input: "*** Begin Patch\n*** Update File: src/auth/login.ts\n@@\n*** Add File: src/x.ts\n*** End Patch" })).toEqual(["src/auth/login.ts", "src/x.ts"]);
+    const repo = await copyFixture();
+    cleanups.push(repo.cleanup);
+    const graph = await indexed(repo);
+    writeNote(repo.root, graph, { kind: "rule", title: "login validates before it stores", anchors: ["src/auth/login.ts#login"] });
+    const out = await handleHook(graph, { hook_event_name: "PreToolUse", session_id: "cx", tool_name: "apply_patch", tool_input: { input: "*** Begin Patch\n*** Update File: src/auth/login.ts\n*** End Patch" } }, { home: await emptyHome() });
+    expect(out?.hookSpecificOutput.additionalContext).toContain("login validates before it stores");
+  });
+
+  test("distill keeps well-formed notes on files the session touched and drops the rest", async () => {
+    const repo = await copyFixture();
+    cleanups.push(repo.cleanup);
+    const graph = await indexed(repo);
+    const s: SessionView = { id: "abcdef123456", agent: "claude", file: "", cwd: repo.root, worktree: "", branch: "main", started: 1, ended: 2, intent: "make login errors clearer", prompts: 1, edited: [{ path: "src/auth/login.ts", ts: 1, count: 2 }], reads: 0, read: [], commands: [{ ts: 1, cmd: "bun test tests/login.ts", ok: false, kind: "test", scope: [] }, { ts: 2, cmd: "bun test tests/login.ts", ok: true, kind: "test", scope: [] }], outcome: "Changed the message; the CLI test matched the old text.", subagents: 0, events: [{ ts: 1, kind: "prompt", text: "make login errors clearer" }], state: "ended" };
+    let seen = "";
+    const fake: Completer = {
+      model: "fake-model",
+      async complete(_system, prompt) {
+        seen = prompt;
+        return 'Here you go: {"notes":[{"kind":"gotcha","title":"The login test matches the error text","body":"Changing the message breaks tests/login.ts.","anchors":["src/auth/login.ts#login","src/elsewhere.ts"]},{"kind":"memo","title":"not a kind"}]}';
+      },
+    };
+    const r = await distill(graph, s, [], fake, { now: new Date("2026-10-18T00:00:00Z") });
+    expect(seen).toContain("FAILED bun test tests/login.ts");
+    expect(seen).toContain("- src/auth/login.ts#login");
+    expect(r.written.map((n) => [n.kind, n.title, n.status, n.by])).toEqual([["gotcha", "The login test matches the error text", "proposed", "claude abcdef12, drafted by fake-model 2026-10-18"]]);
+    expect(r.written[0]!.anchors.map((a) => a.path + (a.qualname ? `#${a.qualname}` : ""))).toEqual(["src/auth/login.ts#login"]);
+    expect(r.rejected.join("\n")).toContain("src/elsewhere.ts");
+    expect(r.rejected.join("\n")).toContain('unknown kind "memo"');
+    expect(parseDrafts("no json here", new Set()).rejected).toEqual(["the model did not return JSON"]);
+  });
+});
+
+describe("bringing v1 forward", () => {
+  test("v1 notes and map decisions become v2 notes on the same symbols, once", async () => {
+    const repo = await copyFixture();
+    cleanups.push(repo.cleanup);
+    const graph = await indexed(repo);
+    const handle = graph.stmt<{ handle: string }, []>("SELECT s.handle FROM symbols s JOIN files f ON f.id = s.file_id WHERE f.path = 'src/auth/login.ts' AND s.qualname = 'login'").get()!.handle;
+    graph.db.run("INSERT INTO notes (handle, text, author, created_ts, body_hash_at) VALUES (?, 'Retries twice on 503. The gateway drops the first.', 'tim', 1767225600000, '')", [handle]);
+    graph.db.run("INSERT INTO map_nodes (scope, id, label, kind, note, options_json, chosen, created_by, created_ts, updated_ts) VALUES ('', 'n9', 'Session store', 'decision', 'Where sessions live.', '[\"Memory\",\"Redis\"]', 'Redis', 'human', 1767225600000, 1767225600000)");
+    graph.db.run("INSERT INTO map_anchors (scope, node, kind, target) VALUES ('', 'n9', 'file', 'src/auth/store.ts')");
+    graph.db.run("INSERT INTO map_nodes (scope, id, label, kind, note, created_ts, updated_ts) VALUES ('', 'n10', 'Cache or not?', 'decision', '', 1767225600000, 1767225600000)");
+    const r = importV1(graph);
+    expect(r.written.map((n) => [n.kind, n.status, n.title])).toEqual([
+      ["gotcha", "accepted", "Retries twice on 503."],
+      ["decision", "accepted", "Session store"],
+      ["question", "proposed", "Cache or not?"],
+    ]);
+    expect(r.written[0]!.anchors[0]).toMatchObject({ path: "src/auth/login.ts", qualname: "login" });
+    expect(r.written[1]!.body).toContain("Decision: Redis.");
+    expect(r.written[1]!.anchors).toEqual([{ path: "src/auth/store.ts" }]);
+    expect(importV1(graph).written).toEqual([]);
+  });
+});
+
+describe("round three", () => {
+  test("replacing a note retires the old one and links them; editing anchors re-pins them", async () => {
+    const repo = await copyFixture();
+    cleanups.push(repo.cleanup);
+    const graph = await indexed(repo);
+    const { note: old } = writeNote(repo.root, graph, { kind: "decision", title: "Sessions live in memory", anchors: ["src/auth/store.ts"], status: "accepted" });
+    const { note, retired } = supersedeNote(repo.root, graph, old.slug, { kind: "decision", title: "Sessions live in Redis", body: "Restarts lost sessions.", anchors: ["src/auth/store.ts"], status: "accepted" });
+    expect(retired.status).toBe("retired");
+    expect(note.supersedes).toBe(old.slug);
+    const edited = updateNote(repo.root, graph, note.slug, { anchors: ["src/auth/login.ts#login"], title: "Sessions live in Redis, keyed by token" });
+    expect(edited.anchors[0]).toMatchObject({ path: "src/auth/login.ts", qualname: "login" });
+    expect(edited.anchors[0]!.hash).toMatch(/^[0-9a-z]{8}$/);
+    expect(() => updateNote(repo.root, graph, note.slug, { title: "  " })).toThrow("a note needs a title");
+    expect(readFileSync(join(repo.root, ".sgx/v2/notes-index.md"), "utf8")).toContain("Sessions live in Redis, keyed by token");
+  });
+
+  test("a handoff, a digest and the gaps come from the same session and notes", async () => {
+    const { repo, graph } = await (async () => {
+      const r = await fixtureWithHistory();
+      cleanups.push(r.cleanup);
+      return { repo: r, graph: await indexed(r) };
+    })();
+    writeNote(repo.root, graph, { kind: "question", title: "Should tokens expire?", anchors: ["src/auth/login.ts#login"] });
+    const now = Date.now();
+    const s: SessionView = { id: "abcdef123456", agent: "codex", file: "", cwd: repo.root, worktree: "", branch: "feature", started: now - 3600_000, ended: now - 60_000, intent: "add token expiry\nmore detail", prompts: 1, edited: [{ path: "src/auth/login.ts", ts: now - 120_000, count: 3 }], reads: 2, read: [], commands: [{ ts: now - 100_000, cmd: "bun test tests", ok: false, kind: "test", scope: ["tests"] }], outcome: "Added expiry; the test still fails.", subagents: 0, events: [{ ts: now - 3600_000, kind: "prompt", text: "add token expiry" }], state: "ended" };
+    const h = renderHandoff(graph, s, readNotes(repo.root));
+    expect(h).toStartWith("# Handoff: add token expiry");
+    expect(h).toContain("`src/auth/login.ts` (3 edits)");
+    expect(h).toContain("FAILED: `bun test tests`");
+    expect(h).toContain("No passing test run after the last code edit.");
+    expect(h).toContain("- Should tokens expire?");
+    expect(h).toContain("sgx v2 brief src/auth/login.ts");
+    const atlas = buildAtlas(graph, readNotes(repo.root), [s]);
+    const d = buildDigest(graph, atlas, readNotes(repo.root), [s], [], 7, now);
+    expect(d.sessions).toEqual([{ agent: "codex", count: 1, working: 0, edited: 1 }]);
+    expect(d.questions.map((q) => q.title)).toEqual(["Should tokens expire?"]);
+    expect(renderDigest(d)).toContain("- codex: 1 session, 1 file edited");
+    const gaps = knowledgeGaps(atlas, readNotes(repo.root));
+    expect(gaps.map((g) => g.key)).not.toContain("src/auth");
+  });
+
+  test("an explained answer sends only what ask found and lists only the sources it cites", async () => {
+    const repo = await copyFixture();
+    cleanups.push(repo.cleanup);
+    const graph = await indexed(repo);
+    writeNote(repo.root, graph, { kind: "decision", title: "Sessions are stored once per login", anchors: ["src/auth/login.ts#login"], body: "A retry once created two sessions." });
+    const notes = readNotes(repo.root, graph);
+    const a = ask(graph, buildAtlas(graph, notes, []), notes, [], "how does login store sessions");
+    let prompt = "";
+    const e = await explain(a, { model: "fake", complete: async (_s, p) => ((prompt = p), "Once per login [1].") });
+    expect(prompt).toContain("[1] decision Sessions are stored once per login");
+    expect(prompt).toContain("src/auth/login.ts");
+    expect(e.sources.map((x) => x.n)).toEqual([1]);
+    expect(e.text).toBe("Once per login [1].");
+  });
+
+  test("a neighbourhood renders as a Mermaid flowchart with labelled edges", async () => {
+    const repo = await copyFixture();
+    cleanups.push(repo.cleanup);
+    const graph = await indexed(repo);
+    const notes = readNotes(repo.root, graph);
+    const view = new GraphView({ graph, notes, reviews: [], sessions: [], atlas: buildAtlas(graph, notes, []) });
+    const m = renderMermaid(view.neighbourhood("file:src/auth/login.ts")!);
+    expect(m).toStartWith("flowchart LR\n");
+    expect(m).toContain('"file: src/auth/login.ts"');
+    expect(m).toContain('-->|"What it defines"|');
+  });
+});
+
+describe("the relay", () => {
+  test("clones of one repository see each other's working sessions, not their own, and a token is enforced", async () => {
+    const { relayHandler, joinRelay, syncRelay, teammates, relayTouch } = await import("./relay.ts");
+    const repo = await fixtureWithHistory();
+    cleanups.push(repo.cleanup);
+    const graph = await indexed(repo);
+    const handler = relayHandler({ token: "t0k" });
+    const fetchVia = (async (url: string | URL | Request, init?: RequestInit) => handler(new Request(url, init))) as typeof fetch;
+    expect((await handler(new Request("http://relay/v1/sessions?repo=x"))).status).toBe(401);
+    joinRelay(repo.root, "http://relay:4830/ignored", { token: "t0k" });
+    const now = Date.now();
+    const mine: SessionView = { id: "mine1", agent: "claude", file: "", cwd: repo.root, worktree: "", branch: "main", started: now - 60_000, ended: now, intent: "fix login", prompts: 1, edited: [{ path: "src/auth/login.ts", ts: now, count: 1 }], reads: 0, read: [], commands: [], outcome: "", subagents: 0, events: [], state: "working" };
+    const { repoId } = await import("./relay.ts");
+    const teammate = { repo: repoId(repo.root), client: "other-clone", sessions: [{ id: "theirs1", agent: "codex", person: "sam", branch: "feature/expiry", intent: "add token expiry", state: "working", ended: now, areas: ["src/auth"], files: ["src/auth/login.ts"], symbols: ["src/auth/login.ts#login"] }] };
+    await handler(new Request("http://relay/v1/sessions", { method: "POST", headers: { authorization: "Bearer t0k" }, body: JSON.stringify(teammate) }));
+    const cache = await syncRelay(graph, [mine], "tim", { fetch: fetchVia, now });
+    expect(cache?.error).toBeUndefined();
+    expect(cache!.sessions.map((s) => s.id)).toEqual(["theirs1"]);
+    expect(teammates(repo.root, now)[0]).toMatchObject({ person: "sam", state: "working" });
+    expect(relayTouch(repo.root, "src/auth/login.ts", now)).toContain("sam's codex agent is editing src/auth/login.ts right now on feature/expiry");
+    expect(relayTouch(repo.root, "src/auth/login.ts", now + 11 * 60_000)).toBe("");
+    const all = (await (await handler(new Request(`http://relay/v1/sessions?repo=${teammate.repo}`, { headers: { authorization: "Bearer t0k" } }))).json()) as { sessions: { id: string }[] };
+    expect(all.sessions.map((s) => s.id).sort()).toEqual(["mine1", "theirs1"]);
+  });
+});

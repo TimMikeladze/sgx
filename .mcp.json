@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "sgx-v2": {
+      "command": "/Users/tim/.bun/bin/bun",
+      "args": [
+        "/Users/tim/workspace/sgx/src/cli.ts",
+        "v2",
+        "mcp"
+      ]
+    }
+  }
+}

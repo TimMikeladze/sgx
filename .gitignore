@@ -9,8 +9,10 @@ dist-web/
 
 .ship/live/
 
-# sgx's own repo-local db and temp dirs
-.sgx/
+# sgx's own repo-local db and temp dirs; v2 notes are committed (docs/v2/design.md)
+.sgx/*
+!.sgx/notes/
+!.sgx/reviews/
 tmp/
 *.tmp
 .DS_Store
