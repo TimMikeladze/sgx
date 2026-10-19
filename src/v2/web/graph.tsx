@@ -111,7 +111,7 @@ function useConnectors(box: RefObject<HTMLDivElement | null>, hood: Neighbourhoo
   return lines;
 }
 
-function GroupBox({ g, hood, hover, setHover }: { g: Neighbourhood["groups"][number]; hood: Neighbourhood; hover: string | null; setHover: (id: string | null) => void }) {
+function GroupBox({ g, hood, hover, setHover, onShowAll }: { g: Neighbourhood["groups"][number]; hood: Neighbourhood; hover: string | null; setHover: (id: string | null) => void; onShowAll?: () => void }) {
   const linked = useMemo(() => {
     if (!hover) return null;
     const s = new Set<string>();
@@ -126,7 +126,13 @@ function GroupBox({ g, hood, hover, setHover }: { g: Neighbourhood["groups"][num
       <div className="flex items-baseline gap-2 border-b border-line px-3 py-1.5">
         <h3 className="truncate text-[12.5px] font-semibold text-tx">{g.title}</h3>
         <span className="ml-auto flex-none text-[11.5px] tabular-nums text-mut">
-          {g.total > g.ids.length ? `${g.ids.length} of ${g.total}` : g.total}
+          {g.total > g.ids.length && onShowAll ? (
+            <button type="button" className="text-acc hover:underline" onClick={onShowAll}>
+              {g.ids.length} of {g.total}, show all
+            </button>
+          ) : (
+            g.total
+          )}
           {g.inferred ? ", inferred" : ""}
         </span>
       </div>
@@ -455,7 +461,10 @@ function Start() {
 
 export function GraphPage({ route }: { route: Route }) {
   const id = route.params.get("id") ?? "";
-  const q = useQuery({ queryKey: ["graph", id], queryFn: () => api.graph(id), enabled: !!id, placeholderData: (prev) => prev });
+  // "Show all" lifts the per-group caps for the node in focus; moving to another node starts capped again.
+  const [allFor, setAllFor] = useState<string | null>(null);
+  const all = allFor === id;
+  const q = useQuery({ queryKey: ["graph", id, all], queryFn: () => api.graph(id, all), enabled: !!id, placeholderData: (prev) => prev });
   const [trail, setTrail] = useState<{ id: string; label: string }[]>([]);
   const [hover, setHover] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -504,20 +513,22 @@ export function GraphPage({ route }: { route: Route }) {
                 const lit = hover && (l.from === hover || l.to === hover);
                 const dim = hover && !lit && !l.group;
                 // Cross-links between neighbours stay faint until a row is hovered; the group connectors carry the structure.
-                return <path key={l.key} d={l.d} fill="none" stroke={lit ? "var(--acc)" : l.stroke} strokeWidth={lit ? 1.8 : l.group ? 1.4 : 1} strokeDasharray={l.dashed ? "5 4" : undefined} opacity={l.group ? 0.55 : lit ? 0.95 : dim ? 0.04 : 0.1} />;
+                // A link between two neighbours only means something next to the row it starts from, so it is drawn on hover.
+                if (!l.group && !lit) return null;
+                return <path key={l.key} d={l.d} fill="none" stroke={lit ? "var(--acc)" : l.stroke} strokeWidth={lit ? 1.8 : 1.4} strokeDasharray={l.dashed ? "5 4" : undefined} opacity={l.group ? (dim ? 0.3 : 0.55) : 0.95} />;
               })}
             </svg>
             <div className="relative grid gap-x-16 gap-y-8 [grid-template-areas:'k_k_k'_'h_f_c'_'w_w_w'] grid-cols-[minmax(0,1fr)_minmax(220px,300px)_minmax(0,1fr)] max-[900px]:grid-cols-1 max-[900px]:[grid-template-areas:'f'_'k'_'c'_'h'_'w'] max-[900px]:gap-y-4">
               <div className="flex flex-wrap items-end justify-center gap-4 [grid-area:k]">
                 {bands("knowledge").map((g) => (
                   <div key={g.key} className="w-[300px] max-w-full">
-                    <GroupBox g={g} hood={hood} hover={hover} setHover={setHover} />
+                    <GroupBox g={g} hood={hood} hover={hover} setHover={setHover} onShowAll={() => setAllFor(id)} />
                   </div>
                 ))}
               </div>
               <div className="flex flex-col gap-4 [grid-area:h]">
                 {bands("history").map((g) => (
-                  <GroupBox key={g.key} g={g} hood={hood} hover={hover} setHover={setHover} />
+                  <GroupBox key={g.key} g={g} hood={hood} hover={hover} setHover={setHover} onShowAll={() => setAllFor(id)} />
                 ))}
               </div>
               <div data-focus className="self-center rounded-lg border border-acc bg-accbg px-4 py-3 [grid-area:f]">
@@ -528,24 +539,24 @@ export function GraphPage({ route }: { route: Route }) {
                 <p className={cn("mt-1 text-[14px] font-semibold leading-[1.35] text-tx", (hood.focus.kind === "file" || hood.focus.kind === "symbol" || hood.focus.kind === "area") && "break-all font-mono text-[13px]")}>{hood.focus.label}</p>
                 <p className="mt-1 text-[12px] leading-[1.4] text-mut">{hood.focus.sub}</p>
                 <p className="mt-2 text-[11.5px] text-dim">
-                  {hood.groups.length} relations, {Object.keys(hood.nodes).length} neighbours shown
+                  {Object.keys(hood.nodes).length} connected items in {hood.groups.length} groups
                 </p>
               </div>
               <div className="flex flex-col gap-4 [grid-area:c]">
                 {bands("code").map((g) => (
-                  <GroupBox key={g.key} g={g} hood={hood} hover={hover} setHover={setHover} />
+                  <GroupBox key={g.key} g={g} hood={hood} hover={hover} setHover={setHover} onShowAll={() => setAllFor(id)} />
                 ))}
               </div>
               <div className="flex flex-wrap items-start justify-center gap-4 [grid-area:w]">
                 {bands("work").map((g) => (
                   <div key={g.key} className="w-[340px] max-w-full">
-                    <GroupBox g={g} hood={hood} hover={hover} setHover={setHover} />
+                    <GroupBox g={g} hood={hood} hover={hover} setHover={setHover} onShowAll={() => setAllFor(id)} />
                   </div>
                 ))}
               </div>
             </div>
             <p className="mt-6 text-[12px] text-mut">
-              Above: what the team wrote down. Left: history. Right: code. Below: agent work. Dashed lines are inferred, such as a commit matched to the session that edited its files. Hover a row to see what else on the page it connects to; select it to move there.
+              Above: what the team wrote down. Left: history. Right: code. Below: agent work. Each line joins the item in the middle to one group; a dashed line is inferred, such as a commit matched to the session that edited its files. Hover a row to see what else on the page it connects to; select it to move there.
             </p>
           </div>
           <aside className="min-w-0 border-l border-line pl-6 max-[1200px]:border-l-0 max-[1200px]:border-t max-[1200px]:pl-0 max-[1200px]:pt-5">

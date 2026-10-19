@@ -6,8 +6,7 @@
 import type { Graph } from "../db/graph.ts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { stem } from "../terms.ts";
-import { STOP, words } from "./text.ts";
+import { STOP, stem, words } from "./text.ts";
 import { GraphView, type GNode } from "./graph.ts";
 import type { SavedReview } from "./reviews.ts";
 

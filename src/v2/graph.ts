@@ -131,6 +131,8 @@ const agentLabel = (id: string): string => {
 };
 
 class Builder {
+  /** `full` lifts the per-group caps, for a reader who asked to see everything. */
+  constructor(private readonly full = false) {}
   readonly nodes: Record<string, GNode> = {};
   readonly groups: Group[] = [];
   add(n: GNode): string {
@@ -141,7 +143,7 @@ class Builder {
     if (!items.length) return;
     const seen = new Set<string>();
     const unique = items.filter((i) => !seen.has(i.node.id) && seen.add(i.node.id));
-    const kept = unique.slice(0, opts.cap ?? CAP);
+    const kept = unique.slice(0, this.full ? 200 : (opts.cap ?? CAP));
     const labels: Record<string, string> = {};
     for (const i of kept) {
       this.add(i.node);
@@ -260,10 +262,10 @@ export class GraphView {
 
   // -- neighbourhoods
 
-  neighbourhood(id: string): Neighbourhood | null {
+  neighbourhood(id: string, opts: { full?: boolean } = {}): Neighbourhood | null {
     const [kind, ...rest] = id.split(":");
     const key = rest.join(":");
-    const b = new Builder();
+    const b = new Builder(opts.full);
     let focus: GNode | undefined;
     let detail: Record<string, unknown> = {};
     switch (kind) {

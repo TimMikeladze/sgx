@@ -79,7 +79,7 @@ export const api = {
   review: (base = "") => get<ReviewPacket>(`review${base ? `?base=${enc(base)}` : ""}`),
   reviewMarkdown: async (base = "") => (await fetch(`/api/review?format=pr${base ? `&base=${enc(base)}` : ""}`)).text(),
   ask: (q: string) => get<Answer>(`ask?q=${enc(q)}`),
-  graph: (id: string) => get<Neighbourhood>(`graph?id=${enc(id)}`),
+  graph: (id: string, all = false) => get<Neighbourhood>(`graph?id=${enc(id)}${all ? "&all=1" : ""}`),
   graphSearch: (q: string) => get<GNode[]>(`graph/search?q=${enc(q)}`),
   reviews: () => get<Omit<SavedReview, "body">[]>("reviews"),
   distill: (id: string) => post<{ written: Note[]; rejected: string[]; model: string }>("session/distill", { id }),

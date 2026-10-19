@@ -305,8 +305,7 @@ The root `.gitignore` now ignores `.sgx/*` instead of `.sgx/` and re-includes `.
 - The memory benchmark is two tasks on a fixture at n of 3 to 6 ([agents.md](agents.md)). It shows
   the delivery works at no extra cost; it doesn't show how often notes matter on real work. The next
   step is the A/B harness's larger task sets.
-- `ask` is lexical: symbol names, docs and lines where two or more of the question's words meet. Concept
-  judgments from v1 enrichment are used when they exist.
+- `ask` is lexical: symbol names, docs and lines where two or more of the question's words meet.
 - Sessions come from Claude Code and Codex transcripts. Edits made through shell commands (`sed`,
   heredocs) aren't recorded as edits. A test run piped into `tail` or `grep` is judged by the
   runner's own summary (bun, jest, vitest, pytest) when it prints one, else by the pipe's exit code.

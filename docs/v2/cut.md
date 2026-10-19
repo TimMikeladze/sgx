@@ -16,7 +16,7 @@ The engine v2 runs on, decided by following v2's imports rather than by name:
 | `src/git` | history mining for commits, owners and co-change |
 | `src/watch/watcher.ts`, `feed.ts` | keeps the index current while the UI or MCP server runs |
 | `src/analysis` files v2 imports (diff, impact, documents) and what they import | review reach and doc covers |
-| the `src/render`, `src/semantic` and `src/sources` files the indexer imports | the indexer needs them; nothing else of those areas |
+| the `src/render` files the indexer and `ask` import | outlines and find for symbol hits |
 | `src/github` api, sync, store, token, types, fixture | pull request nodes in the graph, filled by `sgx github sync` |
 | `src/v2` | the product |
 
@@ -27,7 +27,9 @@ the UI theme helpers and stylesheet (from `src/ui/web`).
 ## What goes
 
 `src/claude`, `src/mcp`, `src/map`, `src/ui`, `src/recall`, `src/improve`, `src/telemetry`,
-`src/lookup`, `src/context`, `src/workspace`, every other file under `src/` that v2 doesn't reach,
+`src/lookup`, `src/context`, `src/workspace`, `src/semantic` and `src/sources` (the indexer re-applied
+stored edge verdicts and skipped mirrored sources; nothing writes either any more), `src/terms.ts`
+(its stemmer moved to `src/v2/text.ts`), every other file under `src/` that v2 doesn't reach,
 `mod/`, the A/B, bench, e2e and context-eval harnesses and their fixtures, v1's docs, and the
 dependencies only those used (`@xyflow/react`, `elkjs`, `@cosmos.gl/graph`, `@tanstack/react-router`,
 `jevlang` and five more). Tests of removed code go with it; tests of kept engine files stay when they

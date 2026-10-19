@@ -140,8 +140,8 @@ export function buildAtlas(graph: Graph, notes: Note[], sessions: SessionView[],
 
   // Imports between areas, and how often each file is imported from outside its own area.
   const importRows = graph
-    .stmt<{ src: number; dst: number; imported: string }, []>(
-      "SELECT file_id AS src, target_file_id AS dst, imported FROM imports WHERE target_file_id IS NOT NULL",
+    .stmt<{ src: number; dst: number; imported: string; test: number }, []>(
+      "SELECT i.file_id AS src, i.target_file_id AS dst, i.imported, f.is_test AS test FROM imports i JOIN files f ON f.id = i.file_id WHERE i.target_file_id IS NOT NULL",
     )
     .all();
   const edgeMap = new Map<string, { count: number; names: Map<string, number> }>();
@@ -150,7 +150,8 @@ export function buildAtlas(graph: Graph, notes: Note[], sessions: SessionView[],
     const a = areaById.get(r.src);
     const b = areaById.get(r.dst);
     if (!a || !b) continue;
-    if (a !== b) {
+    // A test importing the test helpers says nothing about how the code is built.
+    if (a !== b && !r.test) {
       const k = `${a}\0${b}`;
       const e = edgeMap.get(k) ?? { count: 0, names: new Map() };
       e.count++;
@@ -219,7 +220,12 @@ export function buildAtlas(graph: Graph, notes: Note[], sessions: SessionView[],
       const summary = headerSummary(text) || symbolDoc(f.id);
       if (summary.length >= 20) tour.push({ path: f.path, summary, importers: n });
     }
-    const concept = notes.find((n) => n.kind === "concept" && n.status !== "retired" && n.anchors.some((a) => !a.qualname && a.path.replace(/\/+$/, "") === key));
+    const concepts = notes.filter((n) => n.kind === "concept" && n.status !== "retired");
+    // The area's directory first; a top-level area like `src` can't be anchored by directory without
+    // covering everything under it, so a concept anchored to one of its own files counts too.
+    const concept =
+      concepts.find((n) => n.anchors.some((a) => !a.qualname && a.path.replace(/\/+$/, "") === key)) ??
+      concepts.find((n) => n.anchors.some((a) => !a.qualname && !a.path.endsWith("/") && areaOf(a.path) === key));
     const purpose = concept ? firstParagraph(concept.body) || concept.title : tour[0]?.summary ?? "";
     const owners = new Map<string, number>();
     for (const o of ownerRows) if (inArea(o.path)) owners.set(o.email, (owners.get(o.email) ?? 0) + o.commits);

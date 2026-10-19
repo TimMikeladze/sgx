@@ -217,7 +217,7 @@ export async function serveV2(root: string, port?: number): Promise<{ url: strin
           const { notes, sessions } = load();
           const view = new GraphView({ graph, notes, reviews: readReviews(root), sessions, atlas: buildAtlas(graph, notes, sessions) });
           const id = view.resolve(q("id"));
-          const hood = id ? view.neighbourhood(id) : null;
+          const hood = id ? view.neighbourhood(id, { full: q("all") === "1" }) : null;
           if (!hood) return bad(`nothing in the graph matches "${q("id")}"`, 404);
           if (q("format") === "mermaid") return new Response(renderMermaid(hood), { headers: { "content-type": "text/plain; charset=utf-8" } });
           return json(hood);

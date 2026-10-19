@@ -260,6 +260,12 @@ describe("atlas and ask", () => {
     const auth = atlas.areas.find((a) => a.key === "src/auth")!;
     expect(auth.purpose.length).toBeGreaterThan(0);
     expect(atlas.edges).toContainEqual(expect.objectContaining({ from: "src", to: "src/auth" }));
+    // tests/login.ts imports src/auth, but a test's imports aren't how the code is built.
+    expect(atlas.edges.some((e) => e.from === "tests")).toBe(false);
+    // A top-level area takes a concept note anchored to one of its files, since a directory anchor
+    // on `src` would cover everything under it.
+    writeNote(repo.root, graph, { kind: "concept", title: "What src is for", body: "The entry point.", anchors: ["src/cli.ts"] });
+    expect(buildAtlas(graph, readNotes(repo.root), []).areas.find((a) => a.key === "src")).toMatchObject({ purpose: "The entry point.", purposeFrom: "note" });
 
     const keys = atlas.areas.map((a) => a.key);
     const wide = layered(keys, atlas.edges, columnsFor(keys.length, 1400, 500));

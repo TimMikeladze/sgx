@@ -18,7 +18,7 @@ export interface Layout {
 }
 
 export const NODE_W = 232;
-export const NODE_H = 76;
+export const NODE_H = 88;
 const GAP_X = 96;
 const GAP_Y = 26;
 const MAX_COLUMNS = 5;

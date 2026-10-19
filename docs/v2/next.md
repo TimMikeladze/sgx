@@ -69,6 +69,14 @@ Each of these was found by running sgx on this repository, then fixed with a tes
   session-start --transparent`) gets v2's hook instead of a failed one.
 - A Codex sub-agent's rollout replays its parent's `session_meta`, so it took the parent's id and
   the UI listed one session twice. The first `session_meta` in a file now names the session.
+- `scripts/sgx` found the checkout from its own directory, so linked into `~/.local/bin` it ran
+  `~/.local/src/cli.ts`. It follows symlinks first.
+- The indexer still re-applied stored semantic edge verdicts and skipped mirrored sources, the only
+  reason `src/semantic` and `src/sources` were kept. Both calls and both areas are gone.
+- A top-level area like `src` can't take a concept note by directory without the note covering
+  every file under it, so the atlas also takes a concept note anchored to one of the area's files.
+  Concept notes now describe `src`, `src/flavors`, `src/analysis`, `src/db`, `src/git` and
+  `src/watch`, whose header comments described v1.
 
 ## v1 removed
 

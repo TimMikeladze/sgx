@@ -12,8 +12,8 @@ export const LENSES: { id: Lens; label: string }[] = [
 ];
 
 export const LEGEND: Record<Lens, string> = {
-  structure: "Each box is an area of the code. Hover one: solid arrows go to the areas it imports, dashed arrows come from areas that import it, and the number is how many import statements.",
-  activity: "Shading is commits in the last 90 days. A green dot means an agent is working in that area now.",
+  structure: "Each box is an area of the code. An arrow points from an area to an area it imports, so the areas on the right are what the rest is built on; darker arrows carry more import statements, and imports made by tests aren't drawn. “imports 7 · imported by 2” counts other areas. Hover a box to see only its arrows, numbered with their import statements. A green dot means an agent working now has edited files there.",
+  activity: "Shading is commits in the last 90 days. A green dot means an agent working now has edited files there.",
   knowledge: "Counts are notes anchored in each area: decisions, rules, gotchas, concepts and open questions. Amber means a note's code changed since it was written.",
   change: "Filled areas hold the change. An amber arrow points from an area that calls changed code to the area it calls into, with the number of callers.",
 };
@@ -154,12 +154,7 @@ export function AtlasGraph({ atlas, lens, selected, onSelect, review, className,
     return s;
   }, [focus, atlas.edges]);
   const maxCommits = Math.max(1, ...atlas.areas.map((a) => a.commits90));
-  // With nothing selected, each area shows only its heaviest import; the rest appear on hover.
-  const strongest = useMemo(() => {
-    const by = new Map<string, typeof atlas.edges>();
-    for (const e of atlas.edges) by.set(e.from, [...(by.get(e.from) ?? []), e]);
-    return new Set([...by.values()].flatMap((l) => [...l].sort((x, y) => y.count - x.count).slice(0, 1)));
-  }, [atlas.edges]);
+  const maxCount = Math.max(1, ...atlas.edges.map((e) => e.count));
   // Zoomed out, a box shows only its name, drawn at a readable size; the hover card carries the rest.
   const small = view.k < 0.8;
 
@@ -180,7 +175,6 @@ export function AtlasGraph({ atlas, lens, selected, onSelect, review, className,
     const b = pos.get(e.to);
     if (!a || !b) continue;
     const touches = focus && (e.from === focus || e.to === focus);
-    if ((e.weak || !strongest.has(e)) && !touches) continue;
     const g = geometry(a, b, W, H);
     if (lens === "change") {
       drawn.push({ key: e.from + e.to, ...g, tone: "mut", opacity: touches ? 0.5 : 0.06, w: 1 });
@@ -189,7 +183,8 @@ export function AtlasGraph({ atlas, lens, selected, onSelect, review, className,
     // Direction is carried by the dash as well as the colour: solid out of the focused area, dashed into it.
     // Each count sits near the other area, so a crowd of arrows on the focused box doesn't stack its labels.
     if (focus) drawn.push({ key: e.from + e.to, d: g.d, mid: touches ? g.at(e.from === focus ? 0.78 : 0.22) : g.mid, tone: touches ? (e.from === focus ? "acc" : "info") : "mut", opacity: touches ? 0.95 : 0.05, w: width(e.count), ...(touches ? { label: `${e.count}`, dashed: e.to === focus } : {}) });
-    else drawn.push({ key: e.from + e.to, ...g, tone: "mut", opacity: 0.28, w: width(e.count) });
+    // At rest every arrow is drawn, so "imported by 9" is nine arrows; heavier imports draw darker.
+    else drawn.push({ key: e.from + e.to, ...g, tone: "mut", opacity: e.weak ? 0.14 : 0.2 + 0.35 * Math.min(1, e.count / maxCount), w: width(e.count) });
   }
   // Highlighted arrows draw last so they sit above the faded ones.
   drawn.sort((a, b) => a.opacity - b.opacity);
@@ -208,7 +203,7 @@ export function AtlasGraph({ atlas, lens, selected, onSelect, review, className,
     }
     const uses = atlas.edges.filter((e) => e.from === a.key).length;
     const used = atlas.edges.filter((e) => e.to === a.key).length;
-    return `${a.files} files, uses ${uses}, used by ${used}`;
+    return `${a.files} files · imports ${uses} · imported by ${used}`;
   };
 
   const shortFooter = (a: Area): string => {

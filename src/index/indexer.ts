@@ -4,7 +4,6 @@ import type { Graph } from "../db/graph.ts";
 import { gitHeadFast } from "../git/git.ts";
 import { mineHistory, storeHistory, type GitHistory } from "../git/mine.ts";
 import { readRefs, storeRefs, type Refs } from "../git/refs.ts";
-import { applyEdgeJudgements } from "../semantic/edges.ts";
 import { refreshDocumentEdges } from "../analysis/documents.ts";
 import { listFlavors, refreshFlavors } from "../flavors/store.ts";
 import { linkFrameworkRoutes } from "../flavors/routes.ts";
@@ -16,7 +15,6 @@ import { compileMatchers, loadConfig } from "./config.ts";
 import { listFiles } from "./files.ts";
 import { freshHandle } from "./handles.ts";
 import { Resolver } from "./resolve.ts";
-import { isSourcePath } from "../sources/store.ts";
 
 export interface IndexOptions {
   /** Only consider these repo-relative paths (hooks and watchers); default is the whole file set. */
@@ -183,10 +181,8 @@ export async function indexRepo(graph: Graph, opts: IndexOptions = {}): Promise<
         })();
 
   const requested = opts.files?.map((p) => p.replaceAll("\\", "/").replace(/^\.\//, ""));
-  // Mirrored source files live under `.sgx/`, which the walker skips: only an explicit request
-  // (`sgx source sync`) reaches them, and only then do they enter the graph.
   const listed = partial
-    ? requested!.filter((p) => isSourcePath(p) || (!p.split("/").some((s) => SKIP_SEGMENTS.has(s)) && matchers.included(p)))
+    ? requested!.filter((p) => !p.split("/").some((s) => SKIP_SEGMENTS.has(s)) && matchers.included(p))
     : await listFiles(root, cfg);
 
   const existing = new Map<string, FileRow>();
@@ -235,11 +231,9 @@ export async function indexRepo(graph: Graph, opts: IndexOptions = {}): Promise<
     }
     work.push(w);
   }
-  // A worktree pass never removes a mirrored source row: it did not walk `.sgx/`, so not seeing
-  // one means nothing. Only the sync that owns the source, which lists its paths, can remove it.
   const removedPaths = partial
     ? requested!.filter((p) => existing.has(p) && !seen.has(p))
-    : [...existing.keys()].filter((p) => !seen.has(p) && !isSourcePath(p));
+    : [...existing.keys()].filter((p) => !seen.has(p));
 
   // ---- parse -----------------------------------------------------------------------------------
   const tParse = performance.now();
@@ -607,9 +601,6 @@ function applyBatch(graph: Graph, b: Batch): void {
   refreshTestEdges(graph, everything ? null : { files: changedFileIds, touched });
   refreshDocumentEdges(graph, everything ? null : { files: changedFileIds, fileSetChanged });
   linkFrameworkRoutes(graph, everything ? undefined : changedFileIds);
-  // Resolution rebuilds edges from scratch, so the precision pass's verdicts are re-applied — but
-  // only when an edge actually changed. The join costs ~6 ms, which is real money on a no-op refresh.
-  if (everything || changedFileIds.size > 0) applyEdgeJudgements(graph);
 
   // -- change feed, epoch
   if (b.feed) {

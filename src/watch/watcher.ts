@@ -6,7 +6,6 @@ import { listFiles } from "../index/files.ts";
 import { indexRepo, type IndexResult } from "../index/indexer.ts";
 import { gitHeadFast } from "../git/git.ts";
 import type { ParsePool } from "../parse/pool.ts";
-import { syncAll, type SyncResult } from "../sources/sync.ts";
 import { ChangeFeed, changeBatch } from "./feed.ts";
 
 const SKIP_SEGMENTS = new Set(["node_modules", ".git", "dist", "build", ".sgx", "vendor", "target"]);
@@ -18,11 +17,6 @@ const RESCAN_FILES = new Set([".gitignore", "sgx.json"]);
  * history, so without this a commit made while watching never reaches the graph.
  */
 export const HEAD_POLL_MS = 2000;
-/** How often `syncSources` looks for a source past its TTL. Nothing is fetched until one is. */
-export const DEFAULT_SYNC_EVERY_MS = 15 * 60 * 1000;
-/** One tick may spend this long fetching; what it does not reach waits for the next one. */
-export const SYNC_DEADLINE_MS = 60 * 1000;
-
 export interface WatchOptions {
   /** Quiet time before a batch is indexed. Default 30 ms (docs/spec.md §7). */
   debounceMs?: number;
@@ -31,15 +25,6 @@ export interface WatchOptions {
   onIndexed?: (result: IndexResult) => void;
   /** Called when a batch fails; default logs to stderr. */
   onError?: (err: unknown) => void;
-  /**
-   * Refresh sources that are past their TTL, on a timer (docs/remote-sources.md). Off by default:
-   * the watcher is a filesystem watcher, and reaching the network is a thing you ask for.
-   */
-  syncSources?: boolean;
-  /** How often to look for a due source. Default `DEFAULT_SYNC_EVERY_MS`. */
-  syncEveryMs?: number;
-  /** Called after a tick that fetched or failed; a tick with nothing due is silent. */
-  onSourceSync?: (results: SyncResult[]) => void;
   /** How often HEAD is read for new commits. Default `HEAD_POLL_MS`. */
   headPollMs?: number;
 }
@@ -139,33 +124,6 @@ export function startWatcher(graph: Graph, opts: WatchOptions = {}): Watcher {
     }
   };
 
-  // ---- sources: a timer, and only when asked ----------------------------------------------------
-  let syncTimer: ReturnType<typeof setInterval> | undefined;
-  let syncing: Promise<void> | undefined;
-  if (opts.syncSources) {
-    const every = opts.syncEveryMs ?? DEFAULT_SYNC_EVERY_MS;
-    const tick = async () => {
-      if (stopped || syncing) return;
-      syncing = (async () => {
-        try {
-          const results = await syncAll(graph, { stale: true, deadlineMs: SYNC_DEADLINE_MS });
-          // A tick with nothing due says nothing: the point is to be unnoticeable until it matters.
-          if (results.some((r) => r.status !== "unchanged")) opts.onSourceSync?.(results);
-        } catch (err) {
-          onError(err);
-        } finally {
-          syncing = undefined;
-        }
-      })();
-      await syncing;
-    };
-    syncTimer = setInterval(tick, every);
-    // Node keeps the process alive for a timer; a watcher that is otherwise idle should not be
-    // held open by this one, so it is unrefed and rides along with the watch itself.
-    syncTimer.unref?.();
-    void tick();
-  }
-
   // Two file reads per tick; a moved HEAD makes the next batch a full pass, which re-mines history.
   let lastHead = graph.getMeta("git_head") ?? "";
   const headTimer = existsSync(join(root, ".git"))
@@ -205,7 +163,6 @@ export function startWatcher(graph: Graph, opts: WatchOptions = {}): Watcher {
     async idle() {
       for (;;) {
         if (stopped) return void (await running);
-        if (syncing) await syncing;
         if (running) await running;
         else if (timer || pending.size > 0 || rescan) await new Promise((r) => setTimeout(r, debounce + 5));
         else return;
@@ -214,11 +171,9 @@ export function startWatcher(graph: Graph, opts: WatchOptions = {}): Watcher {
     async stop() {
       stopped = true;
       clearTimeout(timer);
-      if (syncTimer) clearInterval(syncTimer);
       if (headTimer) clearInterval(headTimer);
       fsw.close();
       await running;
-      await syncing;
     },
   };
 }

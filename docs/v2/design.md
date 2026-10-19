@@ -147,16 +147,16 @@ and labels where each part of the answer came from:
 
 - Notes: a concept note whose title or body matches, then decisions, rules and gotchas.
 - Areas: an area whose name or purpose matches, with its entry points.
-- Code: symbols by name and full text, then by concept when enrichment has run (the v1 `where`
-  judgments, kept as an optional accelerator).
+- Code: symbols by name and full text, and lines where two or more of the question's words meet.
+- History: commits, saved reviews and pull requests whose text matches; first for why, when and who.
 - Sessions: past sessions whose intent matches, with what they changed.
 
 ```sh
-sgx ask "how does context packing work"
-sgx ask "where is a request marked done"
+sgx ask "how does a note reach an agent"
+sgx ask "why is knowledge stored in git"
 ```
 
-With no notes and no enrichment, the answer is the matching area, its purpose from the header
+With no notes, the answer is the matching area, its purpose from the header
 comments, and the symbols; a person or agent who then explains it well can save that as a concept
 note, and the next `ask` starts from it.
 

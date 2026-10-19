@@ -7,5 +7,12 @@
 # No build, no `bun link`, no banner: the source you just edited, this instant. `bun run sgx <args>`
 # does the same thing when the cwd is this checkout; this wrapper is what works outside it.
 set -euo pipefail
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Follow symlinks first: linked into ~/.local/bin, the script's own directory is not the checkout.
+src="${BASH_SOURCE[0]}"
+while [ -L "$src" ]; do
+  dir="$(cd -P "$(dirname "$src")" && pwd)"
+  src="$(readlink "$src")"
+  [[ $src != /* ]] && src="$dir/$src"
+done
+here="$(cd -P "$(dirname "$src")/.." && pwd)"
 exec bun "$here/src/cli.ts" "$@"
