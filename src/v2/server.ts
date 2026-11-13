@@ -14,7 +14,7 @@ import { ask } from "./ask.ts";
 import { briefPaths } from "./brief.ts";
 import { author } from "./cli.ts";
 import { anchorStates, findNote, freshness, KINDS, NOTES_DIR, readNotes, reanchorNotes, STATUSES, supersedeNote, updateNote, writeNote, type Note, type NoteKind, type NoteStatus } from "./notes.ts";
-import { buildDigest, knowledgeGaps, renderDigest, renderHandoff } from "./handoff.ts";
+import { buildDigest, buildHandoff, knowledgeGaps, renderDigest, renderHandoff } from "./handoff.ts";
 import { renderMermaid } from "./graph.ts";
 import { buildReview, renderReview } from "./review.ts";
 import { GraphView } from "./graph.ts";
@@ -197,7 +197,7 @@ export async function serveV2(root: string, port?: number): Promise<{ url: strin
           const { notes, sessions } = load();
           const sess = sessions.find((x) => x.id === q("id"));
           if (!sess) return bad(`no session ${q("id")}`, 404);
-          return new Response(renderHandoff(graph, sess, notes), { headers: { "content-type": "text/markdown; charset=utf-8" } });
+          return new Response(renderHandoff(buildHandoff(graph, sess, notes)), { headers: { "content-type": "text/markdown; charset=utf-8" } });
         }
         case "digest": {
           const { notes, sessions } = load();

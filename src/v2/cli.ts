@@ -421,8 +421,9 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
         const sessions = readSessions(root);
         const s = id ? (sessions.find((x) => x.id === id) ?? sessions.find((x) => x.id.startsWith(id))) : sessions.find((x) => x.state === "ended" && x.edited.length);
         if (!s) return usage(id ? `no session ${id}` : "no finished session with edits to hand off");
-        const { renderHandoff } = await import("./handoff.ts");
-        out(renderHandoff(graph, s, readNotes(root, graph)));
+        const { buildHandoff, renderHandoff } = await import("./handoff.ts");
+        const h = buildHandoff(graph, s, readNotes(root, graph));
+        emit(h, renderHandoff(h));
         return 0;
       }
       case "digest": {

@@ -17,7 +17,7 @@ import { createV2Server } from "./mcp.ts";
 import { ejectV2, initV2, mergeAgentsMd, mergeClaudeSettings, mergeCodexToml, mergeOpencodeJson } from "./init.ts";
 import { distill, parseDrafts, type Completer } from "./distill.ts";
 import { importV1 } from "./migrate.ts";
-import { buildDigest, knowledgeGaps, renderDigest, renderHandoff } from "./handoff.ts";
+import { buildDigest, buildHandoff, knowledgeGaps, renderDigest, renderHandoff } from "./handoff.ts";
 import { renderMermaid } from "./graph.ts";
 import { supersedeNote } from "./notes.ts";
 import { columnsOfRanks, columnsFor, layered, transitiveReduction } from "./layout.ts";
@@ -25,7 +25,7 @@ import { anchorStates, freshness, parseAnchor, formatAnchor, parseNote, readNote
 import { buildReview } from "./review.ts";
 import { coAuthors, GraphView } from "./graph.ts";
 import { readReviews, saveReview } from "./reviews.ts";
-import { classify, testOutcome, promptText, readClaude, readCodex, testScope, type SessionView } from "./sessions.ts";
+import { classify, testOutcome, testSummary, promptText, readClaude, readCodex, testScope, type SessionView } from "./sessions.ts";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -187,6 +187,28 @@ describe("sessions from transcripts", () => {
       line({ timestamp: "2026-10-18T10:01:01Z", type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "research agent standards" }] } }),
     ].join("\n");
     expect(readCodex(sub, "/t/sub1.jsonl", root)?.id).toBe("sub1");
+  });
+
+  test("a test run keeps the counts its runner printed, and zero tests is not a pass", () => {
+    expect(testSummary(" 198 pass\n 1 fail\n 1740 expect() calls\nRan 199 tests across 13 files. [13.30s]")).toEqual({ ok: false, passed: 198, failed: 1, total: 199 });
+    expect(testSummary("Tests:       1 failed, 2 skipped, 5 passed, 8 total")).toEqual({ ok: false, passed: 5, failed: 1, total: 8 });
+    expect(testSummary("      Tests  6 passed (6)")).toEqual({ ok: true, passed: 6, failed: 0, total: 6 });
+    expect(testSummary("test result: ok. 3 passed; 0 failed; 0 ignored\ntest result: ok. 2 passed; 0 failed; 1 ignored")).toEqual({ ok: true, passed: 5, failed: 0, total: 5 });
+    expect(testSummary("============ 1 failed, 4 passed in 0.31s ============")).toEqual({ ok: false, passed: 4, failed: 1, total: 5 });
+    // bun exits 0 for a file with no tests in it.
+    expect(testSummary("\n 0 pass\n 0 fail\nRan 0 tests across 1 file. [5.00ms]")).toEqual({ ok: false, passed: 0, failed: 0, total: 0 });
+    expect(testSummary("============ no tests ran in 0.01s ============")).toMatchObject({ ok: false, total: 0 });
+    const line = (o: object) => JSON.stringify({ sessionId: "s1", cwd: "/repo", timestamp: "2026-11-01T10:00:00Z", ...o });
+    const s = readClaude(
+      [
+        line({ type: "user", message: { content: "run the tests" } }),
+        line({ type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "bun test" } }] } }),
+        line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: " 12 pass\n 0 fail\nRan 12 tests across 3 files." }] } }),
+      ].join("\n"),
+      "f.jsonl",
+      "/repo",
+    )!;
+    expect(s.commands[0]).toMatchObject({ kind: "test", ok: true, passed: 12, failed: 0, total: 12 });
   });
 
   test("commands are classified by what they run, not what a heredoc says", () => {
@@ -605,7 +627,9 @@ describe("round three", () => {
     writeNote(repo.root, graph, { kind: "question", title: "Should tokens expire?", anchors: ["src/auth/login.ts#login"] });
     const now = Date.now();
     const s: SessionView = { id: "abcdef123456", agent: "codex", file: "", cwd: repo.root, worktree: "", branch: "feature", started: now - 3600_000, ended: now - 60_000, intent: "add token expiry\nmore detail", prompts: 1, edited: [{ path: "src/auth/login.ts", ts: now - 120_000, count: 3 }], reads: 2, read: [], commands: [{ ts: now - 100_000, cmd: "bun test tests", ok: false, kind: "test", scope: ["tests"] }], outcome: "Added expiry; the test still fails.", subagents: 0, events: [{ ts: now - 3600_000, kind: "prompt", text: "add token expiry" }], state: "ended" };
-    const h = renderHandoff(graph, s, readNotes(repo.root));
+    const data = buildHandoff(graph, s, readNotes(repo.root));
+    expect(data).toMatchObject({ testedAfterLastEdit: false, areas: ["src/auth"], questions: [{ title: "Should tokens expire?" }] });
+    const h = renderHandoff(data);
     expect(h).toStartWith("# Handoff: add token expiry");
     expect(h).toContain("`src/auth/login.ts` (3 edits)");
     expect(h).toContain("FAILED: `bun test tests`");

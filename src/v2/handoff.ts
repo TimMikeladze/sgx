@@ -20,49 +20,86 @@ const line = (s: string, n = 200): string => {
   return t.length > n ? `${t.slice(0, n - 1)}…` : t;
 };
 
-export function renderHandoff(graph: Graph, s: SessionView, notes: Note[]): string {
+export interface Handoff {
+  session: { id: string; agent: string; branch: string; worktree: string; state: SessionView["state"]; started: number; ended: number; intent: string };
+  /** The person's prompts, deduplicated, at most six. */
+  asked: string[];
+  edited: { path: string; count: number; ts: number }[];
+  areas: string[];
+  /** Top-level symbols in the edited files, at most twenty. */
+  symbols: string[];
+  /** The last eight test and check commands. */
+  checks: { cmd: string; kind: string; ok: boolean; ts: number; passed?: number; failed?: number; total?: number }[];
+  /** Whether a test run passed after the last edit to a code file; null when no code file was edited. */
+  testedAfterLastEdit: boolean | null;
+  known: { slug: string; kind: string; title: string; status: string; changed: boolean }[];
+  written: { slug: string; kind: string; title: string }[];
+  outcome: string;
+  questions: { slug: string; title: string }[];
+}
+
+export function buildHandoff(graph: Graph, s: SessionView, notes: Note[]): Handoff {
   const edited = s.edited.filter((e) => !e.path.startsWith(".sgx/"));
   const paths = edited.map((e) => e.path);
-  const areas = [...new Set(paths.map(areaOf))];
-  const symbols = symbolsOfFiles(graph, paths)
-    .filter((x) => !["module", "key", "section", "element", "selector", "property"].includes(x.kind) && x.parentId === null)
-    .slice(0, 20);
   const code = edited.filter((e) => CODE.test(e.path));
   const lastEdit = code.length ? Math.max(...code.map((e) => e.ts)) : 0;
-  const tests = s.commands.filter((c) => c.kind === "test" || c.kind === "check");
-  const passedAfter = s.commands.some((c) => c.kind === "test" && c.ok && c.ts >= lastEdit);
-  const prompts = [...new Set(s.events.filter((e) => e.kind === "prompt").map((e) => line(e.text, 300)))];
   const known = [...new Set(paths.flatMap((p) => notesFor(notes, p)))];
   const written = notes.filter((n) => n.source === "note" && (paths.includes(n.file) || n.by.includes(s.id.slice(0, 8))));
   const questions = [...known, ...written].filter((n, i, all) => n.kind === "question" && all.indexOf(n) === i);
+  return {
+    session: { id: s.id, agent: s.agent, branch: s.branch, worktree: s.worktree, state: s.state, started: s.started, ended: s.ended, intent: s.intent },
+    asked: [...new Set(s.events.filter((e) => e.kind === "prompt").map((e) => line(e.text, 300)))].slice(0, 6),
+    edited: edited.map((e) => ({ path: e.path, count: e.count, ts: e.ts })),
+    areas: [...new Set(paths.map(areaOf))],
+    symbols: symbolsOfFiles(graph, paths)
+      .filter((x) => !["module", "key", "section", "element", "selector", "property"].includes(x.kind) && x.parentId === null)
+      .slice(0, 20)
+      .map((x) => x.qualname),
+    checks: s.commands
+      .filter((c) => c.kind === "test" || c.kind === "check")
+      .slice(-8)
+      .map((c) => ({ cmd: c.cmd, kind: c.kind, ok: c.ok, ts: c.ts, ...(c.total !== undefined ? { passed: c.passed, failed: c.failed, total: c.total } : {}) })),
+    testedAfterLastEdit: code.length ? s.commands.some((c) => c.kind === "test" && c.ok && c.ts >= lastEdit) : null,
+    known: known.map((n) => ({ slug: n.slug, kind: n.kind, title: n.title, status: n.status, changed: n.source === "note" && freshness(anchorStates(graph, n)) !== "current" })),
+    written: written.map((n) => ({ slug: n.slug, kind: n.kind, title: n.title })),
+    outcome: s.outcome,
+    questions: questions.map((n) => ({ slug: n.slug, title: n.title })),
+  };
+}
+
+const counts = (c: Handoff["checks"][number]): string => (c.total !== undefined ? ` (${c.passed} passed, ${c.failed} failed)` : "");
+
+export function renderHandoff(h: Handoff): string {
+  const s = h.session;
+  const paths = h.edited.map((e) => e.path);
   const out = [
     `# Handoff: ${line(s.intent.split("\n")[0] ?? "", 90) || s.id}`,
     "",
     `From a ${s.agent} session (${s.id.slice(0, 8)})${s.branch ? ` on \`${s.branch}\`` : ""}${s.worktree ? ` in \`${s.worktree}\`` : ""}, ${s.state === "working" ? "still working" : `ended ${day(s.ended)}`}.`,
     "",
     "## What was asked",
-    ...prompts.slice(0, 6).map((p) => `- ${p}`),
+    ...h.asked.map((p) => `- ${p}`),
     "",
     "## What changed",
-    ...(edited.length ? [`${plural(edited.length, "file")} in ${areas.map((a) => `\`${a}\``).join(", ")}:`, ...edited.slice(0, 25).map((e) => `- \`${e.path}\` (${plural(e.count, "edit")})`)] : ["No edits through the edit tools."]),
-    ...(symbols.length ? ["", `Symbols in those files: ${symbols.map((x) => `\`${x.qualname}\``).join(", ")}.`] : []),
+    ...(h.edited.length ? [`${plural(h.edited.length, "file")} in ${h.areas.map((a) => `\`${a}\``).join(", ")}:`, ...h.edited.slice(0, 25).map((e) => `- \`${e.path}\` (${plural(e.count, "edit")})`)] : ["No edits through the edit tools."]),
+    ...(h.symbols.length ? ["", `Symbols in those files: ${h.symbols.map((x) => `\`${x}\``).join(", ")}.`] : []),
     "",
     "## Checks",
-    ...(tests.length ? tests.slice(-8).map((c) => `- ${c.ok ? "passed" : "FAILED"}: \`${line(c.cmd.split("\n")[0]!, 120)}\``) : ["- none run"]),
-    `- ${code.length ? (passedAfter ? "A test run passed after the last code edit." : "No passing test run after the last code edit.") : edited.length ? "Only docs and config edited." : "Nothing edited."}`,
+    ...(h.checks.length ? h.checks.map((c) => `- ${c.ok ? "passed" : "FAILED"}: \`${line(c.cmd.split("\n")[0]!, 120)}\`${counts(c)}`) : ["- none run"]),
+    `- ${h.testedAfterLastEdit === true ? "A test run passed after the last code edit." : h.testedAfterLastEdit === false ? "No passing test run after the last code edit." : h.edited.length ? "Only docs and config edited." : "Nothing edited."}`,
     "",
     "## What the team knows about these files",
-    ...(known.length ? known.map((n) => `- ${n.kind}: ${n.title}${n.status === "proposed" ? " (proposed)" : ""}${n.source === "note" && freshness(anchorStates(graph, n)) !== "current" ? " (its code changed since)" : ""}`) : ["- no notes on these files"]),
-    ...(written.length ? ["", "Written in this session:", ...written.map((n) => `- ${n.kind}: ${n.title}`)] : []),
+    ...(h.known.length ? h.known.map((n) => `- ${n.kind}: ${n.title}${n.status === "proposed" ? " (proposed)" : ""}${n.changed ? " (its code changed since)" : ""}`) : ["- no notes on these files"]),
+    ...(h.written.length ? ["", "Written in this session:", ...h.written.map((n) => `- ${n.kind}: ${n.title}`)] : []),
     "",
     "## Where it ended",
-    s.outcome ? line(s.outcome, 1500) : "No final message.",
+    h.outcome ? line(h.outcome, 1500) : "No final message.",
     "",
     "## Open questions",
-    ...(questions.length ? questions.map((n) => `- ${n.title}`) : ["- none recorded"]),
+    ...(h.questions.length ? h.questions.map((n) => `- ${n.title}`) : ["- none recorded"]),
     "",
     "## To continue",
-    paths.length ? `Run \`sgx brief ${paths.slice(0, 5).join(" ")}\` for the notes, owners, callers and tests of these files, then \`sgx review\` before finishing.` : "Run `sgx review` to see the current change.",
+    paths.length ? `Run \`sgx brief ${paths.slice(0, 5).join(" ")}\` for the notes, owners, callers and tests of these files, then \`sgx review\` before finishing.` : "Run \`sgx review\` to see the current change.",
     "",
   ];
   return out.join("\n");
