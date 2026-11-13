@@ -119,3 +119,14 @@ In a separate session asked to use the tools, Claude Code connected the server a
   the notes index (titles and instruction sentences) 1 of 2. In no run did opencode's agent call an
   sgx tool. opencode stays at the "context only" level: the notes are in front of the model on every
   turn, like CLAUDE.md, and whether it follows them varies.
+
+### opencode 2 plugin, 2026-11-13
+
+The published `@opencode/plugin` 2.2 types now describe the setup API: a plugin is `{ id, setup }`,
+and `ctx.tool.hook("execute.after", event)` can replace `event.result`, whose `content` is a string
+or text and file parts. `init --opencode` on opencode 2 writes that plugin; it appends a file's notes
+to read, edit, write and patch results, once per session, by calling `sgx hook` the way the opencode 1
+plugin does. It is tested with a stand-in context (`src/v2/v2.test.ts`). It has not run inside an
+opencode session yet: the input field names of opencode 2's built-in tools are not in the published
+types, so the plugin accepts `filePath`, `file_path` or `path`, and patch text in `patchText`, `patch`,
+`input` or `command`.

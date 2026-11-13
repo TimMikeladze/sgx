@@ -355,7 +355,7 @@ footer.site { border-top: 1px solid var(--line); padding-block: 3rem 3.5rem; col
 <section class="doc-section" id="install-and-start"><h2>Install and start</h2><div class="prose"><p>Requires Bun 1.4+ and git. The npm package is <code>sgx.sh</code>; the command it installs is <code>sgx</code>.</p>
 <figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>bunx sgx.sh init --claude      # hooks and the MCP server for Claude Code, in this repository
 bunx sgx.sh init --codex       # the same for Codex (.codex/config.toml)
-bunx sgx.sh init --opencode    # opencode: the MCP server and a notes index in AGENTS.md
+bunx sgx.sh init --opencode    # opencode: the MCP server, a notes plugin and a notes index in AGENTS.md
 bunx sgx.sh ui                 # the web UI on 127.0.0.1:4827, or the next free port</code></pre></figure><p>Or install it once and drop the <code>bunx</code>:</p>
 <figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>bun add -g sgx.sh
 sgx init --claude</code></pre></figure><p><code>init</code> writes the command into <code>.claude/settings.json</code> and <code>.mcp.json</code>, which you commit. With <code>sgx</code>
@@ -411,8 +411,6 @@ and earlier agent sessions, and says where each part came from. In this reposito
 Code
   file brief.ts  src/v2/brief.ts:98
     98: /** Which notes each session has already been shown, so a note reaches an agent once per session. */
-  function initV2  src/v2/init.ts:195
-    233: // opencode 2 calls only a plugin's setup(), and its setup API for tool results is not published;
   function createV2Server  src/v2/mcp.ts:39
 ...</code></pre></figure><p><code>--explain</code> hands what was found, numbered, to Claude through the <code>claude</code> CLI and prints a short
 answer citing those numbers. The Ask box in the UI (⌘K) has the same behind an Explain button.</p>
@@ -537,8 +535,8 @@ what <code>ask --explain</code> and <code>distill</code> send to the <code>claud
 <a href="docs/v2/cut.md">docs/v2/cut.md</a> what was removed from v1 and what was kept.</p>
 </div></section>
 <section class="doc-section" id="limitations"><h2>Limitations</h2><div class="prose"><ul>
-<li>opencode 2 gets the MCP tools and the notes index in <code>AGENTS.md</code>, but no hook, so its agent reads
-the notes only as instructions.</li>
+<li>The opencode 2 plugin is written against the published <code>@opencode/plugin</code> 2.2 types and tested
+with a stand-in context, not yet in an opencode session.</li>
 <li><code>ask</code> is lexical: symbol names, docs and lines where two or more of the question&#39;s words meet.</li>
 <li>Edits made through shell commands (<code>sed</code>, heredocs) aren&#39;t recorded as an agent&#39;s edits.</li>
 <li>Review analyses the first 1000 changed symbols and shows no reach for deleted ones.</li>

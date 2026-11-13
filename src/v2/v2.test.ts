@@ -559,7 +559,7 @@ describe("agent integration", () => {
     expect(readFileSync(join(repo.root, ".codex/config.toml"), "utf8")).toBe('model = "gpt-5"\n');
   });
 
-  test("init --opencode adds the MCP server and the AGENTS.md instruction, and the plugin only for opencode 1", async () => {
+  test("init --opencode adds the MCP server and the AGENTS.md instruction, and the plugin for opencode 1 and 2", async () => {
     const repo = await copyFixture();
     cleanups.push(repo.cleanup);
     const self = { command: "/usr/local/bin/sgx", args: [] };
@@ -569,13 +569,38 @@ describe("agent integration", () => {
     const agents = readFileSync(join(repo.root, "AGENTS.md"), "utf8");
     expect(agents).toStartWith("# Our rules\n\nUse pnpm.");
     expect(agents).toContain("The sgx MCP tools give the full note");
-    expect(two.find((r) => r.file.endsWith("sgx-notes.js"))!.note).toContain("skipped");
+    expect(two.find((r) => r.file.endsWith("sgx-notes.js"))!.changes).toEqual(["add the plugin that appends notes to read, edit and write results"]);
+    expect(readFileSync(join(repo.root, ".opencode/plugins/sgx-notes.js"), "utf8")).toContain('id: "sgx-notes"');
     expect(mergeAgentsMd(agents).changes).toEqual([]);
     expect(mergeOpencodeJson(JSON.parse(readFileSync(join(repo.root, "opencode.json"), "utf8")), self).changes).toEqual([]);
     await initV2(repo.root, { self, claude: false, opencode: true, opencodeMajor: 1 });
     const plugin = readFileSync(join(repo.root, ".opencode/plugins/sgx-notes.js"), "utf8");
     expect(plugin).toContain('"tool.execute.after"');
     expect(plugin).toContain('import { spawnSync } from "node:child_process"');
+  });
+
+  test("the opencode 2 plugin appends a file's notes to a read result, once per session", async () => {
+    const repo = await copyFixture();
+    cleanups.push(repo.cleanup);
+    const graph = await indexed(repo);
+    writeNote(repo.root, graph, { kind: "gotcha", title: "store.clear drops every session", anchors: ["src/auth/store.ts"], body: "logout clears all sessions." });
+    await initV2(repo.root, { self: { command: process.execPath, args: [join(import.meta.dir, "..", "cli.ts")] }, claude: false, opencode: true, opencodeMajor: 2 });
+    const plugin = (await import(join(repo.root, ".opencode/plugins/sgx-notes.js"))).default;
+    let after: ((e: any) => void) | undefined;
+    await plugin.setup({ location: { directory: repo.root }, tool: { hook: async (name: string, fn: (e: any) => void) => void (name === "execute.after" && (after = fn)) } });
+    const event = (tool: string, input: object, content: unknown) => ({ tool, sessionID: "oc1", id: "c1", input, status: "completed", result: { content } });
+    const read = event("read", { filePath: join(repo.root, "src/auth/store.ts") }, "1: export const store = {");
+    after!(read);
+    expect(read.result.content).toContain("<sgx-notes>");
+    expect(read.result.content).toContain("store.clear drops every session");
+    // A patch names its files in the text; content given as parts gets one more text part.
+    const patch = { ...event("apply_patch", { patchText: "*** Begin Patch\n*** Update File: src/auth/store.ts\n*** End Patch" }, [{ type: "text", text: "done" }]), sessionID: "oc2" };
+    after!(patch);
+    expect((patch.result.content as { text: string }[]).map((c) => c.text)).toEqual(["done", expect.stringContaining("store.clear drops every session")]);
+    // Session oc1 has seen the note already.
+    const again = event("read", { filePath: "src/auth/store.ts" }, "x");
+    after!(again);
+    expect(again.result.content).toBe("x");
   });
 
   test("eject takes out exactly what init put in", async () => {

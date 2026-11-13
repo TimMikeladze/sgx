@@ -118,7 +118,7 @@ export function mergeOpencodeJson(config: Json, self: Self = selfCommand()): { c
     out.mcp[MCP_ID] = { type: "local", command: [self.command, ...self.args, "mcp"], enabled: true, timeout: 30_000 };
     changes.push(`add mcp.${MCP_ID}`);
   }
-  // opencode 2 has no hook to show a note when a file is opened; its instructions carry the index.
+  // The index rides in the instructions on every turn; the plugin adds a file's notes when it is read.
   const instructions: string[] = Array.isArray(out.instructions) ? out.instructions : [];
   if (!instructions.includes(NOTES_INDEX)) {
     out.instructions = [...instructions, NOTES_INDEX];
@@ -170,6 +170,63 @@ const SgxV2 = async ({ directory }) => ({
 
 // opencode 1 loads a callable default and runs its tool hooks.
 export default SgxV2;
+`;
+}
+
+/**
+ * The same plugin for opencode 2, written against the published @opencode/plugin 2.2 types: a
+ * default `{ id, setup }` (what `Plugin.define` returns) whose setup registers
+ * `ctx.tool.hook("execute.after")` and appends the file's notes to the tool result's `content`.
+ * No import, so the user's repository needs no dependency.
+ */
+export function opencodePlugin2(self: Self = selfCommand()): string {
+  return `${OPENCODE_MARK}; regenerate rather than edit.
+// After a read, edit, write or patch, the notes sgx keeps for that file are appended to what the
+// tool returned, once per session (docs/v2/design.md, "Agent contract"). opencode 2 plugin API.
+import { spawnSync } from "node:child_process";
+
+const SGX = ${JSON.stringify([self.command, ...self.args])};
+const TOOLS = /^(read|edit|write|multiedit|patch|apply_patch)$/i;
+const PATCH_FILE = /\\*\\*\\* (?:Add|Update|Delete) File: ([^\\n]+)/g;
+
+const notesFor = (sessionID, filePath, cwd) => {
+  try {
+    const payload = JSON.stringify({ hook_event_name: "PreToolUse", session_id: sessionID, tool_name: "Read", tool_input: { file_path: filePath } });
+    const p = spawnSync(SGX[0], [...SGX.slice(1), "hook"], { input: payload, cwd, encoding: "utf8", timeout: 10000 });
+    const out = (p.stdout ?? "").trim();
+    return out ? JSON.parse(out).hookSpecificOutput?.additionalContext ?? "" : "";
+  } catch {
+    return "";
+  }
+};
+
+/** The files a tool call names: a path field, or the files a patch updates. */
+const filesOf = (input) => {
+  if (!input || typeof input !== "object") return [];
+  const direct = input.filePath ?? input.file_path ?? input.path;
+  if (typeof direct === "string") return [direct];
+  const patch = [input.patchText, input.patch, input.input, input.command].find((v) => typeof v === "string");
+  return patch ? [...patch.matchAll(PATCH_FILE)].map((m) => m[1].trim()) : [];
+};
+
+export default {
+  id: "sgx-notes",
+  async setup(ctx) {
+    const cwd = ctx.location?.directory ?? process.cwd();
+    await ctx.tool.hook("execute.after", (event) => {
+      try {
+        if (event.status !== "completed" || !TOOLS.test(event.tool)) return;
+        const notes = filesOf(event.input).map((f) => notesFor(event.sessionID, f, cwd)).filter(Boolean).join("\\n");
+        if (!notes) return;
+        const block = \`\\n\\n<sgx-notes>\\n\${notes}\\n</sgx-notes>\`;
+        const content = event.result.content;
+        event.result = { ...event.result, content: typeof content === "string" || content === undefined ? \`\${content ?? ""}\${block}\` : [...content, { type: "text", text: block.trim() }] };
+      } catch {
+        // a hook never fails the agent's tool call
+      }
+    });
+  },
+};
 `;
 }
 
@@ -232,13 +289,11 @@ export async function initV2(root: string, opts: { claude?: boolean; codex?: boo
     if (c.changes.length) write(configPath, `${JSON.stringify(c.config, null, 2)}\n`);
     results.push({ file: "opencode.json", changes: c.changes });
     if (!opts.dryRun) writeNotesIndex(root);
-    const plugin = opencodeV2Plugin(self);
-    const current = existsSync(pluginPath) ? readFileSync(pluginPath, "utf8") : null;
-    // opencode 2 calls only a plugin's setup(), and its setup API for tool results is not published;
-    // there the notes reach the agent through the MCP tools and the AGENTS.md instruction instead.
+    // opencode 2 loads `{ id, setup }` and its tool hooks live on ctx.tool; opencode 1 calls a function.
     const major = opts.opencodeMajor ?? opencodeMajor();
-    if (major >= 2) results.push({ file: PLUGIN_FILE, changes: [], note: `skipped: opencode ${major} plugins can't change tool results through a published API; the notes index in opencode.json instructions carries the notes instead` });
-    else if (current !== null && !OPENCODE_MARKED.test(current)) results.push({ file: PLUGIN_FILE, changes: [] });
+    const plugin = major >= 2 ? opencodePlugin2(self) : opencodeV2Plugin(self);
+    const current = existsSync(pluginPath) ? readFileSync(pluginPath, "utf8") : null;
+    if (current !== null && !OPENCODE_MARKED.test(current)) results.push({ file: PLUGIN_FILE, changes: [] });
     else {
       if (current !== plugin) write(pluginPath, plugin);
       results.push({ file: PLUGIN_FILE, changes: current === plugin ? [] : ["add the plugin that appends notes to read, edit and write results"] });

@@ -12,7 +12,7 @@ Requires Bun 1.4+ and git. The npm package is `sgx.sh`; the command it installs 
 ```sh
 bunx sgx.sh init --claude      # hooks and the MCP server for Claude Code, in this repository
 bunx sgx.sh init --codex       # the same for Codex (.codex/config.toml)
-bunx sgx.sh init --opencode    # opencode: the MCP server and a notes index in AGENTS.md
+bunx sgx.sh init --opencode    # opencode: the MCP server, a notes plugin and a notes index in AGENTS.md
 bunx sgx.sh ui                 # the web UI on 127.0.0.1:4827, or the next free port
 ```
 
@@ -109,8 +109,6 @@ Notes
 Code
   file brief.ts  src/v2/brief.ts:98
     98: /** Which notes each session has already been shown, so a note reaches an agent once per session. */
-  function initV2  src/v2/init.ts:195
-    233: // opencode 2 calls only a plugin's setup(), and its setup API for tool results is not published;
   function createV2Server  src/v2/mcp.ts:39
 ...
 ```
@@ -296,8 +294,8 @@ what `ask --explain` and `distill` send to the `claude` CLI, `github sync`, and 
 
 ## Limitations
 
-- opencode 2 gets the MCP tools and the notes index in `AGENTS.md`, but no hook, so its agent reads
-  the notes only as instructions.
+- The opencode 2 plugin is written against the published `@opencode/plugin` 2.2 types and tested
+  with a stand-in context, not yet in an opencode session.
 - `ask` is lexical: symbol names, docs and lines where two or more of the question's words meet.
 - Edits made through shell commands (`sed`, heredocs) aren't recorded as an agent's edits.
 - Review analyses the first 1000 changed symbols and shows no reach for deleted ones.

@@ -19,3 +19,7 @@ First version on npm.
 - `digest` counts a commit once per area.
 - `init` from an installed package writes `sgx` or `bunx sgx.sh` into hooks and MCP entries.
 - `sgx ui` is styled when run from any directory.
+- `init --codex` wires `UserPromptSubmit` too, and adds it to a config wired before.
+- `init --opencode` on opencode 2 writes a plugin for its `{ id, setup }` API that appends a file's
+  notes to read, edit, write and patch results.
+- `review` analyses up to 1000 changed symbols instead of 60.

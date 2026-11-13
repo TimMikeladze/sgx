@@ -41,8 +41,6 @@ Notes
 Code
   file brief.ts  src/v2/brief.ts:98
     98: /** Which notes each session has already been shown, so a note reaches an agent once per session. */
-  function initV2  src/v2/init.ts:195
-    233: // opencode 2 calls only a plugin's setup(), and its setup API for tool results is not published;
   function createV2Server  src/v2/mcp.ts:39
 ...
 ```
@@ -111,7 +109,7 @@ Run `bunx sgx.sh init --claude` in a repository; there is nothing to install fir
 ```sh
 bunx sgx.sh init --claude      # hooks and the MCP server for Claude Code, in this repository
 bunx sgx.sh init --codex       # the same for Codex (.codex/config.toml)
-bunx sgx.sh init --opencode    # opencode: the MCP server and a notes index in AGENTS.md
+bunx sgx.sh init --opencode    # opencode: the MCP server, a notes plugin and a notes index in AGENTS.md
 bunx sgx.sh ui                 # the web UI on 127.0.0.1:4827, or the next free port
 ```
 

@@ -372,8 +372,6 @@ A retry once created two sessions for one login. Callers retry the whole login i
 Code
   file brief.ts  src/v2/brief.ts:98
     98: /** Which notes each session has already been shown, so a note reaches an agent once per session. */
-  function initV2  src/v2/init.ts:195
-    233: // opencode 2 calls only a plugin's setup(), and its setup API for tool results is not published;
   function createV2Server  src/v2/mcp.ts:39
 ...</code></pre></figure><h3>How and where</h3><p><code>ask</code> searches the notes, the areas of the code, the code, git history, saved reviews and earlier agent sessions. <code>--explain</code> has Claude write a short answer that cites them.</p></div><div class="card"><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx brief src/auth/login.ts</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>src/auth/login.ts  (src/auth)
   - decision: Don't retry store.set inside login (proposed) [.sgx/notes/dont-retry-store-set-inside-login.md]
@@ -443,7 +441,7 @@ Symbols in those files: `validate`, `login`, `logout`.
 <section class="section band" id="start" aria-labelledby="start-title"><div class="shell"><h2 id="start-title">Install and start</h2><p class="lede">Run <code>bunx sgx.sh init --claude</code> in a repository; there is nothing to install first. It needs Bun 1.4+ and git.</p>
 <div class="split"><div class="notes"><div class="note"><h3>Pick your agent</h3><p><code>sgx init</code> takes <code>--claude</code>, <code>--codex</code> or <code>--opencode</code>, alone or together. Existing hooks, servers and instructions are kept.</p></div><div class="note"><h3>Take it back out</h3><p><code>sgx eject</code> removes the hooks, MCP entries and the AGENTS.md block, and nothing else. Notes stay; they are yours.</p></div></div><div class="stack"><figure class="panel"><figcaption class="p-bar"><code>Install and start</code><span class="p-tag">sh</span></figcaption><pre class="p-body"><code>bunx sgx.sh init --claude      # hooks and the MCP server for Claude Code, in this repository
 bunx sgx.sh init --codex       # the same for Codex (.codex/config.toml)
-bunx sgx.sh init --opencode    # opencode: the MCP server and a notes index in AGENTS.md
+bunx sgx.sh init --opencode    # opencode: the MCP server, a notes plugin and a notes index in AGENTS.md
 bunx sgx.sh ui                 # the web UI on 127.0.0.1:4827, or the next free port</code></pre></figure><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx brief src/auth/login.ts</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>src/auth/login.ts  (src/auth)
   - decision: Don't retry store.set inside login (proposed) [.sgx/notes/dont-retry-store-set-inside-login.md]
     A retry once created two sessions for one login. Callers retry the whole login instead.
