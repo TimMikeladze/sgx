@@ -14,6 +14,7 @@ import { handleHook, touchedPaths } from "./hook.ts";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { createV2Server } from "./mcp.ts";
+import { isInstalled } from "./self.ts";
 import { ejectV2, initV2, mergeAgentsMd, mergeClaudeSettings, mergeCodexToml, mergeOpencodeJson } from "./init.ts";
 import { distill, parseDrafts, type Completer } from "./distill.ts";
 import { importV1 } from "./migrate.ts";
@@ -526,6 +527,22 @@ describe("agent integration", () => {
     expect((await initV2(repo.root, { self, codex: true })).flatMap((r) => r.changes)).toEqual([]);
     expect(mergeClaudeSettings(settings, self).changes).toEqual([]);
     expect(mergeCodexToml(readFileSync(join(repo.root, ".codex/config.toml"), "utf8"), self).changes).toEqual([]);
+  });
+
+  test("an installed package wires `sgx` or `bunx sgx.sh`, never a path into node_modules, and a re-run sees it", async () => {
+    expect(isInstalled("/repo/node_modules/sgx.sh/src/cli.ts")).toBe(true);
+    expect(isInstalled("/Users/x/.bun/install/cache/sgx.sh@0.1.0@@@1/src/cli.ts")).toBe(true);
+    expect(isInstalled("/Users/x/workspace/sgx/src/cli.ts")).toBe(false);
+    const repo = await copyFixture();
+    cleanups.push(repo.cleanup);
+    const self = { command: "bunx", args: ["sgx.sh"] };
+    await initV2(repo.root, { self, codex: true });
+    const settings = JSON.parse(readFileSync(join(repo.root, ".claude/settings.json"), "utf8"));
+    expect(settings.hooks.SessionStart[0].hooks[0].command).toBe("bunx sgx.sh hook");
+    expect((await initV2(repo.root, { self, codex: true })).flatMap((r) => r.changes)).toEqual([]);
+    // A later run from a global install takes the bunx hook as its own and adds no second one.
+    const global = mergeClaudeSettings(settings, { command: "sgx", args: [] });
+    expect(global.changes).toEqual([]);
   });
 
   test("init --opencode adds the MCP server and the AGENTS.md instruction, and the plugin only for opencode 1", async () => {

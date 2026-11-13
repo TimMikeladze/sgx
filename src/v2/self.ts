@@ -2,11 +2,21 @@
 import { lstat, realpath } from "node:fs/promises";
 import { basename, isAbsolute, relative, resolve } from "node:path";
 
-/** The command that runs this sgx: the compiled binary, or bun with this checkout's cli.ts. */
-export function selfCommand(): { command: string; args: string[] } {
+/** A cli.ts inside node_modules or Bun's install cache belongs to an installed package, not a checkout. */
+export const isInstalled = (cli: string): boolean => /[\\/](node_modules|\.bun[\\/]install[\\/]cache)[\\/]/.test(cli);
+
+/**
+ * The command that runs this sgx, as `init` writes it into hooks and MCP entries. The compiled
+ * binary is its own path; a checkout is bun with its cli.ts. An installed package is `sgx` when
+ * that is on PATH, else `bunx sgx.sh`: a path into node_modules or bunx's cache would end up in a
+ * committed settings file and break on the next machine or the next cache clean.
+ */
+export function selfCommand(which: (cmd: string) => string | null = (cmd) => Bun.which(cmd)): { command: string; args: string[] } {
   const exec = process.execPath;
-  if (/^bun(\.exe)?$/i.test(basename(exec))) return { command: exec, args: [resolve(import.meta.dir, "../cli.ts")] };
-  return { command: exec, args: [] };
+  if (!/^bun(\.exe)?$/i.test(basename(exec))) return { command: exec, args: [] };
+  const cli = resolve(import.meta.dir, "../cli.ts");
+  if (!isInstalled(cli)) return { command: exec, args: [cli] };
+  return which("sgx") ? { command: "sgx", args: [] } : { command: "bunx", args: ["sgx.sh"] };
 }
 
 export const shellQuote = (s: string): string => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`);

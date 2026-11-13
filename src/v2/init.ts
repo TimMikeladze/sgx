@@ -22,11 +22,11 @@ export interface Self {
 
 const hookLine = (self: Self): string => [self.command, ...self.args, "hook"].map(shellQuote).join(" ");
 /** The hook as this sgx writes it: the command ends in `hook`. */
-const isOurs = (h: Json): boolean => typeof h?.command === "string" && /(?:sgx|cli\.ts)'?\s+hook$/.test(h.command);
+const isOurs = (h: Json): boolean => typeof h?.command === "string" && /(?:sgx(?:\.sh)?|cli\.ts)'?\s+hook$/.test(h.command);
 /** Any sgx hook, including v1's (`hook session-start`, `hook pre-edit`) and the `v2 hook` of the side-by-side release. */
-const isSgxHook = (h: Json): boolean => typeof h?.command === "string" && /(?:sgx|cli\.ts)'?\s+(?:v2\s+)?hook\b/.test(h.command);
-const CODEX_HOOK = /(?:sgx|cli\.ts) hook"/;
-const CODEX_ANY_HOOK = /(?:sgx|cli\.ts) (?:v2 )?hook\b/;
+const isSgxHook = (h: Json): boolean => typeof h?.command === "string" && /(?:sgx(?:\.sh)?|cli\.ts)'?\s+(?:v2\s+)?hook\b/.test(h.command);
+const CODEX_HOOK = /(?:sgx(?:\.sh)?|cli\.ts) hook"/;
+const CODEX_ANY_HOOK = /(?:sgx(?:\.sh)?|cli\.ts) (?:v2 )?hook\b/;
 
 /**
  * Add the three hook entries to a Claude Code settings object. Older sgx hooks (v1's, or `v2 hook`)
