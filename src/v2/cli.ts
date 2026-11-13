@@ -15,8 +15,8 @@ import { GraphView, renderNeighbourhood } from "./graph.ts";
 import { readReviews, saveReview, VERDICTS, type Verdict } from "./reviews.ts";
 import { readSessions } from "./sessions.ts";
 import { linkCommits } from "./commit-links.ts";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, statSync } from "node:fs";
+import { isAbsolute, join, relative } from "node:path";
 
 const SELF_PREFIX = "";
 
@@ -33,6 +33,7 @@ Ask
                                   how does X work, where is X, why: notes, areas, code, history,
                                   sessions; --explain has Claude write a cited answer from them
   sgx brief <path>... | "<task>"  notes, owners, callers, tests and recent sessions for paths
+  sgx symbols <path>...           symbols in files or directories: qualname, kind, lines, body hash
   sgx graph <id|path|path#symbol|sha|text> [--mermaid]
                                   everything connected to a node: code, notes, commits, people,
                                   reviews, sessions
@@ -89,7 +90,7 @@ const COMMAND_FLAGS: Record<string, string[]> = {
   relay: ["port", "token", "data", "host", "name"],
 };
 const COMMON_FLAGS = ["json", "no-refresh"];
-const COMMANDS = new Set(["accept", "answer", "areas", "ask", "brief", "digest", "distill", "eject", "gaps", "github", "graph", "handoff", "help", "hook", "hooks", "import-v1", "index", "init", "mcp", "note", "notes", "reanchor", "relay", "retire", "review", "sessions", "ui"]);
+const COMMANDS = new Set(["accept", "answer", "areas", "ask", "brief", "digest", "distill", "eject", "gaps", "github", "graph", "handoff", "help", "hook", "hooks", "import-v1", "index", "init", "mcp", "note", "notes", "reanchor", "relay", "retire", "review", "sessions", "symbols", "ui"]);
 
 function distance(a: string, b: string): number {
   let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
@@ -227,8 +228,11 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
     // are about the code as it is now rather than as it was when something last indexed it.
     if (!p.flags.has("no-refresh")) {
       try {
-        await indexRepo(graph);
-        await linkCommits(graph);
+        // `symbols` on files re-indexes just those files, so a caller polling a few anchors pays for those.
+        const files = cmd === "symbols" ? symbolFiles(root, rest) : null;
+        if (files) await indexRepo(graph, { files, skipGit: true });
+        else await indexRepo(graph);
+        if (!files) await linkCommits(graph);
       } catch (err) {
         // The UI or MCP server's watcher can hold the write lock past busy_timeout. A graph one
         // edit behind beats a command that dies, so carry on with what is indexed.
@@ -268,6 +272,12 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
         }
         const b = briefPaths(graph, notes, sessions, paths);
         emit(b, renderBrief(b));
+        return 0;
+      }
+      case "symbols": {
+        if (!rest.length) return usage("symbols needs paths");
+        const rows = symbolsIn(graph, rest.map((r) => repoRelative(root, r)));
+        emit(rows, rows.length ? rows.map((r) => `${r.path}:${r.line}-${r.end}  ${r.kind.padEnd(9)} ${r.qualname}${r.exported ? "  exported" : ""}  ${r.hash.slice(0, 8)}`).join("\n") : "no symbols in those paths");
         return 0;
       }
       case "note": {
@@ -473,6 +483,46 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
   } finally {
     if (cmd !== "ui") graph.close();
   }
+}
+
+export interface SymbolRow {
+  path: string;
+  qualname: string;
+  kind: string;
+  line: number;
+  end: number;
+  /** The full body hash; a note anchor pins its first eight characters. */
+  hash: string;
+  exported: boolean;
+}
+
+function repoRelative(root: string, raw: string): string {
+  const path = isAbsolute(raw) ? relative(root, raw) : raw;
+  return path.replaceAll("\\", "/").replace(/^\.\//, "").replace(/\/+$/, "");
+}
+
+/** Repo-relative paths when every argument is a file or a missing path; null when one is a directory. */
+function symbolFiles(root: string, args: string[]): string[] | null {
+  const paths = args.map((a) => repoRelative(root, a));
+  return paths.some((p) => p === "" || (existsSync(join(root, p)) && statSync(join(root, p)).isDirectory())) ? null : paths;
+}
+
+/** Symbols in each path, a file or everything under a directory, in file and line order. */
+export function symbolsIn(graph: Graph, paths: string[]): SymbolRow[] {
+  const stmt = graph.stmt<{ path: string; qualname: string; kind: string; start_line: number; end_line: number; body_hash: string; exported: number }, [string]>(
+    "SELECT f.path, s.qualname, s.kind, s.start_line, s.end_line, s.body_hash, s.exported FROM symbols s JOIN files f ON f.id = s.file_id WHERE ?1 = '' OR f.path = ?1 OR substr(f.path, 1, length(?1) + 1) = ?1 || '/' ORDER BY f.path, s.start_line, s.id",
+  );
+  const seen = new Set<string>();
+  const out: SymbolRow[] = [];
+  for (const path of paths) {
+    for (const r of stmt.all(path)) {
+      const key = `${r.path}\0${r.qualname}\0${r.start_line}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ path: r.path, qualname: r.qualname, kind: r.kind, line: r.start_line, end: r.end_line, hash: r.body_hash, exported: r.exported === 1 });
+    }
+  }
+  return out;
 }
 
 function usage(msg: string): number {

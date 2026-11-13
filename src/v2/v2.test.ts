@@ -295,6 +295,29 @@ describe("atlas and ask", () => {
     expect(parseArgs(["note", "rule", "t", "--on", "a", "--on", "b"]).flags.get("on")).toEqual(["a", "b"]);
   });
 
+  test("symbols lists a file's symbols with the full body hash a note pins, and follows an edit", async () => {
+    const repo = await copyFixture();
+    cleanups.push(repo.cleanup);
+    const graph = await indexed(repo);
+    const { note } = writeNote(repo.root, graph, { kind: "rule", title: "x", anchors: ["src/auth/login.ts#login"] });
+    const run = async (...args: string[]) => {
+      const said: string[] = [];
+      expect(await runV2(repo.root, ["symbols", ...args, "--json"], (s) => void said.push(s))).toBe(0);
+      return JSON.parse(said.join("")) as { path: string; qualname: string; kind: string; line: number; end: number; hash: string; exported: boolean }[];
+    };
+    const rows = await run(join(repo.root, "src/auth/login.ts"));
+    const login = rows.find((r) => r.qualname === "login")!;
+    expect(login).toMatchObject({ path: "src/auth/login.ts", kind: "function", exported: true });
+    expect(login.end).toBeGreaterThan(login.line);
+    expect(login.hash.startsWith(note.anchors[0]!.hash!)).toBe(true);
+    expect((await run("src/auth")).some((r) => r.path === "src/auth/store.ts")).toBe(true);
+
+    await repo.write("src/auth/login.ts", readFileSync(join(repo.root, "src/auth/login.ts"), "utf8").replace('"invalid user"', '"no such user"'));
+    const after = (await run("src/auth/login.ts")).find((r) => r.qualname === "login")!;
+    expect(after.hash.startsWith(note.anchors[0]!.hash!)).toBe(false);
+    expect(await run("src/nope.ts")).toEqual([]);
+  });
+
   test("a flag another command takes is refused, before anything is written", async () => {
     const repo = await copyFixture();
     cleanups.push(repo.cleanup);

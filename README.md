@@ -117,6 +117,11 @@ src/auth/login.ts  (src/auth)
 Callers and tests come from import-bound and same-scope edges only (confidence 0.9 and up), so a name
 that happens to match elsewhere doesn't count.
 
+`sgx symbols <path>... --json` lists the symbols in files or directories as
+`{ path, qualname, kind, line, end, hash, exported }`, where `hash` is the full body hash a note anchor
+pins the first eight characters of. Named files are re-indexed first, so the hash is the file as it
+is now. dagr uses it to check its own anchors.
+
 ## Review a change
 
 `sgx review` compares the working tree with the merge-base of the default branch, else HEAD. After the
