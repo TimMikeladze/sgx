@@ -665,6 +665,7 @@ describe("round three", () => {
     const s: SessionView = { id: "abcdef123456", agent: "codex", file: "", cwd: repo.root, worktree: "", branch: "feature", started: now - 3600_000, ended: now - 60_000, intent: "add token expiry\nmore detail", prompts: 1, edited: [{ path: "src/auth/login.ts", ts: now - 120_000, count: 3 }], reads: 2, read: [], commands: [{ ts: now - 100_000, cmd: "bun test tests", ok: false, kind: "test", scope: ["tests"] }], outcome: "Added expiry; the test still fails.", subagents: 0, events: [{ ts: now - 3600_000, kind: "prompt", text: "add token expiry" }], state: "ended" };
     const data = buildHandoff(graph, s, readNotes(repo.root));
     expect(data).toMatchObject({ testedAfterLastEdit: false, areas: ["src/auth"], questions: [{ title: "Should tokens expire?" }] });
+    expect(data.symbols).toEqual(["validate", "login", "logout"]);
     const h = renderHandoff(data);
     expect(h).toStartWith("# Handoff: add token expiry");
     expect(h).toContain("`src/auth/login.ts` (3 edits)");

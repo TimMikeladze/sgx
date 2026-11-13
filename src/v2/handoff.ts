@@ -20,6 +20,12 @@ const line = (s: string, n = 200): string => {
   return t.length > n ? `${t.slice(0, n - 1)}…` : t;
 };
 
+/** Symbols declared at the top of a file: their parent is the file's module symbol. */
+function topLevel<T extends { id: number; kind: string; parentId: number | null }>(syms: T[]): T[] {
+  const modules = new Set(syms.filter((x) => x.kind === "module").map((x) => x.id));
+  return syms.filter((x) => !["module", "key", "section", "element", "selector", "property"].includes(x.kind) && (x.parentId === null || modules.has(x.parentId)));
+}
+
 export interface Handoff {
   session: { id: string; agent: string; branch: string; worktree: string; state: SessionView["state"]; started: number; ended: number; intent: string };
   /** The person's prompts, deduplicated, at most six. */
@@ -51,10 +57,7 @@ export function buildHandoff(graph: Graph, s: SessionView, notes: Note[]): Hando
     asked: [...new Set(s.events.filter((e) => e.kind === "prompt").map((e) => line(e.text, 300)))].slice(0, 6),
     edited: edited.map((e) => ({ path: e.path, count: e.count, ts: e.ts })),
     areas: [...new Set(paths.map(areaOf))],
-    symbols: symbolsOfFiles(graph, paths)
-      .filter((x) => !["module", "key", "section", "element", "selector", "property"].includes(x.kind) && x.parentId === null)
-      .slice(0, 20)
-      .map((x) => x.qualname),
+    symbols: topLevel(symbolsOfFiles(graph, paths)).slice(0, 20).map((x) => x.qualname),
     checks: s.commands
       .filter((c) => c.kind === "test" || c.kind === "check")
       .slice(-8)
