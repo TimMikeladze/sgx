@@ -22,7 +22,7 @@ import { readReviews, saveReview, VERDICTS, type Verdict } from "./reviews.ts";
 import { gitSync } from "../git/git.ts";
 import { readSessions, transcriptSources, type SessionView } from "./sessions.ts";
 import { readRelayCache, readRelayConfig, relayOverlaps, relayPerson, startRelaySync, teammates, type RelayEntry } from "./relay.ts";
-import index from "./web/index.html";
+import { uiRoutes } from "./web-routes.ts";
 
 const HOST = "127.0.0.1";
 export const V2_PORT = 4827;
@@ -334,6 +334,7 @@ export async function serveV2(root: string, port?: number): Promise<{ url: strin
     return new Response(stream, { headers: { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" } });
   };
 
+  const routes = await uiRoutes();
   let server: ReturnType<typeof Bun.serve> | undefined;
   const wanted = port ?? (process.env.PORT ? Number(process.env.PORT) : V2_PORT);
   // A taken port is someone else's app: try the next ones, then let the OS pick.
@@ -344,7 +345,7 @@ export async function serveV2(root: string, port?: number): Promise<{ url: strin
         port: p,
         idleTimeout: 120,
         development: { hmr: false, console: true },
-        routes: { "/": index },
+        routes,
         async fetch(req) {
           const url = new URL(req.url);
           const host = req.headers.get("host") ?? "";

@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
 
 /* sgx design system: every colour lives here as a light-dark() token; screens use the utilities below. */
 :root {
