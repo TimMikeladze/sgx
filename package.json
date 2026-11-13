@@ -14,7 +14,8 @@
     "build": "bun run scripts/build.ts",
     "dev": "bun src/cli.ts ui",
     "site": "bun run scripts/build-site.ts",
-    "memory-ab": "bun run scripts/memory-ab.ts"
+    "memory-ab": "bun run scripts/memory-ab.ts",
+    "json-doc": "bun run scripts/json-doc.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",
