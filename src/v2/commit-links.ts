@@ -6,6 +6,7 @@
  */
 import type { Graph } from "../db/graph.ts";
 import { git } from "../git/git.ts";
+import { withIndexLock } from "../index/lock.ts";
 
 /** Commits mapped to symbols per run; the rest link by file until the next run. */
 export const LINK_COMMITS = 200;
@@ -37,7 +38,12 @@ export async function commitHunks(root: string, shas: string[]): Promise<Map<str
   return out;
 }
 
-export async function linkCommits(graph: Graph): Promise<number> {
+/** Under the index lock: two processes linking at once would insert the same commits twice. */
+export async function linkCommits(graph: Graph, lockWaitMs?: number): Promise<number> {
+  return withIndexLock(graph.root, () => linkUnlocked(graph), lockWaitMs);
+}
+
+async function linkUnlocked(graph: Graph): Promise<number> {
   const fresh = graph
     .stmt<{ sha: string; subject: string; body: string; author_ts: number }, []>(
       "SELECT sha, subject, body, author_ts FROM commits WHERE merge = 0 AND sha NOT IN (SELECT ref FROM recall_docs WHERE kind = 'commit') ORDER BY author_ts DESC",

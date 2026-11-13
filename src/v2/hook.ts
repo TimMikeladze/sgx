@@ -72,7 +72,8 @@ export async function handleHook(graph: Graph, input: HookInput, opts: { now?: n
       const path = repoPath(root, raw);
       if (!path || path.startsWith("..")) continue;
       // Re-index just this file first, so "code changed since written" is about the file as it is now.
-      if (notes.some((n) => n.anchors.some((a) => a.path === path && a.qualname))) await indexRepo(graph, { files: [path], skipGit: true });
+      // A hook answers in milliseconds, so while another process holds the index it reads the index as is.
+      if (notes.some((n) => n.anchors.some((a) => a.path === path && a.qualname))) await indexRepo(graph, { files: [path], skipGit: true, lockWaitMs: 0 }).catch(() => {});
       const r = touchBrief(graph, notes, path, unseen);
       ledger.add(session, r.slugs, now);
       if (r.text) parts.push(r.text);

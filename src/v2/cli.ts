@@ -234,9 +234,10 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
         else await indexRepo(graph);
         if (!files) await linkCommits(graph);
       } catch (err) {
-        // The UI or MCP server's watcher can hold the write lock past busy_timeout. A graph one
-        // edit behind beats a command that dies, so carry on with what is indexed.
-        if ((err as { code?: unknown } | null)?.code !== "SQLITE_BUSY") throw err;
+        // Another refresh (a second command, or the UI or MCP server's watcher) can hold the index
+        // past the wait. A graph one edit behind beats a command that dies, so answer from what is indexed.
+        const code = (err as { code?: unknown } | null)?.code;
+        if (code !== "SQLITE_BUSY" && code !== "SGX_INDEX_BUSY") throw err;
         console.error("sgx: the index is busy in another process; answering from it as last indexed");
       }
     }

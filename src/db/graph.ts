@@ -27,22 +27,17 @@ export function migrate(db: Database): number[] {
   db.run(
     "CREATE TABLE IF NOT EXISTS migrations (id INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_ts INTEGER NOT NULL)",
   );
-  const done = new Set(
-    db.query<{ id: number }, []>("SELECT id FROM migrations").all().map((r) => r.id),
-  );
   const applied: number[] = [];
-  for (const m of MIGRATIONS) {
-    if (done.has(m.id)) continue;
-    db.transaction(() => {
+  // Immediate, and re-read inside: two processes opening a new database must not both apply a migration.
+  db.transaction(() => {
+    const done = new Set(db.query<{ id: number }, []>("SELECT id FROM migrations").all().map((r) => r.id));
+    for (const m of MIGRATIONS) {
+      if (done.has(m.id)) continue;
       db.exec(m.sql);
-      db.query("INSERT INTO migrations (id, name, applied_ts) VALUES (?, ?, ?)").run(
-        m.id,
-        m.name,
-        Date.now(),
-      );
-    })();
-    applied.push(m.id);
-  }
+      db.query("INSERT INTO migrations (id, name, applied_ts) VALUES (?, ?, ?)").run(m.id, m.name, Date.now());
+      applied.push(m.id);
+    }
+  }).immediate();
   if (applied.length > 0) {
     db.query("INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)").run(
       String(SCHEMA_VERSION),
@@ -53,9 +48,19 @@ export function migrate(db: Database): number[] {
 
 /** Apply the connection pragmas the spec requires. */
 export function applyPragmas(db: Database): void {
-  db.run("PRAGMA journal_mode = WAL");
-  db.run("PRAGMA foreign_keys = ON");
   db.run("PRAGMA busy_timeout = 5000");
+  // Switching a new database to WAL needs an exclusive lock and SQLite answers SQLITE_BUSY at once,
+  // without the busy handler, when another process is opening it at the same time. Retry instead.
+  for (let waited = 0; ; waited += 20) {
+    try {
+      if (db.query<{ journal_mode: string }, []>("PRAGMA journal_mode").get()?.journal_mode !== "wal") db.run("PRAGMA journal_mode = WAL");
+      break;
+    } catch (e) {
+      if ((e as { code?: string }).code !== "SQLITE_BUSY" || waited >= 5000) throw e;
+      Bun.sleepSync(20);
+    }
+  }
+  db.run("PRAGMA foreign_keys = ON");
   db.run("PRAGMA synchronous = NORMAL");
 }
 
@@ -79,7 +84,9 @@ export function wrapGraph(db: Database, root: string, dbPath: string): Graph {
       if (depth > 0) return fn();
       depth++;
       try {
-        return db.transaction(fn)();
+        // Immediate: a deferred transaction that reads, then writes after another process
+        // committed fails with SQLITE_BUSY at once, without waiting on busy_timeout.
+        return db.transaction(fn).immediate();
       } finally {
         depth--;
       }

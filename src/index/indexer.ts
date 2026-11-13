@@ -15,6 +15,7 @@ import { compileMatchers, loadConfig } from "./config.ts";
 import { listFiles } from "./files.ts";
 import { freshHandle } from "./handles.ts";
 import { Resolver } from "./resolve.ts";
+import { withIndexLock } from "./lock.ts";
 
 export interface IndexOptions {
   /** Only consider these repo-relative paths (hooks and watchers); default is the whole file set. */
@@ -27,6 +28,8 @@ export interface IndexOptions {
   pool?: ParsePool;
   /** Do not mine git history even if HEAD moved. */
   skipGit?: boolean;
+  /** How long to wait for another process's refresh of the same repository (default 120s; 0: don't wait). */
+  lockWaitMs?: number;
 }
 
 export interface IndexResult {
@@ -153,7 +156,15 @@ function identityKeys(items: { qualname: string; kind: string; startByte: number
  * then `Bun.hash` freshness, reparse only changed files, replace them in one transaction, re-resolve
  * only the refs a change can affect, bump the epoch once. HEAD moves re-mine git history.
  */
+/**
+ * Bring the graph up to date with the work tree. One refresh runs at a time per repository
+ * (src/index/lock.ts); a caller that waited then refreshes incrementally on top of the other's work.
+ */
 export async function indexRepo(graph: Graph, opts: IndexOptions = {}): Promise<IndexResult> {
+  return withIndexLock(graph.root, () => indexUnlocked(graph, opts), opts.lockWaitMs);
+}
+
+async function indexUnlocked(graph: Graph, opts: IndexOptions): Promise<IndexResult> {
   const t0 = performance.now();
   const root = graph.root;
   const cfg = loadConfig(root);
