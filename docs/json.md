@@ -789,7 +789,7 @@ sgx digest --days 3650 --json
 
 ## review
 
-The change, committed and not, against its base: the merge-base with `--base`, else with the first of `origin/HEAD`, `main`, `master` that differs from HEAD, else HEAD. `symbols` are the changed symbols (at most 60) with callers outside their file and the tests that reach them; `tests` says for each such test whether a session ran it after the last edit; `governing` are notes anchored to changed code; `proposed` are notes the change adds; `missing` lists what the packet thinks is not done. `--save --verdict` prints the saved review instead: `slug`, `file`, `title`, `verdict`, `by`, `created`, `base`, `head`, `branch`, `areas`, `files`, `notes`, `sessions`, `checks` (`passed`, `failed`, `notRun`), `comment` and `body`.
+The change, committed and not, against its base: the merge-base with `--base`, else with the first of `origin/HEAD`, `main`, `master` that differs from HEAD, else HEAD. `symbols` are the changed symbols (at most 1000) with callers outside their file and the tests that reach them; `tests` says for each such test whether a session ran it after the last edit; `governing` are notes anchored to changed code; `proposed` are notes the change adds; `missing` lists what the packet thinks is not done. `--save --verdict` prints the saved review instead: `slug`, `file`, `title`, `verdict`, `by`, `created`, `base`, `head`, `branch`, `areas`, `files`, `notes`, `sessions`, `checks` (`passed`, `failed`, `notRun`), `comment` and `body`.
 
 <!-- json:review -->
 ```sh

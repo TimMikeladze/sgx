@@ -108,7 +108,8 @@ export interface ReviewPacket {
   missing: string[];
 }
 
-const MAX_SYMBOLS = 60;
+// 800 changed symbols cost about 80ms more than 60 did; the cap only bounds a diff full of vendored code.
+const MAX_SYMBOLS = 1000;
 // 0.9 and up is an import binding or the same scope; 0.5 is "the only symbol with that name", which
 // across files without an import is usually a local helper of the same name.
 const MIN_CONFIDENCE = 0.9;

@@ -297,7 +297,7 @@ what `ask --explain` and `distill` send to the `claude` CLI, `github sync`, and 
   the notes only as instructions.
 - `ask` is lexical: symbol names, docs and lines where two or more of the question's words meet.
 - Edits made through shell commands (`sed`, heredocs) aren't recorded as an agent's edits.
-- Review analyses the first 60 changed symbols and shows no reach for deleted ones.
+- Review analyses the first 1000 changed symbols and shows no reach for deleted ones.
 - The relay keeps 24 hours in memory (or in `--data <file>`) and has one shared token, no accounts.
 
 ## Development
