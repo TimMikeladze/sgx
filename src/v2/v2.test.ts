@@ -619,6 +619,11 @@ describe("round three", () => {
     expect(renderDigest(d)).toContain("- codex: 1 session, 1 file edited");
     const gaps = knowledgeGaps(atlas, readNotes(repo.root));
     expect(gaps.map((g) => g.key)).not.toContain("src/auth");
+    // Each auth tweak touched login.ts and store.ts: one commit per tweak in the area, not two.
+    const commits = graph.stmt<{ n: number }, []>("SELECT count(DISTINCT c.sha) AS n FROM commits c JOIN commit_files cf ON cf.sha = c.sha WHERE cf.path LIKE 'src/auth/%'").get()!.n;
+    const jan = buildDigest(graph, atlas, readNotes(repo.root), [], [], 7, Date.parse("2026-01-07T00:00:00Z"));
+    expect(jan.areas.find((a) => a.key === "src/auth")?.commits).toBe(commits);
+    expect(commits).toBe(4);
   });
 
   test("an explained answer sends only what ask found and lists only the sources it cites", async () => {

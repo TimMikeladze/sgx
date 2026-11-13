@@ -92,9 +92,15 @@ export function buildDigest(graph: Graph, atlas: Atlas, notes: Note[], sessions:
     byAgent.set(s.agent, a);
   }
   const commits = graph.stmt<{ sha: string; author_name: string; body: string }, [number]>("SELECT sha, author_name, body FROM commits WHERE author_ts >= ?").all(Math.floor(since / 1000));
-  const commitFiles = graph.stmt<{ path: string }, [number]>("SELECT cf.path FROM commit_files cf JOIN commits c ON c.sha = cf.sha WHERE c.author_ts >= ?").all(Math.floor(since / 1000));
-  const areaCommits = new Map<string, number>();
-  for (const f of commitFiles) areaCommits.set(areaOf(f.path), (areaCommits.get(areaOf(f.path)) ?? 0) + 1);
+  const commitFiles = graph.stmt<{ sha: string; path: string }, [number]>("SELECT cf.sha, cf.path FROM commit_files cf JOIN commits c ON c.sha = cf.sha WHERE c.author_ts >= ?").all(Math.floor(since / 1000));
+  // A commit touching three files in one area is one commit there, not three.
+  const areaShas = new Map<string, Set<string>>();
+  for (const f of commitFiles) {
+    const key = areaOf(f.path);
+    if (!areaShas.has(key)) areaShas.set(key, new Set());
+    areaShas.get(key)!.add(f.sha);
+  }
+  const areaCommits = new Map([...areaShas].map(([k, v]) => [k, v.size]));
   const areaSessions = new Map<string, number>();
   for (const s of recent) for (const a of new Set(s.edited.map((e) => areaOf(e.path)))) areaSessions.set(a, (areaSessions.get(a) ?? 0) + 1);
   const keys = new Set([...areaCommits.keys(), ...areaSessions.keys()].filter((k) => atlas.areas.some((a) => a.key === k)));
@@ -118,7 +124,7 @@ export function renderDigest(d: Digest): string {
   if (!d.sessions.length) out.push("No agent sessions.");
   for (const s of d.sessions) out.push(`- ${s.agent}: ${plural(s.count, "session")}${s.working ? `, ${s.working} working now` : ""}, ${plural(s.edited, "file")} edited`);
   out.push("", "## Commits", `${plural(d.commits.total, "commit")}${d.commits.total ? `, ${d.commits.agent} co-authored by an agent, by ${d.commits.authors.join(", ")}` : ""}.`);
-  if (d.areas.length) out.push("", "## Busiest areas", ...d.areas.map((a) => `- \`${a.key}\`: ${plural(a.commits, "file change")} in commits, ${plural(a.sessions, "agent session")}`));
+  if (d.areas.length) out.push("", "## Busiest areas", ...d.areas.map((a) => `- \`${a.key}\`: ${plural(a.commits, "commit")}, ${plural(a.sessions, "agent session")}`));
   out.push("", "## Knowledge");
   out.push(d.notesAdded.length ? `${plural(d.notesAdded.length, "note")} added:` : "No notes added.");
   for (const n of d.notesAdded.slice(0, 15)) out.push(`- ${n.kind} (${n.status}): ${n.title}`);
