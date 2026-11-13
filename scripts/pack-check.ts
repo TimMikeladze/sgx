@@ -3,9 +3,9 @@
  * directory under the system temp dir, and run each command against a scratch repository there.
  * `bun run pack-check`; CI runs it on every push. Exits 1 on the first failure.
  */
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 const checkout = join(import.meta.dir, "..");
 const work = realpathSync(mkdtempSync(join(tmpdir(), "sgx-pack-")));
@@ -49,7 +49,11 @@ try {
   // `bunx sgx.sh`, never a node_modules path.
   const home = join(work, "home");
   mkdirSync(home);
-  const env = { ...GIT, HOME: home, PATH: [dirname(process.execPath), "/usr/bin", "/bin"].join(":") };
+  // Under `bun run`, the running bun can be node_modules/bun/bin/bun.exe, so link it as `bun`.
+  const bin = join(work, "bin");
+  mkdirSync(bin);
+  symlinkSync(process.execPath, join(bin, "bun"));
+  const env = { ...GIT, HOME: home, PATH: [bin, "/usr/bin", "/bin"].join(":") };
   const sgxRun = (...args: string[]) => run([sgx, ...args], repo, env);
 
   sgxRun("init", "--claude");
