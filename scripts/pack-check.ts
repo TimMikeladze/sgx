@@ -1,0 +1,123 @@
+/**
+ * Prove the npm package works without this checkout: pack it, install the tarball into an empty
+ * directory under the system temp dir, and run each command against a scratch repository there.
+ * `bun run pack-check`; CI runs it on every push. Exits 1 on the first failure.
+ */
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
+const checkout = join(import.meta.dir, "..");
+const work = realpathSync(mkdtempSync(join(tmpdir(), "sgx-pack-")));
+const keep = process.argv.includes("--keep");
+const GIT = { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_AUTHOR_NAME: "Dev", GIT_AUTHOR_EMAIL: "dev@example.com", GIT_COMMITTER_NAME: "Dev", GIT_COMMITTER_EMAIL: "dev@example.com" };
+
+function run(cmd: string[], cwd: string, env: Record<string, string> = {}): string {
+  const r = Bun.spawnSync(cmd, { cwd, env: { ...process.env, ...env }, stdout: "pipe", stderr: "pipe" });
+  if (r.exitCode !== 0) throw new Error(`${cmd.join(" ")} exited ${r.exitCode}\n${r.stderr.toString()}${r.stdout.toString()}`);
+  return r.stdout.toString();
+}
+
+function check(what: string, ok: boolean, detail = ""): void {
+  if (!ok) throw new Error(`${what}${detail ? `: ${detail}` : ""}`);
+  console.log(`ok  ${what}`);
+}
+
+try {
+  run(["bun", "pm", "pack", "--destination", work, "--quiet"], checkout);
+  const tarball = join(work, readFileSync(join(checkout, "package.json"), "utf8").match(/"name": "([^"]+)"/)![1]! + `-${JSON.parse(readFileSync(join(checkout, "package.json"), "utf8")).version}.tgz`);
+  check("bun pm pack", Bun.file(tarball).size > 0, tarball);
+
+  const install = join(work, "install");
+  mkdirSync(install);
+  writeFileSync(join(install, "package.json"), JSON.stringify({ name: "pack-check", private: true }));
+  run(["bun", "add", tarball], install);
+  const sgx = join(install, "node_modules", ".bin", "sgx");
+  check("installed bin", Bun.file(sgx).size > 0);
+
+  const repo = join(work, "repo");
+  mkdirSync(join(repo, "src"), { recursive: true });
+  mkdirSync(join(repo, "test"));
+  writeFileSync(join(repo, "src", "store.ts"), "/** Sessions by token. */\nconst sessions = new Map<string, string>();\n\nexport function save(token: string, user: string): void {\n  sessions.set(token, user);\n}\n");
+  writeFileSync(join(repo, "src", "login.ts"), 'import { save } from "./store.ts";\n\n/** Log a user in. */\nexport function login(user: string): string {\n  const token = `${user}-${Date.now()}`;\n  save(token, user);\n  return token;\n}\n');
+  writeFileSync(join(repo, "test", "login.test.ts"), 'import { expect, test } from "bun:test";\nimport { login } from "../src/login.ts";\n\ntest("login returns a token", () => expect(login("ada")).toContain("ada"));\n');
+  run(["git", "init", "-q", "-b", "main"], repo, GIT);
+  run(["git", "add", "-A"], repo, GIT);
+  run(["git", "commit", "-q", "-m", "initial"], repo, GIT);
+
+  // PATH with only bun and the system tools, so no other sgx is found: init must then write
+  // `bunx sgx.sh`, never a node_modules path.
+  const home = join(work, "home");
+  mkdirSync(home);
+  const env = { ...GIT, HOME: home, PATH: [dirname(process.execPath), "/usr/bin", "/bin"].join(":") };
+  const sgxRun = (...args: string[]) => run([sgx, ...args], repo, env);
+
+  sgxRun("init", "--claude");
+  const settings = readFileSync(join(repo, ".claude", "settings.json"), "utf8");
+  check("init --claude writes bunx sgx.sh", settings.includes('"bunx sgx.sh hook"') && !settings.includes("node_modules"), settings);
+  check("init --claude adds the MCP server", JSON.parse(readFileSync(join(repo, ".mcp.json"), "utf8")).mcpServers.sgx.command === "bunx");
+  check("index", /"symbols": [1-9]/.test(sgxRun("index", "--json")));
+  check("symbols", JSON.parse(sgxRun("symbols", "src/login.ts", "--json")).some((s: { qualname: string }) => s.qualname === "login"));
+  check("ask", JSON.parse(sgxRun("ask", "how does login save a session", "--json")).symbols.length > 0);
+  check("brief", JSON.parse(sgxRun("brief", "src/store.ts", "--json"))[0].callers.count === 1);
+  sgxRun("note", "rule", "Tokens are unique per login", "--on", "src/login.ts#login");
+  writeFileSync(join(repo, "src", "store.ts"), readFileSync(join(repo, "src", "store.ts"), "utf8").replace("sessions.set(token, user);", "if (!sessions.has(token)) sessions.set(token, user);"));
+  check("review", JSON.parse(sgxRun("review", "--json")).symbols.some((s: { qualname: string }) => s.qualname === "save"));
+  check("sessions", Array.isArray(JSON.parse(sgxRun("sessions", "--json"))));
+  check("hook", run(["sh", "-c", `echo '{"hook_event_name":"SessionStart","session_id":"x"}' | ${sgx} hook`], repo, env) !== undefined);
+
+  // The UI builds in-process; a page without Tailwind's utilities means the build lost the plugin.
+  const ui = Bun.spawn([sgx, "ui", "--port", "4899"], { cwd: repo, env: { ...process.env, ...env }, stdout: "pipe", stderr: "pipe" });
+  try {
+    let url = "";
+    const reader = ui.stdout.getReader();
+    for (let text = ""; !url; ) {
+      const { value, done } = await reader.read();
+      if (done) throw new Error("sgx ui exited before listening");
+      text += new TextDecoder().decode(value);
+      url = /listening on (http\S+)/.exec(text)?.[1] ?? "";
+    }
+    const html = await (await fetch(url)).text();
+    const css = /href="([^"]+\.css)"/.exec(html)?.[1];
+    const js = /src="([^"]+\.js)"/.exec(html)?.[1];
+    check("ui serves the page", !!css && !!js, html.slice(0, 300));
+    check("ui CSS has Tailwind utilities", (await (await fetch(new URL(css!, url))).text()).includes(".flex{display:flex}"));
+    check("ui serves the script", (await fetch(new URL(js!, url))).ok);
+    check("ui API answers", (await fetch(new URL("/api/notes", url))).ok);
+  } finally {
+    ui.kill();
+  }
+
+  // MCP over stdio: initialize, then list the tools.
+  const mcp = Bun.spawn([sgx, "mcp"], { cwd: repo, env: { ...process.env, ...env }, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+  try {
+    const send = (msg: object) => mcp.stdin.write(`${JSON.stringify(msg)}\n`);
+    send({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "pack-check", version: "0" } } });
+    send({ jsonrpc: "2.0", method: "notifications/initialized" });
+    send({ jsonrpc: "2.0", id: 2, method: "tools/list" });
+    await mcp.stdin.flush();
+    const reader = mcp.stdout.getReader();
+    let text = "";
+    const deadline = Date.now() + 20_000;
+    while (!/"id":2/.test(text) && Date.now() < deadline) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      text += new TextDecoder().decode(value);
+    }
+    const list = text.split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((m) => m.id === 2);
+    check("mcp lists its tools", list?.result?.tools?.some((t: { name: string }) => t.name === "brief"), text.slice(0, 300));
+  } finally {
+    mcp.kill();
+  }
+
+  // bunx straight from the tarball, in a directory with no install.
+  const bare = join(work, "bare");
+  mkdirSync(bare);
+  check("bunx from the tarball", run(["bunx", "--package", tarball, "sgx", "--version"], bare).trim() === JSON.parse(readFileSync(join(checkout, "package.json"), "utf8")).version);
+  console.log(`pack check passed in ${work}`);
+} catch (e) {
+  console.error(`pack check failed: ${(e as Error).message}`);
+  process.exitCode = 1;
+} finally {
+  if (!keep) rmSync(work, { recursive: true, force: true });
+}

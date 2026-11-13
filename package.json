@@ -1,11 +1,42 @@
 {
   "name": "sgx.sh",
   "version": "0.1.0",
-  "description": "Project memory for people and coding agents: notes anchored to code, agent sessions, a knowledge graph and review packets",
+  "description": "Project memory for coding agents and the people working with them: notes anchored to code, Claude Code and Codex sessions, a code graph and review packets. Not related to Intel SGX.",
+  "keywords": [
+    "claude-code",
+    "codex",
+    "opencode",
+    "coding-agents",
+    "mcp",
+    "code-review",
+    "knowledge-graph",
+    "notes",
+    "tree-sitter",
+    "cli"
+  ],
+  "homepage": "https://sgx.sh",
+  "bugs": {
+    "url": "https://github.com/TimMikeladze/sgx/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TimMikeladze/sgx.git"
+  },
+  "license": "MIT",
+  "author": "Tim Mikeladze",
   "type": "module",
-  "private": true,
   "bin": {
     "sgx": "src/cli.ts"
+  },
+  "files": [
+    "src",
+    "!src/**/*.test.ts",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "bun": ">=1.4.0"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -15,7 +46,8 @@
     "dev": "bun src/cli.ts ui",
     "site": "bun run scripts/build-site.ts",
     "memory-ab": "bun run scripts/memory-ab.ts",
-    "json-doc": "bun run scripts/json-doc.ts"
+    "json-doc": "bun run scripts/json-doc.ts",
+    "pack-check": "bun run scripts/pack-check.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",

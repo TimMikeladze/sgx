@@ -21,6 +21,10 @@ jobs:
       - name: test
         run: bun test
 
+      # Packs the npm tarball, installs it outside the checkout and runs every command from it.
+      - name: pack and install
+        run: bun run pack-check
+
       # The landing page is generated from README.md; `bun test` fails if the committed page has
       # drifted, and this proves the generator still runs.
       - name: build the landing page
