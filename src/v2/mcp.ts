@@ -14,6 +14,7 @@ import { linkCommits } from "./commit-links.ts";
 import { buildAtlas } from "./areas.ts";
 import { ask, renderAnswer } from "./ask.ts";
 import { briefPaths, renderBrief } from "./brief.ts";
+import { repoPath } from "./paths.ts";
 import { GraphView, renderNeighbourhood } from "./graph.ts";
 import { KINDS, readNotes, writeNote, writeNotesIndex, type NoteKind } from "./notes.ts";
 import { buildReview, renderReview } from "./review.ts";
@@ -90,7 +91,9 @@ export function createV2Server(graph: Graph): McpServer {
     ({ paths }) =>
       guard(() => {
         const c = ctx();
-        return renderBrief(briefPaths(graph, c.notes, c.sessions, paths));
+        const outside = paths.filter((p) => repoPath(root, p) === null);
+        if (outside.length) throw new Error(`outside the repository: ${outside.join(", ")}`);
+        return renderBrief(briefPaths(graph, c.notes, c.sessions, paths.map((p) => repoPath(root, p)!)));
       }),
   );
 

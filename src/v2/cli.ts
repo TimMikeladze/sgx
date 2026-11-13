@@ -15,8 +15,9 @@ import { GraphView, renderNeighbourhood } from "./graph.ts";
 import { readReviews, saveReview, VERDICTS, type Verdict } from "./reviews.ts";
 import { readSessions } from "./sessions.ts";
 import { linkCommits } from "./commit-links.ts";
+import { looksLikePath, repoPath } from "./paths.ts";
 import { existsSync, statSync } from "node:fs";
-import { isAbsolute, join, relative } from "node:path";
+import { isAbsolute, join } from "node:path";
 
 const SELF_PREFIX = "";
 
@@ -210,6 +211,12 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
     await serveV2Mcp(root);
     return 0;
   }
+  // Paths name files in this repository; one outside it is refused before anything is read or indexed.
+  const outside = (cmd === "symbols" ? rest : cmd === "brief" ? rest.filter(looksLikePath) : cmd === "graph" && rest.length === 1 && /^(\/|~|\.\.(\/|$))|\/\.\.(\/|$)/.test(rest[0]!) ? rest : []).find((a) => repoPath(root, a) === null);
+  if (outside !== undefined) {
+    console.error(`sgx: ${outside} is outside the repository (${root})`);
+    return 2;
+  }
   const graph = openGraph(root);
   try {
     // The hook must answer in milliseconds; it reads the index as it is and never refreshes it.
@@ -262,7 +269,10 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
         if (!rest.length) return usage("brief needs paths or a task");
         const notes = readNotes(root, graph);
         const sessions = readSessions(root);
-        let paths = rest.filter((r) => existsSync(join(root, r)));
+        // Arguments that exist, or read as paths, are paths: a missing one gets an empty brief, so a
+        // caller asking about paths always gets the paths shape. Anything else is a task in prose.
+        const asPaths = rest.filter((r) => looksLikePath(r) || existsSync(join(root, repoPath(root, r) ?? r)));
+        let paths = asPaths.length === rest.length || asPaths.some((r) => existsSync(join(root, repoPath(root, r)!))) ? asPaths.map((r) => repoPath(root, r)!) : [];
         if (!paths.length) {
           const a = ask(graph, buildAtlas(graph, notes, sessions), notes, sessions, rest.join(" "));
           paths = [...new Set(a.symbols.map((s) => s.path))].slice(0, 3);
@@ -277,7 +287,7 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
       }
       case "symbols": {
         if (!rest.length) return usage("symbols needs paths");
-        const rows = symbolsIn(graph, rest.map((r) => repoRelative(root, r)));
+        const rows = symbolsIn(graph, rest.map((r) => repoPath(root, r)!));
         emit(rows, rows.length ? rows.map((r) => `${r.path}:${r.line}-${r.end}  ${r.kind.padEnd(9)} ${r.qualname}${r.exported ? "  exported" : ""}  ${r.hash.slice(0, 8)}`).join("\n") : "no symbols in those paths");
         return 0;
       }
@@ -347,7 +357,7 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
         const notes = readNotes(root, graph);
         const sessions = readSessions(root);
         const view = new GraphView({ graph, notes, reviews: readReviews(root), sessions, atlas: buildAtlas(graph, notes, sessions) });
-        const id = view.resolve(q);
+        const id = view.resolve(isAbsolute(q) ? (repoPath(root, q) ?? q) : q);
         const hood = id ? view.neighbourhood(id) : null;
         if (!hood) {
           console.error(`sgx: nothing in the graph matches "${q}"`);
@@ -498,14 +508,9 @@ export interface SymbolRow {
   exported: boolean;
 }
 
-function repoRelative(root: string, raw: string): string {
-  const path = isAbsolute(raw) ? relative(root, raw) : raw;
-  return path.replaceAll("\\", "/").replace(/^\.\//, "").replace(/\/+$/, "");
-}
-
 /** Repo-relative paths when every argument is a file or a missing path; null when one is a directory. */
 function symbolFiles(root: string, args: string[]): string[] | null {
-  const paths = args.map((a) => repoRelative(root, a));
+  const paths = args.map((a) => repoPath(root, a)!);
   return paths.some((p) => p === "" || (existsSync(join(root, p)) && statSync(join(root, p)).isDirectory())) ? null : paths;
 }
 

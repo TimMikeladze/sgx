@@ -340,6 +340,27 @@ describe("atlas and ask", () => {
     expect(await run("src/nope.ts")).toEqual([]);
   });
 
+  test("path arguments outside the repository are refused; brief on missing paths keeps the paths shape", async () => {
+    const repo = await copyFixture();
+    cleanups.push(repo.cleanup);
+    const err = console.error;
+    const errors: string[] = [];
+    console.error = (m: string) => void errors.push(m);
+    try {
+      for (const args of [["symbols", "../outside.ts"], ["symbols", "/etc/hosts"], ["brief", "src/../../x.ts"], ["graph", "/etc/passwd"], ["graph", "../x"]]) {
+        expect(await runV2(repo.root, [...args, "--json"], () => {})).toBe(2);
+        expect(errors.pop()).toContain("is outside the repository");
+      }
+    } finally {
+      console.error = err;
+    }
+    const said: string[] = [];
+    expect(await runV2(repo.root, ["brief", "src/nope.ts", "lib/gone.ts", "--json"], (s) => void said.push(s))).toBe(0);
+    const briefs = JSON.parse(said.join(""));
+    expect(briefs.map((b: { path: string }) => b.path)).toEqual(["src/nope.ts", "lib/gone.ts"]);
+    expect(briefs[0]).toMatchObject({ notes: [], owners: [], tests: [], sessions: [], callers: { count: 0 } });
+  });
+
   test("a flag another command takes is refused, before anything is written", async () => {
     const repo = await copyFixture();
     cleanups.push(repo.cleanup);
