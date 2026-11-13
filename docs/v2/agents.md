@@ -95,6 +95,10 @@ In a separate session asked to use the tools, Claude Code connected the server a
   `codex 2026-10-19`), then `review` before finishing. It joined the id with `.`.
 - Plain Codex also joined with `.`: it lists hidden files and read the note on its own. On Codex this
   task does not separate the arms.
+- Since 2026-11-13 `init --codex` also wires `UserPromptSubmit`, which Codex's hooks documentation
+  now lists with `hookSpecificOutput.additionalContext`, the same output Claude Code takes. Checked
+  by feeding the documented stdin shapes to `sgx hook`, not in a Codex session (that spends credits).
+  Codex sends `apply_patch`'s patch in `tool_input.command`, which `sgx hook` already reads.
 
 ## opencode
 

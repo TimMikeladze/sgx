@@ -79,6 +79,9 @@ sgx notes for src/auth/login.ts:
 
 `SessionStart` says how many notes the repository keeps and whether a question waits on a person;
 `UserPromptSubmit` adds the notes for files the prompt names. Hooks never deny or rewrite a tool call.
+`init --codex` writes the same three hooks into `.codex/config.toml`. Codex reads files through the
+shell, so its `PreToolUse` fires on `apply_patch`, before an edit; it runs project hooks only once the
+repository is trusted and each hook is trusted in `/hooks`.
 Agents that call tools get the same answers from `sgx mcp`: `ask`, `graph`, `brief`, `review` and
 `note`.
 

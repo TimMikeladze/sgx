@@ -25,7 +25,9 @@ const hookLine = (self: Self): string => [self.command, ...self.args, "hook"].ma
 const isOurs = (h: Json): boolean => typeof h?.command === "string" && /(?:sgx(?:\.sh)?|cli\.ts)'?\s+hook$/.test(h.command);
 /** Any sgx hook, including v1's (`hook session-start`, `hook pre-edit`) and the `v2 hook` of the side-by-side release. */
 const isSgxHook = (h: Json): boolean => typeof h?.command === "string" && /(?:sgx(?:\.sh)?|cli\.ts)'?\s+(?:v2\s+)?hook\b/.test(h.command);
-const CODEX_HOOK = /(?:sgx(?:\.sh)?|cli\.ts) hook"/;
+/** Whether an sgx hook handler sits under `[[hooks.<event>.hooks]]` in a Codex config. */
+const codexHasHook = (toml: string, event: string): boolean =>
+  new RegExp(`\\[\\[hooks\\.${event}\\.hooks\\]\\][^\\[]*?command = "[^"\\n]*(?:sgx(?:\\.sh)?|cli\\.ts) hook"`).test(toml);
 const CODEX_ANY_HOOK = /(?:sgx(?:\.sh)?|cli\.ts) (?:v2 )?hook\b/;
 
 /**
@@ -86,11 +88,13 @@ export function mergeCodexToml(toml: string, self: Self = selfCommand()): { toml
     blocks.push([`[mcp_servers.${MCP_ID}]`, `command = ${tomlString(self.command)}`, `args = [${[...self.args, "mcp"].map(tomlString).join(", ")}]`, "startup_timeout_sec = 30"].join("\n"));
     changes.push(`add mcp_servers.${MCP_ID}`);
   }
-  if (!CODEX_HOOK.test(toml)) {
-    const cmd = tomlString(hookLine(self));
-    blocks.push(["[[hooks.SessionStart]]", 'matcher = "startup|resume"', "", "[[hooks.SessionStart.hooks]]", 'type = "command"', `command = ${cmd}`].join("\n"));
-    blocks.push(["[[hooks.PreToolUse]]", `matcher = ${tomlString(TOUCH_MATCHER)}`, "", "[[hooks.PreToolUse.hooks]]", 'type = "command"', `command = ${cmd}`].join("\n"));
-    changes.push("add hooks.SessionStart", `add hooks.PreToolUse (${TOUCH_MATCHER})`);
+  // Each event is checked on its own, so a config wired before Codex had UserPromptSubmit gains it.
+  const cmd = tomlString(hookLine(self));
+  const events: [string, string | null][] = [["SessionStart", "startup|resume"], ["UserPromptSubmit", null], ["PreToolUse", TOUCH_MATCHER]];
+  for (const [event, matcher] of events) {
+    if (codexHasHook(toml, event)) continue;
+    blocks.push([`[[hooks.${event}]]`, ...(matcher ? [`matcher = ${tomlString(matcher)}`] : []), "", `[[hooks.${event}.hooks]]`, 'type = "command"', `command = ${cmd}`].join("\n"));
+    changes.push(`add hooks.${event}${matcher && event === "PreToolUse" ? ` (${matcher})` : ""}`);
   }
   if (!blocks.length) return { toml, changes };
   return { toml: `${toml.trim() ? `${toml.replace(/\s*$/, "")}\n\n` : ""}${blocks.join("\n\n")}\n`, changes };
@@ -217,7 +221,7 @@ export async function initV2(root: string, opts: { claude?: boolean; codex?: boo
     const c = mergeCodexToml(existsSync(path) ? readFileSync(path, "utf8") : "", self);
     if (c.changes.length) write(path, c.toml);
     // Codex ignores a project's .codex/config.toml until the project is trusted.
-    results.push({ file: ".codex/config.toml", changes: c.changes, ...(c.changes.length ? { note: `${opts.dryRun ? "would " : ""}${c.changes.join("; ")}. Codex reads it only once this repository is trusted: open it in Codex once and trust it, or add it under [projects] in ~/.codex/config.toml` } : {}) });
+    results.push({ file: ".codex/config.toml", changes: c.changes, ...(c.changes.length ? { note: `${opts.dryRun ? "would " : ""}${c.changes.join("; ")}. Codex reads it only once this repository is trusted (open it in Codex once and trust it, or add it under [projects] in ~/.codex/config.toml), and runs a new or changed hook only after you trust it in /hooks` } : {}) });
   }
   if (opts.opencode) {
     const configPath = join(root, "opencode.json");

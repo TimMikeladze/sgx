@@ -545,6 +545,20 @@ describe("agent integration", () => {
     expect(global.changes).toEqual([]);
   });
 
+  test("a Codex config wired before UserPromptSubmit gains that hook alone, and eject removes all three", async () => {
+    const self = { command: "sgx", args: [] };
+    const old = ['[[hooks.SessionStart]]', 'matcher = "startup|resume"', "", "[[hooks.SessionStart.hooks]]", 'type = "command"', 'command = "sgx hook"', "", "[[hooks.PreToolUse]]", 'matcher = "Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch"', "", "[[hooks.PreToolUse.hooks]]", 'type = "command"', 'command = "sgx hook"', ""].join("\n");
+    const merged = mergeCodexToml(old, self);
+    expect(merged.changes).toEqual(["add mcp_servers.sgx", "add hooks.UserPromptSubmit"]);
+    expect(merged.toml).toContain('[[hooks.UserPromptSubmit]]\n\n[[hooks.UserPromptSubmit.hooks]]\ntype = "command"\ncommand = "sgx hook"');
+    expect(mergeCodexToml(merged.toml, self).changes).toEqual([]);
+    const repo = await copyFixture();
+    cleanups.push(repo.cleanup);
+    await repo.write(".codex/config.toml", `model = "gpt-5"\n\n${merged.toml}`);
+    await ejectV2(repo.root, {});
+    expect(readFileSync(join(repo.root, ".codex/config.toml"), "utf8")).toBe('model = "gpt-5"\n');
+  });
+
   test("init --opencode adds the MCP server and the AGENTS.md instruction, and the plugin only for opencode 1", async () => {
     const repo = await copyFixture();
     cleanups.push(repo.cleanup);

@@ -393,6 +393,9 @@ its context, once per session:</p>
 - decision: Don't retry store.set inside login (proposed) [.sgx/notes/dont-retry-store-set-inside-login.md]
   A retry once created two sessions for one login. Callers retry the whole login instead.</code></pre></figure><p><code>SessionStart</code> says how many notes the repository keeps and whether a question waits on a person;
 <code>UserPromptSubmit</code> adds the notes for files the prompt names. Hooks never deny or rewrite a tool call.
+<code>init --codex</code> writes the same three hooks into <code>.codex/config.toml</code>. Codex reads files through the
+shell, so its <code>PreToolUse</code> fires on <code>apply_patch</code>, before an edit; it runs project hooks only once the
+repository is trusted and each hook is trusted in <code>/hooks</code>.
 Agents that call tools get the same answers from <code>sgx mcp</code>: <code>ask</code>, <code>graph</code>, <code>brief</code>, <code>review</code> and
 <code>note</code>.</p>
 <p>On two tasks whose right answer was only in a note (Claude Code, <code>sonnet</code>, a copy of the test
