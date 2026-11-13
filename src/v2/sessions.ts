@@ -17,6 +17,10 @@ export interface Command {
   kind: CommandKind;
   /** Paths a test command named; empty means it ran the whole suite. */
   scope: string[];
+  /** Test counts from the runner's summary, when it printed one. */
+  passed?: number;
+  failed?: number;
+  total?: number;
 }
 
 export interface SessionEvent {
@@ -54,7 +58,7 @@ export interface SessionView extends Session {
   state: "working" | "ended";
 }
 
-const CACHE_VERSION = 10;
+const CACHE_VERSION = 11;
 const MAX_EVENTS = 400;
 const MAX_FILES = 80;
 const MAX_BYTES = 64 * 1024 * 1024;
@@ -98,17 +102,66 @@ const commandLine = (cmd: string): string => {
   return lines.join(" ; ").replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, "''");
 };
 
+export interface TestSummary {
+  /** Whether the run passed: false on a failure or when it ran zero tests; null when there is no summary. */
+  ok: boolean | null;
+  passed?: number;
+  failed?: number;
+  total?: number;
+}
+
+const n = (re: RegExp, text: string): number | undefined => {
+  const m = re.exec(text);
+  return m ? Number(m[1]) : undefined;
+};
+
+/** Counts from the summary line of bun, jest, vitest, pytest or cargo; undefined when none is printed. */
+function testCounts(out: string): { passed: number; failed: number; total: number } | undefined {
+  // bun: " 12 pass", " 1 fail", "Ran 13 tests across 2 files."
+  const bunPass = n(/^\s*(\d+) pass\s*$/m, out);
+  const bunFail = n(/^\s*(\d+) fail\s*$/m, out);
+  if (bunPass !== undefined || bunFail !== undefined) {
+    const passed = bunPass ?? 0;
+    const failed = bunFail ?? 0;
+    return { passed, failed, total: n(/^Ran (\d+) tests? across/m, out) ?? passed + failed + (n(/^\s*(\d+) skip\s*$/m, out) ?? 0) };
+  }
+  // jest: "Tests:       1 failed, 2 skipped, 5 passed, 8 total"
+  const jest = /^Tests:\s+(.*\d+ total)/m.exec(out)?.[1];
+  if (jest) return { passed: n(/(\d+) passed/, jest) ?? 0, failed: n(/(\d+) failed/, jest) ?? 0, total: n(/(\d+) total/, jest)! };
+  // vitest: "      Tests  1 failed | 5 passed (6)"
+  const vitest = /^\s*Tests\s+(.*\((\d+)\))\s*$/m.exec(out);
+  if (vitest) return { passed: n(/(\d+) passed/, vitest[1]!) ?? 0, failed: n(/(\d+) failed/, vitest[1]!) ?? 0, total: Number(vitest[2]) };
+  // cargo prints one "test result:" line per test binary.
+  const cargo = [...out.matchAll(/test result: \w+\. (\d+) passed; (\d+) failed/g)];
+  if (cargo.length) {
+    const passed = cargo.reduce((a, m) => a + Number(m[1]), 0);
+    const failed = cargo.reduce((a, m) => a + Number(m[2]), 0);
+    return { passed, failed, total: passed + failed };
+  }
+  // pytest: "==== 1 failed, 5 passed in 0.12s ====", or "no tests ran in 0.01s"
+  const pytest = /^=+ (.*) in [\d.]+s\b.*=+\s*$/m.exec(out)?.[1];
+  if (pytest && /\b(passed|failed|no tests ran)\b/.test(pytest)) {
+    const passed = n(/(\d+) passed/, pytest) ?? 0;
+    const failed = (n(/(\d+) failed/, pytest) ?? 0) + (n(/(\d+) errors?/, pytest) ?? 0);
+    return { passed, failed, total: passed + failed + (n(/(\d+) skipped/, pytest) ?? 0) };
+  }
+  return undefined;
+}
+
 /**
  * What a test run's own summary says, when it prints one. A run piped into `grep` or `tail` exits
- * with the pipe's status, so the summary is the better witness. Null when there is no summary.
+ * with the pipe's status, so the summary is the better witness. A run of zero tests exits 0 under
+ * most runners and is still not a pass.
  */
-export function testOutcome(output: string): boolean | null {
-  if (/^\s*[1-9]\d* fail\s*$/m.test(output) || /^\(fail\) /m.test(output)) return false;
-  if (/\bTests?:?\s+[1-9]\d* failed\b/.test(output) || /\b[1-9]\d* failed\b.*\bin [\d.]+s\b/.test(output) || /^FAILED /m.test(output)) return false;
-  if (/^\s*0 fail\s*$/m.test(output) && /^\s*\d+ pass\s*$/m.test(output)) return true;
-  if (/\bTests?:?\s+\d+ passed\b/.test(output) || /\b\d+ passed\b.*\bin [\d.]+s\b/.test(output)) return true;
-  return null;
+export function testSummary(output: string): TestSummary {
+  const counts = testCounts(output);
+  if (counts) return { ok: counts.failed === 0 && counts.passed > 0, ...counts };
+  if (/^\(fail\) /m.test(output) || /^FAILED /m.test(output) || /\b[1-9]\d* failed\b.*\bin [\d.]+s\b/.test(output)) return { ok: false };
+  if (/\b\d+ passed\b.*\bin [\d.]+s\b/.test(output)) return { ok: true };
+  return { ok: null };
 }
+
+export const testOutcome = (output: string): boolean | null => testSummary(output).ok;
 
 export function classify(raw: string): CommandKind {
   const cmd = commandLine(raw);
@@ -239,7 +292,11 @@ class Builder {
   result(id: string, ok: boolean, output = ""): void {
     const p = this.pending.get(id);
     if (!p) return;
-    if (p.cmd?.kind === "test" && output) ok = testOutcome(output) ?? ok;
+    if (p.cmd?.kind === "test" && output) {
+      const t = testSummary(output);
+      ok = t.ok ?? ok;
+      if (t.total !== undefined) Object.assign(p.cmd, { passed: t.passed, failed: t.failed, total: t.total });
+    }
     if (p.cmd) p.cmd.ok = ok;
     p.event.ok = ok;
     this.pending.delete(id);
