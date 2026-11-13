@@ -79,9 +79,9 @@ Verify-edit says "verified" because its verdict only checks that no step failed:
 
 The Ask box has the same thing behind an Explain button.
 
-Screens, from this repository: [Now](previews/now.jpg), [Atlas with src/index selected](previews/atlas.jpg),
-[Graph around src/analysis/verify.ts](previews/graph-file.jpg), [a commit found by Ask](previews/graph-commit.jpg), [Review of this change](previews/review.jpg),
-[a note](previews/notes.jpg).
+Screens, from the JSON contract fixture (test/helpers/json-contract.ts): [Now](previews/now.jpg),
+[Atlas with src/auth selected](previews/atlas.jpg), [Graph around src/auth/login.ts](previews/graph-file.jpg),
+[a commit](previews/graph-commit.jpg), [Review of the uncommitted edit](previews/review.jpg), [a note](previews/notes.jpg).
 
 ## The knowledge graph
 
@@ -132,7 +132,7 @@ People who changed it
   TimMikeladze  (100% of commits)
   Claude (agent)  (co-authored 4)
 Agent sessions that edited it
-  Paste this into a fresh session: Build docs/superpowers/plans/2026-09-21-second…  (1 edit, 27d ago)
+  make logout clear only the caller's session  (1 edit, 27d ago)
 ```
 
 `--mermaid` prints the same neighbourhood as a flowchart for a doc or a PR description; the Graph
@@ -161,8 +161,8 @@ checkout:
 
 ```text
 $ sgx init --dry-run --claude --codex
-.claude/settings.json: would add hooks.SessionStart → /Users/tim/.bun/bin/bun /Users/tim/workspace/sgx/src/cli.ts v2 hook; hooks.UserPromptSubmit → /Users/tim/.bun/bin/bun /Users/tim/workspace/sgx/src/cli.ts v2 hook; hooks.PreToolUse (Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch) → /Users/tim/.bun/bin/bun /Users/tim/workspace/sgx/src/cli.ts v2 hook
-.mcp.json: would add mcpServers.sgx-v2 → /Users/tim/.bun/bin/bun /Users/tim/workspace/sgx/src/cli.ts v2 mcp
+.claude/settings.json: would add hooks.SessionStart → bun /path/to/sgx/src/cli.ts v2 hook; hooks.UserPromptSubmit → bun /path/to/sgx/src/cli.ts v2 hook; hooks.PreToolUse (Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch) → bun /path/to/sgx/src/cli.ts v2 hook
+.mcp.json: would add mcpServers.sgx-v2 → bun /path/to/sgx/src/cli.ts v2 mcp
 .codex/config.toml: would add mcp_servers.sgx-v2; hooks.SessionStart; hooks.PreToolUse (Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch). Codex reads it only once this repository is trusted: open it in Codex once and trust it, or add it under [projects] in ~/.codex/config.toml
 ```
 

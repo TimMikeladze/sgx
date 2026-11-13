@@ -2,12 +2,11 @@ node_modules/
 .expo/
 dist/
 dist-web/
-.ship/smoke/
-.taste/checks/
-
-.ship/worktrees/
-
-.ship/live/
+# Local agent tooling state; never committed
+.ship/
+.taste/
+.cairn/
+.superpowers/
 
 # sgx's own repo-local db and temp dirs; v2 notes are committed (docs/v2/design.md)
 .sgx/*
