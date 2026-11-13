@@ -47,7 +47,8 @@
     "site": "bun run scripts/build-site.ts",
     "memory-ab": "bun run scripts/memory-ab.ts",
     "json-doc": "bun run scripts/json-doc.ts",
-    "pack-check": "bun run scripts/pack-check.ts"
+    "pack-check": "bun run scripts/pack-check.ts",
+    "prepublishOnly": "bun run typecheck && bun test && bun run pack-check"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",

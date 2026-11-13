@@ -62,8 +62,8 @@ Each gets a reproduction, a fix and a test.
   the checkout, make a scratch git repository, run `init --claude`, `index`, `ask`, `brief`,
   `review`, `sessions`, `symbols`, `ui` (fetch the page and its CSS) and `mcp` (initialize and
   list tools), and `bunx` from the tarball.
-- CI: typecheck, tests, pack check on push. `release.yml` publishes on a `v*` tag only when the
-  `NPM_TOKEN` secret exists.
+- CI: typecheck, tests, pack check on push. No release workflow: Tim publishes by hand from his
+  machine, and `prepublishOnly` runs the type-check, the tests and the pack check first.
 
 ## Safety pass
 
