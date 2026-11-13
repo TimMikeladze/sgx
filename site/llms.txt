@@ -22,8 +22,8 @@ title: "Don't retry store.set inside login"
 status: proposed
 anchors:
   - src/auth/login.ts#login@1ak66d7n
-by: claude df3fe11b 2026-10-19
-created: 2026-10-19
+by: claude df3fe11b 2026-11-13
+created: 2026-11-13
 ---
 
 A retry once created two sessions for one login. Callers retry the whole login instead.
@@ -37,13 +37,14 @@ The same answers reach a person and an agent: `sgx <command>`, the MCP tools `as
 $ sgx ask "how does a note reach an agent"
 Notes
   decision · Knowledge lives in .sgx/notes as Markdown in git, not in a shared service [proposed]  .sgx/notes/knowledge-lives-in-sgx-notes-as-markdown-in-git-not-in-a-shared.md
-    Context: v1 kept notes in graph.db (deleted by eject, never shared) and the map in one JSON file (ids collide on merge). The earlier redesign proposed a PostgreSQL service with membership and rol…
+    Context: v1 kept notes in graph.db (deleted by eject, never shared) and the map in one JSON file (ids collide on merge). The earlier redesign proposed a PostgreSQL service with membership and roles. Decision: one Markdown file per note, committed. Git gives sharing, review (the PR), history, ownership (CODEOWNERS) and 
 Code
   file brief.ts  src/v2/brief.ts:98
     98: /** Which notes each session has already been shown, so a note reaches an agent once per session. */
   function initV2  src/v2/init.ts:195
     233: // opencode 2 calls only a plugin's setup(), and its setup API for tool results is not published;
-  function createV2Server  src/v2/mcp.ts:38
+  function createV2Server  src/v2/mcp.ts:39
+...
 ```
 
 ## Review against what the team knows
@@ -75,22 +76,24 @@ Notes this change touches
 sgx reads the session files Claude Code and Codex already write (`~/.claude/projects`, `~/.codex/sessions`): what was asked, the files edited, the commands run and whether a test passed after the last edit. Nothing has to be logged for it.
 
 ```text
-$ sgx handoff 01a15179
-...
+$ sgx handoff c0ffee00
+# Handoff: make logout clear only the caller's session
+
+From a claude session (c0ffee00) on `main`, still working.
+
+## What was asked
+- make logout clear only the caller's session
+
 ## What changed
-7 files in `docs`:
-- `docs/redesign/2026-10-18-guided-understanding.md` (2 edits)
-- `docs/redesign/2026-10-18-validation.md` (2 edits)
-- `docs/redesign/prototype.html` (1 edit)
-- `docs/redesign/2026-10-18-spatial-workspace.md` (1 edit)
-- `docs/redesign/README.md` (2 edits)
-- `docs/redesign/2026-10-18-redesign-proposal.md` (1 edit)
-- `docs/redesign/2026-10-18-project-audit.md` (1 edit)
+1 file in `src/auth`:
+- `src/auth/login.ts` (1 edit)
+
+Symbols in those files: `validate`, `login`, `logout`.
 
 ## Checks
-- passed: `bun run typecheck > /tmp/sgx-redesign-typecheck.log 2>&1`
-- passed: `bun test > /tmp/sgx-redesign-tests.log 2>&1`
-- Only docs and config edited.
+- passed: `bun test tests` (4 passed, 0 failed)
+- A test run passed after the last code edit.
+...
 ```
 
 ## What holds, and what does not

@@ -28,9 +28,47 @@ defaults to the caller's repository.
 
 ## The gate
 
-`bun run typecheck` and `bun test`; CI runs both on push, and builds the landing page.
-`bun run memory-ab` reruns the memory benchmark against Claude Code (it spends credits; see
-docs/v2/agents.md).
+`bun run typecheck` and `bun test`; CI runs both on push, then the pack check, and builds the
+landing page and the binary. `bun run memory-ab` reruns the memory benchmark against Claude Code (it
+spends credits; see docs/v2/agents.md).
+
+`test/json-contract.test.ts` runs every command in docs/json.md against a fixture and fails when a
+field the doc shows is gone. After adding a field, `bun run json-doc` rewrites the doc's examples.
+Removing or renaming one is a major version.
+
+## The pack check
+
+```sh
+bun run pack-check            # add --keep to leave the temp directory behind
+```
+
+Packs the npm tarball, installs it into an empty directory under the system temp dir, and runs `init
+--claude`, `index`, `symbols`, `ask`, `brief`, `review`, `sessions`, `hook`, `ui` (fetches the page and
+checks the CSS has Tailwind's utilities), `mcp` (initialize and `tools/list`) and `bunx` from the
+tarball against a scratch repository. PATH is cut down to bun and the system tools, so `init` has to
+write `bunx sgx.sh`. It catches anything that only resolves inside this checkout.
+
+## How the package runs
+
+The package ships the TypeScript source; `bin` is `src/cli.ts`, run by Bun. Tree-sitter's WASM and
+the parse worker resolve relative to their source files. The web UI is built in-process on `sgx ui`
+(src/v2/web-routes.ts), because Bun only applies the Tailwind plugin to an HTML import through the
+`bunfig.toml` in the current directory, which is the user's repository.
+
+Releases don't attach the standalone binary. It is about 80 MB per platform and needs one build per
+OS and architecture, and everyone the README targets already has Bun. `bun run build` still makes one
+for local use, and CI builds it so the compile path keeps working.
+
+## Publishing
+
+Publishing is by hand, from a maintainer's machine:
+
+```sh
+# bump "version" in package.json and add a section to CHANGELOG.md
+npm publish --dry-run         # check the file list
+npm publish                   # prepublishOnly runs typecheck, tests and the pack check first
+git tag v$(bun -e 'console.log(require("./package.json").version)') && git push --tags
+```
 
 ## Layout
 

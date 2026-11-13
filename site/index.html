@@ -358,8 +358,8 @@ title: &quot;Don't retry store.set inside login&quot;
 status: proposed
 anchors:
   - src/auth/login.ts#login@1ak66d7n
-by: claude df3fe11b 2026-10-19
-created: 2026-10-19
+by: claude df3fe11b 2026-11-13
+created: 2026-11-13
 ---
 
 A retry once created two sessions for one login. Callers retry the whole login instead.</code></pre></figure><figure class="panel"><figcaption class="p-bar"><code>What the agent sees</code><span class="p-tag">text</span></figcaption><pre class="p-body"><code>sgx notes for src/auth/login.ts:
@@ -368,13 +368,14 @@ A retry once created two sessions for one login. Callers retry the whole login i
 <section class="section" id="ask" aria-labelledby="ask-title"><div class="shell"><h2 id="ask-title">Ask how, where and why</h2><p class="lede">The same answers reach a person and an agent: <code>sgx &lt;command&gt;</code>, the MCP tools <code>ask</code>, <code>brief</code>, <code>graph</code>, <code>review</code> and <code>note</code>, and the web UI. Each answer says where it came from.</p>
 <div class="cards"><div class="card"><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx ask &quot;how does a note reach an agent&quot;</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>Notes
   decision · Knowledge lives in .sgx/notes as Markdown in git, not in a shared service [proposed]  .sgx/notes/knowledge-lives-in-sgx-notes-as-markdown-in-git-not-in-a-shared.md
-    Context: v1 kept notes in graph.db (deleted by eject, never shared) and the map in one JSON file (ids collide on merge). The earlier redesign proposed a PostgreSQL service with membership and rol…
+    Context: v1 kept notes in graph.db (deleted by eject, never shared) and the map in one JSON file (ids collide on merge). The earlier redesign proposed a PostgreSQL service with membership and roles. Decision: one Markdown file per note, committed. Git gives sharing, review (the PR), history, ownership (CODEOWNERS) and 
 Code
   file brief.ts  src/v2/brief.ts:98
     98: /** Which notes each session has already been shown, so a note reaches an agent once per session. */
   function initV2  src/v2/init.ts:195
     233: // opencode 2 calls only a plugin's setup(), and its setup API for tool results is not published;
-  function createV2Server  src/v2/mcp.ts:38</code></pre></figure><h3>How and where</h3><p><code>ask</code> searches the notes, the areas of the code, the code, git history, saved reviews and earlier agent sessions. <code>--explain</code> has Claude write a short answer that cites them.</p></div><div class="card"><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx brief src/auth/login.ts</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>src/auth/login.ts  (src/auth)
+  function createV2Server  src/v2/mcp.ts:39
+...</code></pre></figure><h3>How and where</h3><p><code>ask</code> searches the notes, the areas of the code, the code, git history, saved reviews and earlier agent sessions. <code>--explain</code> has Claude write a short answer that cites them.</p></div><div class="card"><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx brief src/auth/login.ts</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>src/auth/login.ts  (src/auth)
   - decision: Don't retry store.set inside login (proposed) [.sgx/notes/dont-retry-store-set-inside-login.md]
     A retry once created two sessions for one login. Callers retry the whole login instead.
   owners: Test Author (4)
@@ -394,10 +395,10 @@ Tests that reach it
 Notes about it
   Don't retry store.set inside login
 Commits that changed its file
-  auth tweak 3  d0ac0ba by Test Author  (+1 −0, 288d ago)
-  auth tweak 2  e496837 by Test Author  (+1 −0, 289d ago)
-  auth tweak 1  e99edba by Test Author  (+1 −0, 290d ago)
-  initial import  c97ebbd by Test Author  (+27 −0, 291d ago)
+  auth tweak 3  d0ac0ba by Test Author  (+1 −0, 313d ago)
+  auth tweak 2  e496837 by Test Author  (+1 −0, 314d ago)
+  auth tweak 1  e99edba by Test Author  (+1 −0, 315d ago)
+  initial import  c97ebbd by Test Author  (+27 −0, 316d ago)
 People who changed its file
   Test Author  (4 commits)</code></pre></figure><h3>Everything connected to it</h3><p>Callers, tests, notes, the commits that changed it, the people and agents who made them, reviews and pull requests. <code>--mermaid</code> prints it as a flowchart.</p></div></div></div></section>
 <section class="section band" id="review" aria-labelledby="review-title"><div class="shell"><h2 id="review-title">Review against what the team knows</h2><p class="lede"><code>sgx review</code> reads the working tree against the merge-base of the default branch and says what it reaches, which tests ran after the last edit, and which notes it touches.</p>
@@ -418,21 +419,23 @@ Checks
 Notes this change touches
 - decision: Don't retry store.set inside login [proposed] (anchor changed: confirm it still holds) on login (src/auth/login.ts)</code></pre></figure><ol class="annots"><li><span class="annot-n">1</span><div><strong>Reach is callers you can trust.</strong> Only import-bound and same-scope edges count, so the list is short and every line is real.</div></li><li><span class="annot-n">2</span><div><strong>A test ran when its output says it passed.</strong> sgx reads the agent&#39;s own transcript: the run has to come after the last edit, and a run piped into <code>tail</code> is judged by its summary, not the pipe&#39;s exit code.</div></li><li><span class="annot-n">3</span><div><strong>A note whose code changed asks to be confirmed.</strong> The decision anchored to <code>login</code> is flagged because <code>login</code> changed under it.</div></li><li><span class="annot-n">4</span><div><strong>It travels.</strong> <code>--pr</code> prints Markdown for a pull request; <code>--save</code> writes the packet to <code>.sgx/reviews/</code> with a verdict, and the graph shows it on every file it covered.</div></li></ol></div></div></section>
 <section class="section" id="sessions" aria-labelledby="sessions-title"><div class="shell"><h2 id="sessions-title">What each agent did</h2><p class="lede">sgx reads the session files Claude Code and Codex already write (<code>~/.claude/projects</code>, <code>~/.codex/sessions</code>): what was asked, the files edited, the commands run and whether a test passed after the last edit. Nothing has to be logged for it.</p>
-<div class="split"><div class="notes"><div class="note"><h3>Hand work to the next agent</h3><p><code>sgx handoff &lt;session&gt;</code> writes a session as Markdown another agent or person can start from: what was asked, what changed, the checks, the notes on those files and where it ended.</p></div><div class="note"><h3>The week, in one page</h3><p><code>sgx digest --days 7</code>: sessions per agent, commits and how many an agent co-authored, the busiest areas, notes added, open questions and notes whose code changed.</p></div><div class="note"><h3>Where notes are missing</h3><p><code>sgx gaps</code> lists the busy areas with no decision, rule or gotcha. <code>sgx distill &lt;session&gt;</code> drafts up to three proposed notes from a finished session.</p></div><div class="note"><h3>Teammates&#39; agents</h3><p><code>sgx relay serve</code> and <code>relay join</code> share session summaries between clones, no code, so an agent opening a file a teammate&#39;s agent is editing is told whose and on which branch.</p></div></div><div class="stack"><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx handoff 01a15179</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>...
+<div class="split"><div class="notes"><div class="note"><h3>Hand work to the next agent</h3><p><code>sgx handoff &lt;session&gt;</code> writes a session as Markdown another agent or person can start from: what was asked, what changed, the checks, the notes on those files and where it ended.</p></div><div class="note"><h3>The week, in one page</h3><p><code>sgx digest --days 7</code>: sessions per agent, commits and how many an agent co-authored, the busiest areas, notes added, open questions and notes whose code changed.</p></div><div class="note"><h3>Where notes are missing</h3><p><code>sgx gaps</code> lists the busy areas with no decision, rule or gotcha. <code>sgx distill &lt;session&gt;</code> drafts up to three proposed notes from a finished session.</p></div><div class="note"><h3>Teammates&#39; agents</h3><p><code>sgx relay serve</code> and <code>relay join</code> share session summaries between clones, no code, so an agent opening a file a teammate&#39;s agent is editing is told whose and on which branch.</p></div></div><div class="stack"><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx handoff c0ffee00</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code># Handoff: make logout clear only the caller's session
+
+From a claude session (c0ffee00) on `main`, still working.
+
+## What was asked
+- make logout clear only the caller's session
+
 ## What changed
-7 files in `docs`:
-- `docs/redesign/2026-10-18-guided-understanding.md` (2 edits)
-- `docs/redesign/2026-10-18-validation.md` (2 edits)
-- `docs/redesign/prototype.html` (1 edit)
-- `docs/redesign/2026-10-18-spatial-workspace.md` (1 edit)
-- `docs/redesign/README.md` (2 edits)
-- `docs/redesign/2026-10-18-redesign-proposal.md` (1 edit)
-- `docs/redesign/2026-10-18-project-audit.md` (1 edit)
+1 file in `src/auth`:
+- `src/auth/login.ts` (1 edit)
+
+Symbols in those files: `validate`, `login`, `logout`.
 
 ## Checks
-- passed: `bun run typecheck &gt; /tmp/sgx-redesign-typecheck.log 2&gt;&amp;1`
-- passed: `bun test &gt; /tmp/sgx-redesign-tests.log 2&gt;&amp;1`
-- Only docs and config edited.</code></pre></figure><p class="caption">A Codex session in this repository, as a handoff.</p></div></div></div></section>
+- passed: `bun test tests` (4 passed, 0 failed)
+- A test run passed after the last code edit.
+...</code></pre></figure><p class="caption">A Claude Code session in the test fixture, as a handoff.</p></div></div></div></section>
 <section class="section band" id="trust" aria-labelledby="trust-title"><div class="shell"><h2 id="trust-title">What holds, and what does not</h2><p class="lede">The index, the notes, the sessions and the UI are on your machine. Four things reach further, each only when you run it: <code>ask --explain</code> and <code>distill</code> call the <code>claude</code> CLI, <code>github sync</code> reads GitHub, and the relay you join gets session summaries.</p>
 <div class="columns"><div class="column"><p class="col-head"><span>Holds</span><span class="col-n">7</span></p><ul><li>Notes are files in git</li><li>The UI binds 127.0.0.1 only</li><li>Hooks never deny or rewrite a tool call</li><li><code>init</code> writes only inside the repository</li><li><code>eject</code> removes exactly what <code>init</code> added</li><li>The relay never receives code</li><li>Tests reach no model and no network</li></ul></div><div class="column"><p class="col-head"><span>A judgement</span><span class="col-n">4</span></p><ul><li>Edges are syntactic, with a confidence each</li><li>Commit-to-symbol links use today&#39;s line numbers</li><li>A session&#39;s commits are matched by time and files</li><li><code>ask</code> is lexical</li></ul></div><div class="column"><p class="col-head"><span>Not yet</span><span class="col-n">4</span></p><ul><li>A hook for opencode 2</li><li>Edits made through shell commands</li><li>Accounts on the relay</li><li>Type-accurate resolution</li></ul></div></div><p class="more"><a href="reference.html#limitations">Read the limitations</a></p></div></section>
 <section class="section" id="questions" aria-labelledby="questions-title"><div class="shell"><h2 id="questions-title">Before you wire anything</h2>

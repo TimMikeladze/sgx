@@ -104,7 +104,7 @@ test("the landing page argues the case and hands the documentation on", () => {
   // Terminal output renders in a panel with the command on its bar, and the numbers are the run's.
   expect(html).toContain('<figure class="panel">');
   expect(html).toContain("<code>sgx graph src/auth/login.ts#login</code>");
-  expect(html).toContain("<code>sgx handoff 01a15179</code>");
+  expect(html).toContain("<code>sgx handoff c0ffee00</code>");
   expect(prose(html)).not.toMatch(/^#{1,4} /m);
 });
 

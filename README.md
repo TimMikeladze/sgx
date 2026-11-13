@@ -1,13 +1,13 @@
 # sgx
 
-sgx keeps what a team learns about its code as Markdown notes in the repository, reads what each
+sgx is a command-line tool and web UI for teams that work with coding agents (not Intel SGX). It keeps what a team learns about its code as Markdown notes in the repository, reads what each
 coding agent did from the transcripts Claude Code and Codex already write, and hands both back when
 they matter: in the agent's context when it opens a file a note covers, in the review of a change, and
 in a web UI that shows what the project is and what the agents are doing.
 
 ## Install and start
 
-Requires Bun 1.4+ and git.
+Requires Bun 1.4+ and git. The npm package is `sgx.sh`; the command it installs is `sgx`.
 
 ```sh
 bunx sgx.sh init --claude      # hooks and the MCP server for Claude Code, in this repository
@@ -15,6 +15,18 @@ bunx sgx.sh init --codex       # the same for Codex (.codex/config.toml)
 bunx sgx.sh init --opencode    # opencode: the MCP server and a notes index in AGENTS.md
 bunx sgx.sh ui                 # the web UI on 127.0.0.1:4827, or the next free port
 ```
+
+Or install it once and drop the `bunx`:
+
+```sh
+bun add -g sgx.sh
+sgx init --claude
+```
+
+`init` writes the command into `.claude/settings.json` and `.mcp.json`, which you commit. With `sgx`
+on PATH that is `sgx hook` and `sgx mcp`; without it, `bunx sgx.sh hook` and `bunx sgx.sh mcp`, so a
+teammate's clone works without a global install. It never writes a path into `node_modules` or Bun's
+cache.
 
 `init` adds only what is missing, so a second run changes nothing; `--dry-run` prints what it would
 change. It also takes out hooks an older sgx left behind, which would run commands that no longer
@@ -42,8 +54,8 @@ title: "Don't retry store.set inside login"
 status: proposed
 anchors:
   - src/auth/login.ts#login@1ak66d7n
-by: claude df3fe11b 2026-10-19
-created: 2026-10-19
+by: claude df3fe11b 2026-11-13
+created: 2026-11-13
 ---
 
 A retry once created two sessions for one login. Callers retry the whole login instead.
@@ -90,13 +102,14 @@ and earlier agent sessions, and says where each part came from. In this reposito
 $ sgx ask "how does a note reach an agent"
 Notes
   decision · Knowledge lives in .sgx/notes as Markdown in git, not in a shared service [proposed]  .sgx/notes/knowledge-lives-in-sgx-notes-as-markdown-in-git-not-in-a-shared.md
-    Context: v1 kept notes in graph.db (deleted by eject, never shared) and the map in one JSON file (ids collide on merge). The earlier redesign proposed a PostgreSQL service with membership and rol…
+    Context: v1 kept notes in graph.db (deleted by eject, never shared) and the map in one JSON file (ids collide on merge). The earlier redesign proposed a PostgreSQL service with membership and roles. Decision: one Markdown file per note, committed. Git gives sharing, review (the PR), history, ownership (CODEOWNERS) and 
 Code
   file brief.ts  src/v2/brief.ts:98
     98: /** Which notes each session has already been shown, so a note reaches an agent once per session. */
   function initV2  src/v2/init.ts:195
     233: // opencode 2 calls only a plugin's setup(), and its setup API for tool results is not published;
-  function createV2Server  src/v2/mcp.ts:38
+  function createV2Server  src/v2/mcp.ts:39
+...
 ```
 
 `--explain` hands what was found, numbered, to Claude through the `claude` CLI and prints a short
@@ -115,12 +128,22 @@ src/auth/login.ts  (src/auth)
 ```
 
 Callers and tests come from import-bound and same-scope edges only (confidence 0.9 and up), so a name
-that happens to match elsewhere doesn't count.
+that happens to match elsewhere doesn't count. A path that isn't in the index gets an empty brief; a
+path outside the repository is refused (exit 2).
 
-`sgx symbols <path>... --json` lists the symbols in files or directories as
-`{ path, qualname, kind, line, end, hash, exported }`, where `hash` is the full body hash a note anchor
-pins the first eight characters of. Named files are re-indexed first, so the hash is the file as it
-is now. dagr uses it to check its own anchors.
+## List the symbols in a file
+
+```text
+$ sgx symbols src/auth/login.ts
+src/auth/login.ts:1-30  module      2hkp6ghc
+src/auth/login.ts:9-12  function  validate  exported  2g7cwl8e
+src/auth/login.ts:17-25  function  login  exported  1ak66d7n
+src/auth/login.ts:27-30  function  logout  exported  2iz8yqb3
+```
+
+Takes files or directories. The last column is the start of the body hash; a note anchor pins those
+eight characters, and `--json` prints the full hash with `{ path, qualname, kind, line, end, hash,
+exported }`. Named files are re-indexed first, so the hash is the file as it is now.
 
 ## Review a change
 
@@ -173,10 +196,10 @@ Tests that reach it
 Notes about it
   Don't retry store.set inside login
 Commits that changed its file
-  auth tweak 3  d0ac0ba by Test Author  (+1 −0, 288d ago)
-  auth tweak 2  e496837 by Test Author  (+1 −0, 289d ago)
-  auth tweak 1  e99edba by Test Author  (+1 −0, 290d ago)
-  initial import  c97ebbd by Test Author  (+27 −0, 291d ago)
+  auth tweak 3  d0ac0ba by Test Author  (+1 −0, 313d ago)
+  auth tweak 2  e496837 by Test Author  (+1 −0, 314d ago)
+  auth tweak 1  e99edba by Test Author  (+1 −0, 315d ago)
+  initial import  c97ebbd by Test Author  (+27 −0, 316d ago)
 People who changed its file
   Test Author  (4 commits)
 ```
@@ -188,27 +211,30 @@ reviews and checks.
 ## Agent sessions, handoffs and digests
 
 `sgx sessions` lists every Claude Code and Codex session for the repository, read from
-`~/.claude/projects` and `~/.codex/sessions`: what was asked, files edited, tests run and whether one
-passed after the last edit. `sgx handoff <session>` writes one as Markdown the next agent or person can
-start from. On a Codex session in this repository:
+`~/.claude/projects` and `~/.codex/sessions`: what was asked, files edited, tests run with their
+counts when the runner printed a summary, and whether one passed after the last edit. A test run of
+zero tests is not a pass. `sgx handoff <session>` writes one as Markdown the next agent or person can
+start from. On the session in the JSON fixture (test/helpers/json-contract.ts):
 
 ```text
-$ sgx handoff 01a15179
-...
+$ sgx handoff c0ffee00
+# Handoff: make logout clear only the caller's session
+
+From a claude session (c0ffee00) on `main`, still working.
+
+## What was asked
+- make logout clear only the caller's session
+
 ## What changed
-7 files in `docs`:
-- `docs/redesign/2026-10-18-guided-understanding.md` (2 edits)
-- `docs/redesign/2026-10-18-validation.md` (2 edits)
-- `docs/redesign/prototype.html` (1 edit)
-- `docs/redesign/2026-10-18-spatial-workspace.md` (1 edit)
-- `docs/redesign/README.md` (2 edits)
-- `docs/redesign/2026-10-18-redesign-proposal.md` (1 edit)
-- `docs/redesign/2026-10-18-project-audit.md` (1 edit)
+1 file in `src/auth`:
+- `src/auth/login.ts` (1 edit)
+
+Symbols in those files: `validate`, `login`, `logout`.
 
 ## Checks
-- passed: `bun run typecheck > /tmp/sgx-redesign-typecheck.log 2>&1`
-- passed: `bun test > /tmp/sgx-redesign-tests.log 2>&1`
-- Only docs and config edited.
+- passed: `bun test tests` (4 passed, 0 failed)
+- A test run passed after the last code edit.
+...
 ```
 
 `sgx digest --days 7` is the week: sessions per agent, commits and how many an agent co-authored,
@@ -221,7 +247,7 @@ three proposed notes from a finished session.
 `sgx ui` serves Now (what the project is, how its areas depend on each other, who worked on it in the
 last 30 days, what needs you, and what agents are doing), Atlas, Graph, Sessions, Review and Notes on
 127.0.0.1. It keeps the index current while it runs and refreshes the page when the code, the notes or
-a transcript changes. Screens from this repository are in [docs/v2/previews](docs/v2/previews).
+a transcript changes. Screens of the test fixture are in [docs/v2/previews](docs/v2/previews).
 
 ## Teammates' agents
 
@@ -235,6 +261,23 @@ the files edited and, for working sessions, the symbols changed in the working t
 meet by the repository's first commit, so the remote URL isn't sent. When an agent opens a file a
 teammate's agent is editing, the hook says whose, on which branch and which symbols, and Now lists it
 under "Needs you". `sgx relay leave` stops sending.
+
+## Use sgx from another program
+
+Every command takes `--json` and prints one JSON value; [docs/json.md](docs/json.md) shows each
+command's output and which changes count as breaking. Shell out and parse stdout:
+
+```ts
+const proc = Bun.spawn(["sgx", "brief", "src/auth/login.ts", "--json"], { cwd: repo, stdout: "pipe" });
+const [briefs, code] = await Promise.all([new Response(proc.stdout).json(), proc.exited]);
+// briefs: [{ path, area, notes, owners, callers, tests, sessions }]
+```
+
+dagr does this for its code view: it runs `symbols`, `areas`, `brief`, `review`, `sessions` and
+`digest` with `--json` and validates each result with zod, and shows `handoff`'s Markdown as is. Commands started at the same
+time in one checkout are safe: one refreshes the index and the others wait for it (up to two minutes,
+then they answer from the index as it was). Errors go to stderr with exit 2 for a usage error, such
+as a path outside the repository.
 
 ## How it works
 
@@ -259,4 +302,5 @@ what `ask --explain` and `distill` send to the `claude` CLI, `github sync`, and 
 
 ## Development
 
-[docs/development.md](docs/development.md): building the binary, running the working tree, tests.
+[docs/development.md](docs/development.md): running the working tree, tests, the pack check, building
+the binary and publishing. Changes are in [CHANGELOG.md](CHANGELOG.md). MIT licensed.

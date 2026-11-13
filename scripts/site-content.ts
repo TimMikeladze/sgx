@@ -258,8 +258,8 @@ export const PAGE: Page = {
           body: "`sgx relay serve` and `relay join` share session summaries between clones, no code, so an agent opening a file a teammate's agent is editing is told whose and on which branch.",
         },
       ],
-      panels: [terminal("sgx handoff 01a15179")],
-      caption: "A Codex session in this repository, as a handoff.",
+      panels: [terminal("sgx handoff c0ffee00")],
+      caption: "A Claude Code session in the test fixture, as a handoff.",
     },
 
     {
