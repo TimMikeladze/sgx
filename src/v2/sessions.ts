@@ -3,7 +3,7 @@
  * transcripts the agent hosts already write. Nothing here needs the agent's cooperation, and
  * nothing leaves the machine. A session is evidence for review, never shared knowledge by itself.
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 
@@ -496,6 +496,33 @@ export function transcriptSources(root: string, home = homedir()): SourceFile[] 
   return out.sort((a, b) => b.mtime - a.mtime);
 }
 
+const HEAD_BYTES = 64 * 1024;
+
+/** The first `cwd` in a Codex rollout, from its first 64 KB; null when there is none there. */
+export function codexCwd(path: string): string | null {
+  let head = "";
+  try {
+    const fd = openSync(path, "r");
+    try {
+      const buf = Buffer.alloc(HEAD_BYTES);
+      head = buf.subarray(0, readSync(fd, buf, 0, HEAD_BYTES, 0)).toString("utf8");
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return null;
+  }
+  const m = /"cwd":("(?:[^"\\]|\\.)*")/.exec(head);
+  if (!m) return null;
+  try {
+    return JSON.parse(m[1]!) as string;
+  } catch {
+    return null;
+  }
+}
+
+const underRoot = (cwd: string | null, root: string): boolean => cwd !== null && (cwd === root || cwd.startsWith(`${root}/`));
+
 interface Cache {
   version: number;
   files: Record<string, { size: number; mtime: number; session: Session | null }>;
@@ -526,16 +553,19 @@ export function readSessions(root: string, opts: { home?: string; limit?: number
     let session: Session | null;
     if (hit && hit.size === src.size && hit.mtime === src.mtime) session = hit.session;
     else {
-      // Codex keeps every repository's sessions in one tree; a file that never names this root is skipped unread.
+      // Codex keeps every repository's sessions in one tree. The first cwd, in the session_meta
+      // line at the top, decides whose a rollout is, so another repository's is never read past it.
       if (src.agent === "codex" && ++parsedCodex > 400) continue;
-      let text: string;
-      try {
-        text = readFileSync(src.path, "utf8");
-      } catch {
-        continue;
+      if (src.agent === "codex" && !underRoot(codexCwd(src.path), root)) session = null;
+      else {
+        let text: string;
+        try {
+          text = readFileSync(src.path, "utf8");
+        } catch {
+          continue;
+        }
+        session = src.agent === "claude" ? readClaude(text, src.path, root) : readCodex(text, src.path, root);
       }
-      if (src.agent === "codex" && !text.includes(`"cwd":"${root}`)) session = null;
-      else session = src.agent === "claude" ? readClaude(text, src.path, root) : readCodex(text, src.path, root);
     }
     next.files[src.path] = { size: src.size, mtime: src.mtime, session };
     if (session) sessions.push({ ...session, state: now - src.mtime < WORKING_MS ? "working" : "ended" });

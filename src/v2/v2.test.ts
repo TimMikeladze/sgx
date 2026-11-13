@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -25,7 +25,7 @@ import { anchorStates, freshness, parseAnchor, formatAnchor, parseNote, readNote
 import { buildReview } from "./review.ts";
 import { coAuthors, GraphView } from "./graph.ts";
 import { readReviews, saveReview } from "./reviews.ts";
-import { classify, testOutcome, testSummary, promptText, readClaude, readCodex, testScope, type SessionView } from "./sessions.ts";
+import { classify, codexCwd, readSessions, testOutcome, testSummary, promptText, readClaude, readCodex, testScope, type SessionView } from "./sessions.ts";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -187,6 +187,21 @@ describe("sessions from transcripts", () => {
       line({ timestamp: "2026-10-18T10:01:01Z", type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "research agent standards" }] } }),
     ].join("\n");
     expect(readCodex(sub, "/t/sub1.jsonl", root)?.id).toBe("sub1");
+  });
+
+  test("only Codex rollouts whose first cwd is this repository are read", async () => {
+    const home = await emptyHome();
+    const repo = await copyFixture();
+    cleanups.push(repo.cleanup);
+    const dir = join(home, ".codex", "sessions", "2026", "11", "01");
+    await mkdir(dir, { recursive: true });
+    const rollout = (id: string, cwd: string, rest: string) =>
+      [line({ timestamp: "2026-11-01T10:00:00Z", type: "session_meta", payload: { id, cwd } }), line({ timestamp: "2026-11-01T10:00:01Z", type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: rest }] } })].join("\n");
+    await Bun.write(join(dir, "ours.jsonl"), rollout("ours", join(repo.root, "src"), "fix the store"));
+    // Another repository's rollout that later quotes this one's path is still not this repository's.
+    await Bun.write(join(dir, "theirs.jsonl"), rollout("theirs", "/elsewhere", `look at "cwd":"${repo.root}"`));
+    expect(codexCwd(join(dir, "theirs.jsonl"))).toBe("/elsewhere");
+    expect(readSessions(repo.root, { home }).map((x) => x.id)).toEqual(["ours"]);
   });
 
   test("a test run keeps the counts its runner printed, and zero tests is not a pass", () => {
