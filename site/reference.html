@@ -385,7 +385,7 @@ created: 2026-11-13
 A retry once created two sessions for one login. Callers retry the whole login instead.</code></pre></figure><p>The anchor carries the first eight characters of the symbol&#39;s body hash, so sgx knows when the code
 under a note has changed since it was written. A note an agent writes starts <code>proposed</code>; <code>sgx accept</code>,
 <code>sgx retire</code> and <code>sgx answer &lt;slug&gt; &quot;&lt;choice&gt;&quot;</code> (which turns a question into a decision) are for a
-person, and so are the same buttons on the Notes screen.</p>
+person, and so are the same buttons under Memory in the web UI.</p>
 </div></section>
 <section class="doc-section" id="what-an-agent-sees"><h2>What an agent sees</h2><div class="prose"><p><code>init --claude</code> wires three hooks. When the agent opens a file, <code>PreToolUse</code> adds that file&#39;s notes to
 its context, once per session:</p>
@@ -451,7 +451,7 @@ Notes this change touches
 <code>--pr</code> prints Markdown for a pull request; <code>--save --verdict approved|changes|comment</code> writes the
 packet to <code>.sgx/reviews/</code> to commit with the change.</p>
 </div></section>
-<section class="doc-section" id="the-knowledge-graph"><h2>The knowledge graph</h2><div class="prose"><p><code>sgx graph</code> and the Graph screen show one node (a file, <code>path#symbol</code>, area, commit, person, note,
+<section class="doc-section" id="the-knowledge-graph"><h2>The knowledge graph</h2><div class="prose"><p><code>sgx graph</code> and Explore in the web UI show one node (a file, <code>path#symbol</code>, area, commit, person, note,
 session, review or pull request) and everything connected to it:</p>
 <figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx graph src/auth/login.ts#login</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>symbol login
   function in login.ts:17
@@ -503,10 +503,24 @@ the busiest areas, notes added, open questions, and accepted notes whose code ch
 lists busy areas with no decision, rule or gotcha yet. <code>sgx distill &lt;session&gt;</code> asks Claude for up to
 three proposed notes from a finished session.</p>
 </div></section>
-<section class="doc-section" id="the-web-ui"><h2>The web UI</h2><div class="prose"><p><code>sgx ui</code> serves Now (what the project is, how its areas depend on each other, who worked on it in the
-last 30 days, what needs you, and what agents are doing), Atlas, Graph, Sessions, Review and Notes on
-127.0.0.1. It keeps the index current while it runs and refreshes the page when the code, the notes or
-a transcript changes. Screens of the test fixture are in <a href="docs/v2/previews">docs/v2/previews</a>.</p>
+<section class="doc-section" id="the-web-ui"><h2>The web UI</h2><div class="prose"><figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>sgx ui            # http://127.0.0.1:4827, or the next free port</code></pre></figure><p>Four sections and a palette on <code>⌘K</code>:</p>
+<ul>
+<li>Explore opens on the project: the README&#39;s first paragraph, the map of areas and their imports,
+what needs you and what the agents are doing. Select an area for the map of its files, a file for
+its source. In the source a note sits above the code it is anchored to, a definition line shows its
+caller count, and an identifier the index resolved is a link to its definition. The right column
+lists what is connected: notes, callers, tests, commits, people, agent sessions, and the text an
+agent gets when it opens the file.</li>
+<li>Memory lists the notes. A note shows the code it is anchored to, the text agents receive, and
+Accept, Reject, Decide, Still holds, Retire, Edit and Replace.</li>
+<li>Agents lists every session and shows one in full. With none selected it shows which hosts are
+wired and runs what an agent would receive from each hook and from <code>ask</code>, <code>brief</code>, <code>graph</code> and
+<code>review</code>, as the same text.</li>
+<li>Review is the packet for the current change.</li>
+</ul>
+<p>It keeps the index current while it runs and refreshes the page when the code, the notes or a
+transcript changes. <a href="docs/v2/ui.md">docs/v2/ui.md</a> has the design; screens of the test fixture are in
+<a href="docs/v2/previews">docs/v2/previews</a>.</p>
 </div></section>
 <section class="doc-section" id="teammates-agents"><h2>Teammates&#39; agents</h2><div class="prose"><figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>sgx relay serve --port 4830 --token s3cret                  # on one machine the team can reach
 sgx relay join http://that-machine:4830 --token s3cret      # in each clone</code></pre></figure><p>Each clone posts its sessions from the last day: agent, person, branch, the first line of the prompt,

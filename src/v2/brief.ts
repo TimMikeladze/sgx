@@ -74,7 +74,8 @@ const ago = (ts: number, now = Date.now()): string => {
   return `${Math.round(m / 1440)}d ago`;
 };
 
-function noteLine(n: NoteRef, withBody: boolean): string {
+/** A note as one entry of the text an agent receives. */
+export function noteLine(n: NoteRef, withBody: boolean): string {
   const tags = [n.status === "proposed" ? "proposed" : "", n.freshness !== "current" ? "code changed since written, may be out of date" : ""].filter(Boolean).join("; ");
   const head = `${n.kind}: ${n.title}${tags ? ` (${tags})` : ""} [.sgx/notes/${n.slug}.md]`;
   if (!withBody || !n.body) return `- ${head}`;
@@ -109,6 +110,13 @@ export class ShownLedger {
   }
   has(session: string, slug: string): boolean {
     return !!this.data[session]?.[slug];
+  }
+  /** Slug to the time it was shown, for one session. */
+  entries(session: string): Record<string, number> {
+    return this.data[session] ?? {};
+  }
+  sessionsShown(slug: string): number {
+    return Object.values(this.data).filter((seen) => seen[slug]).length;
   }
   add(session: string, slugs: string[], now = Date.now()): void {
     if (!slugs.length) return;

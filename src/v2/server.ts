@@ -10,18 +10,20 @@ import { indexRepo } from "../index/indexer.ts";
 import { startWatcher } from "../watch/watcher.ts";
 import { linkCommits } from "./commit-links.ts";
 import { areaOf, buildAtlas } from "./areas.ts";
-import { ask } from "./ask.ts";
-import { briefPaths } from "./brief.ts";
+import { ask, renderAnswer } from "./ask.ts";
+import { briefPaths, noteLine, noteRef, promptBrief, renderBrief, startBrief, touchBrief } from "./brief.ts";
+import { areaFiles, fileTree, shownCount, shownTo, sourceOf, wiring } from "./explore.ts";
 import { author } from "./cli.ts";
 import { anchorStates, findNote, freshness, KINDS, NOTES_DIR, readNotes, reanchorNotes, STATUSES, supersedeNote, updateNote, writeNote, type Note, type NoteKind, type NoteStatus } from "./notes.ts";
 import { buildDigest, buildHandoff, knowledgeGaps, renderDigest, renderHandoff } from "./handoff.ts";
-import { renderMermaid } from "./graph.ts";
+import { renderMermaid, renderNeighbourhood } from "./graph.ts";
 import { buildReview, renderReview } from "./review.ts";
 import { GraphView } from "./graph.ts";
 import { readReviews, saveReview, VERDICTS, type Verdict } from "./reviews.ts";
 import { gitSync } from "../git/git.ts";
 import { readSessions, transcriptSources, type SessionView } from "./sessions.ts";
 import { readRelayCache, readRelayConfig, relayOverlaps, relayPerson, startRelaySync, teammates, type RelayEntry } from "./relay.ts";
+import { repoPath } from "./paths.ts";
 import { uiRoutes } from "./web-routes.ts";
 
 const HOST = "127.0.0.1";
@@ -123,6 +125,8 @@ function fingerprint(graph: Graph, root: string): string {
   return `${graph.epoch()}|${notes}|${t}`;
 }
 
+export const TOOLS = ["start", "prompt", "open", "ask", "brief", "graph", "review"] as const;
+
 const json = (value: unknown, status = 200): Response => Response.json(value, { status, headers: { "cache-control": "no-store" } });
 const bad = (message: string, status = 400): Response => json({ error: message }, status);
 
@@ -168,6 +172,7 @@ export async function serveV2(root: string, port?: number): Promise<{ url: strin
             outgoing: atlas.edges.filter((e) => e.from === area.key).sort((a, b) => b.count - a.count),
             notes: notes.filter((n) => n.status !== "retired" && n.anchors.some((a) => inArea(a.path))).map((n) => noteView(graph, n)),
             sessions: sessions.filter((s) => s.edited.some((e) => inArea(e.path))).slice(0, 12).map(strip),
+            ...areaFiles(graph, notes, area.key),
           });
         }
         case "sessions":
@@ -178,7 +183,7 @@ export async function serveV2(root: string, port?: number): Promise<{ url: strin
           if (!s) return bad(`no session ${q("id")}`, 404);
           const lastEdit = s.edited.length ? Math.max(...s.edited.map((e) => e.ts)) : 0;
           const written = notes.filter((n) => s.edited.some((e) => e.path === n.file) || n.by.includes(s.id.slice(0, 8)));
-          return json({ session: s, areas: [...new Set(s.edited.map((e) => areaOf(e.path)))], lastEdit, testedAfter: s.commands.some((c) => c.kind === "test" && c.ok && c.ts >= lastEdit), notes: written.map((n) => noteView(graph, n)) });
+          return json({ session: s, areas: [...new Set(s.edited.map((e) => areaOf(e.path)))], lastEdit, testedAfter: s.commands.some((c) => c.kind === "test" && c.ok && c.ts >= lastEdit), notes: written.map((n) => noteView(graph, n)), shown: shownTo(root, notes, s.id) });
         }
         case "notes":
           return json(load().notes.map((n) => noteView(graph, n)));
@@ -191,7 +196,7 @@ export async function serveV2(root: string, port?: number): Promise<{ url: strin
           const since = (Date.parse(n.created) || 0) / 1000;
           const view = new GraphView({ graph, notes, reviews: [], sessions, atlas: { project: { name: "", summary: "" }, areas: [], edges: [] } });
           const commits = [...new Map(paths.flatMap((p) => view.commitsOf(p)).filter((c) => c.author_ts >= since).map((c) => [c.sha, { sha: c.sha, subject: c.subject, author: c.author_name, ts: c.author_ts * 1000, insertions: c.insertions, deletions: c.deletions }])).values()].sort((a, b) => b.ts - a.ts).slice(0, 12);
-          return json({ note: noteView(graph, n), brief: briefPaths(graph, [], sessions, paths), commitsSince: commits, supersededBy: notes.filter((x) => x.supersedes === n.slug).map((x) => x.slug) });
+          return json({ note: noteView(graph, n), brief: briefPaths(graph, [], sessions, paths), commitsSince: commits, supersededBy: notes.filter((x) => x.supersedes === n.slug).map((x) => x.slug), delivered: n.source === "note" ? noteLine(noteRef(graph, n), true) : "", shownTo: shownCount(root, n.slug) });
         }
         case "session/handoff": {
           const { notes, sessions } = load();
@@ -229,6 +234,25 @@ export async function serveV2(root: string, port?: number): Promise<{ url: strin
         }
         case "reviews":
           return json(readReviews(root).map(({ body: _b, ...r }) => r));
+        case "tree": {
+          const { notes, sessions } = load();
+          return json(fileTree(graph, notes, sessions));
+        }
+        case "source": {
+          const src = sourceOf(graph, readNotes(root, graph), q("path"));
+          if (!src) return bad(`${q("path") || "that path"} is not in the index`, 404);
+          return json(src);
+        }
+        case "wiring":
+          return json(await wiring(root));
+        case "tool": {
+          try {
+            const text = await tool(q("name"), q("input").trim());
+            return text === null ? bad(`tool must be one of ${TOOLS.join(", ")}`) : json({ name: q("name"), text });
+          } catch (e) {
+            return bad((e as Error).message);
+          }
+        }
         case "ask": {
           const question = q("q").trim();
           if (!question) return bad("ask needs ?q=");
@@ -306,6 +330,46 @@ export async function serveV2(root: string, port?: number): Promise<{ url: strin
       }
     }
     return bad(`no ${req.method} /api/${path}`, 404);
+  };
+
+  /** The text an agent receives from a hook (`start`, `prompt`, `open`) or an MCP tool, for the console on Agents. */
+  const tool = async (name: string, input: string): Promise<string | null> => {
+    const { notes, sessions } = load();
+    const need = (what: string): void => {
+      if (!input) throw new Error(`${name} needs ${what}`);
+    };
+    const inRepo = (p: string): string => {
+      const rel = repoPath(root, p);
+      if (rel === null) throw new Error(`outside the repository: ${p}`);
+      return rel;
+    };
+    switch (name) {
+      case "start":
+        return startBrief(notes, sessions, "");
+      case "prompt":
+        need("a prompt");
+        return promptBrief(graph, notes, sessions, input, "", () => true).text;
+      case "open":
+        need("a path");
+        return touchBrief(graph, notes, inRepo(input), () => true).text;
+      case "ask":
+        need("a question");
+        return renderAnswer(ask(graph, buildAtlas(graph, notes, sessions), notes, sessions, input, readReviews(root)));
+      case "brief":
+        need("one or more paths");
+        return renderBrief(briefPaths(graph, notes, sessions, input.split(/[\s,]+/).filter(Boolean).map(inRepo)));
+      case "graph": {
+        need("a path, path#symbol, sha, area, note slug or words");
+        const view = new GraphView({ graph, notes, reviews: readReviews(root), sessions, atlas: buildAtlas(graph, notes, sessions) });
+        const id = view.resolve(input);
+        const hood = id ? view.neighbourhood(id) : null;
+        if (!hood) throw new Error(`nothing in the graph matches "${input}"`);
+        return renderNeighbourhood(hood);
+      }
+      case "review":
+        return renderReview(await buildReview(graph, notes, sessions, input ? { base: input } : {}));
+    }
+    return null;
   };
 
   const events = (): Response => {

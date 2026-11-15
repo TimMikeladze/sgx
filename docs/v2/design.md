@@ -244,55 +244,9 @@ first: what the project does and how it works, and what agents are doing and wha
 So the first screen shows both, the graph carries meaning in every box and arrow, and nothing on the
 first screen is an index metric.
 
-Five screens and an Ask palette:
-
-**Now.** The README's first paragraph as a sentence about the project, then one line of plain counts
-(areas, code files, agent sessions this week, notes). Below, the atlas, and beside it "needs you"
-(questions agents asked, proposed notes, accepted notes whose code changed, sessions that edited code
-and ended with no passing test, two agents editing the same files) and the agents, working first.
-Each agent card shows its intent in its own words, the areas it edited and its test results. Under
-the atlas, a timeline of the last 30 days puts Claude Code sessions, Codex sessions and commits in
-three lanes, coloured by who did the work (an agent's `Co-Authored-By` trailer counts), so a reader
-sees when agents worked and what they committed; selecting one opens it in the graph.
-
-**Atlas.** Every area of the code as a box holding its purpose. An arrow means "imports", and its
-number is how many import statements. With nothing selected each area shows only its heaviest import,
-so the drawing reads as a flow from entry points on the left to foundations on the right. Hovering or
-selecting an area lights up everything it imports (solid arrows) and everything that imports it
-(dashed arrows), dims the rest, and puts the counts beside the other areas. Zoomed out, boxes show
-only their names at a readable size and a hover card carries the purpose. Lenses re-colour the same
-map: Activity shades by commits in 90 days and marks areas an agent is editing now; Knowledge counts
-notes and marks areas whose notes went stale. The layout picks its column count from the shape of the
-box it is drawn in. Selecting an area opens its inspector: purpose and where it came from, how it is
-put together (each main file with its header sentence), what other areas call into it, its notes,
-what it uses and what uses it, and the agent sessions that edited it.
-
-**Review.** The packet for the working tree or the branch. "Before this merges" lists the missing
-evidence. The atlas switches to the Change lens: changed areas are filled with their symbol counts,
-amber arrows run from areas that call into the change, labelled with caller counts. Beside it the
-checks (passed, failed, not run), the notes the change touches, notes added in the change with Accept
-and Reject, and the sessions that made it. "Copy as PR description" gives the same packet as
-Markdown.
-
-**Graph.** One node in the middle and everything connected to it around it, placed by what it is:
-what the team wrote down above, history (commits, people, pull requests, reviews) to the left, code to
-the right, agent sessions below. Each group names its relation and count ("Commits that changed it, 6
-of 36"), dashed lines are inferred, hovering a row shows what else on the page it connects to, and
-selecting it moves the focus there with a trail back. The side panel shows the node itself: a commit's
-message and files, a symbol's signature and doc, a session's intent and outcome, a review's verdict and
-packet. Every other screen links into it.
-
-**Notes.** Every note and document, filtered by kind and by state (needs review, accepted,
-documents). A note shows its body, each anchor and whether its code is unchanged, changed or gone,
-the file's callers, tests and owners, and the action that fits: Accept or Reject a proposal, Decide a
-question, "Still holds" for an accepted note whose code changed, Retire.
-
-**Session.** One agent run: intent, how it ended (its last message), each prompt with the edits,
-commands and subagents under it, the files it edited and the tests it ran. It says plainly whether a
-test passed after the last edit.
-
-**Ask** (`⌘K` or `/`) answers from notes, the atlas, the code and earlier sessions, in that order, and
-labels each group.
+The first UI built from this was six screens (Now, Atlas, Graph, Sessions, Review, Notes) and an Ask
+palette. It had no way to read code and showed nothing of what agents receive, so it was rebuilt
+around one explorer. [ui.md](ui.md) describes the UI as it is.
 
 Index statistics and sgx's own usage telemetry move to a diagnostics page for whoever maintains sgx.
 

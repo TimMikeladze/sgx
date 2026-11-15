@@ -3,6 +3,14 @@
 Each published version of the `sgx.sh` package. Changes to the `--json` output are listed under the
 version that made them; see docs/json.md for what counts as breaking.
 
+## Unreleased
+
+- `sgx ui` is rebuilt as four sections: Explore (the project, an area, a file's source with its notes,
+  callers and links to definitions), Memory, Agents and Review, with a palette on `⌘K` that finds by
+  name and asks. The earlier routes redirect. See docs/v2/ui.md.
+- The UI server adds `/api/tree`, `/api/source`, `/api/wiring` and `/api/tool`; `/api/area`,
+  `/api/session` and `/api/note` carry more fields. No `--json` output changed.
+
 ## 0.1.0
 
 First version on npm.

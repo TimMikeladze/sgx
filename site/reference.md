@@ -64,7 +64,7 @@ A retry once created two sessions for one login. Callers retry the whole login i
 The anchor carries the first eight characters of the symbol's body hash, so sgx knows when the code
 under a note has changed since it was written. A note an agent writes starts `proposed`; `sgx accept`,
 `sgx retire` and `sgx answer <slug> "<choice>"` (which turns a question into a decision) are for a
-person, and so are the same buttons on the Notes screen.
+person, and so are the same buttons under Memory in the web UI.
 
 ## What an agent sees
 
@@ -177,7 +177,7 @@ packet to `.sgx/reviews/` to commit with the change.
 
 ## The knowledge graph
 
-`sgx graph` and the Graph screen show one node (a file, `path#symbol`, area, commit, person, note,
+`sgx graph` and Explore in the web UI show one node (a file, `path#symbol`, area, commit, person, note,
 session, review or pull request) and everything connected to it:
 
 ```text
@@ -245,10 +245,28 @@ three proposed notes from a finished session.
 
 ## The web UI
 
-`sgx ui` serves Now (what the project is, how its areas depend on each other, who worked on it in the
-last 30 days, what needs you, and what agents are doing), Atlas, Graph, Sessions, Review and Notes on
-127.0.0.1. It keeps the index current while it runs and refreshes the page when the code, the notes or
-a transcript changes. Screens of the test fixture are in [docs/v2/previews](docs/v2/previews).
+```sh
+sgx ui            # http://127.0.0.1:4827, or the next free port
+```
+
+Four sections and a palette on `⌘K`:
+
+- Explore opens on the project: the README's first paragraph, the map of areas and their imports,
+  what needs you and what the agents are doing. Select an area for the map of its files, a file for
+  its source. In the source a note sits above the code it is anchored to, a definition line shows its
+  caller count, and an identifier the index resolved is a link to its definition. The right column
+  lists what is connected: notes, callers, tests, commits, people, agent sessions, and the text an
+  agent gets when it opens the file.
+- Memory lists the notes. A note shows the code it is anchored to, the text agents receive, and
+  Accept, Reject, Decide, Still holds, Retire, Edit and Replace.
+- Agents lists every session and shows one in full. With none selected it shows which hosts are
+  wired and runs what an agent would receive from each hook and from `ask`, `brief`, `graph` and
+  `review`, as the same text.
+- Review is the packet for the current change.
+
+It keeps the index current while it runs and refreshes the page when the code, the notes or a
+transcript changes. [docs/v2/ui.md](docs/v2/ui.md) has the design; screens of the test fixture are in
+[docs/v2/previews](docs/v2/previews).
 
 ## Teammates' agents
 

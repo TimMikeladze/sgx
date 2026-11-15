@@ -18,7 +18,8 @@ export interface Layout {
 }
 
 export const NODE_W = 196;
-export const NODE_H = 88;
+// Tall enough for a title, two lines of description and a footer at the zoom a 13-area map gets beside the side panels.
+export const NODE_H = 100;
 const GAP_X = 64;
 const GAP_Y = 26;
 const MAX_COLUMNS = 5;

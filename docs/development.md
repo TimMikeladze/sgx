@@ -53,7 +53,8 @@ write `bunx sgx.sh`. It catches anything that only resolves inside this checkout
 The package ships the TypeScript source; `bin` is `src/cli.ts`, run by Bun. Tree-sitter's WASM and
 the parse worker resolve relative to their source files. The web UI is built in-process on `sgx ui`
 (src/v2/web-routes.ts), because Bun only applies the Tailwind plugin to an HTML import through the
-`bunfig.toml` in the current directory, which is the user's repository.
+`bunfig.toml` in the current directory, which is the user's repository. The bundle is built once, when
+the server starts: restart `sgx ui` and reload the page to see a change under `src/v2/web/`.
 
 Releases don't attach the standalone binary. It is about 80 MB per platform and needs one build per
 OS and architecture, and everyone the README targets already has Bun. `bun run build` still makes one
@@ -73,7 +74,7 @@ git tag v$(bun -e 'console.log(require("./package.json").version)') && git push 
 ## Layout
 
 `src/v2/` is the product: the CLI (`cli.ts`), notes, sessions, the atlas, ask, brief, review, the
-graph, hooks, the MCP server, init and eject, the relay, and the web UI in `src/v2/web/`. The rest of
+graph, hooks, the MCP server, init and eject, the relay, and the web UI in `src/v2/web/` ([v2/ui.md](v2/ui.md)). The rest of
 `src/` is the engine it runs on: `parse` (tree-sitter), `index` (files, symbols, edges, search),
 `flavors` (framework conventions), `db` (the SQLite schema), `git` (history mining), `watch` (keeps the
 index current), `analysis` (diffs, impact, documents) and `github` (pull request sync).

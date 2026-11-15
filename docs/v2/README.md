@@ -77,15 +77,17 @@ Verify-edit says "verified" because its verdict only checks that no step failed:
 [5] file cli.ts  src/analysis/cli.ts:168
 ```
 
-The Ask box has the same thing behind an Explain button.
+The palette in the web UI has the same thing behind an Explain button.
 
-Screens, from the JSON contract fixture (test/helpers/json-contract.ts): [Now](previews/now.jpg),
-[Atlas with src/auth selected](previews/atlas.jpg), [Graph around src/auth/login.ts](previews/graph-file.jpg),
-[a commit](previews/graph-commit.jpg), [Review of the uncommitted edit](previews/review.jpg), [a note](previews/notes.jpg).
+The web UI is described in [ui.md](ui.md). Screens, from the JSON contract fixture
+(test/helpers/json-contract.ts): [the project](previews/project.jpg), [the src/auth area](previews/area.jpg),
+[src/auth/login.ts with its notes](previews/code.jpg), [what is connected to it](previews/connections.jpg),
+[a note in Memory](previews/memory.jpg), [what sgx gives agents](previews/agents.jpg),
+[a session](previews/session.jpg), [Review of the uncommitted edit](previews/review.jpg).
 
 ## The knowledge graph
 
-`sgx graph` and the Graph screen show one node and everything connected to it. In this repository
+`sgx graph` and Explore in the web UI show one node and everything connected to it. In this repository
 that joins 177 commits (117 co-authored by Claude, read from their trailers), 5,271 commit hunks that
 recall mapped onto symbols, 77 Claude Code and Codex sessions, 19 notes, the documents with `covers:`,
 and the import and call graph. A session is matched to the commits it most likely made (14 for one
@@ -204,7 +206,7 @@ runs were not kept.
 
 ## Keeping notes current
 
-On the Notes screen, Edit changes a note's title, kind, body and anchors; saving pins the anchors to
+Under Memory in the web UI, Edit changes a note's title, kind, body and anchors; saving pins the anchors to
 the code as it is now. Replace writes a new note with `supersedes:` naming the old one and retires
 the old one, which stays readable with a "Replaced by" link. Each note lists the commits that touched
 its anchored files after it was written, so "does this still hold" has something to check against.
@@ -241,7 +243,7 @@ co-authored, the busiest areas, notes added, open questions and accepted notes w
 the most commits and agent sessions and no decision, rule or gotcha; Now lists them too. Here the top
 one is `scripts`, with 43 commits in 90 days.
 
-The Sessions screen lists every session sgx found, filtered by agent, working now, edited files, no
+Agents in the web UI lists every session sgx found, filtered by agent, working now, edited files, no
 passing test after the last code edit, area, and the words of the first prompt.
 
 ## Teammates' agents (the relay)
@@ -281,7 +283,7 @@ you are working with."
 skips as success, every diff taken against HEAD, handles changing on rename), rules (`parseFile` never
 throws, lookup refuses a changed snapshot, hooks never deny), two decisions, six concept notes for
 areas whose header comments describe them badly, and one question for you. All are `proposed`.
-Accept, reject or answer them on the Notes screen or with `sgx accept|retire|answer`.
+Accept, reject or answer them under Memory in the web UI or with `sgx accept|retire|answer`.
 
 The root `.gitignore` now ignores `.sgx/*` instead of `.sgx/` and re-includes `.sgx/notes/` and
 `.sgx/reviews/`, so notes and saved reviews can be committed. That also un-hides `.sgx/map.json` and `.sgx/.gitignore`, which v1's own
@@ -291,12 +293,12 @@ The root `.gitignore` now ignores `.sgx/*` instead of `.sgx/` and re-includes `.
 
 | Goal | What exists | Checked by |
 |---|---|---|
-| Understand the project | Now: the project's own summary, the atlas of areas with their purposes and how they import each other, who worked on it; `ask`, `brief`, `graph` | five blind reads of screenshots by agents with no context (the last two answered every question correctly, rating the atlas 3 of 5) |
-| Understand what agents did | sessions read from Claude Code and Codex transcripts, the Sessions screen, `handoff`, `digest`, review's "who made it" and test-after-edit checks | this repository's 80 sessions; a review that counts a piped test run by its summary |
+| Understand the project | Explore: the project's own summary, the map of areas with their purposes and how they import each other, the map of an area's files, every file's source with its notes, callers and links to definitions, who worked on it; `ask`, `brief`, `graph` | the area map: five blind reads of screenshots of the earlier UI by agents with no context (the last two answered every question correctly, rating it 3 of 5); the source view: tests for what it is built from, and by hand in Chrome on this repository |
+| Understand what agents did | sessions read from Claude Code and Codex transcripts, Agents in the web UI, `handoff`, `digest`, review's "who made it" and test-after-edit checks | this repository's 80 sessions; a review that counts a piped test run by its summary |
 | Store knowledge | notes in `.sgx/notes`, anchored to symbols with body hashes; concept notes as area purposes; `distill`, `reanchor`, `import-v1` | tests for each; 25 notes on this repository |
-| Collaborate | notes and saved reviews are files in git; the relay for teammates' sessions; overlap warnings in hooks and on Now | relay tests; `scripts/relay-two-clones.ts`: a Claude Code session edits `src/auth/login.ts` in one clone, and the other clone's `relay status` and hook name that agent (run twice on 2026-10-19, about $0.03 each) |
-| Make decisions informed | decision and question notes, Decide on Now, supersede with history, notes in briefs and review packets, "changed since written" | tests; the v1 question here was answered and is now a decision |
-| Agent integration | `init` and `eject` for Claude Code, Codex and opencode; three hooks; five MCP tools | Claude Code: 4 of 4 with sgx against 0 of 4 without after the rename, MCP tools called by name; Codex and opencode runs in [agents.md](agents.md) |
+| Collaborate | notes and saved reviews are files in git; the relay for teammates' sessions; overlap warnings in hooks and on the project page | relay tests; `scripts/relay-two-clones.ts`: a Claude Code session edits `src/auth/login.ts` in one clone, and the other clone's `relay status` and hook name that agent (run twice on 2026-10-19, about $0.03 each) |
+| Make decisions informed | decision and question notes, Decide on the project page and in Memory, supersede with history, notes in briefs and review packets, "changed since written" | tests; the v1 question here was answered and is now a decision |
+| Agent integration | `init` and `eject` for Claude Code, Codex and opencode; three hooks; five MCP tools; Agents in the web UI shows which hosts are wired and the text each hook and tool returns | Claude Code: 4 of 4 with sgx against 0 of 4 without after the rename, MCP tools called by name; Codex and opencode runs in [agents.md](agents.md) |
 
 ## Checked
 
@@ -313,13 +315,16 @@ The root `.gitignore` now ignores `.sgx/*` instead of `.sgx/` and re-includes `.
   index, git history, the watcher, documents, flavors, GitHub, the landing page). The two that failed
   before the cut tested v1's launcher and transparent mode and went with them.
 - `bun run typecheck`: clean.
-- In Chrome against this repository: Now, Atlas (hover, select, the inspector, lens switch), Graph
-  (a symbol, a file, an area, a commit, the Claude agent, a session, a saved review; hover
-  cross-links), Review (save a review with each verdict), Notes (create a question, decide it),
-  Session (Draft notes, against the real `claude` CLI; Copy handoff), the activity timeline (tooltip,
-  click through), Ask (Explain, against the real `claude` CLI), Sessions with filters, Notes (Edit and
-  Replace on a throwaway note), and Copy as Mermaid; light and dark; a 390 px wide frame for Now, Sessions, Review, Atlas and Graph with no
-  horizontal scroll. The test note and test reviews were deleted afterwards.
+- In Chrome against this repository, after the UI was rebuilt on 2026-11-13 ([ui.md](ui.md)): the
+  project page (the three lenses, hover and focus on an area), an area (the file map, the files
+  table), a file and a symbol (notes above the code, caller counts, links to definitions, `?line=`),
+  the connections diagram, Memory (a note with its anchored source and the text agents get), Agents
+  (the wiring table, the console for `start`, `open`, `graph` and a refused path outside the
+  repository, a session with the notes sgx showed it), Review of the working tree, the palette (find
+  by name, ask); light and dark; a 390 px wide frame for the project, an area, a file, a commit,
+  Memory, Agents and Review with no horizontal scroll, and the file drawer. No console errors.
+  Not exercised after the rebuild: the buttons that write (Accept, Decide, Edit, Replace, Save
+  review, Draft notes, Explain); their API calls are unchanged.
 
 ## Not done yet
 

@@ -1,24 +1,73 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "./lib/utils.ts";
-import type { NoteView } from "./api.ts";
+import type { GraphNode, NoteView } from "./api.ts";
 
 export { cn };
 
-/** Hash routes: `#/`, `#/atlas?area=src/index`, `#/review`, `#/notes?slug=x`, `#/session/<id>`. */
+/**
+ * Hash routes (docs/v2/ui.md): `#/` is the project, `#/x/<id>` any other thing, `#/memory/<slug>`,
+ * `#/agents/<session>`, `#/review`. The routes of the earlier UI redirect.
+ */
 export interface Route {
-  page: "now" | "atlas" | "graph" | "review" | "notes" | "session" | "sessions";
-  arg: string;
+  section: "explore" | "memory" | "agents" | "review";
+  /** A graph id in Explore, a note slug in Memory, a session id in Agents. */
+  id: string;
   params: URLSearchParams;
+}
+
+const enc = (s: string): string => encodeURIComponent(s).replace(/%2F/g, "/").replace(/%3A/g, ":").replace(/%40/g, "@");
+
+export const href = {
+  home: () => "#/",
+  thing: (id: string, params?: Record<string, string | number | undefined>) => {
+    const q = Object.entries(params ?? {})
+      .filter(([, v]) => v !== undefined && v !== "")
+      .map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`)
+      .join("&");
+    return `#/x/${enc(id)}${q ? `?${q}` : ""}`;
+  },
+  file: (path: string, line?: number) => href.thing(`file:${path}`, { line }),
+  symbol: (path: string, qualname: string) => href.thing(`sym:${path}#${qualname}`),
+  area: (key: string) => href.thing(`area:${key}`),
+  note: (slug?: string) => (slug ? `#/memory/${enc(slug)}` : "#/memory"),
+  session: (id?: string) => (id ? `#/agents/${enc(id)}` : "#/agents"),
+  review: () => "#/review",
+  /** Where a graph id opens: notes in Memory, sessions in Agents, everything else in Explore. */
+  to: (id: string): string => (id.startsWith("note:") ? href.note(id.slice(5)) : id.startsWith("session:") ? href.session(id.slice(8)) : href.thing(id)),
+};
+
+/** The earlier UI's routes, so links in old PR descriptions and notes still land. */
+function legacy(page: string, rest: string, params: URLSearchParams): string | null {
+  if (page === "atlas") return params.get("area") ? href.area(params.get("area")!) : href.home();
+  if (page === "graph") return params.get("id") ? href.to(params.get("id")!) : href.home();
+  if (page === "notes") return href.note(params.get("slug") ?? undefined);
+  if (page === "session") return href.session(rest);
+  if (page === "sessions") return href.session();
+  return null;
 }
 
 function parseHash(): Route {
   const raw = location.hash.replace(/^#\/?/, "");
-  const [path = "", query = ""] = raw.split("?");
-  const [page = "", ...rest] = path.split("/");
-  const params = new URLSearchParams(query);
-  const known = ["atlas", "graph", "review", "notes", "session", "sessions"] as const;
-  return { page: (known as readonly string[]).includes(page) ? (page as Route["page"]) : "now", arg: decodeURIComponent(rest.join("/")), params };
+  const cut = raw.indexOf("?");
+  const path = cut < 0 ? raw : raw.slice(0, cut);
+  const params = new URLSearchParams(cut < 0 ? "" : raw.slice(cut + 1));
+  const slash = path.indexOf("/");
+  const page = slash < 0 ? path : path.slice(0, slash);
+  let rest = slash < 0 ? "" : path.slice(slash + 1);
+  try {
+    rest = decodeURIComponent(rest);
+  } catch {}
+  const old = legacy(page, rest, params);
+  if (old) {
+    history.replaceState(null, "", old);
+    return parseHash();
+  }
+  if (page === "x" && rest) return { section: "explore", id: rest, params };
+  if (page === "memory") return { section: "memory", id: rest, params };
+  if (page === "agents") return { section: "agents", id: rest, params };
+  if (page === "review") return { section: "review", id: "", params };
+  return { section: "explore", id: "", params };
 }
 
 export function useRoute(): Route {
@@ -30,16 +79,6 @@ export function useRoute(): Route {
   }, []);
   return route;
 }
-
-export const href = {
-  now: () => "#/",
-  atlas: (area?: string) => (area ? `#/atlas?area=${encodeURIComponent(area)}` : "#/atlas"),
-  review: () => "#/review",
-  graph: (id?: string) => (id ? `#/graph?id=${encodeURIComponent(id)}` : "#/graph"),
-  notes: (slug?: string) => (slug ? `#/notes?slug=${encodeURIComponent(slug)}` : "#/notes"),
-  session: (id: string) => `#/session/${encodeURIComponent(id)}`,
-  sessions: () => "#/sessions",
-};
 
 export const go = (h: string): void => {
   location.hash = h.slice(1);
@@ -55,12 +94,12 @@ export function useLive(): boolean {
     es.onopen = () => setUp(true);
     es.onerror = () => setUp(false);
     // An agent at work changes its transcript on every tool call; refresh at most every 5 s, and never
-    // re-run what a person typed (Ask, graph search), which would redraw results under their cursor.
+    // re-run what a person typed (the palette, the console), which would redraw results under their cursor.
     let last = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const refresh = () => {
       last = Date.now();
-      void qc.invalidateQueries({ predicate: (q) => !["ask", "graph-search"].includes(String(q.queryKey[0])) });
+      void qc.invalidateQueries({ predicate: (q) => !["ask", "find", "tool"].includes(String(q.queryKey[0])) });
     };
     es.onmessage = () => {
       if (first) {
@@ -89,70 +128,49 @@ export function ago(ts: number, now = Date.now()): string {
   return new Date(ts).toISOString().slice(0, 10);
 }
 
-export function Section({ title, aside, children, className }: { title: ReactNode; aside?: ReactNode; children: ReactNode; className?: string }) {
+export const plural = (n: number, word: string, many = `${word}s`): string => `${n.toLocaleString()} ${n === 1 ? word : many}`;
+export const agentName = (a: string): string => (a === "claude" ? "Claude Code" : a === "codex" ? "Codex" : a);
+export const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim();
+
+/** A titled block inside a pane. The title is a sentence-case heading, never a badge. */
+export function Block({ title, aside, children, className }: { title: ReactNode; aside?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <section className={cn("min-w-0", className)}>
-      <div className="mb-2 flex items-baseline gap-3">
-        <h2 className="text-[13px] font-semibold text-tx">{title}</h2>
-        {aside && <div className="ml-auto text-[12px] text-mut">{aside}</div>}
+      <div className="mb-1.5 flex items-baseline gap-3">
+        <h2 className="text-[12.5px] font-semibold text-tx">{title}</h2>
+        {aside && <div className="ml-auto flex-none text-[12px] text-mut">{aside}</div>}
       </div>
       {children}
     </section>
   );
 }
 
-export function Surface({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn("rounded-lg border border-line bg-panel", className)}>{children}</div>;
-}
-
-const KIND_LABEL: Record<NoteView["kind"], string> = { decision: "Decision", rule: "Rule", gotcha: "Gotcha", concept: "Concept", question: "Question" };
-const KIND_TONE: Record<NoteView["kind"], string> = {
-  decision: "text-acc bg-accbg",
-  rule: "text-tx bg-hov",
-  gotcha: "text-warn bg-[color-mix(in_srgb,var(--warn)_12%,transparent)]",
-  concept: "text-info bg-[color-mix(in_srgb,var(--info)_12%,transparent)]",
-  question: "text-bad bg-[color-mix(in_srgb,var(--bad)_12%,transparent)]",
-};
-
-export function KindTag({ kind }: { kind: NoteView["kind"] }) {
-  return <span className={cn("inline-flex h-[20px] items-center rounded-[5px] px-1.5 text-[11.5px] font-medium", KIND_TONE[kind])}>{KIND_LABEL[kind]}</span>;
-}
-
-export function StatusText({ note }: { note: Pick<NoteView, "status" | "freshness" | "source"> }) {
-  const parts: ReactNode[] = [];
-  if (note.source === "doc") parts.push(<span key="d">document</span>);
-  else if (note.status === "proposed") parts.push(<span key="p">proposed</span>);
-  else if (note.status === "retired") parts.push(<span key="r">retired</span>);
-  else parts.push(<span key="a">accepted</span>);
-  if (note.freshness === "changed") parts.push(<span key="c" className="text-warn">code changed since</span>);
-  if (note.freshness === "missing") parts.push(<span key="m" className="text-bad">anchor gone</span>);
-  return <span className="inline-flex gap-2 text-[12px] text-mut">{parts}</span>;
-}
-
-export function Mono({ children, className }: { children: ReactNode; className?: string }) {
-  return <span className={cn("font-mono text-[12px]", className)}>{children}</span>;
+/** Rows with dividers between them: the list form used everywhere instead of cards. */
+export function Rows({ children, className }: { children: ReactNode; className?: string }) {
+  return <ul className={cn("divide-y divide-line2 overflow-hidden rounded-md border border-line bg-pane", className)}>{children}</ul>;
 }
 
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <div className="rounded-lg border border-dashed border-line px-4 py-5 text-[13px] text-mut">
+    <div className="rounded-md border border-dashed border-line px-3.5 py-3 text-[12.5px] text-mut">
       <p className="font-medium text-tx">{title}</p>
-      {children && <div className="mt-1">{children}</div>}
+      {children && <div className="mt-1 max-w-[70ch]">{children}</div>}
     </div>
   );
 }
 
-export function Button({ children, onClick, tone = "plain", disabled, className, type = "button" }: { children: ReactNode; onClick?: () => void; tone?: "plain" | "primary" | "danger"; disabled?: boolean; className?: string; type?: "button" | "submit" }) {
+export function Button({ children, onClick, tone = "plain", disabled, className, type = "button", title }: { children: ReactNode; onClick?: () => void; tone?: "plain" | "primary" | "danger"; disabled?: boolean; className?: string; type?: "button" | "submit"; title?: string }) {
   return (
     <button
       type={type}
       onClick={onClick}
       disabled={disabled}
+      title={title}
       className={cn(
-        "inline-flex h-[28px] items-center gap-1.5 rounded-md border px-2.5 text-[12.5px] font-medium disabled:opacity-50",
-        tone === "primary" && "border-acc bg-acc text-on-acc hover:opacity-90",
-        tone === "plain" && "border-line bg-panel text-tx hover:bg-hov",
-        tone === "danger" && "border-line bg-panel text-bad hover:bg-hov",
+        "inline-flex h-[28px] flex-none items-center gap-1.5 rounded-md border px-2.5 text-[12.5px] font-medium disabled:opacity-50",
+        tone === "primary" && "border-tx bg-tx text-pane hover:opacity-85",
+        tone === "plain" && "border-line bg-pane text-tx hover:bg-raise",
+        tone === "danger" && "border-line bg-pane text-bad hover:bg-raise",
         className,
       )}
     >
@@ -161,22 +179,102 @@ export function Button({ children, onClick, tone = "plain", disabled, className,
   );
 }
 
-export function Toggle<T extends string>({ value, options, onChange, label }: { value: T; options: { id: T; label: string }[]; onChange: (v: T) => void; label: string }) {
+export function Toggle<T extends string>({ value, options, onChange, label, className }: { value: T; options: readonly { id: T; label: string }[]; onChange: (v: T) => void; label: string; className?: string }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-md border border-line bg-panel p-0.5">
+    <div role="radiogroup" aria-label={label} className={cn("inline-flex max-w-full flex-wrap self-start rounded-md border border-line bg-pane p-0.5", className)}>
       {options.map((o) => (
-        <button
-          key={o.id}
-          type="button"
-          role="radio"
-          aria-checked={value === o.id}
-          onClick={() => onChange(o.id)}
-          className={cn("h-[24px] rounded-[5px] px-2.5 text-[12px] font-medium", value === o.id ? "bg-hov text-tx" : "text-mut hover:text-tx")}
-        >
+        <button key={o.id} type="button" role="radio" aria-checked={value === o.id} onClick={() => onChange(o.id)} className={cn("h-[24px] rounded-[4px] px-2.5 text-[12px] font-medium", value === o.id ? "bg-raise text-tx" : "text-mut hover:text-tx")}>
           {o.label}
         </button>
       ))}
     </div>
+  );
+}
+
+/** Copies what `get` returns and says so for a moment. */
+export function CopyButton({ label, get, className }: { label: string; get: () => Promise<string> | string; className?: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <Button
+      className={className}
+      onClick={() =>
+        void Promise.resolve(get()).then(async (t) => {
+          await navigator.clipboard.writeText(t);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1500);
+        })
+      }
+    >
+      {copied ? "Copied" : label}
+    </Button>
+  );
+}
+
+export const field = "w-full rounded-md border border-line bg-pane px-2.5 py-1.5 text-[13px] text-tx outline-none placeholder:text-dim focus:border-mut";
+
+export function Mono({ children, className }: { children: ReactNode; className?: string }) {
+  return <span className={cn("font-mono text-[12px]", className)}>{children}</span>;
+}
+
+export function LiveDot({ live, className }: { live: boolean; className?: string }) {
+  return <span aria-hidden className={cn("inline-block size-[7px] flex-none rounded-full", live ? "bg-agent live-pulse" : "bg-dim", className)} />;
+}
+
+type Kind = GraphNode["kind"];
+
+/** What each kind is called, and its hue: blue for code, amber for what was written down, green for agent work, grey for history. */
+export const KIND: Record<Kind, { label: string; dot: string }> = {
+  area: { label: "Area", dot: "bg-code" },
+  file: { label: "File", dot: "bg-code" },
+  symbol: { label: "Symbol", dot: "bg-code" },
+  note: { label: "Note", dot: "bg-note" },
+  doc: { label: "Document", dot: "bg-note" },
+  concept: { label: "Concept", dot: "bg-note" },
+  commit: { label: "Commit", dot: "bg-dim" },
+  person: { label: "Person", dot: "bg-dim" },
+  pr: { label: "Pull request", dot: "bg-dim" },
+  review: { label: "Saved review", dot: "bg-dim" },
+  session: { label: "Agent session", dot: "bg-agent" },
+};
+
+export function KindDot({ kind, className }: { kind: Kind; className?: string }) {
+  // Code is a square, written knowledge a diamond, everything else round: the shape repeats the hue.
+  const shape = kind === "area" || kind === "file" || kind === "symbol" ? "rounded-[2px]" : kind === "note" || kind === "doc" || kind === "concept" ? "rotate-45 rounded-[1px]" : "rounded-full";
+  return <span aria-hidden className={cn("inline-block size-[7px] flex-none", shape, KIND[kind].dot, className)} />;
+}
+
+const NOTE_KIND: Record<NoteView["kind"], string> = { decision: "Decision", rule: "Rule", gotcha: "Gotcha", concept: "Concept", question: "Question" };
+
+/** A note's kind as a word. Only a question, which waits on a person, gets a state colour. */
+export function NoteKind({ kind, className }: { kind: NoteView["kind"]; className?: string }) {
+  return <span className={cn("text-[12px] font-semibold", kind === "question" ? "text-bad" : "text-note", className)}>{NOTE_KIND[kind]}</span>;
+}
+
+export function NoteState({ note }: { note: Pick<NoteView, "status" | "freshness" | "source"> }) {
+  const parts: ReactNode[] = [];
+  if (note.source === "doc") parts.push("document");
+  else parts.push(note.status);
+  if (note.freshness === "changed")
+    parts.push(
+      <span key="c" className="text-warn">
+        code changed since
+      </span>,
+    );
+  if (note.freshness === "missing")
+    parts.push(
+      <span key="m" className="text-bad">
+        anchor gone
+      </span>,
+    );
+  return (
+    <span className="text-[12px] text-mut">
+      {parts.map((p, i) => (
+        <span key={i}>
+          {i > 0 && ", "}
+          {p}
+        </span>
+      ))}
+    </span>
   );
 }
 
@@ -185,6 +283,14 @@ const inline = (s: string): string =>
   esc(s)
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+
+/** One run of text with the inline Markdown notes use: code and bold. */
+export function InlineMd({ text }: { text: string }) {
+  return <span className="[&_code]:rounded-[3px] [&_code]:bg-raise [&_code]:px-1 [&_code]:font-mono [&_code]:text-[0.82em]" dangerouslySetInnerHTML={{ __html: inline(text) }} />;
+}
+
+/** The same text with the Markdown marks dropped, for places too small to style them. */
+export const plainText = (s: string): string => s.replace(/`([^`]+)`/g, "$1").replace(/\*\*([^*]+)\*\*/g, "$1");
 
 /** The Markdown notes use: paragraphs, bullets, inline code and bold. Everything else is text. */
 export function Markdown({ text, className }: { text: string; className?: string }) {
@@ -196,11 +302,26 @@ export function Markdown({ text, className }: { text: string; className?: string
       return `<p>${inline(b.replace(/\n/g, " "))}</p>`;
     })
     .join("");
-  return <div className={cn("prose-v2", className)} dangerouslySetInnerHTML={{ __html: html }} />;
+  return <div className={cn("prose", className)} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
-export function LiveDot({ live, className }: { live: boolean; className?: string }) {
-  return <span aria-hidden className={cn("inline-block size-[8px] flex-none rounded-full", live ? "bg-ok live-pulse" : "bg-dim", className)} />;
+/** Text exactly as an agent receives it. */
+export function AgentText({ text, empty, className }: { text: string; empty: string; className?: string }) {
+  if (!text.trim()) return <p className={cn("text-[12.5px] text-mut", className)}>{empty}</p>;
+  return (
+    <div className={className}>
+      <pre className="scroll-thin max-h-[420px] overflow-auto whitespace-pre-wrap rounded-md border border-line bg-bg px-3 py-2.5 font-mono text-[12px] leading-[1.5] text-tx">{text}</pre>
+      <p className="mt-1 text-[11.5px] text-dim">
+        {text.length.toLocaleString()} characters, about {Math.ceil(text.length / 4).toLocaleString()} tokens
+      </p>
+    </div>
+  );
 }
 
-export const agentName = (a: string): string => (a === "claude" ? "Claude Code" : a === "codex" ? "Codex" : a);
+export function Loading({ children }: { children: ReactNode }) {
+  return <p className="p-5 text-[13px] text-mut">{children}</p>;
+}
+
+export function Failed({ children }: { children: ReactNode }) {
+  return <p className="p-5 text-[13px] text-bad">{children}</p>;
+}

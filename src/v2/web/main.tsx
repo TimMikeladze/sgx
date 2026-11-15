@@ -1,95 +1,90 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { Component, StrictMode, useCallback, useEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { applyTheme, storedTheme, useTheme } from "./lib/theme.ts";
+import { AgentsPage } from "./agents.tsx";
 import { api } from "./api.ts";
-import { AskDialog } from "./ask.tsx";
-import { AtlasPage } from "./atlas-page.tsx";
-import { GraphPage } from "./graph.tsx";
-import { NotesPage } from "./notes.tsx";
-import { NowPage } from "./now.tsx";
+import { ExplorePage } from "./explore.tsx";
+import { applyTheme, storedTheme, useTheme, type ThemeChoice } from "./lib/theme.ts";
+import { MemoryPage } from "./memory.tsx";
+import { Palette } from "./palette.tsx";
 import { ReviewPage } from "./review.tsx";
-import { SessionPage } from "./session.tsx";
-import { SessionsPage } from "./sessions.tsx";
-import { cn, href, LiveDot, useLive, useRoute } from "./ui.tsx";
+import { cn, href, LiveDot, useLive, useRoute, type Route } from "./ui.tsx";
 
 applyTheme(storedTheme());
 
-const NAV = [
-  { page: "now", label: "Now", to: href.now(), hint: "What the project is and what agents are doing" },
-  { page: "atlas", label: "Atlas", to: href.atlas(), hint: "Areas of the code and how they fit" },
-  { page: "graph", label: "Graph", to: href.graph(), hint: "Code, notes, commits, people, reviews and sessions, connected" },
-  { page: "sessions", label: "Sessions", to: href.sessions(), hint: "Every agent session, filtered by agent, area and whether it was tested" },
-  { page: "review", label: "Review", to: href.review(), hint: "The current change: reach, checks, notes" },
-  { page: "notes", label: "Notes", to: href.notes(), hint: "Decisions, rules, gotchas, concepts, questions" },
-] as const;
+const NAV: { section: Route["section"]; label: string; to: string; hint: string }[] = [
+  { section: "explore", label: "Explore", to: href.home(), hint: "The project, its areas, files and symbols, and what is connected to each" },
+  { section: "memory", label: "Memory", to: href.note(), hint: "Decisions, rules, gotchas, concepts and questions, anchored to code" },
+  { section: "agents", label: "Agents", to: href.session(), hint: "Agent sessions, and what sgx gives agents" },
+  { section: "review", label: "Review", to: href.review(), hint: "The current change: what it reaches, checks, notes" },
+];
+const THEMES: ThemeChoice[] = ["auto", "light", "dark"];
 
 function Shell() {
   const route = useRoute();
   const live = useLive();
-  const [asking, setAsking] = useState(false);
+  const [palette, setPalette] = useState(false);
   const [theme, setTheme] = useTheme();
   const overview = useQuery({ queryKey: ["overview"], queryFn: api.overview });
-  const close = useCallback(() => setAsking(false), []);
+  const close = useCallback(() => setPalette(false), []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const typing = (e.target as HTMLElement | null)?.closest("input, textarea, select");
+      const typing = e.target instanceof Element && e.target.closest("input, textarea, select");
       if ((e.key === "k" && (e.metaKey || e.ctrlKey)) || (e.key === "/" && !typing)) {
         e.preventDefault();
-        setAsking(true);
+        setPalette(true);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  const needs = overview.data?.needs.length ?? 0;
+  const waiting = overview.data?.needs.filter((n) => n.link.note).length ?? 0;
   const working = overview.data?.sessions.filter((s) => s.state === "working").length ?? 0;
-  const active = route.page === "session" ? "sessions" : route.page;
-  const full = route.page === "atlas" || route.page === "notes";
 
   return (
-    <div className="grid h-dvh grid-cols-[208px_minmax(0,1fr)] max-[760px]:grid-cols-1 max-[760px]:grid-rows-[auto_minmax(0,1fr)]">
-      <nav aria-label="Main" className="flex flex-col gap-1 border-r border-line bg-side px-3 py-4 max-[760px]:flex-row max-[760px]:items-center max-[760px]:overflow-x-auto max-[760px]:border-r-0 max-[760px]:border-b max-[760px]:px-2 max-[760px]:py-2">
-        <a href={href.now()} className="mb-3 px-2 max-[760px]:mb-0 max-[760px]:flex-none">
-          <span className="block font-mono text-[14px] font-semibold text-tx">sgx</span>
-          <span className="block truncate text-[11.5px] text-mut max-[760px]:hidden">{overview.data?.atlas.project.name ?? ""}</span>
+    <div className="grid h-dvh grid-rows-[auto_minmax(0,1fr)]">
+      <header className="flex h-[46px] items-center gap-1 border-b border-line bg-bg px-3 max-[760px]:h-auto max-[760px]:flex-wrap max-[760px]:py-1.5">
+        <a href={href.home()} className="mr-2 flex items-baseline gap-2 px-1 max-[480px]:hidden" title={overview.data?.atlas.project.name}>
+          <span className="font-mono text-[14px] font-bold text-tx">sgx</span>
         </a>
-        {NAV.map((n) => (
-          <a key={n.page} href={n.to} title={n.hint} aria-current={active === n.page ? "page" : undefined} className={cn("flex h-[32px] flex-none items-center gap-2 rounded-md px-2 text-[13px] font-medium", active === n.page ? "bg-hov text-tx" : "text-mut hover:bg-hov hover:text-tx")}>
-            {n.label}
-            {n.page === "now" && needs > 0 && <span className="ml-auto rounded-full bg-accbg px-1.5 text-[11px] font-semibold tabular-nums text-acc">{needs}</span>}
-          </a>
-        ))}
-        <button type="button" onClick={() => setAsking(true)} className="mt-3 flex h-[32px] flex-none items-center gap-2 rounded-md border border-line bg-panel px-2 text-[13px] text-mut hover:text-tx max-[760px]:mt-0">
-          Ask
-          <kbd className="ml-auto rounded border border-line px-1 font-mono text-[10.5px] text-dim max-[760px]:hidden">⌘K</kbd>
+        <nav aria-label="Sections" className="flex items-center gap-0.5">
+          {NAV.map((n) => (
+            <a key={n.section} href={n.to} title={n.hint} aria-current={route.section === n.section ? "page" : undefined} className={cn("flex h-[30px] items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium max-[480px]:px-2", route.section === n.section ? "bg-raise text-tx" : "text-mut hover:text-tx")}>
+              {n.label}
+              {n.section === "memory" && waiting > 0 && (
+                <span className="text-[11.5px] font-semibold tabular-nums text-note" title={`${waiting} waiting on a person`}>
+                  {waiting}
+                </span>
+              )}
+              {n.section === "agents" && working > 0 && (
+                <span className="flex items-center gap-1 text-[11.5px] font-semibold tabular-nums text-agent" title={`${working} working now`}>
+                  <LiveDot live />
+                  {working}
+                </span>
+              )}
+            </a>
+          ))}
+        </nav>
+        <button type="button" onClick={() => setPalette(true)} className="ml-3 flex h-[30px] min-w-0 max-w-[420px] flex-1 items-center gap-2 rounded-md border border-line bg-pane px-2.5 text-left text-[13px] text-dim hover:border-mut max-[760px]:order-last max-[760px]:ml-0 max-[760px]:max-w-none max-[760px]:basis-full">
+          <span className="truncate">Find a file or symbol, or ask a question</span>
+          <kbd className="ml-auto flex-none rounded-sm border border-line px-1 font-mono text-[10.5px] text-dim">⌘K</kbd>
         </button>
-        <div className="mt-auto flex flex-col gap-3 px-2 pt-6 text-[12px] text-mut max-[760px]:hidden">
-          <p className="flex items-center gap-2">
-            <LiveDot live={live && working > 0} />
-            {live ? (working ? `${working} agent${working === 1 ? "" : "s"} working` : "Live, no agent working") : "Reconnecting"}
-          </p>
-          <div className="flex gap-1" role="radiogroup" aria-label="Theme">
-            {(["auto", "light", "dark"] as const).map((t) => (
-              <button key={t} type="button" role="radio" aria-checked={theme === t} onClick={() => setTheme(t)} className={cn("rounded px-1.5 py-0.5 capitalize", theme === t ? "bg-hov text-tx" : "hover:text-tx")}>
-                {t}
-              </button>
-            ))}
-          </div>
+        <div className="ml-auto flex items-center gap-3 pl-2 text-[12px] text-mut">
+          {!live && <span className="text-warn">Reconnecting</span>}
+          <button type="button" onClick={() => setTheme(THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length]!)} title="Theme: system, light or dark" className="h-[26px] rounded-md px-2 capitalize hover:bg-raise hover:text-tx">
+            {theme === "auto" ? "System" : theme}
+          </button>
         </div>
-      </nav>
-      <main className={cn("min-h-0 min-w-0", full ? "overflow-hidden" : "overflow-y-auto")}>
-        <Boundary page={`${route.page}/${route.arg}`}>
-          {route.page === "now" && <NowPage />}
-          {route.page === "atlas" && <AtlasPage route={route} />}
-          {route.page === "graph" && <GraphPage route={route} />}
-          {route.page === "review" && <ReviewPage />}
-          {route.page === "notes" && <NotesPage route={route} />}
-          {route.page === "session" && <SessionPage id={route.arg} />}
-          {route.page === "sessions" && <SessionsPage />}
+      </header>
+      <main className="min-h-0 min-w-0">
+        <Boundary page={`${route.section}/${route.id}`}>
+          {route.section === "explore" && <ExplorePage route={route} />}
+          {route.section === "memory" && <MemoryPage route={route} />}
+          {route.section === "agents" && <AgentsPage route={route} />}
+          {route.section === "review" && <ReviewPage />}
         </Boundary>
       </main>
-      <AskDialog open={asking} onClose={close} />
+      <Palette open={palette} onClose={close} />
     </div>
   );
 }

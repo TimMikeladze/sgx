@@ -1,4 +1,4 @@
-// This chart-definition module owns the TanStack Charts imports for the activity timeline on Now; it
+// This chart-definition module owns the TanStack Charts imports for the activity timeline on the project page; it
 // pulls in d3, so the page imports this component rather than the library.
 import { colorLegend, defineChart, dot, rect } from "@tanstack/charts";
 import { Chart, type ChartPoint } from "@tanstack/charts/react";
@@ -12,7 +12,7 @@ import type { ActivityItem } from "./api.ts";
 const WHO: ActivityItem["who"][] = ["Claude", "Codex", "Person"];
 const WHO_COLOR = ["var(--who-claude)", "var(--who-codex)", "var(--who-person)"];
 const LANES = ["Claude Code sessions", "Codex sessions", "Commits"];
-const THEME = { foreground: "var(--tx)", muted: "var(--mut)", grid: "var(--line2)", background: "var(--panel)" };
+const THEME = { foreground: "var(--tx)", muted: "var(--mut)", grid: "var(--line2)", background: "var(--pane)" };
 const day = (ts: number): string => new Date(ts).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
 export function activityDefinition(items: readonly ActivityItem[]) {
@@ -37,7 +37,7 @@ export function activityDefinition(items: readonly ActivityItem[]) {
         color: (d: ActivityItem) => d.who,
         key: (d: ActivityItem) => d.id,
         r: 4.5,
-        stroke: "var(--panel)",
+        stroke: "var(--pane)",
         strokeWidth: 2,
       }),
     ],

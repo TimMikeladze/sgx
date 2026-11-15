@@ -10,8 +10,9 @@ import type { RelayEntry } from "../relay.ts";
 import type { Session } from "../sessions.ts";
 import type { GNode, Neighbourhood } from "../graph.ts";
 import type { SavedReview } from "../reviews.ts";
+import type { AreaFile, HostWiring, Source, SourceNote, SourceSymbol, TreeFile } from "../explore.ts";
 
-export type { ActivityItem, Answer, Area, Digest, Explained, AreaEdge, Atlas, FileBrief, NeedItem, Neighbourhood, ReviewPacket, SavedReview };
+export type { ActivityItem, Answer, Area, AreaFile, Digest, Explained, AreaEdge, Atlas, FileBrief, HostWiring, NeedItem, Neighbourhood, ReviewPacket, SavedReview, Source, SourceNote, SourceSymbol, TreeFile };
 export type GraphNode = GNode;
 
 export type SessionRow = Omit<Session, "events"> & { state: "working" | "ended" };
@@ -37,6 +38,8 @@ export interface AreaDetail {
   outgoing: AreaEdge[];
   notes: NoteView[];
   sessions: SessionRow[];
+  files: AreaFile[];
+  edges: { from: string; to: string; count: number }[];
 }
 
 export interface SessionDetail {
@@ -45,7 +48,11 @@ export interface SessionDetail {
   lastEdit: number;
   testedAfter: boolean;
   notes: NoteView[];
+  /** Notes sgx put in the session's context, oldest first. */
+  shown: { slug: string; kind: Note["kind"]; title: string; ts: number }[];
 }
+
+export type ToolName = "start" | "prompt" | "open" | "ask" | "brief" | "graph" | "review";
 
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(`/api/${path}`);
@@ -68,7 +75,7 @@ export const api = {
   session: (id: string) => get<SessionDetail>(`session?id=${enc(id)}`),
   sessions: () => get<SessionRow[]>("sessions"),
   notes: () => get<NoteView[]>("notes"),
-  note: (slug: string) => get<{ note: NoteView; brief: FileBrief[]; commitsSince: { sha: string; subject: string; author: string; ts: number; insertions: number; deletions: number }[]; supersededBy: string[] }>(`note?slug=${enc(slug)}`),
+  note: (slug: string) => get<{ note: NoteView; brief: FileBrief[]; commitsSince: { sha: string; subject: string; author: string; ts: number; insertions: number; deletions: number }[]; supersededBy: string[]; delivered: string; shownTo: number }>(`note?slug=${enc(slug)}`),
   editNote: (slug: string, change: { title?: string; kind?: Note["kind"]; body?: string; anchors?: string[] }) => post<Note>("note/edit", { slug, ...change }),
   supersede: (slug: string, n: { kind: Note["kind"]; title: string; body: string; anchors: string[] }) => post<{ note: Note; retired: Note }>("note/supersede", { slug, ...n }),
   reanchor: (slug: string) => post<{ moved: { from: string; to: string; how: string }[]; ambiguous: string[] }>("note/reanchor", { slug }),
@@ -86,5 +93,9 @@ export const api = {
   saveReview: (verdict: SavedReview["verdict"], comment: string) => post<SavedReview>("review/save", { verdict, comment }),
   setStatus: (slug: string, status: Note["status"]) => post<Note>("note/status", { slug, status }),
   answer: (slug: string, choice: string) => post<Note>("note/answer", { slug, choice }),
+  tree: () => get<TreeFile[]>("tree"),
+  source: (path: string) => get<Source>(`source?path=${enc(path)}`),
+  wiring: () => get<HostWiring[]>("wiring"),
+  tool: (name: ToolName, input: string) => get<{ name: string; text: string }>(`tool?name=${name}&input=${enc(input)}`),
   createNote: (n: { kind: Note["kind"]; title: string; body: string; anchors: string[] }) => post<{ note: Note; unknown: string[] }>("note", n),
 };
