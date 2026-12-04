@@ -1,3 +1,4 @@
+/** The typed client for /api: one function per route, with the response shapes the screens read. */
 import type { Area, AreaEdge, Atlas } from "../areas.ts";
 import type { Answer } from "../ask.ts";
 import type { FileBrief } from "../brief.ts";
@@ -10,9 +11,9 @@ import type { RelayEntry } from "../relay.ts";
 import type { Session } from "../sessions.ts";
 import type { GNode, Neighbourhood } from "../graph.ts";
 import type { SavedReview } from "../reviews.ts";
-import type { AreaFile, HostWiring, Source, SourceNote, SourceSymbol, TreeFile } from "../explore.ts";
+import type { AreaFile, HostWiring, MemoryState, Source, SourceNote, SourceSymbol, TreeFile } from "../explore.ts";
 
-export type { ActivityItem, Answer, Area, AreaFile, Digest, Explained, AreaEdge, Atlas, FileBrief, HostWiring, NeedItem, Neighbourhood, ReviewPacket, SavedReview, Source, SourceNote, SourceSymbol, TreeFile };
+export type { ActivityItem, Answer, Area, AreaFile, Digest, Explained, AreaEdge, Atlas, FileBrief, HostWiring, MemoryState, NeedItem, Neighbourhood, ReviewPacket, SavedReview, Source, SourceNote, SourceSymbol, TreeFile };
 export type GraphNode = GNode;
 
 export type SessionRow = Omit<Session, "events"> & { state: "working" | "ended" };
@@ -23,7 +24,9 @@ export interface Overview {
   atlas: Atlas;
   sessions: SessionRow[];
   needs: NeedItem[];
+  /** Notes in .sgx/notes that are not retired. */
   notes: number;
+  memory: MemoryState;
   author: string;
   activity: ActivityItem[];
   gaps: { key: string; purpose: string; commits90: number; sessions14: number }[];

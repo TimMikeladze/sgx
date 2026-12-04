@@ -318,6 +318,158 @@ test("Rust crate modules and use bindings resolve across files", async () => {
   expect(edgesFrom(graph, "src/lib.rs", "make", "calls")).toEqual(["calls>src/model.rs#User.new=0.9"]);
 });
 
+test("Rust method calls on typed receivers reach impls in other files and crates", async () => {
+  const repo = await makeTempRepo("sgx-rust-ws-");
+  const graph = openGraph(repo.root);
+  cleanups.push(async () => {
+    graph.close();
+    await repo.cleanup();
+  });
+  await repo.write("Cargo.toml", `[workspace]\nmembers = ["crates/*"]\n`);
+  await repo.write("crates/lake/Cargo.toml", `[package]\nname = "dux-lake"\nversion = "0.1.0"\n`);
+  await repo.write("crates/lake/src/lib.rs", "mod catalog;\nmod publish;\npub use catalog::Lake;\n");
+  await repo.write("crates/lake/src/catalog.rs", "pub struct Lake;\nimpl Lake {\n    pub fn open() -> Result<Lake, ()> { Ok(Lake) }\n}\n");
+  // `impl Lake` in a file without `struct Lake`, as dux-lake splits it.
+  await repo.write("crates/lake/src/publish.rs", "use crate::Lake;\nimpl Lake {\n    pub fn publish(&mut self) {}\n    pub fn publish_twice(&mut self) {\n        self.publish();\n        Self::open();\n    }\n}\n");
+  // An integration test names its own crate by name, from inside the same Cargo root.
+  await repo.write("crates/lake/tests/it.rs", "use dux_lake::Lake;\n#[test]\nfn publishes() { let mut lake = Lake::open().unwrap(); lake.publish(); }\n");
+  await repo.write("crates/app/Cargo.toml", `[package]\nname = "app"\nversion = "0.1.0"\n`);
+  await repo.write(
+    "crates/app/src/lib.rs",
+    [
+      "use std::sync::{Arc, Mutex};",
+      "use dux_lake::Lake;",
+      // A second `publish`, so the name match alone could not pick Lake's.
+      "pub struct Other;",
+      "impl Other { pub fn publish(&self) {} }",
+      "pub fn via_param(lake: &mut Lake) { lake.publish(); }",
+      "pub fn via_let() -> Result<(), ()> { let mut lake = Lake::open()?; lake.publish(); Ok(()) }",
+      "pub fn via_arc(lake: Arc<Lake>) { lake.publish(); }",
+      "pub fn via_new() { let lake = Arc::new(Lake::open().unwrap()); lake.publish(); }",
+      "pub fn via_mutex(m: Mutex<Lake>) { m.lock(); }",
+      // A type written with another crate's path is that crate's, even when this repo has an `Other`.
+      "pub fn via_external(o: other_crate::Other) { o.publish(); }",
+      "",
+    ].join("\n"),
+  );
+  await indexRepo(graph);
+
+  const publish = "calls>crates/lake/src/publish.rs#Lake.publish=0.9";
+  const open = "calls>crates/lake/src/catalog.rs#Lake.open=0.9";
+  expect(edgesFrom(graph, "crates/app/src/lib.rs", "via_param", "calls")).toEqual([publish]);
+  expect(edgesFrom(graph, "crates/app/src/lib.rs", "via_let", "calls")).toEqual([open, publish]);
+  expect(edgesFrom(graph, "crates/app/src/lib.rs", "via_arc", "calls")).toEqual([publish]);
+  expect(edgesFrom(graph, "crates/app/src/lib.rs", "via_new", "calls")).toEqual([open, publish]);
+  // `lock` is the mutex's, not ours.
+  expect(edgesFrom(graph, "crates/app/src/lib.rs", "via_mutex", "calls")).toEqual([]);
+  expect(edgesFrom(graph, "crates/app/src/lib.rs", "via_external", "calls").filter((e) => e.endsWith("=0.9"))).toEqual([]);
+  expect(edgesFrom(graph, "crates/lake/src/publish.rs", "Lake.publish_twice", "calls")).toEqual([open, publish]);
+  expect(edgesFrom(graph, "crates/lake/tests/it.rs", "publishes", "calls")).toEqual([open, publish]);
+});
+
+test("Rust receiver chains are typed through fields, locks, results and return types", async () => {
+  const repo = await makeTempRepo("sgx-rust-chain-");
+  const graph = openGraph(repo.root);
+  cleanups.push(async () => {
+    graph.close();
+    await repo.cleanup();
+  });
+  await repo.write("Cargo.toml", `[workspace]\nmembers = ["crates/*"]\n`);
+  await repo.write("crates/lake/Cargo.toml", `[package]\nname = "dux-lake"\nversion = "0.1.0"\n`);
+  await repo.write("crates/lake/src/lib.rs", "pub struct Lake;\nimpl Lake {\n    pub fn open() -> Result<Self, ()> { Ok(Lake) }\n    pub fn publish(&mut self) {}\n}\n");
+  await repo.write("crates/engine/Cargo.toml", `[package]\nname = "engine"\nversion = "0.1.0"\n`);
+  await repo.write("crates/engine/src/lib.rs", "mod engine;\nmod io;\nmod results;\n");
+  await repo.write("crates/engine/src/results.rs", "pub fn save() {}\n");
+  // The dux compute engine's shape: the struct chain in one file, the call in another.
+  await repo.write(
+    "crates/engine/src/engine.rs",
+    [
+      "use std::sync::{Arc, Mutex};",
+      "use dux_lake::Lake;",
+      "use crate::results;",
+      "pub struct Data { pub lake: Arc<Mutex<Lake>> }",
+      "pub struct Inner { pub data: Data }",
+      "pub struct Compute(pub(crate) Arc<Inner>);",
+      "impl Compute {",
+      "    pub fn lake(&self) -> std::sync::MutexGuard<'_, Lake> { self.0.data.lake.lock().unwrap() }",
+      "}",
+      // Its own `publish`, so a name match alone could not pick Lake's.
+      "pub struct Events;",
+      "impl Events { pub fn publish(&self) {} }",
+      "pub trait Selector { fn matches(&self) -> bool; }",
+      // `impl Trait` is the trait: `matches` is its method.
+      "pub fn pick(s: impl Selector) -> bool { s.matches() }",
+      // A module path is not the local of the same name.
+      "pub fn report() { let results = Vec::<u8>::new(); crate::results::save(); results::save(); }",
+      "",
+    ].join("\n"),
+  );
+  await repo.write(
+    "crates/engine/src/io.rs",
+    [
+      "use crate::engine::Compute;",
+      "impl Compute {",
+      "    pub fn write(&self) -> Result<(), String> {",
+      "        let lake = self.0.data.lake.clone();",
+      "        lake.lock().map_err(|_| \"poisoned\".to_string())?.publish();",
+      "        Ok(())",
+      "    }",
+      "    pub fn direct(&self) { self.0.data.lake.lock().unwrap().publish(); }",
+      "    pub fn via_return(&self) { self.lake().publish(); }",
+      "    pub fn via_open() { dux_lake::Lake::open().unwrap().publish(); }",
+      // Outside types: their methods are not ours, even where a repo type has the same name.
+      "    pub fn outside(&self, c: reqwest::Client) { c.get().unwrap().publish(); }",
+      "    pub fn untyped(&self, xs: Vec<u8>) { xs.iter().publish(); }",
+      // A chain binding does not shadow a written type of the same name.
+      "    pub fn shadowed() { let lake = helper(); let lake = dux_lake::Lake::open().unwrap(); lake.publish(); }",
+      "}",
+      "",
+    ].join("\n"),
+  );
+  await indexRepo(graph);
+
+  const publish = "calls>crates/lake/src/lib.rs#Lake.publish=0.9";
+  const calls = (fn: string) => edgesFrom(graph, "crates/engine/src/io.rs", fn, "calls").filter((e) => e.includes("publish"));
+  expect(calls("Compute.write")).toEqual([publish]);
+  expect(calls("Compute.direct")).toEqual([publish]);
+  expect(calls("Compute.via_return")).toEqual([publish]);
+  expect(calls("Compute.outside")).toEqual([]);
+  expect(calls("Compute.untyped").filter((e) => e.endsWith("=0.9"))).toEqual([]);
+  expect(calls("Compute.shadowed")).toEqual([publish]);
+  expect(calls("Compute.via_open")).toEqual([publish]);
+
+  // A chain's type lives in other files: changing a field type there must re-resolve the call.
+  const engine = await Bun.file(join(repo.root, "crates/engine/src/engine.rs")).text();
+  await repo.write("crates/engine/src/engine.rs", engine.replace("pub lake: Arc<Mutex<Lake>>", "pub lake: Arc<Mutex<Events>>"));
+  await indexRepo(graph);
+  expect(edgesFrom(graph, "crates/engine/src/io.rs", "Compute.write", "calls").filter((e) => e.includes("publish"))).toEqual(["calls>crates/engine/src/engine.rs#Events.publish=0.9"]);
+  // Same for a return type.
+  const engine2 = await Bun.file(join(repo.root, "crates/engine/src/engine.rs")).text();
+  await repo.write("crates/engine/src/engine.rs", engine2.replace("std::sync::MutexGuard<'_, Lake>", "std::sync::MutexGuard<'_, Events>"));
+  await indexRepo(graph);
+  expect(calls("Compute.via_return")).toEqual(["calls>crates/engine/src/engine.rs#Events.publish=0.9"]);
+  expect(edgesFrom(graph, "crates/engine/src/engine.rs", "pick", "calls")).toEqual(["calls>crates/engine/src/engine.rs#Selector.matches=0.9"]);
+  expect(edgesFrom(graph, "crates/engine/src/engine.rs", "report", "calls").filter((e) => e.includes("save"))).toEqual(["calls>crates/engine/src/results.rs#save=1"]);
+});
+
+test("an index from an older extractor reparses every file once", async () => {
+  const { EXTRACTOR_VERSION } = await import("./indexer.ts");
+  const repo = await makeTempRepo("sgx-extractor-");
+  const graph = openGraph(repo.root);
+  cleanups.push(async () => {
+    graph.close();
+    await repo.cleanup();
+  });
+  await repo.write("src/a.ts", "export const a = 1;\n");
+  await repo.write("src/b.ts", "export const b = 2;\n");
+  await indexRepo(graph);
+  expect(graph.getMeta("extractor")).toBe(EXTRACTOR_VERSION);
+  expect((await indexRepo(graph)).parsed).toBe(0);
+  graph.setMeta("extractor", "1");
+  expect((await indexRepo(graph)).parsed).toBe(2);
+  expect((await indexRepo(graph)).parsed).toBe(0);
+});
+
 test("Java, C#, PHP and Ruby repository-local imports resolve", async () => {
   const repo = await makeTempRepo("sgx-multilang-");
   const graph = openGraph(repo.root);

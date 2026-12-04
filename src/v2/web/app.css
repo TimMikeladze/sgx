@@ -1,36 +1,53 @@
 @import "tailwindcss" source(none);
 @source "./";
 
+/* Geist and Geist Mono (SIL OFL 1.1, fonts/OFL.txt), served from the bundle: the UI loads nothing from the network. */
+@font-face {
+  font-family: "Geist";
+  src: url("./fonts/Geist-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: url("./fonts/GeistMono-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
 /*
- * Tokens (docs/v2/ui.md, "Look"). Hue says what kind of thing something is: --code, --note, --agent;
- * history is grey. --warn and --bad are states. The chrome has no hue of its own.
+ * Tokens (docs/v2/ui.md, "Look"). Greys carry the chrome, as in Vercel's dashboard. Hue says what kind of
+ * thing something is: --code, --note, --agent; history is grey. --warn and --bad are states.
  */
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#f3f4f6, #14171c);
-  --pane: light-dark(#ffffff, #1a1e24);
-  --raise: light-dark(#eceef2, #242a32);
-  --line: light-dark(#dcdfe5, #2c323b);
-  --line2: light-dark(#e9ebef, #22272f);
-  --tx: light-dark(#171a1f, #e7eaee);
-  --mut: light-dark(#59616c, #9aa3af);
-  --dim: light-dark(#737b86, #7a8390);
-  --code: light-dark(#2563c9, #7ab0ff);
-  --note: light-dark(#8f5f00, #e6b450);
-  --agent: light-dark(#177a50, #4fc48d);
-  --warn: light-dark(#b9500a, #f0914f);
-  --bad: light-dark(#c5352b, #f2726b);
+  --bg: light-dark(#fafafa, #000000);
+  --pane: light-dark(#ffffff, #0a0a0a);
+  --raise: light-dark(#f2f2f2, #1a1a1a);
+  --line: light-dark(#ebebeb, #262626);
+  --line2: light-dark(#f2f2f2, #1a1a1a);
+  --tx: light-dark(#171717, #ededed);
+  --mut: light-dark(#5c5c5c, #a1a1a1);
+  --dim: light-dark(#6b6b6b, #878787);
+  --code: light-dark(#0068d6, #52a8ff);
+  --note: light-dark(#a35200, #f5a524);
+  --agent: light-dark(#107d32, #62c073);
+  --warn: light-dark(#bd4b00, #ff990a);
+  --bad: light-dark(#d0242b, #ff6166);
+  /* The one tinted surface: a note, wherever it is shown as a note. */
+  --note-bg: color-mix(in srgb, var(--note) 8%, var(--pane));
+  --note-line: color-mix(in srgb, var(--note) 34%, var(--line));
   /* Syntax: kept apart from the hues above so a keyword never reads as a note or an agent. */
-  --syn-kw: light-dark(#7c3aad, #c79bf2);
-  --syn-str: light-dark(#0f766e, #6fc7c0);
-  --syn-com: light-dark(#7d8590, #6f7884);
+  --syn-kw: light-dark(#8a2bc2, #c472fb);
+  --syn-str: light-dark(#0a7468, #3dc9b0);
+  --syn-com: light-dark(#6b6b6b, #7a7a7a);
   /* Who did the work, in the activity timeline. Validated on --pane in both themes. */
   --who-claude: light-dark(#6250d6, #9085e9);
   --who-codex: light-dark(#1baf7a, #199e70);
   --who-person: light-dark(#eb6834, #d95926);
-  --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
-  --serif: Charter, "Bitstream Charter", "Iowan Old Style", "Sitka Text", Cambria, Georgia, serif;
-  --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  --sans: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --ring: 0 0 0 1px var(--pane), 0 0 0 3px color-mix(in srgb, var(--code) 60%, transparent);
 }
 :root.light {
   color-scheme: light;
@@ -54,11 +71,14 @@
   --color-warn: var(--warn);
   --color-bad: var(--bad);
   --font-sans: var(--sans);
-  --font-serif: var(--serif);
+  /* Kept as an alias so older class names still resolve: every face is Geist now. */
+  --font-serif: var(--sans);
   --font-mono: var(--mono);
-  --radius-sm: 3px;
-  --radius-md: 5px;
-  --radius-lg: 7px;
+  --color-notebg: var(--note-bg);
+  --color-noteline: var(--note-line);
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
 }
 
 @layer base {
@@ -74,15 +94,19 @@
   body {
     background: var(--bg);
     color: var(--tx);
-    font: 13px/1.45 var(--sans);
+    font: 13px/1.5 var(--sans);
     -webkit-font-smoothing: antialiased;
+    font-feature-settings: "ss01" off;
   }
   ::selection {
     background: color-mix(in srgb, var(--code) 28%, transparent);
   }
   :focus-visible {
-    outline: 2px solid var(--code);
-    outline-offset: 1px;
+    outline: none;
+    box-shadow: var(--ring);
+  }
+  h1 {
+    letter-spacing: -0.015em;
   }
   button {
     cursor: pointer;
@@ -94,11 +118,11 @@
 
 /* Words a person wrote: note bodies, purposes, commit messages. */
 .prose {
-  font-family: var(--serif);
-  font-size: 15px;
-  line-height: 1.55;
+  font-family: var(--sans);
+  font-size: 13.5px;
+  line-height: 1.6;
   color: var(--tx);
-  max-width: 72ch;
+  max-width: 78ch;
 }
 .prose p + p,
 .prose p + ul,
@@ -117,15 +141,15 @@
   list-style: disc;
 }
 .prose.small {
-  font-size: 13.5px;
-  line-height: 1.5;
+  font-size: 13px;
+  line-height: 1.55;
 }
 
 /* The code view. One row per line; the gutter stays put while the code scrolls sideways. */
 .code {
   font-family: var(--mono);
-  font-size: 12.5px;
-  line-height: 20px;
+  font-size: 12px;
+  line-height: 18px;
   tab-size: 2;
   container-type: inline-size;
 }
@@ -137,8 +161,8 @@
   position: sticky;
   left: 0;
   flex: none;
-  width: 54px;
-  padding-right: 14px;
+  width: 48px;
+  padding-right: 12px;
   text-align: right;
   color: var(--dim);
   background: var(--pane);
@@ -175,7 +199,6 @@
 }
 .code .t-com {
   color: var(--syn-com);
-  font-style: italic;
 }
 .code a.ref {
   text-decoration: underline;
@@ -197,8 +220,8 @@
 }
 .map-bg {
   background-color: var(--bg);
-  background-image: radial-gradient(color-mix(in srgb, var(--line) 85%, transparent) 1px, transparent 1px);
-  background-size: 22px 22px;
+  background-image: radial-gradient(var(--line) 1px, transparent 1px);
+  background-size: 16px 16px;
 }
 
 /* The one animation that runs on its own: an agent working now. */
@@ -225,6 +248,32 @@
   .map-edge {
     transition: none;
   }
+}
+
+.note-surface {
+  background: var(--note-bg);
+  border: 1px solid var(--note-line);
+  border-radius: 8px;
+}
+
+kbd {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--raise);
+  color: var(--mut);
+  font: 500 11px/16px var(--sans);
+  text-align: center;
+}
+
+/* On the filled button the key cap takes the button's own colours. */
+button kbd {
+  background: transparent;
+  border-color: color-mix(in srgb, currentColor 35%, transparent);
+  color: inherit;
+  opacity: 0.75;
 }
 
 .scroll-thin {

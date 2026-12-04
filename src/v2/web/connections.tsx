@@ -1,3 +1,4 @@
+/** The connections diagram: the thing in focus, its neighbours in groups, and curves between the ones that are related. */
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { Neighbourhood } from "./api.ts";
 import { ago, cn, href, KIND, KindDot } from "./ui.tsx";
@@ -189,7 +190,7 @@ export function Connections({ hood, onShowAll }: { hood: Neighbourhood; onShowAl
               <KindDot kind={f.kind} />
               {KIND[f.kind].label}
             </div>
-            <p className={cn("mt-1 font-semibold leading-[1.35] text-tx", CODE_KINDS.has(f.kind) ? "break-all font-mono text-[12.5px]" : "text-[13.5px]")}>{f.label}</p>
+            <p className={cn("mt-1 font-semibold leading-[1.35] text-tx", CODE_KINDS.has(f.kind) ? "break-all font-mono text-[12.5px]" : "text-[13px]")}>{f.label}</p>
             <p className="mt-1 text-[12px] leading-[1.4] text-mut">{f.sub}</p>
           </div>
           <div className="flex flex-col gap-4 [grid-area:c]">
@@ -206,7 +207,7 @@ export function Connections({ hood, onShowAll }: { hood: Neighbourhood; onShowAl
           </div>
         </div>
       </div>
-      <p className="mt-6 max-w-[90ch] text-[12px] text-mut">
+      <p className="mt-5 max-w-[90ch] text-[12px] text-mut">
         Above: what was written down. Left: history. Right: code. Below: agent work. Each line joins the thing in the middle to one group; a dashed line is inferred, such as a session matched to the commits it probably made. Hover a row to see what else here it is connected to; select it to go there.
       </p>
     </div>

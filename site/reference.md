@@ -68,8 +68,9 @@ person, and so are the same buttons under Memory in the web UI.
 
 ## What an agent sees
 
-`init --claude` wires three hooks. When the agent opens a file, `PreToolUse` adds that file's notes to
-its context, once per session:
+`init --claude` wires three hooks. When the agent opens a file, or runs a shell command that names one
+(`cat src/auth/login.ts`, `sed -n '1,40p' …`, `rg retry src/auth/login.ts`), `PreToolUse` adds that
+file's notes to its context, once per session:
 
 ```text
 sgx notes for src/auth/login.ts:
@@ -79,6 +80,8 @@ sgx notes for src/auth/login.ts:
 
 `SessionStart` says how many notes the repository keeps and whether a question waits on a person;
 `UserPromptSubmit` adds the notes for files the prompt names. Hooks never deny or rewrite a tool call.
+A shell command counts at most 8 files, and one that names no file costs a hook start and nothing else.
+Run `init` again after upgrading sgx: it widens a `PreToolUse` matcher an older version wrote.
 `init --codex` writes the same three hooks into `.codex/config.toml`. Codex reads files through the
 shell, so its `PreToolUse` fires on `apply_patch`, before an edit; it runs project hooks only once the
 repository is trusted and each hook is trusted in `/hooks`.
@@ -249,16 +252,21 @@ three proposed notes from a finished session.
 sgx ui            # http://127.0.0.1:4827, or the next free port
 ```
 
-Four sections and a palette on `⌘K`:
+Four sections, an Ask page and a palette on `⌘K`:
 
-- Explore opens on the project: the README's first paragraph, the map of areas and their imports,
-  what needs you and what the agents are doing. Select an area for the map of its files, a file for
-  its source. In the source a note sits above the code it is anchored to, a definition line shows its
-  caller count, and an identifier the index resolved is a link to its definition. The right column
-  lists what is connected: notes, callers, tests, commits, people, agent sessions, and the text an
-  agent gets when it opens the file.
-- Memory lists the notes. A note shows the code it is anchored to, the text agents receive, and
-  Accept, Reject, Decide, Still holds, Retire, Edit and Replace.
+- Explore opens on the project: the README's first paragraph, a field to ask a question, what is
+  written down and whether it reached agents, the map of areas with the notes in each, what needs
+  you and what the agents are doing. Select an area for the map of its files, a file for its source.
+  In the source a note sits above the code it is anchored to, a definition line shows its caller
+  count, and an identifier the index resolved is a link to its definition. The right column lists
+  what is connected: notes, callers, tests, commits, people, agent sessions, and the text an agent
+  gets when it opens the file.
+- Memory opens on what waits for a person: questions, accepted notes whose code changed, and notes
+  agents proposed. `J` and `K` move through them, `A` accepts, `X` rejects, `E` edits, and the next
+  one opens after each decision. All notes is the library, grouped by area. A note shows the code it
+  is anchored to and the text agents receive.
+- Ask (`#/ask?q=`) answers a question from notes, areas, code, history and sessions, next to the text
+  an agent gets from `sgx ask` for the same question. Explain has Claude write a cited answer.
 - Agents lists every session and shows one in full. With none selected it shows which hosts are
   wired and runs what an agent would receive from each hook and from `ask`, `brief`, `graph` and
   `review`, as the same text.

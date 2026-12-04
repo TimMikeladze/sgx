@@ -256,5 +256,33 @@ export function shownTo(root: string, notes: Note[], session: string): { slug: s
     .sort((a, b) => a.ts - b.ts);
 }
 
+/** Where the memory stands, for the project page: what is written down, where, and whether it reached agents. */
+export interface MemoryState {
+  /** Notes in .sgx/notes that are not retired. */
+  notes: number;
+  byKind: Partial<Record<NoteKind, number>>;
+  accepted: number;
+  proposed: number;
+  areas: number;
+  areasWithNotes: number;
+  /** From the shown ledger, which keeps two days. */
+  shown: { sessions: number; notes: number };
+}
+
+export function memoryState(root: string, notes: Note[], areas: { notes: Partial<Record<NoteKind, number>> }[]): MemoryState {
+  const own = notes.filter((n) => n.source === "note" && n.status !== "retired");
+  const byKind: Partial<Record<NoteKind, number>> = {};
+  for (const n of own) byKind[n.kind] = (byKind[n.kind] ?? 0) + 1;
+  return {
+    notes: own.length,
+    byKind,
+    accepted: own.filter((n) => n.status === "accepted").length,
+    proposed: own.filter((n) => n.status === "proposed").length,
+    areas: areas.length,
+    areasWithNotes: areas.filter((a) => Object.values(a.notes).some((v) => (v ?? 0) > 0)).length,
+    shown: new ShownLedger(root).totals(),
+  };
+}
+
 /** How many sessions were shown this note, from the same ledger. */
 export const shownCount = (root: string, slug: string): number => new ShownLedger(root).sessionsShown(slug);

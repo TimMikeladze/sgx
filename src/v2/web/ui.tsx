@@ -1,3 +1,4 @@
+/** Hash routes, the live-refresh hook, and the small pieces every screen uses: blocks, rows, buttons, note kinds, Markdown and agent text. */
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "./lib/utils.ts";
@@ -7,10 +8,10 @@ export { cn };
 
 /**
  * Hash routes (docs/v2/ui.md): `#/` is the project, `#/x/<id>` any other thing, `#/memory/<slug>`,
- * `#/agents/<session>`, `#/review`. The routes of the earlier UI redirect.
+ * `#/ask?q=`, `#/agents/<session>`, `#/review`.
  */
 export interface Route {
-  section: "explore" | "memory" | "agents" | "review";
+  section: "explore" | "memory" | "ask" | "agents" | "review";
   /** A graph id in Explore, a note slug in Memory, a session id in Agents. */
   id: string;
   params: URLSearchParams;
@@ -30,22 +31,14 @@ export const href = {
   file: (path: string, line?: number) => href.thing(`file:${path}`, { line }),
   symbol: (path: string, qualname: string) => href.thing(`sym:${path}#${qualname}`),
   area: (key: string) => href.thing(`area:${key}`),
-  note: (slug?: string) => (slug ? `#/memory/${enc(slug)}` : "#/memory"),
+  /** `view` keeps the list the note was opened from: the review queue or the library. */
+  note: (slug?: string, view?: "review" | "all") => `#/memory${slug ? `/${enc(slug)}` : ""}${view ? `?view=${view}` : ""}`,
+  ask: (q?: string) => (q ? `#/ask?q=${encodeURIComponent(q)}` : "#/ask"),
   session: (id?: string) => (id ? `#/agents/${enc(id)}` : "#/agents"),
   review: () => "#/review",
   /** Where a graph id opens: notes in Memory, sessions in Agents, everything else in Explore. */
   to: (id: string): string => (id.startsWith("note:") ? href.note(id.slice(5)) : id.startsWith("session:") ? href.session(id.slice(8)) : href.thing(id)),
 };
-
-/** The earlier UI's routes, so links in old PR descriptions and notes still land. */
-function legacy(page: string, rest: string, params: URLSearchParams): string | null {
-  if (page === "atlas") return params.get("area") ? href.area(params.get("area")!) : href.home();
-  if (page === "graph") return params.get("id") ? href.to(params.get("id")!) : href.home();
-  if (page === "notes") return href.note(params.get("slug") ?? undefined);
-  if (page === "session") return href.session(rest);
-  if (page === "sessions") return href.session();
-  return null;
-}
 
 function parseHash(): Route {
   const raw = location.hash.replace(/^#\/?/, "");
@@ -58,13 +51,9 @@ function parseHash(): Route {
   try {
     rest = decodeURIComponent(rest);
   } catch {}
-  const old = legacy(page, rest, params);
-  if (old) {
-    history.replaceState(null, "", old);
-    return parseHash();
-  }
   if (page === "x" && rest) return { section: "explore", id: rest, params };
   if (page === "memory") return { section: "memory", id: rest, params };
+  if (page === "ask") return { section: "ask", id: "", params };
   if (page === "agents") return { section: "agents", id: rest, params };
   if (page === "review") return { section: "review", id: "", params };
   return { section: "explore", id: "", params };
@@ -83,6 +72,23 @@ export function useRoute(): Route {
 export const go = (h: string): void => {
   location.hash = h.slice(1);
 };
+
+/** Single-key shortcuts for the page on screen. Ignored while typing, with a modifier held, or under an open dialog. */
+export function useKeys(keys: Record<string, (() => void) | undefined>): void {
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.target instanceof Element && e.target.closest("input, textarea, select, [contenteditable], [role=dialog]")) return;
+      if (document.querySelector("[role=dialog]")) return;
+      const f = keys[e.key.toLowerCase()];
+      if (!f) return;
+      e.preventDefault();
+      f();
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  });
+}
 
 /** One EventSource for the app: any change on the server refetches what is on screen. */
 export function useLive(): boolean {
@@ -137,7 +143,7 @@ export function Block({ title, aside, children, className }: { title: ReactNode;
   return (
     <section className={cn("min-w-0", className)}>
       <div className="mb-1.5 flex items-baseline gap-3">
-        <h2 className="text-[12.5px] font-semibold text-tx">{title}</h2>
+        <h2 className="text-[13px] font-medium text-tx">{title}</h2>
         {aside && <div className="ml-auto flex-none text-[12px] text-mut">{aside}</div>}
       </div>
       {children}
@@ -167,10 +173,10 @@ export function Button({ children, onClick, tone = "plain", disabled, className,
       disabled={disabled}
       title={title}
       className={cn(
-        "inline-flex h-[28px] flex-none items-center gap-1.5 rounded-md border px-2.5 text-[12.5px] font-medium disabled:opacity-50",
-        tone === "primary" && "border-tx bg-tx text-pane hover:opacity-85",
+        "inline-flex h-[28px] flex-none items-center gap-1.5 rounded-md border px-2.5 text-[13px] font-medium transition-colors disabled:opacity-50",
+        tone === "primary" && "border-tx bg-tx text-pane hover:opacity-90",
         tone === "plain" && "border-line bg-pane text-tx hover:bg-raise",
-        tone === "danger" && "border-line bg-pane text-bad hover:bg-raise",
+        tone === "danger" && "border-line bg-pane text-bad hover:bg-[color-mix(in_srgb,var(--bad)_10%,var(--pane))]",
         className,
       )}
     >
@@ -183,7 +189,7 @@ export function Toggle<T extends string>({ value, options, onChange, label, clas
   return (
     <div role="radiogroup" aria-label={label} className={cn("inline-flex max-w-full flex-wrap self-start rounded-md border border-line bg-pane p-0.5", className)}>
       {options.map((o) => (
-        <button key={o.id} type="button" role="radio" aria-checked={value === o.id} onClick={() => onChange(o.id)} className={cn("h-[24px] rounded-[4px] px-2.5 text-[12px] font-medium", value === o.id ? "bg-raise text-tx" : "text-mut hover:text-tx")}>
+        <button key={o.id} type="button" role="radio" aria-checked={value === o.id} onClick={() => onChange(o.id)} className={cn("h-[22px] rounded-[4px] px-2 text-[12px] font-medium", value === o.id ? "bg-raise text-tx shadow-[0_0_0_1px_var(--line)]" : "text-mut hover:text-tx")}>
           {o.label}
         </button>
       ))}
@@ -247,13 +253,13 @@ const NOTE_KIND: Record<NoteView["kind"], string> = { decision: "Decision", rule
 
 /** A note's kind as a word. Only a question, which waits on a person, gets a state colour. */
 export function NoteKind({ kind, className }: { kind: NoteView["kind"]; className?: string }) {
-  return <span className={cn("text-[12px] font-semibold", kind === "question" ? "text-bad" : "text-note", className)}>{NOTE_KIND[kind]}</span>;
+  return <span className={cn("inline-flex h-[18px] flex-none items-center rounded-full px-1.5 text-[11px] font-medium leading-none", kind === "question" ? "bg-[color-mix(in_srgb,var(--bad)_12%,var(--pane))] text-bad" : "bg-notebg text-note", className)}>{NOTE_KIND[kind]}</span>;
 }
 
-export function NoteState({ note }: { note: Pick<NoteView, "status" | "freshness" | "source"> }) {
+export function NoteState({ note }: { note: Pick<NoteView, "status" | "freshness" | "source"> & { kind?: NoteView["kind"] } }) {
   const parts: ReactNode[] = [];
   if (note.source === "doc") parts.push("document");
-  else parts.push(note.status);
+  else parts.push(note.kind === "question" && note.status === "proposed" ? "open" : note.status);
   if (note.freshness === "changed")
     parts.push(
       <span key="c" className="text-warn">
@@ -310,7 +316,7 @@ export function AgentText({ text, empty, className }: { text: string; empty: str
   if (!text.trim()) return <p className={cn("text-[12.5px] text-mut", className)}>{empty}</p>;
   return (
     <div className={className}>
-      <pre className="scroll-thin max-h-[420px] overflow-auto whitespace-pre-wrap rounded-md border border-line bg-bg px-3 py-2.5 font-mono text-[12px] leading-[1.5] text-tx">{text}</pre>
+      <pre className="scroll-thin max-h-[380px] overflow-auto whitespace-pre-wrap rounded-md border border-line bg-bg px-3 py-2 font-mono text-[11.5px] leading-[1.55] text-tx">{text}</pre>
       <p className="mt-1 text-[11.5px] text-dim">
         {text.length.toLocaleString()} characters, about {Math.ceil(text.length / 4).toLocaleString()} tokens
       </p>

@@ -74,6 +74,8 @@ export class ModuleResolver {
   private tsconfigs = new Map<string, TsConfig>();
   private goMods: { dir: string; module: string }[] = [];
   private cargoRoots: string[] = [];
+  /** Workspace crates by the name `use` spells them with (`dux-lake` is `dux_lake`), to their root. */
+  private crates = new Map<string, string>();
   private memo = new Map<string, number[]>();
 
   /** True when a tsconfig maps bare specifiers (`paths` or `baseUrl`) to repo files. */
@@ -88,7 +90,7 @@ export class ModuleResolver {
       const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
       if (base === "tsconfig.json") this.loadTsConfig(path, dir);
       else if (base === "go.mod") this.loadGoMod(path, dir);
-      else if (base === "Cargo.toml") this.cargoRoots.push(dir);
+      else if (base === "Cargo.toml") this.loadCargo(path, dir);
     }
     this.goMods.sort((a, b) => b.dir.length - a.dir.length);
     this.cargoRoots.sort((a, b) => b.length - a.length);
@@ -132,6 +134,22 @@ export class ModuleResolver {
     } catch {
       // malformed tsconfig: ignored
     }
+  }
+
+  private loadCargo(path: string, dir: string): void {
+    this.cargoRoots.push(dir);
+    try {
+      const pkg = /^\s*\[package\]([\s\S]*?)(?=^\s*\[|$(?![\s\S]))/m.exec(readFileSync(join(this.root, path), "utf8"))?.[1] ?? "";
+      const name = /^\s*name\s*=\s*"([^"]+)"/m.exec(pkg)?.[1];
+      if (name && !this.crates.has(name.replaceAll("-", "_"))) this.crates.set(name.replaceAll("-", "_"), dir);
+    } catch {
+      // unreadable Cargo.toml: the crate still counts as a root, just not by name
+    }
+  }
+
+  /** The Cargo root (the directory of the nearest Cargo.toml) a Rust file belongs to. */
+  rustCrate(path: string): string | undefined {
+    return this.cargoRoots.find((root) => root === "" || path.startsWith(`${root}/`));
   }
 
   private loadGoMod(path: string, dir: string): void {
@@ -264,6 +282,7 @@ export class ModuleResolver {
       : posix.join(physicalDir, file.replace(/\.rs$/, ""));
     let base = logicalDir;
     let rest = source.replace(/^::/, "");
+    const anchored = /^(?:crate|self|super)(?:::|$)/.test(rest);
     if (rest === "crate" || rest.startsWith("crate::")) {
       base = crateSrc;
       rest = rest.slice("crate".length).replace(/^::/, "");
@@ -292,6 +311,21 @@ export class ModuleResolver {
         const id = this.file(path);
         if (id !== undefined) return [id];
       }
+    } else if (anchored && rest !== "") {
+      // `crate::Lake`, `super::Lake`: an item of the module the path starts from.
+      const own = base === crateSrc ? [`${crateSrc}/lib.rs`, `${crateSrc}/main.rs`] : [`${base}.rs`, `${base}/mod.rs`];
+      for (const path of own) {
+        const id = this.file(path);
+        if (id !== undefined) return [id];
+      }
+    }
+    // `dux_lake::Lake`: another crate of this workspace, read as `crate::Lake` from inside it.
+    const head = rest.split("::")[0]!;
+    const other = anchored ? undefined : this.crates.get(head);
+    // Integration tests and examples (`crates/x/tests/it.rs`) name their own crate this way too.
+    if (other !== undefined) {
+      const tail = rest.slice(head.length).replace(/^::/, "");
+      return this.rust(posix.join(other, "src", "lib.rs"), tail ? `crate::${tail}` : "crate");
     }
     return [];
   }

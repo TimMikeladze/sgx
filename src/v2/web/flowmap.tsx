@@ -1,3 +1,4 @@
+/** The map: boxes in columns with arrows for imports, used for areas, for the files of an area, and for the reach of a change. */
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { columnsFor, layered, transitiveReduction } from "../layout.ts";
 import { cn, LiveDot } from "./ui.tsx";
@@ -13,6 +14,8 @@ export interface FlowNode {
   /** A sentence a person wrote about it: a purpose or a header comment. */
   desc?: string;
   foot?: string;
+  /** What is written down about it ("5 notes"), set in the note hue ahead of the footer. */
+  mark?: string;
   /** The footer when zoomed out and only the title fits. */
   short?: string;
   tone?: "plain" | "changed" | "reached" | "stale";
@@ -357,11 +360,12 @@ export function FlowMap({ nodes: items, edges, reach, selected, onSelect, unit, 
                     )}
                   </div>
                   {!small && (
-                    <p className={cn("mt-0.5 overflow-hidden font-serif leading-[1.3]", descLines === 1 ? "truncate" : "line-clamp-2", n.desc ? "text-mut" : "italic text-dim")} style={{ fontSize: 12 * inv }}>
+                    <p className={cn("mt-0.5 overflow-hidden leading-[1.3]", descLines === 1 ? "truncate" : "line-clamp-2", n.desc ? "text-mut" : "italic text-dim")} style={{ fontSize: 12 * inv }}>
                       {n.desc || "No description yet"}
                     </p>
                   )}
                   <p className={cn("mt-auto truncate", n.tone === "changed" ? "font-medium text-code" : n.tone === "reached" || n.tone === "stale" ? "text-warn" : "text-dim")} style={{ fontSize: small ? Math.min(24, 11 / view.k) : 11 * inv }}>
+                    {!small && n.mark && <span className="font-semibold text-note">{n.mark}, </span>}
                     {small ? (n.short ?? n.foot) : footer(n)}
                   </p>
                 </div>
@@ -379,9 +383,9 @@ export function FlowMap({ nodes: items, edges, reach, selected, onSelect, unit, 
           }}
         >
           <p className="font-mono text-[12.5px] font-semibold text-tx">{card.title}</p>
-          <p className={cn("mt-1 line-clamp-4 font-serif text-[13.5px] leading-[1.4]", card.desc ? "text-tx" : "italic text-mut")}>{card.desc || "No description yet"}</p>
+          <p className={cn("mt-1 line-clamp-4 text-[13px] leading-[1.4]", card.desc ? "text-tx" : "italic text-mut")}>{card.desc || "No description yet"}</p>
           <p className="mt-1.5 text-[12px] text-mut">
-            {[card.foot, `imports ${uses(card.id)} ${unit}${uses(card.id) === 1 ? "" : "s"}, imported by ${usedBy(card.id)}`].filter(Boolean).join(". ")}.
+            {[card.mark, card.foot, `imports ${uses(card.id)} ${unit}${uses(card.id) === 1 ? "" : "s"}, imported by ${usedBy(card.id)}`].filter(Boolean).join(". ")}.
           </p>
           {card.live && <p className="mt-1 text-[12px] text-agent">{card.live}</p>}
         </div>

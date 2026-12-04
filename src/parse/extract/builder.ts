@@ -214,6 +214,11 @@ export class Builder {
     if (base) this.locals.push({ from: this.enter(node), name, type: base });
   }
 
+  /** A binding whose type is already normalised by the language (Rust keeps `Mutex<Lake>`). */
+  addTypedLocal(node: SourceSpan, name: string, type: string): void {
+    this.locals.push({ from: this.enter(node), name, type });
+  }
+
   addImport(node: SourceSpan, rec: ImportRecord): void {
     this.imports.push(rec);
     for (const b of rec.bindings) this.addRef(node, b.imported, "import", null, rec.source);

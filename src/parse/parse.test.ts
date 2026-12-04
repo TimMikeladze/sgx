@@ -169,7 +169,8 @@ fn works() { assert!(true); }
       { source: "model", kind: "static", typeOnly: false, line: 2, bindings: [{ imported: "*", local: "model" }] },
       { source: "crate::model", kind: "static", typeOnly: false, line: 3, bindings: [{ imported: "User", local: "User" }, { imported: "Role", local: "UserRole" }] },
     ]);
-    expect(calls(r, "Account.save")).toEqual(["helper", "Self.new"]);
+    // A path call keeps its `::`, so the resolver never reads `Self` as a variable.
+    expect(calls(r, "Account.save")).toEqual(["helper", "Self::.new"]);
     expect(r.tests.map((t) => `${t.kind}:${t.name}`)).toEqual(["test:works"]);
   });
 });
@@ -577,6 +578,19 @@ describe("worker pool", () => {
     const many = await parseFiles(Array.from({ length: 70 }, (_, i) => ({ path: `f${i}.py`, source: `def f${i}(): pass\n` })), { pool });
     expect(many.map((r) => r.symbols[1]!.name)).toEqual(Array.from({ length: 70 }, (_, i) => `f${i}`));
   });
+
+  // Every worker dying used to leave the queued batches waiting forever.
+  for (const kind of ["load", "batch"]) {
+    test(`workers that all crash on ${kind} fall back to parsing inline`, async () => {
+      const crashing = new ParsePool(4, new URL(`../../test/helpers/crash-on-${kind}-worker.ts`, import.meta.url));
+      try {
+        const reqs = Array.from({ length: 100 }, (_, i) => ({ path: `f${i}.py`, source: `def f${i}(): pass\n` }));
+        const results = await crashing.parse(reqs);
+        expect(results.map((r) => r.symbols[1]!.name)).toEqual(reqs.map((_, i) => `f${i}`));
+        expect(crashing.failures).toBe(4);
+      } finally { crashing.close(); }
+    }, 15_000);
+  }
 });
 
 describe("SQL", () => {

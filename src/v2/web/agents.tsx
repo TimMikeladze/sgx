@@ -1,3 +1,4 @@
+/** Agents (docs/v2/ui.md): the session list, one session in detail, which hosts are wired, and the console that returns what a hook or tool gives an agent. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { areaOf } from "../area-key.ts";
@@ -25,7 +26,7 @@ export function AgentsPage({ route }: { route: Route }) {
     .sort((a, b) => Number(b.state === "working") - Number(a.state === "working"));
   const working = rows.filter((s) => s.state === "working").length;
   return (
-    <div className="grid h-full min-h-0 grid-cols-[430px_minmax(0,1fr)] max-[1000px]:block max-[1000px]:overflow-y-auto">
+    <div className="grid h-full min-h-0 grid-cols-[340px_minmax(0,1fr)] max-[1000px]:block max-[1000px]:overflow-y-auto">
       <aside className={cn("flex min-h-0 flex-col border-r border-line bg-bg max-[1000px]:border-r-0 max-[1000px]:border-b", route.id && "max-[1000px]:hidden")}>
         <div className="flex-none border-b border-line px-4 py-3">
           <h1 className="text-[14px] font-semibold">Agents</h1>
@@ -92,16 +93,24 @@ interface Mode {
 const HOOKS: Mode[] = [
   { id: "start", label: "Session start", when: "Added once when a session starts: other agents working here, decisions made in the last week, open questions, and the note hint. Empty in a repository with no notes and no other agent." },
   { id: "prompt", label: "A prompt", when: "Added when a person sends a prompt: up to two notes the prompt is about, and an earlier session that was asked nearly the same thing.", input: "The prompt", example: "add a retry when the relay is unreachable" },
-  { id: "open", label: "Opening a file", when: "Added before an agent reads or edits a file: up to three notes anchored to it. In a session each note is shown once; here every note is listed.", input: "A file path", example: "src/v2/server.ts" },
+  { id: "open", label: "Opening a file", when: "Added before an agent reads or edits a file: up to three notes anchored to it. In a session each note is shown once; here every note is listed.", input: "A file path", example: "path" },
 ];
 const TOOLS: Mode[] = [
-  { id: "ask", label: "ask", when: "The agent calls sgx ask, or the MCP tool: notes first, then areas, code, history and earlier sessions.", input: "A question", example: "how does a note follow its symbol when the code moves" },
-  { id: "brief", label: "brief", when: "The agent calls sgx brief before changing files: notes, owners, callers outside the file, tests that reach it, recent sessions.", input: "One or more paths", example: "src/v2/notes.ts" },
-  { id: "graph", label: "graph", when: "The agent calls sgx graph: everything connected to one file, symbol, commit, person, note or session.", input: "A path, path#symbol, sha, area, note slug or words", example: "src/v2/brief.ts#touchBrief" },
+  { id: "ask", label: "ask", when: "The agent calls sgx ask, or the MCP tool: notes first, then areas, code, history and earlier sessions.", input: "A question", example: "how does a request get authenticated" },
+  { id: "brief", label: "brief", when: "The agent calls sgx brief before changing files: notes, owners, callers outside the file, tests that reach it, recent sessions.", input: "One or more paths", example: "path" },
+  { id: "graph", label: "graph", when: "The agent calls sgx graph: everything connected to one file, symbol, commit, person, note or session.", input: "A path, path#symbol, sha, area, note slug or words", example: "path" },
   { id: "review", label: "review", when: "The agent calls sgx review before it says it is done: the current change against its base.", input: "A base ref (optional)" },
 ];
 
+/** A path that exists here, for the examples: a file with a note on it when there is one. */
+function useExamplePath(): string {
+  const tree = useQuery({ queryKey: ["tree"], queryFn: api.tree });
+  const files = (tree.data ?? []).filter((f) => !f.test && f.lang);
+  return (files.find((f) => f.notes > 0) ?? files[0])?.path ?? "src/index.ts";
+}
+
 function Console() {
+  const path = useExamplePath();
   const [mode, setMode] = useState<Mode>(HOOKS[0]!);
   const [text, setText] = useState("");
   const [asked, setAsked] = useState<{ id: ToolName; input: string }>({ id: "start", input: "" });
@@ -133,7 +142,7 @@ function Console() {
             setAsked({ id: mode.id, input: text.trim() });
           }}
         >
-          <input value={text} onChange={(e) => setText(e.target.value)} placeholder={mode.example ? `${mode.input}, such as ${mode.example}` : mode.input} aria-label={mode.input} className={cn(field, "h-[30px] py-0", mode.id !== "ask" && mode.id !== "prompt" && "font-mono text-[12px]")} />
+          <input value={text} onChange={(e) => setText(e.target.value)} placeholder={mode.example ? `${mode.input}, such as ${mode.example === "path" ? path : mode.example}` : mode.input} aria-label={mode.input} className={cn(field, "h-[30px] py-0", mode.id !== "ask" && mode.id !== "prompt" && "font-mono text-[12px]")} />
           <Button type="submit" tone="primary" disabled={mode.id !== "review" && !text.trim()}>
             Run
           </Button>
@@ -156,11 +165,12 @@ function Console() {
 
 function Tooling() {
   const wiring = useQuery({ queryKey: ["wiring"], queryFn: api.wiring });
+  const path = useExamplePath();
   return (
-    <div className="flex flex-col gap-8 px-8 py-6 max-[760px]:px-4">
+    <div className="flex flex-col gap-6 px-5 py-4 max-[760px]:px-4">
       <header className="max-w-[72ch]">
-        <h1 className="text-[19px] font-semibold leading-[1.3]">What sgx gives agents</h1>
-        <p className="mt-2 font-serif text-[15px] leading-[1.55] text-tx">
+        <h1 className="text-[14px] font-semibold leading-[1.3]">What sgx gives agents</h1>
+        <p className="mt-2 text-[14px] leading-[1.5] text-tx">
           An agent gets a note in its context when it opens the code the note is anchored to, through the host's hooks. It can also look things up with four commands and record what it learned with a fifth. Everything below is the same text the agent receives.
         </p>
       </header>
@@ -206,7 +216,7 @@ function Tooling() {
 
       <Block title="Recording what it learned">
         <p className="max-w-[78ch] text-[12.5px] text-mut">An agent writes a note from the shell or the MCP tool. It is saved as proposed in .sgx/notes and waits in Memory for a person to accept it.</p>
-        <pre className="scroll-thin mt-2 max-w-[900px] overflow-x-auto rounded-md border border-line bg-bg px-3 py-2.5 font-mono text-[12px] leading-[1.5] text-tx">{`sgx note gotcha "Bun HMR renders a blank UI" --on src/ui/server.ts#startUiServer --body "why"\nsgx note question "Retry a request after a disconnect?" --on src/map/agent.ts`}</pre>
+        <pre className="scroll-thin mt-2 max-w-[900px] overflow-x-auto rounded-md border border-line bg-bg px-3 py-2.5 font-mono text-[12px] leading-[1.5] text-tx">{`sgx note gotcha "<what surprised you>" --on ${path}#<symbol> --body "<why, and what to do about it>"\nsgx note question "<what a person has to decide>" --on ${path}`}</pre>
       </Block>
     </div>
   );
@@ -263,7 +273,7 @@ function Turn({ t }: { t: { prompt?: Ev; items: Ev[] } }) {
   const failed = items.filter((i) => i.kind === "command" && i.ok === false).length;
   return (
     <li className="border-b border-line2 py-3 last:border-b-0">
-      {t.prompt && <p className="max-w-[78ch] whitespace-pre-wrap text-[13.5px] leading-[1.5] text-tx">{t.prompt.text}</p>}
+      {t.prompt && <p className="max-w-[78ch] whitespace-pre-wrap text-[13px] leading-[1.5] text-tx">{t.prompt.text}</p>}
       <p className="mt-1 text-[12px] text-mut">
         {[edits ? plural(edits, "edit") : "", commands ? plural(commands, "command") : "", failed ? `${failed} failed` : ""].filter(Boolean).join(", ") || "No tool calls recorded"}
         {t.prompt ? `, ${ago(t.prompt.ts)}` : ""}
@@ -326,7 +336,7 @@ function Session({ id }: { id: string }) {
   const tests = s.commands.filter((c) => c.kind === "test");
   const sgx = s.commands.filter((c) => /(^|\s|\/)sgx\s/.test(c.cmd));
   return (
-    <div className="flex flex-col gap-7 px-8 py-6 max-[760px]:px-4">
+    <div className="flex flex-col gap-5 px-5 py-4 max-[760px]:px-4">
       <header>
         <a href={href.session()} className="mb-3 hidden text-[12.5px] text-mut underline underline-offset-2 max-[1000px]:inline-block">
           All sessions
@@ -344,7 +354,7 @@ function Session({ id }: { id: string }) {
             <Button onClick={() => go(href.thing(`session:${s.id}`))}>Connections</Button>
           </span>
         </div>
-        <h1 className="mt-3 max-w-[72ch] text-[18px] font-medium leading-[1.45] text-tx">{oneLine(s.intent).slice(0, 260) || "No prompt recorded"}</h1>
+        <h1 className="mt-3 max-w-[72ch] text-[14px] font-medium leading-[1.45] text-tx">{oneLine(s.intent).slice(0, 260) || "No prompt recorded"}</h1>
         <p className="mt-2 text-[13px] text-mut">
           {plural(s.prompts, "prompt")}, {plural(s.edited.length, "file")} edited{areas.length ? " in " : ""}
           {areas.map((a, i) => (
@@ -367,7 +377,7 @@ function Session({ id }: { id: string }) {
         </Block>
       )}
 
-      <div className="grid grid-cols-[minmax(0,1fr)_300px] gap-8 max-[1250px]:grid-cols-1">
+      <div className="grid grid-cols-[minmax(0,1fr)_300px] gap-6 max-[1250px]:grid-cols-1">
         <Block title="What it did">
           <ul className="border-t border-line2">
             {turns(s.events).map((t, i) => (
@@ -375,7 +385,7 @@ function Session({ id }: { id: string }) {
             ))}
           </ul>
         </Block>
-        <div className="flex min-w-0 flex-col gap-6">
+        <div className="flex min-w-0 flex-col gap-4">
           <Block title="Notes sgx showed it">
             {shown.length === 0 ? (
               <p className="text-[12.5px] text-mut">None on record. sgx keeps this for two days, and only for sessions that ran with its hooks.</p>
@@ -384,7 +394,7 @@ function Session({ id }: { id: string }) {
                 {shown.map((n) => (
                   <li key={n.slug}>
                     <a href={href.note(n.slug)} className="block hover:underline">
-                      <NoteKind kind={n.kind} /> <span className="font-serif text-[13.5px] text-tx">{n.title}</span>
+                      <NoteKind kind={n.kind} /> <span className=" text-[13px] text-tx">{n.title}</span>
                     </a>
                   </li>
                 ))}

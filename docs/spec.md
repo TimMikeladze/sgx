@@ -132,7 +132,11 @@ Tables (columns may grow; these are the contract):
   - **Go**: funcs, methods (receiver in qualname `T.Method`), types,
     interfaces; imports; doc comments.
   - **Rust**: functions, structs, enums, traits, impl methods, types and
-    constants; `mod`/`use`; crate-local resolution; doc comments and tests.
+    constants; `mod`/`use` and `pub use` re-exports; workspace crates by
+    name; method calls on typed parameters, `let` bindings and receiver chains
+    (struct fields, locks, `Result`/`Option`, return types), reaching an
+    `impl` in any file of the crate (docs/v2/shell-reads-and-rust-methods.md);
+    doc comments and tests.
   - **C#, Java, PHP, Ruby**: namespaces/modules, classes and interfaces,
     functions/methods, imports and calls, with repository-local resolution.
 - Structural support optimized for compact agent context:

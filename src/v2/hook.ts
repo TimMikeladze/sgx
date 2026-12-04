@@ -3,12 +3,13 @@
  * JSON from stdin and answers with `additionalContext` or nothing. It never denies, rewrites or
  * delays a tool call, and a repository with no notes and no other agents adds zero tokens.
  */
-import { realpathSync } from "node:fs";
-import { isAbsolute, relative } from "node:path";
+import { realpathSync, statSync } from "node:fs";
+import { isAbsolute, join, relative } from "node:path";
 import type { Graph } from "../db/graph.ts";
 import { indexRepo } from "../index/indexer.ts";
 import { relayStart, relayTouch } from "./relay.ts";
 import { promptBrief, ShownLedger, startBrief, touchBrief } from "./brief.ts";
+import { TOUCH_MATCHER } from "./init.ts";
 import { readNotes } from "./notes.ts";
 import { readSessions } from "./sessions.ts";
 
@@ -26,7 +27,9 @@ export interface HookOutput {
   hookSpecificOutput: { hookEventName: string; additionalContext: string };
 }
 
-const TOUCH_TOOLS = new Set(["Read", "Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch"]);
+const TOUCH_TOOLS = new Set(["Read", "Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch", "Bash"]);
+/** Files one shell command can bring notes for; `cat $(git ls-files)` must not flood the context. */
+const SHELL_PATHS_MAX = 8;
 const PATCH_FILE = /\*\*\* (?:Add|Update|Delete) File: ([^\n]+)/g;
 
 /** The files a tool call opens or changes: `file_path`, or every file named in a Codex patch. */
@@ -35,6 +38,59 @@ export function touchedPaths(input: Record<string, unknown> | undefined): string
   if (direct) return [direct];
   const patch = [input?.patch, input?.input, input?.command].find((v) => typeof v === "string") as string | undefined;
   return patch ? [...patch.matchAll(PATCH_FILE)].map((m) => m[1]!.trim()) : [];
+}
+
+/** Shell words of a command: quotes and backslashes honoured, operators and substitutions split off. */
+export function shellWords(command: string): string[] {
+  const words: string[] = [];
+  let cur = "";
+  let quote: string | null = null;
+  const flush = () => {
+    if (cur) words.push(cur);
+    cur = "";
+  };
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i]!;
+    if (quote) {
+      if (c === quote) quote = null;
+      else if (c === "\\" && quote === '"' && i + 1 < command.length) cur += command[++i];
+      else cur += c;
+    } else if (c === "'" || c === '"') quote = c;
+    else if (c === "\\" && i + 1 < command.length) cur += command[++i];
+    else if (/[\s;|&()<>`$]/.test(c)) flush();
+    else cur += c;
+  }
+  flush();
+  return words;
+}
+
+/**
+ * The repository files a shell command names: `cat src/a.ts`, `sed -n '1,40p' src/a.ts`, `rg x src/a.ts`.
+ * A word counts when it is an existing file inside the repository, relative to the command's cwd;
+ * `path:12` and `--file=path` count as `path`. Directories, globs and missing paths don't.
+ */
+export function shellPaths(command: string, cwd: string, root: string): string[] {
+  const out: string[] = [];
+  for (let word of shellWords(command)) {
+    if (word.startsWith("-")) {
+      const eq = word.indexOf("=");
+      if (eq < 0) continue;
+      word = word.slice(eq + 1);
+    }
+    word = word.replace(/(?::\d+){1,2}$/, "");
+    if (!word || /[*?[\]{}]/.test(word)) continue;
+    const abs = isAbsolute(word) ? word : join(cwd, word);
+    try {
+      if (!statSync(abs).isFile()) continue;
+    } catch {
+      continue;
+    }
+    const path = repoPath(root, abs);
+    if (!path || path.startsWith("..") || isAbsolute(path) || path.startsWith(".git/") || out.includes(path)) continue;
+    out.push(path);
+    if (out.length >= SHELL_PATHS_MAX) break;
+  }
+  return out;
 }
 
 /** A repository-relative path, resolving symlinks when the plain form falls outside (macOS reports /private/var for /var). */
@@ -66,9 +122,14 @@ export async function handleHook(graph: Graph, input: HookInput, opts: { now?: n
     ledger.add(session, r.slugs, now);
     text = r.text;
   } else if (event === "PreToolUse" && TOUCH_TOOLS.has(input.tool_name ?? "")) {
+    const paths = input.tool_name === "Bash"
+      ? shellPaths(String(input.tool_input?.command ?? ""), input.cwd ?? root, root)
+      : touchedPaths(input.tool_input);
+    // Most shell commands name no file: answer before reading any notes.
+    if (paths.length === 0) return null;
     const notes = readNotes(root);
     const parts: string[] = [];
-    for (const raw of touchedPaths(input.tool_input)) {
+    for (const raw of paths) {
       const path = repoPath(root, raw);
       if (!path || path.startsWith("..")) continue;
       // Re-index just this file first, so "code changed since written" is about the file as it is now.
@@ -97,7 +158,7 @@ export function claudeHooks(command: string): Record<string, unknown> {
     hooks: {
       SessionStart: [{ hooks: hook }],
       UserPromptSubmit: [{ hooks: hook }],
-      PreToolUse: [{ matcher: "Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch", hooks: hook }],
+      PreToolUse: [{ matcher: TOUCH_MATCHER, hooks: hook }],
     },
   };
 }

@@ -1,7 +1,7 @@
 /**
  * `sgx init`: wire the hooks and the MCP server into Claude Code, Codex and opencode for this repository.
  * Existing entries are kept, sgx's own are added only when missing, so a second run changes
- * nothing. Nothing outside the repository is touched, and `--dry-run` writes nothing at all.
+ * nothing. The one exception: a PreToolUse matcher an older sgx wrote is widened to the current one. Nothing outside the repository is touched, and `--dry-run` writes nothing at all.
  */
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -11,8 +11,14 @@ import { agentsBlock, AGENTS_END, AGENTS_START, allowInSgxGitignore, NOTES_INDEX
 export const MCP_ID = "sgx";
 /** The id the MCP server had while it ran beside v1; init replaces it and eject removes it. */
 const LEGACY_MCP_ID = "sgx-v2";
-/** Claude's read and edit tools plus Codex's `apply_patch`: every way an agent opens or changes a file. */
-export const TOUCH_MATCHER = "Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch";
+/**
+ * Claude's read and edit tools, Codex's `apply_patch`, and `Bash` for files read with `cat`, `sed` or
+ * `rg` (Claude Code's Code Mode reports a REPL `$` command as `Bash` too): every way an agent opens
+ * or changes a file.
+ */
+export const TOUCH_MATCHER = "Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch|Bash";
+/** Matchers earlier versions of `init` wrote; `init` replaces them with {@link TOUCH_MATCHER}. */
+const OLD_TOUCH_MATCHERS = ["Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch"];
 
 type Json = Record<string, any>;
 export interface Self {
@@ -55,7 +61,14 @@ export function mergeClaudeSettings(settings: Json, self: Self = selfCommand()):
   ];
   for (const [event, matcher] of want) {
     const list: Json[] = Array.isArray(out.hooks[event]) ? out.hooks[event] : [];
-    if (list.some((entry) => Array.isArray(entry?.hooks) && entry.hooks.some(isOurs))) continue;
+    const ours = list.find((entry) => Array.isArray(entry?.hooks) && entry.hooks.some(isOurs));
+    if (ours) {
+      if (matcher && OLD_TOUCH_MATCHERS.includes(ours.matcher)) {
+        ours.matcher = matcher;
+        changes.push(`update hooks.${event} matcher → ${matcher}`);
+      }
+      continue;
+    }
     list.push({ ...(matcher ? { matcher } : {}), hooks: [{ type: "command", command: hookLine(self) }] });
     out.hooks[event] = list;
     changes.push(`add hooks.${event}${matcher ? ` (${matcher})` : ""} → ${hookLine(self)}`);
@@ -95,6 +108,15 @@ export function mergeCodexToml(toml: string, self: Self = selfCommand()): { toml
     if (codexHasHook(toml, event)) continue;
     blocks.push([`[[hooks.${event}]]`, ...(matcher ? [`matcher = ${tomlString(matcher)}`] : []), "", `[[hooks.${event}.hooks]]`, 'type = "command"', `command = ${cmd}`].join("\n"));
     changes.push(`add hooks.${event}${matcher && event === "PreToolUse" ? ` (${matcher})` : ""}`);
+  }
+  // A PreToolUse block an earlier init wrote keeps its place; only its matcher line changes.
+  for (const old of OLD_TOUCH_MATCHERS) {
+    const line = `matcher = ${tomlString(old)}`;
+    const at = toml.indexOf(line);
+    if (at >= 0 && codexHasHook(toml.slice(at), "PreToolUse")) {
+      toml = toml.slice(0, at) + `matcher = ${tomlString(TOUCH_MATCHER)}` + toml.slice(at + line.length);
+      changes.push(`update hooks.PreToolUse matcher → ${TOUCH_MATCHER}`);
+    }
   }
   if (!blocks.length) return { toml, changes };
   return { toml: `${toml.trim() ? `${toml.replace(/\s*$/, "")}\n\n` : ""}${blocks.join("\n\n")}\n`, changes };

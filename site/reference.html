@@ -387,12 +387,15 @@ under a note has changed since it was written. A note an agent writes starts <co
 <code>sgx retire</code> and <code>sgx answer &lt;slug&gt; &quot;&lt;choice&gt;&quot;</code> (which turns a question into a decision) are for a
 person, and so are the same buttons under Memory in the web UI.</p>
 </div></section>
-<section class="doc-section" id="what-an-agent-sees"><h2>What an agent sees</h2><div class="prose"><p><code>init --claude</code> wires three hooks. When the agent opens a file, <code>PreToolUse</code> adds that file&#39;s notes to
-its context, once per session:</p>
+<section class="doc-section" id="what-an-agent-sees"><h2>What an agent sees</h2><div class="prose"><p><code>init --claude</code> wires three hooks. When the agent opens a file, or runs a shell command that names one
+(<code>cat src/auth/login.ts</code>, <code>sed -n &#39;1,40p&#39; …</code>, <code>rg retry src/auth/login.ts</code>), <code>PreToolUse</code> adds that
+file&#39;s notes to its context, once per session:</p>
 <figure class="panel"><figcaption class="p-bar"><code>text</code></figcaption><pre class="p-body"><code>sgx notes for src/auth/login.ts:
 - decision: Don't retry store.set inside login (proposed) [.sgx/notes/dont-retry-store-set-inside-login.md]
   A retry once created two sessions for one login. Callers retry the whole login instead.</code></pre></figure><p><code>SessionStart</code> says how many notes the repository keeps and whether a question waits on a person;
 <code>UserPromptSubmit</code> adds the notes for files the prompt names. Hooks never deny or rewrite a tool call.
+A shell command counts at most 8 files, and one that names no file costs a hook start and nothing else.
+Run <code>init</code> again after upgrading sgx: it widens a <code>PreToolUse</code> matcher an older version wrote.
 <code>init --codex</code> writes the same three hooks into <code>.codex/config.toml</code>. Codex reads files through the
 shell, so its <code>PreToolUse</code> fires on <code>apply_patch</code>, before an edit; it runs project hooks only once the
 repository is trusted and each hook is trusted in <code>/hooks</code>.
@@ -503,16 +506,21 @@ the busiest areas, notes added, open questions, and accepted notes whose code ch
 lists busy areas with no decision, rule or gotcha yet. <code>sgx distill &lt;session&gt;</code> asks Claude for up to
 three proposed notes from a finished session.</p>
 </div></section>
-<section class="doc-section" id="the-web-ui"><h2>The web UI</h2><div class="prose"><figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>sgx ui            # http://127.0.0.1:4827, or the next free port</code></pre></figure><p>Four sections and a palette on <code>⌘K</code>:</p>
+<section class="doc-section" id="the-web-ui"><h2>The web UI</h2><div class="prose"><figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>sgx ui            # http://127.0.0.1:4827, or the next free port</code></pre></figure><p>Four sections, an Ask page and a palette on <code>⌘K</code>:</p>
 <ul>
-<li>Explore opens on the project: the README&#39;s first paragraph, the map of areas and their imports,
-what needs you and what the agents are doing. Select an area for the map of its files, a file for
-its source. In the source a note sits above the code it is anchored to, a definition line shows its
-caller count, and an identifier the index resolved is a link to its definition. The right column
-lists what is connected: notes, callers, tests, commits, people, agent sessions, and the text an
-agent gets when it opens the file.</li>
-<li>Memory lists the notes. A note shows the code it is anchored to, the text agents receive, and
-Accept, Reject, Decide, Still holds, Retire, Edit and Replace.</li>
+<li>Explore opens on the project: the README&#39;s first paragraph, a field to ask a question, what is
+written down and whether it reached agents, the map of areas with the notes in each, what needs
+you and what the agents are doing. Select an area for the map of its files, a file for its source.
+In the source a note sits above the code it is anchored to, a definition line shows its caller
+count, and an identifier the index resolved is a link to its definition. The right column lists
+what is connected: notes, callers, tests, commits, people, agent sessions, and the text an agent
+gets when it opens the file.</li>
+<li>Memory opens on what waits for a person: questions, accepted notes whose code changed, and notes
+agents proposed. <code>J</code> and <code>K</code> move through them, <code>A</code> accepts, <code>X</code> rejects, <code>E</code> edits, and the next
+one opens after each decision. All notes is the library, grouped by area. A note shows the code it
+is anchored to and the text agents receive.</li>
+<li>Ask (<code>#/ask?q=</code>) answers a question from notes, areas, code, history and sessions, next to the text
+an agent gets from <code>sgx ask</code> for the same question. Explain has Claude write a cited answer.</li>
 <li>Agents lists every session and shows one in full. With none selected it shows which hosts are
 wired and runs what an agent would receive from each hook and from <code>ask</code>, <code>brief</code>, <code>graph</code> and
 <code>review</code>, as the same text.</li>

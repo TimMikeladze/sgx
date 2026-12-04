@@ -10,6 +10,7 @@ export const RUST_QUERY = `
 (const_item) @def.const
 (use_declaration) @import
 (call_expression) @call
+(let_declaration) @local
 (if_expression) @branch
 (match_expression) @branch
 (for_expression) @branch

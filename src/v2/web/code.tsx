@@ -1,3 +1,4 @@
+/** The source view: one row per line, notes above the code they are anchored to, caller counts, and links from identifiers to definitions. */
 import { useQuery } from "@tanstack/react-query";
 import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
 import { api, type Source, type SourceNote, type SourceSymbol } from "./api.ts";
@@ -61,23 +62,23 @@ function InlineNote({ n }: { n: SourceNote }) {
   if (!n.line && n.on.endsWith("/"))
     return (
       <div className="wide py-1 pl-[54px] pr-4 font-sans">
-        <a href={href.note(n.slug)} className="flex max-w-[78ch] items-baseline gap-2 rounded-md border border-[color-mix(in_srgb,var(--note)_30%,var(--line))] px-3 py-1 hover:bg-[color-mix(in_srgb,var(--note)_9%,var(--pane))]">
+        <a href={href.note(n.slug)} className="flex max-w-[78ch] items-baseline gap-2 rounded-md border border-noteline px-3 py-1 hover:bg-notebg">
           <NoteKind kind={n.kind} />
-          <span className="truncate font-serif text-[13.5px] text-tx">{n.title}</span>
+          <span className="truncate text-[13px] text-tx">{n.title}</span>
           <span className="ml-auto flex-none text-[12px] text-mut max-[560px]:hidden">about everything in {n.on}</span>
         </a>
       </div>
     );
   return (
     <div className="wide py-1 pl-[54px] pr-4 font-sans">
-      <a href={href.note(n.slug)} className="block max-w-[78ch] rounded-md border border-[color-mix(in_srgb,var(--note)_38%,var(--line))] bg-[color-mix(in_srgb,var(--note)_9%,var(--pane))] px-3 py-2 hover:bg-[color-mix(in_srgb,var(--note)_15%,var(--pane))]">
+      <a href={href.note(n.slug)} className="note-surface block max-w-[78ch] px-3.5 py-2.5 hover:border-note">
         <span className="flex flex-wrap items-baseline gap-x-2">
           <NoteKind kind={n.kind} />
           {n.status === "proposed" && <span className="text-[12px] text-mut">proposed</span>}
           {n.freshness !== "current" && <span className="text-[12px] text-warn">{n.freshness === "changed" ? "code changed since it was written" : "anchor gone"}</span>}
         </span>
-        <span className="mt-0.5 block font-serif text-[14.5px] leading-[1.4] text-tx">{n.title}</span>
-        {first && <span className="mt-0.5 line-clamp-2 font-serif text-[13px] leading-[1.45] text-mut">{first}</span>}
+        <span className="mt-0.5 block text-[13px] leading-[1.4] text-tx">{n.title}</span>
+        {first && <span className="mt-0.5 line-clamp-2 text-[13px] leading-[1.45] text-mut">{first}</span>}
       </a>
     </div>
   );

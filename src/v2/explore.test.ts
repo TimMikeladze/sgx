@@ -2,10 +2,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { copyFixture, type TempRepo } from "../../test/helpers/repo.ts";
 import { openGraph, type Graph } from "../db/graph.ts";
 import { indexRepo } from "../index/indexer.ts";
-import { ShownLedger } from "./brief.ts";
-import { areaFiles, fileTree, shownCount, shownTo, sourceOf, wiring } from "./explore.ts";
+import { ShownLedger, startBrief } from "./brief.ts";
+import { areaFiles, fileTree, memoryState, shownCount, shownTo, sourceOf, wiring } from "./explore.ts";
 import { initV2 } from "./init.ts";
-import { readNotes, writeNote } from "./notes.ts";
+import { readNotes, updateNote, writeNote } from "./notes.ts";
 import type { SessionView } from "./sessions.ts";
 import { tokenize } from "./web/highlight.ts";
 
@@ -118,6 +118,30 @@ describe("the shown ledger, read back", () => {
     expect(shownTo(repo.root, notes, "s2")).toEqual([{ slug: note.slug, kind: "gotcha", title: "store.set keys by token", ts: 2000 }]);
     expect(shownTo(repo.root, notes, "nobody")).toEqual([]);
     expect(shownCount(repo.root, note.slug)).toBe(2);
+  });
+
+  test("the memory's state counts live notes by kind, areas with notes, and what reached agents", async () => {
+    const { repo, graph } = await fixture();
+    const { note } = writeNote(repo.root, graph, { kind: "rule", title: "login rejects invalid users", anchors: ["src/auth/login.ts#login"], status: "accepted" });
+    writeNote(repo.root, graph, { kind: "gotcha", title: "store.set keys by token", anchors: ["src/auth/store.ts"] });
+    const gone = writeNote(repo.root, graph, { kind: "gotcha", title: "an old gotcha", anchors: ["src/auth/store.ts"] }).note;
+    updateNote(repo.root, graph, gone.slug, { status: "retired" });
+    const ledger = new ShownLedger(repo.root);
+    ledger.add("s1", [note.slug], 1000);
+    ledger.add("s2", [note.slug], 2000);
+    const state = memoryState(repo.root, readNotes(repo.root, graph), [{ notes: { rule: 1, gotcha: 1 } }, { notes: {} }]);
+    // The retired note is not counted: agents are never shown it.
+    expect(state).toEqual({ notes: 2, byKind: { rule: 1, gotcha: 1 }, accepted: 1, proposed: 1, areas: 2, areasWithNotes: 1, shown: { sessions: 2, notes: 1 } });
+  });
+});
+
+describe("the session-start brief", () => {
+  test("counts the notes agents can be shown, so not the retired ones", async () => {
+    const { repo, graph } = await fixture();
+    writeNote(repo.root, graph, { kind: "rule", title: "login rejects invalid users", anchors: ["src/auth/login.ts#login"] });
+    const gone = writeNote(repo.root, graph, { kind: "gotcha", title: "an old gotcha", anchors: ["src/auth/store.ts"] }).note;
+    updateNote(repo.root, graph, gone.slug, { status: "retired" });
+    expect(startBrief(readNotes(repo.root, graph), [], "")).toContain("This repo keeps 1 note;");
   });
 });
 

@@ -12,7 +12,7 @@ import { linkCommits } from "./commit-links.ts";
 import { areaOf, buildAtlas } from "./areas.ts";
 import { ask, renderAnswer } from "./ask.ts";
 import { briefPaths, noteLine, noteRef, promptBrief, renderBrief, startBrief, touchBrief } from "./brief.ts";
-import { areaFiles, fileTree, shownCount, shownTo, sourceOf, wiring } from "./explore.ts";
+import { areaFiles, fileTree, memoryState, shownCount, shownTo, sourceOf, wiring } from "./explore.ts";
 import { author } from "./cli.ts";
 import { anchorStates, findNote, freshness, KINDS, NOTES_DIR, readNotes, reanchorNotes, STATUSES, supersedeNote, updateNote, writeNote, type Note, type NoteKind, type NoteStatus } from "./notes.ts";
 import { buildDigest, buildHandoff, knowledgeGaps, renderDigest, renderHandoff } from "./handoff.ts";
@@ -158,7 +158,7 @@ export async function serveV2(root: string, port?: number): Promise<{ url: strin
         case "overview": {
           const { notes, sessions } = load();
           const atlas = buildAtlas(graph, notes, sessions);
-          return json({ atlas, sessions: sessions.slice(0, 40).map(strip), needs: needs(graph, notes, sessions, Date.now(), teammates(root)), team: teammates(root), relay: relayStatus(), notes: notes.filter((n) => n.source === "note").length, author: person(), activity: activity(graph, sessions), gaps: knowledgeGaps(atlas, notes), digest: buildDigest(graph, atlas, notes, sessions, readReviews(root), 7) });
+          return json({ atlas, sessions: sessions.slice(0, 40).map(strip), needs: needs(graph, notes, sessions, Date.now(), teammates(root)), team: teammates(root), relay: relayStatus(), notes: notes.filter((n) => n.source === "note" && n.status !== "retired").length, memory: memoryState(root, notes, atlas.areas), author: person(), activity: activity(graph, sessions), gaps: knowledgeGaps(atlas, notes), digest: buildDigest(graph, atlas, notes, sessions, readReviews(root), 7) });
         }
         case "area": {
           const { notes, sessions } = load();

@@ -24,7 +24,9 @@ bun run dev                                             # the UI from source
 ```
 
 `scripts/sgx` execs `bun <checkout>/src/cli.ts "$@"` and changes nothing else, so `--root` still
-defaults to the caller's repository.
+defaults to the caller's repository. On a checkout with no `node_modules` it runs
+`bun install --frozen-lockfile` first: parse workers don't get Bun's auto-install, so without the
+packages every worker fails to load and indexing falls back to one thread.
 
 ## The gate
 

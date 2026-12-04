@@ -1,6 +1,7 @@
 import type { Graph } from "../db/graph.ts";
 import { languageMeta } from "../parse/language-meta.ts";
 import { UNKNOWN_RECEIVER } from "../parse/types.ts";
+import { RUST_CONTAINERS, rustType } from "../parse/extract/rust.ts";
 import { buildFileIndex, ModuleResolver, type FileIndex } from "./modules.ts";
 
 /** Confidence of each resolution rule (docs/spec.md §3). */
@@ -128,6 +129,8 @@ export class Resolver {
   private readonly bindMemo = new Map<number, FileBindings>();
   private readonly localMemo = new Map<number, Map<string, string>>();
   private readonly exportMemo = new Map<number, { exported: string; local: string }[]>();
+  private readonly qualnameMemo = new Map<string, SymInfo[]>();
+  private readonly signatureMemo = new Map<number, string>();
 
   constructor(private readonly graph: Graph) {
     const rows = graph.stmt<{ id: number; path: string; lang: string }, []>("SELECT id, path, lang FROM files").all();
@@ -207,7 +210,10 @@ export class Resolver {
     if (m) return m;
     m = new Map();
     for (const r of this.graph.stmt<{ name: string; type_name: string }, [number]>("SELECT name, type_name FROM locals WHERE scope_id = ?").all(scopeId)) {
-      if (!m.has(r.name)) m.set(r.name, r.type_name);
+      // First binding wins, except that a written type beats a Rust `=chain` (shadowed `let engine`).
+      const prev = m.get(r.name);
+      const weak = (t: string) => t.startsWith("=") || t === "!";
+      if (prev === undefined || (weak(prev) && !weak(r.type_name))) m.set(r.name, r.type_name);
     }
     this.localMemo.set(scopeId, m);
     return m;
@@ -242,6 +248,163 @@ export class Resolver {
     if (here) return here;
     const named = this.named(typeName).filter((c) => CLASS_KINDS.has(c.kind) && this.linkable(this.langs.get(fileId) ?? "", c.file_id));
     return named.length === 1 ? named[0] : undefined;
+  }
+
+/**
+   * `type.qualname + "." + name` declared anywhere in the type's Rust crate: an `impl Lake` block can
+   * sit in any file of the crate, not just the one with `struct Lake`. Only a single match counts.
+   */
+  private crateMember(type: SymInfo, name: string): SymInfo | undefined {
+    if (this.langs.get(type.file_id) !== "rust") return undefined;
+    const typePath = this.files.byId.get(type.file_id) ?? "";
+    const crate = this.modules.rustCrate(typePath);
+    const qual = `${type.qualname}.${name}`;
+    let all = this.qualnameMemo.get(qual);
+    if (!all) {
+      all = this.graph.stmt<SymInfo, [string]>(`SELECT ${SYM_COLS} FROM symbols WHERE qualname = ?`).all(qual);
+      this.qualnameMemo.set(qual, all);
+    }
+    const mine = all.filter((s) => this.langs.get(s.file_id) === "rust" && this.modules.rustCrate(this.files.byId.get(s.file_id) ?? "") === crate);
+    return mine.length === 1 ? mine[0] : undefined;
+  }
+
+  // ---- Rust receiver chains (docs/v2/shell-reads-and-rust-methods.md) ----------------------
+
+  /**
+   * What a Rust receiver chain (`lake.lock().map_err()?`, `self.0.data.lake`) evaluates to: a repository
+   * type, `"outside"` (a container, a std or outside type, whose methods are not ours), or undefined when
+   * some step can't be typed.
+   */
+  private rustReceiver(from: SymInfo, member: string): { sym: SymInfo } | "outside" | undefined {
+    const cur = this.rustChainType(from, member, 0);
+    if (!cur) return undefined;
+    let { head, inner } = splitRustType(cur.t);
+    // A method called on a lock is its guard's, which derefs to the locked value.
+    while (head === "Lock" && inner) ({ head, inner } = splitRustType(inner));
+    if (head === "!" || RUST_CONTAINERS.has(head)) return "outside";
+    // A generic (`S`) or a std type with no rules here (`Vec`): unknown, so the old rules still apply.
+    // A path type that is not a workspace crate's (`reqwest::Client`) is outside.
+    const sym = this.rustTypeSym(cur.file, head);
+    return sym ? { sym } : head.includes("::") ? "outside" : undefined;
+  }
+
+  private rustChainType(from: SymInfo, member: string, depth: number): RustTypeRef | undefined {
+    const chain = depth > 4 ? null : parseRustChain(member);
+    if (!chain) return undefined;
+    let cur = this.rustRoot(from, chain.root, depth);
+    for (const step of chain.steps) {
+      if (!cur) return undefined;
+      cur = this.rustStep(cur, step);
+    }
+    return cur;
+  }
+
+  private rustRoot(from: SymInfo, root: string, depth: number): RustTypeRef | undefined {
+    const fileId = from.file_id;
+    if (root === "self") {
+      const owner = from.qualname.includes(".") ? from.qualname.slice(0, from.qualname.indexOf(".")) : "";
+      return owner ? { t: owner, file: fileId } : undefined;
+    }
+    if (!root.endsWith("()")) {
+      const t = this.declaredType(from, root);
+      // `=chain`: a `let` whose value is a chain (`self.0.data.lake.clone()`), typed now.
+      if (t?.startsWith("=")) return this.rustChainType(from, t.slice(1), depth + 1);
+      return t === undefined ? undefined : { t, file: fileId };
+    }
+    const path = root.slice(0, -2);
+    const split = path.lastIndexOf("::");
+    if (split < 0) {
+      // `helper()`: a function in scope, its return type.
+      const local = this.sameScope(from, path);
+      const b = local === undefined ? this.bindingsOf(fileId).byLocal.get(path) : undefined;
+      const id = local ?? (b ? this.followBinding(b, 0) : undefined);
+      const fn = id === undefined ? undefined : this.sym(id);
+      return fn ? this.rustReturn(fn) : undefined;
+    }
+    // `Lake::open()`: an associated function of a repository type.
+    const typeName = path.slice(0, split);
+    if (!/^(?:\w+::)*[A-Z]\w*$/.test(typeName) && typeName !== "Self") return undefined;
+    const name = typeName === "Self" ? from.qualname.slice(0, Math.max(0, from.qualname.indexOf("."))) : typeName;
+    const type = name ? this.rustTypeSym(fileId, name) : undefined;
+    const fn = type && this.memberOf(type, path.slice(split + 2));
+    return fn ? this.rustReturn(fn) : undefined;
+  }
+
+  private rustStep(cur: RustTypeRef, step: string): RustTypeRef | undefined {
+    const { head, inner } = splitRustType(cur.t);
+    // An outside type stays outside whatever is called on it.
+    if (head === "!") return cur;
+    const wrapped = (t: string | undefined) => (t ? { t, file: cur.file } : undefined);
+    if (step === "?") return head === "Result" || head === "Option" || head === "Lock" ? wrapped(inner) : undefined;
+    if (step === ".await") return head === "Lock" ? wrapped(inner) : cur;
+    if (step.startsWith(".") && !step.endsWith("()")) {
+      // A field of a repository struct.
+      if (head === "Lock" && inner) return this.rustStep({ t: inner, file: cur.file }, step);
+      const type = RUST_CONTAINERS.has(head) ? undefined : this.rustTypeSym(cur.file, head);
+      const field = type && this.localsOf(type.id).get(step);
+      return field ? { t: field, file: type.file_id } : undefined;
+    }
+    const method = step.slice(1, -2);
+    if (RUST_SAME_TYPE.has(method) && head !== "RefCell") return cur;
+    switch (head) {
+      case "Mutex":
+        return method === "lock" || method === "try_lock" ? wrapped(`Lock<${inner ?? "?"}>`) : undefined;
+      case "RwLock":
+        return /^(?:try_)?(?:read|write)$/.test(method) ? wrapped(`Lock<${inner ?? "?"}>`) : undefined;
+      case "RefCell":
+        return method === "borrow" || method === "borrow_mut" ? wrapped(inner) : undefined;
+      case "Lock":
+        if (RUST_UNWRAP.has(method)) return wrapped(inner);
+        if (RUST_KEEP.has(method)) return cur;
+        return inner ? this.rustStep({ t: inner, file: cur.file }, step) : undefined;
+      case "Result":
+      case "Option":
+        if (RUST_UNWRAP.has(method)) return wrapped(inner);
+        if (RUST_KEEP.has(method)) return method.startsWith("ok_or") ? wrapped(`Result<${inner ?? "?"}>`) : cur;
+        return undefined;
+      case "?":
+        return undefined;
+    }
+    const type = this.rustTypeSym(cur.file, head);
+    if (!type && head.includes("::")) return { t: "!", file: cur.file };
+    const fn = type && this.memberOf(type, method);
+    return fn ? this.rustReturn(fn) : undefined;
+  }
+
+  /** A repository struct, enum or trait a Rust type name in `fileId` refers to. */
+  private rustTypeSym(fileId: number, name: string): SymInfo | undefined {
+    if (name === "!") return undefined;
+    const split = name.lastIndexOf("::");
+    if (split > 0) {
+      // `dux_lake::Lake`: through the module resolver, which knows the workspace's crates.
+      const path = this.files.byId.get(fileId) ?? "";
+      for (const target of this.modules.resolve(path, "rust", name.slice(0, split))) {
+        const id = this.lookupExport(target, name.slice(split + 2));
+        const s = id === undefined ? undefined : this.sym(id);
+        if (s && CLASS_KINDS.has(s.kind)) return s;
+      }
+      return undefined;
+    }
+    const s = this.typeSymbol(fileId, name);
+    return s && CLASS_KINDS.has(s.kind) ? s : undefined;
+  }
+
+  /** The declared return type of a Rust function, read from its signature; `Self` is its impl's type. */
+  private rustReturn(fn: SymInfo): RustTypeRef | undefined {
+    let sig = this.signatureMemo.get(fn.id);
+    if (sig === undefined) {
+      sig = this.graph.stmt<{ signature: string }, [number]>("SELECT signature FROM symbols WHERE id = ?").get(fn.id)?.signature ?? "";
+      this.signatureMemo.set(fn.id, sig);
+    }
+    const ret = returnTypeText(sig);
+    const owner = fn.qualname.includes(".") ? fn.qualname.slice(0, fn.qualname.indexOf(".")) : null;
+    const t = ret ? rustType(ret, owner) : null;
+    return t ? { t, file: fn.file_id } : undefined;
+  }
+
+  /** A member of a type: in the type's own file, else (Rust) in another file of its crate. */
+  private memberOf(type: SymInfo, name: string): SymInfo | undefined {
+    return this.byQual(type.file_id, `${type.qualname}.${name}`) ?? this.crateMember(type, name);
   }
 
   private exportsOf(fileId: number): { exported: string; local: string }[] {
@@ -324,7 +487,28 @@ export class Resolver {
     if (ref.kind === "import") return this.resolveImport(ref, path, lang);
 
     const bindings = this.bindingsOf(fileId);
-    const member = ref.member_of;
+    let member = ref.member_of;
+    // Rust `path::f()`: a module or type path, never a local variable's type.
+    const rustPath = lang === "rust" && member !== null && member.endsWith("::");
+    if (rustPath) {
+      member = member!.slice(0, -2);
+      // `crate::results::save()`, `dux_lake::catalog::open()`: a module path the module resolver can follow.
+      if (member.includes("::") || /^(?:crate|self|super)$/.test(member)) {
+        for (const target of this.modules.resolve(path, lang, member)) {
+          const dst = this.lookupExport(target, ref.name);
+          if (dst !== undefined) return one(dst, CONFIDENCE.import);
+        }
+      }
+    }
+    if (lang === "rust" && !rustPath && member !== null && member !== UNKNOWN_RECEIVER && member !== "self" && member !== "Self" && /^(?:[a-z_]\w*$|[\w:]+\(\)|self\.|\w+[.?])/.test(member)) {
+      // A typed Rust receiver or chain: `lake`, `lake.lock().map_err()?`, `self.0.data.lake`.
+      const r = this.rustReceiver(from, member);
+      if (r === "outside") return [];
+      const m = r && this.memberOf(r.sym, ref.name);
+      if (m) return one(m.id, CONFIDENCE.sameScope);
+      // A chain that can't be typed is an unknown receiver, as it was before chains were recorded.
+      if (!r && /[(?]|^self\./.test(member)) member = UNKNOWN_RECEIVER;
+    }
     /** Whether we know what the receiver is, and the file it came from: gates B and C below. */
     let receiverBound = false;
     let receiverFile: number | undefined;
@@ -356,20 +540,29 @@ export class Resolver {
           }
         }
       }
-    } else if (SELF_RECEIVERS.has(member)) {
+    } else if (SELF_RECEIVERS.has(member) || (lang === "rust" && member === "Self")) {
       const cls = this.enclosingClass(from);
       const s = cls && this.byQual(fileId, `${cls.qualname}.${ref.name}`);
       if (s) return one(s.id, CONFIDENCE.sameScope);
+      if (lang === "rust" && from.qualname.includes(".")) {
+        // `self.f()` in an `impl Lake` whose struct, or whose `f`, is in another file of the crate.
+        const owner = from.qualname.slice(0, from.qualname.indexOf("."));
+        const here = this.byQual(fileId, `${owner}.${ref.name}`);
+        if (here) return one(here.id, CONFIDENCE.sameScope);
+        const type = this.typeSymbol(fileId, owner);
+        const m = type && this.memberOf(type, ref.name);
+        if (m) return one(m.id, CONFIDENCE.sameScope);
+      }
       // `this.foo()` that is not declared here is usually inherited from another file, so the
       // repo-wide rules still apply; we just know the receiver is not a built-in container.
       receiverBound = true;
     } else if (member !== UNKNOWN_RECEIVER && !member.includes(".")) {
       // 2b. The receiver's declared type, when the source says what it is (`b: Builder`).
-      const declared = this.declaredType(from, member);
-      if (declared !== undefined) {
+      const declared = rustPath ? undefined : this.declaredType(from, member);
+      if (declared !== undefined && !declared.startsWith("=")) {
         const type = this.typeSymbol(fileId, declared);
         if (type === undefined) return []; // the type is external: its members are not ours
-        const m = this.byQual(type.file_id, `${type.qualname}.${ref.name}`);
+        const m = this.memberOf(type, ref.name);
         if (m) return one(m.id, CONFIDENCE.sameScope);
         // Known type, member not found here: it may be inherited, so fall through leniently.
       }
@@ -385,13 +578,19 @@ export class Resolver {
         }
         const cls = this.followBinding(b, 0);
         const c = cls === undefined ? undefined : this.sym(cls);
-        const m = c && this.byQual(c.file_id, `${c.qualname}.${ref.name}`);
+        const m = c && this.memberOf(c, ref.name);
         if (m) return one(m.id, CONFIDENCE.sameScope);
         receiverBound = true;
         receiverFile = c?.file_id;
       } else {
         const m = this.byQual(fileId, `${member}.${ref.name}`);
         if (m) return one(m.id, CONFIDENCE.sameScope);
+        if (lang === "rust" && /^[A-Z]/.test(member)) {
+          // `Lake::open()` with `struct Lake` in this file and `impl Lake` in another.
+          const type = this.byQual(fileId, member);
+          const im = type && CLASS_KINDS.has(type.kind) ? this.crateMember(type, ref.name) : undefined;
+          if (im) return one(im.id, CONFIDENCE.sameScope);
+        }
         // H: a global namespace that nothing in this file redefines owns its own members.
         if (GLOBAL_NAMESPACES.has(member) && this.byQual(fileId, member) === undefined) return [];
       }
@@ -400,7 +599,8 @@ export class Resolver {
       // to whatever that type exposes - never to an unrelated repo symbol of the same name.
       const root = member.slice(0, member.indexOf("."));
       if (GLOBAL_NAMESPACES.has(root) && this.byQual(fileId, root) === undefined) return [];
-      if (this.declaredType(from, root) !== undefined) return [];
+      const rootType = this.declaredType(from, root);
+      if (rootType !== undefined && !rootType.startsWith("=")) return [];
     }
 
     // 3-4. name match across the repo, gated by docs/resolution-precision.md
@@ -497,6 +697,58 @@ export class Resolver {
     }
     return undefined;
   }
+}
+
+interface RustTypeRef {
+  /** Normalised by `rustType`: `Lake`, `Mutex<Lake>`, `Result<Lake>`, `Lock<Lake>` after `.lock()`. */
+  t: string;
+  /** The file the type was written in, whose `use` lines name it. */
+  file: number;
+}
+
+/** Methods that hand back the receiver's own type. */
+const RUST_SAME_TYPE = new Set(["clone", "to_owned", "as_ref", "as_mut", "borrow", "borrow_mut", "deref", "deref_mut"]);
+/** `Result`/`Option` (and lock results) to their value. */
+const RUST_UNWRAP = new Set(["unwrap", "expect", "unwrap_or", "unwrap_or_default", "unwrap_or_else", "unwrap_unchecked"]);
+/** `Result`/`Option` methods that keep the value inside. */
+const RUST_KEEP = new Set(["map_err", "context", "with_context", "ok_or", "ok_or_else", "or_else", "as_deref", "as_deref_mut", "inspect", "inspect_err"]);
+
+/** `Head<inner>` to its head and the text between the outer brackets. */
+function splitRustType(t: string): { head: string; inner: string | undefined } {
+  const lt = t.indexOf("<");
+  if (lt < 0 || !t.endsWith(">")) return { head: t, inner: undefined };
+  const inner = t.slice(lt + 1, -1);
+  return { head: t.slice(0, lt), inner: inner === "?" ? undefined : inner };
+}
+
+/** `lake.lock().map_err()?` to its root and steps: `.field`, `.method()`, `?`, `.await`. */
+export function parseRustChain(s: string): { root: string; steps: string[] } | null {
+  const root = /^(?:self|\w+(?:::\w+)*\(\)|[A-Za-z_]\w*)/.exec(s)?.[0];
+  if (!root) return null;
+  const steps: string[] = [];
+  let rest = s.slice(root.length);
+  while (rest) {
+    const m = /^(?:\.await\b|\?|\.\w+\(\)|\.\w+)/.exec(rest);
+    if (!m) return null;
+    steps.push(m[0]);
+    rest = rest.slice(m[0].length);
+  }
+  return { root, steps };
+}
+
+/** The text after `->` in a Rust signature, past the parameter list's closing paren. */
+function returnTypeText(sig: string): string | null {
+  const open = sig.indexOf("(");
+  if (open < 0) return null;
+  let depth = 0;
+  for (let i = open; i < sig.length; i++) {
+    if (sig[i] === "(") depth++;
+    else if (sig[i] === ")" && --depth === 0) {
+      const m = /^\s*->\s*([\s\S]+)$/.exec(sig.slice(i + 1));
+      return m ? m[1]!.replace(/\s+where\s[\s\S]*$/, "").trim() : null;
+    }
+  }
+  return null;
 }
 
 function isBuiltinMethod(lang: string, name: string): boolean {

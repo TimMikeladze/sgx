@@ -77,12 +77,13 @@ Verify-edit says "verified" because its verdict only checks that no step failed:
 [5] file cli.ts  src/analysis/cli.ts:168
 ```
 
-The palette in the web UI has the same thing behind an Explain button.
+Ask in the web UI (`#/ask?q=`) has the same thing behind an Explain button.
 
 The web UI is described in [ui.md](ui.md). Screens, from the JSON contract fixture
 (test/helpers/json-contract.ts): [the project](previews/project.jpg), [the src/auth area](previews/area.jpg),
 [src/auth/login.ts with its notes](previews/code.jpg), [what is connected to it](previews/connections.jpg),
-[a note in Memory](previews/memory.jpg), [what sgx gives agents](previews/agents.jpg),
+[the review queue in Memory](previews/memory.jpg), [all notes by area](previews/library.jpg),
+[an answer in Ask](previews/ask.jpg), [what sgx gives agents](previews/agents.jpg),
 [a session](previews/session.jpg), [Review of the uncommitted edit](previews/review.jpg).
 
 ## The knowledge graph
@@ -297,7 +298,7 @@ The root `.gitignore` now ignores `.sgx/*` instead of `.sgx/` and re-includes `.
 | Understand what agents did | sessions read from Claude Code and Codex transcripts, Agents in the web UI, `handoff`, `digest`, review's "who made it" and test-after-edit checks | this repository's 80 sessions; a review that counts a piped test run by its summary |
 | Store knowledge | notes in `.sgx/notes`, anchored to symbols with body hashes; concept notes as area purposes; `distill`, `reanchor`, `import-v1` | tests for each; 25 notes on this repository |
 | Collaborate | notes and saved reviews are files in git; the relay for teammates' sessions; overlap warnings in hooks and on the project page | relay tests; `scripts/relay-two-clones.ts`: a Claude Code session edits `src/auth/login.ts` in one clone, and the other clone's `relay status` and hook name that agent (run twice on 2026-10-19, about $0.03 each) |
-| Make decisions informed | decision and question notes, Decide on the project page and in Memory, supersede with history, notes in briefs and review packets, "changed since written" | tests; the v1 question here was answered and is now a decision |
+| Make decisions informed | decision and question notes, the review queue in Memory with Accept, Reject and Decide from the keyboard, Decide on the project page, supersede with history, notes in briefs and review packets, "changed since written" | tests; the v1 question here was answered and is now a decision |
 | Agent integration | `init` and `eject` for Claude Code, Codex and opencode; three hooks; five MCP tools; Agents in the web UI shows which hosts are wired and the text each hook and tool returns | Claude Code: 4 of 4 with sgx against 0 of 4 without after the rename, MCP tools called by name; Codex and opencode runs in [agents.md](agents.md) |
 
 ## Checked
@@ -325,6 +326,12 @@ The root `.gitignore` now ignores `.sgx/*` instead of `.sgx/` and re-includes `.
   Memory, Agents and Review with no horizontal scroll, and the file drawer. No console errors.
   Not exercised after the rebuild: the buttons that write (Accept, Decide, Edit, Replace, Save
   review, Draft notes, Explain); their API calls are unchanged.
+- After the Memory, Ask and Vercel-style pass on 2026-11-17, in headless Chrome: every section in light
+  and dark at 1440 px and at 360 px with no horizontal scroll and no console errors; on a clone of this
+  repository, the review queue's `J`, `K`, `A` (accept), `X` (reject) and `E` (edit, with typing in the
+  form not triggering shortcuts), the palette opening a symbol and asking a sentence, the project
+  page's ask field, and "Write a note" from an empty area in the library. Not exercised: Decide,
+  Replace, Save review, Draft notes and Explain.
 
 ## Not done yet
 

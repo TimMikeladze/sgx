@@ -1,10 +1,13 @@
+/** Explore (docs/v2/ui.md): the file tree, the project page, an area, a file or symbol with its source, and every other kind of thing. */
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ActivityTimeline } from "./activity-chart.tsx";
 import { api, type AreaDetail, type AreaEdge, type Neighbourhood, type Overview, type Source, type TreeFile } from "./api.ts";
+import { AskExamples, AskField } from "./ask.tsx";
 import { CodeView } from "./code.tsx";
 import { Connections, NodeRow } from "./connections.tsx";
 import { FlowMap, type FlowNode } from "./flowmap.tsx";
+import { kindCounts } from "./memory.tsx";
 import { DecideInline, NoteComposer, SessionItem } from "./shared.tsx";
 import { AgentText, agentName, ago, Block, Button, cn, CopyButton, Empty, Failed, go, href, InlineMd, KIND, KindDot, LiveDot, Loading, Markdown, Mono, plainText, plural, Rows, Toggle, type Route } from "./ui.tsx";
 
@@ -79,7 +82,7 @@ function TreeDir({ dir, depth, current, areas, bump }: { dir: Dir; depth: number
   };
   return (
     <li>
-      <button type="button" onClick={toggle} aria-expanded={open} title={isArea ? `${dir.path}: an area` : dir.path} className={cn("flex h-[26px] w-full items-center gap-1.5 pr-2 text-left hover:bg-raise", selected && "bg-raise")} style={{ paddingLeft: 10 + depth * 13 }}>
+      <button type="button" onClick={toggle} aria-expanded={open} title={isArea ? `${dir.path}: an area` : dir.path} className={cn("flex h-[22px] w-full items-center gap-1.5 pr-2 text-left hover:bg-raise", selected && "bg-raise")} style={{ paddingLeft: 10 + depth * 13 }}>
         <Chevron open={open} />
         <span className={cn("truncate font-mono text-[12px] text-tx", isArea && "font-semibold")}>{dir.name}</span>
         <Marks notes={dir.notes} working={dir.working} />
@@ -98,7 +101,7 @@ function TreeLevel({ dir, depth, current, areas, bump }: { dir: Dir; depth: numb
       ))}
       {dir.files.map((f) => (
         <li key={f.path}>
-          <a href={href.file(f.path)} aria-current={current === f.path ? "page" : undefined} className={cn("flex h-[26px] items-center pr-2 hover:bg-raise", current === f.path && "bg-raise")} style={{ paddingLeft: 10 + depth * 13 + 14 }}>
+          <a href={href.file(f.path)} aria-current={current === f.path ? "page" : undefined} className={cn("flex h-[22px] items-center pr-2 hover:bg-raise", current === f.path && "bg-raise")} style={{ paddingLeft: 10 + depth * 13 + 14 }}>
             <span className={cn("truncate font-mono text-[12px]", current === f.path ? "text-tx" : "text-mut")}>{f.path.slice(f.path.lastIndexOf("/") + 1)}</span>
             <Marks notes={f.notes} working={f.working.length > 0} />
           </a>
@@ -146,7 +149,7 @@ function Tree({ current, project, areas, onNavigate }: { current: string; projec
           </ul>
         ) : (
           <>
-            <a href={href.home()} aria-current={current === "" ? "page" : undefined} className={cn("flex h-[26px] items-center px-2.5 font-mono text-[12px] font-semibold text-tx hover:bg-raise", current === "" && "bg-raise")}>
+            <a href={href.home()} aria-current={current === "" ? "page" : undefined} className={cn("flex h-[22px] items-center px-2.5 font-mono text-[12px] font-semibold text-tx hover:bg-raise", current === "" && "bg-raise")}>
               {project || "project"}
             </a>
             <TreeLevel dir={root} depth={0} current={current} areas={areas} bump={() => setTick((t) => t + 1)} />
@@ -155,7 +158,7 @@ function Tree({ current, project, areas, onNavigate }: { current: string; projec
       </nav>
       {q.data && (
         <p className="flex-none border-t border-line px-3 py-2 text-[11.5px] text-dim">
-          {plural(q.data.length, "indexed file")}. An amber number counts notes; a green dot is an agent editing now.
+          {plural(q.data.length, "file")}. Amber: notes. Green: an agent editing now.
         </p>
       )}
     </div>
@@ -167,7 +170,7 @@ function Tree({ current, project, areas, onNavigate }: { current: string; projec
 /** The middle and the right column. At narrow widths the right column drops under the middle and the page scrolls as one. */
 function Columns({ header, children, side, fill }: { header: ReactNode; children: ReactNode; side?: ReactNode; fill?: boolean }) {
   return (
-    <div className={cn("grid h-full min-h-0 max-[1180px]:block max-[1180px]:overflow-y-auto", side ? "grid-cols-[minmax(0,1fr)_324px]" : "grid-cols-1")}>
+    <div className={cn("grid h-full min-h-0 max-[1180px]:block max-[1180px]:overflow-y-auto", side ? "grid-cols-[minmax(0,1fr)_296px]" : "grid-cols-1")}>
       <div className="flex min-h-0 min-w-0 flex-col bg-pane">
         {header}
         <div data-scroll className={cn("scroll-thin min-h-0 flex-1", fill ? "overflow-auto" : "overflow-y-auto max-[1180px]:overflow-visible")}>
@@ -283,7 +286,7 @@ const LENSES: { id: Lens; label: string }[] = [
 ];
 const LEGEND: Record<Lens, string> = {
   structure:
-    "Each box is an area of the code, and an arrow points to an area it imports. Further right, or lower in a column, is what the rest is built on. At rest a box shows the arrows no longer chain already implies and leaves out imports made by tests; hover a box for all of its imports, counted. A green dot means an agent working now has edited files there. Select an area to open it.",
+    "Each box is an area of the code, and an arrow points to an area it imports. Further right, or lower in a column, is what the rest is built on. The amber count is the notes anchored there. At rest a box shows the arrows no longer chain already implies and leaves out imports made by tests; hover a box for all of its imports, counted. A green dot means an agent working now has edited files there. Select an area to open it.",
   activity: "Shading is commits in the last 90 days. A green dot means an agent working now has edited files there.",
   knowledge: "Each box counts the notes anchored in it: decisions, rules, gotchas, concepts and open questions. An orange outline means a note's code changed since it was written.",
 };
@@ -298,29 +301,31 @@ function areaNodes(o: Overview, lens: Lens): FlowNode[] {
       const n = Object.values(a.notes).reduce((s, v) => s + (v ?? 0), 0);
       return { ...base, tone: a.notesChanged > 0 ? ("stale" as const) : ("plain" as const), foot: n ? Object.entries(a.notes).map(([k, v]) => plural(v ?? 0, k)).join(", ") : "no notes yet", short: n ? plural(n, "note") : "" };
     }
-    return { ...base, foot: plural(a.files, "file"), short: plural(a.files, "file") };
+    const n = Object.values(a.notes).reduce((s, v) => s + (v ?? 0), 0);
+    return { ...base, foot: plural(a.files, "file"), short: plural(a.files, "file"), ...(n ? { mark: plural(n, "note") } : {}) };
   });
 }
 
+/** Short enough for a pill; the full reason is the row's tooltip. */
 const NEED_LABEL: Record<Overview["needs"][number]["kind"], string> = {
-  overlap: "Two agents, same files",
-  question: "Question for you",
-  stale: "Check this still holds",
-  unverified: "Ended without a passing test",
-  proposed: "Proposed note",
+  overlap: "Overlap",
+  question: "Question",
+  stale: "Stale",
+  unverified: "Untested",
+  proposed: "Proposed",
 };
 
 function NeedsYou({ needs }: { needs: Overview["needs"] }) {
-  const [all, setAll] = useState(false);
-  const shown = all ? needs : needs.slice(0, 4);
+  const shown = needs.slice(0, 8);
+  const notes = needs.filter((n) => n.link.note).length;
   return (
     <Block
       title={needs.length ? `Needs you (${needs.length})` : "Needs you"}
       aside={
-        needs.length > 4 && (
-          <button type="button" className="hover:text-tx" onClick={() => setAll(!all)}>
-            {all ? "Show fewer" : `Show all ${needs.length}`}
-          </button>
+        notes > 0 && (
+          <a href={href.note(undefined, "review")} className="font-medium text-tx underline decoration-line underline-offset-[3px] hover:decoration-tx">
+            Review {notes === 1 ? "it" : `all ${notes}`}
+          </a>
         )
       }
     >
@@ -330,21 +335,84 @@ function NeedsYou({ needs }: { needs: Overview["needs"] }) {
         <Rows>
           {shown.map((n, i) => (
             <li key={i}>
-              <a href={n.link.note ? href.note(n.link.note) : n.link.session ? href.session(n.link.session) : href.review()} className="block px-3 py-2 hover:bg-raise">
-                <span className="flex items-baseline gap-2">
-                  <span className={cn("flex-none text-[12px] font-semibold", n.kind === "question" || n.kind === "overlap" ? "text-bad" : n.kind === "stale" || n.kind === "unverified" ? "text-warn" : "text-note")}>{NEED_LABEL[n.kind]}</span>
-                  <span className="truncate text-[12px] text-mut" title={n.detail}>
-                    {n.detail}
-                  </span>
-                </span>
-                <span className={cn("mt-0.5 line-clamp-2 leading-[1.35] text-tx", n.link.note ? "font-serif text-[14.5px]" : "text-[13px]")}>{n.title}</span>
+              <a href={n.link.note ? href.note(n.link.note, "review") : n.link.session ? href.session(n.link.session) : href.review()} title={`${n.title}: ${n.detail}`} className="flex h-[32px] items-center gap-2 px-3 hover:bg-raise">
+                <span className={cn("inline-flex h-[18px] w-[66px] flex-none items-center justify-center rounded-full text-[11px] font-medium", n.kind === "question" || n.kind === "overlap" ? "bg-[color-mix(in_srgb,var(--bad)_12%,var(--pane))] text-bad" : n.kind === "stale" || n.kind === "unverified" ? "bg-[color-mix(in_srgb,var(--warn)_12%,var(--pane))] text-warn" : "bg-notebg text-note")}>{NEED_LABEL[n.kind]}</span>
+                <span className="min-w-0 flex-1 truncate text-[13px] text-tx">{n.title}</span>
               </a>
-              {n.kind === "question" && n.link.note && <DecideInline slug={n.link.note} className="px-3 pb-2.5" />}
+              {n.kind === "question" && n.link.note && <DecideInline slug={n.link.note} className="px-3 pb-2" />}
             </li>
           ))}
         </Rows>
       )}
+      {needs.length > shown.length && <p className="mt-1.5 text-[12px] text-mut">And {needs.length - shown.length} more in Memory.</p>}
     </Block>
+  );
+}
+
+/**
+ * Where the memory stands, as three sentences: what is written down, whether it reached agents, and
+ * which busy areas have nothing written. Each is a way into the section that holds the detail.
+ */
+function MemoryStrip({ o }: { o: Overview }) {
+  const m = o.memory;
+  const wiring = useQuery({ queryKey: ["wiring"], queryFn: api.wiring, staleTime: 60_000 });
+  const wired = (wiring.data ?? []).filter((h) => h.wired).map((h) => h.host);
+  const unwired = (wiring.data ?? []).filter((h) => !h.wired).map((h) => h.host);
+  const list = (xs: string[]): string => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+  const cell = "flex min-w-0 flex-col px-3.5 py-2.5";
+  const title = "text-[13.5px] font-semibold leading-[1.3] text-tx";
+  const more = "mt-auto pt-1.5 text-[12px] font-medium text-tx underline decoration-line underline-offset-[3px] hover:decoration-tx";
+  return (
+    <section aria-label="The state of the project's memory" className="grid grid-cols-3 divide-x divide-line overflow-hidden rounded-lg border border-line max-[1000px]:grid-cols-1 max-[1000px]:divide-x-0 max-[1000px]:divide-y">
+      <div className={cell}>
+        <h2 className={title}>{m.notes ? `${plural(m.notes, "note")} written down` : "Nothing written down yet"}</h2>
+        <p className="mt-0.5 text-[12px] leading-[1.45] text-mut">
+          {m.notes ? (
+            <>
+              <span className="font-medium text-note">{kindCounts(m.byKind)}</span>, about {m.areasWithNotes} of {plural(m.areas, "area")}. {m.proposed ? `${m.accepted} accepted, ${m.proposed} proposed by agents.` : "All accepted."}
+            </>
+          ) : (
+            "A note is a decision, rule, gotcha or concept the code does not say, kept as Markdown in .sgx/notes."
+          )}
+        </p>
+        <a href={href.note(undefined, "all")} className={more}>
+          {m.notes ? "Read them" : "Write the first note"}
+        </a>
+      </div>
+      <div className={cell}>
+        <h2 className={title}>{m.shown.sessions ? `${plural(m.shown.notes, "note")} reached ${plural(m.shown.sessions, "agent session")}` : "No note reached an agent lately"}</h2>
+        <p className="mt-0.5 text-[12px] leading-[1.45] text-mut">
+          In the last two days, through the hooks. {wiring.data ? (wired.length ? `${list(wired)} ${wired.length === 1 ? "is" : "are"} wired${unwired.length ? `; ${list(unwired)} ${unwired.length === 1 ? "is" : "are"} not` : ""}.` : "No agent host is wired yet: run sgx init.") : ""}
+        </p>
+        <a href={href.session()} className={more}>
+          See what agents get
+        </a>
+      </div>
+      <div className={cell}>
+        <h2 className={title}>{o.gaps.length ? `${plural(o.gaps.length, "busy area")} with nothing written` : "Every busy area has a note"}</h2>
+        <p className="mt-0.5 text-[12px] leading-[1.45] text-mut">
+          {o.gaps.length ? (
+            <>
+              No decision, rule or gotcha is anchored in{" "}
+              {o.gaps.slice(0, 4).map((g, i) => (
+                <span key={g.key}>
+                  {i > 0 && ", "}
+                  <a href={href.area(g.key)} className="font-mono text-[12px] text-tx hover:underline" title={`${plural(g.commits90, "commit")} in 90 days${g.sessions14 ? `, ${plural(g.sessions14, "agent session")} in 14` : ""}`}>
+                    {g.key}
+                  </a>
+                </span>
+              ))}
+              {o.gaps.length > 4 ? ` and ${o.gaps.length - 4} more` : ""}.
+            </>
+          ) : (
+            "Areas with commits or agent sessions lately all have a decision, rule or gotcha anchored in them."
+          )}
+        </p>
+        <a href={href.note(undefined, "all")} className={more}>
+          See every area
+        </a>
+      </div>
+    </section>
   );
 }
 
@@ -419,16 +487,16 @@ function Teammates({ o }: { o: Overview }) {
 
 function Project({ o, onOpenTree }: { o: Overview; onOpenTree: () => void }) {
   const [lens, setLens] = useState<Lens>("structure");
+  const [full, setFull] = useState(false);
   const working = o.sessions.filter((s) => s.state === "working");
-  const recent = o.sessions.filter((s) => s.state !== "working").slice(0, 6);
-  const week = o.sessions.filter((s) => s.ended > Date.now() - 7 * 86_400_000);
-  const files = o.atlas.areas.reduce((s, a) => s + a.files, 0);
+  const recent = o.sessions.filter((s) => s.state !== "working").slice(0, 5);
+  const summary = o.atlas.project.summary;
   const nodes = useMemo(() => areaNodes(o, lens), [o, lens]);
   return (
     <Columns
       header={null}
       side={
-        <div className="flex flex-col gap-6 px-4">
+        <div className="flex flex-col gap-4 px-4">
           <NeedsYou needs={o.needs} />
           <Block title={working.length ? `Agents (${working.length} working now)` : "Agents"} aside={<a href={href.session()} className="hover:text-tx">All sessions</a>}>
             {working.length + recent.length === 0 ? (
@@ -445,39 +513,26 @@ function Project({ o, onOpenTree }: { o: Overview; onOpenTree: () => void }) {
           </Block>
           {o.relay && <Teammates o={o} />}
           <ThisWeek o={o} />
-          {o.gaps.length > 0 && (
-            <Block title="Busy areas with nothing written down">
-              <Rows>
-                {o.gaps.map((g) => (
-                  <li key={g.key}>
-                    <a href={href.area(g.key)} className="block px-3 py-2 hover:bg-raise">
-                      <span className="flex items-baseline gap-2">
-                        <Mono className="font-semibold text-tx">{g.key}</Mono>
-                        <span className="ml-auto text-[11.5px] text-dim">
-                          {plural(g.commits90, "commit")} in 90 days{g.sessions14 ? `, ${plural(g.sessions14, "agent session")}` : ""}
-                        </span>
-                      </span>
-                    </a>
-                  </li>
-                ))}
-              </Rows>
-              <p className="mt-1.5 text-[12px] text-mut">No decision, rule or gotcha is anchored in these yet.</p>
-            </Block>
-          )}
         </div>
       }
     >
-      <div className="flex flex-col gap-7 px-7 py-6 max-[760px]:px-4">
+      <div className="flex flex-col gap-4 px-5 py-4 max-[760px]:px-4">
         <header>
           <Crumbs project={o.atlas.project.name} parts={[]} onOpenTree={onOpenTree} />
-          <p className="mt-3 max-w-[68ch] font-serif text-[21px] leading-[1.42] text-tx max-[760px]:text-[18px]">{o.atlas.project.summary ? <InlineMd text={o.atlas.project.summary} /> : "This repository has no README summary yet."}</p>
-          <p className="mt-3 text-[13px] text-mut">
-            {plural(o.atlas.areas.length, "area")}, {plural(files, "code file")}. {week.length ? `${plural(week.length, "agent session")} in the last week` : "No agent sessions in the last week"}
-            {working.length ? `, ${working.length} working now` : ""}. {o.notes ? `${plural(o.notes, "note")} written down.` : "Nothing written down yet."}
-          </p>
+          <p className={cn("mt-2.5 max-w-[86ch] text-[14px] leading-[1.5] text-tx", !full && "line-clamp-3")}>{summary ? <InlineMd text={summary} /> : "This repository has no README summary yet."}</p>
+          {summary.length > 300 && (
+            <button type="button" onClick={() => setFull(!full)} aria-expanded={full} className="mt-1 text-[12.5px] text-mut underline decoration-line underline-offset-[3px] hover:text-tx">
+              {full ? "Show less" : "Read the whole summary"}
+            </button>
+          )}
+          <div className="mt-4 max-w-[760px]">
+            <AskField large />
+            <AskExamples className="mt-2.5" />
+          </div>
         </header>
+        <MemoryStrip o={o} />
         <Block title="How it is built" aside={<Toggle label="Map lens" value={lens} options={LENSES} onChange={setLens} />}>
-          <FlowMap nodes={nodes} edges={o.atlas.edges} unit="area" countHidden={lens === "structure"} onSelect={(k) => k && go(href.area(k))} label={`Map of ${o.atlas.project.name}: ${o.atlas.areas.length} areas and the imports between them`} className="h-[600px] max-[760px]:h-[420px]" />
+          <FlowMap nodes={nodes} edges={o.atlas.edges} unit="area" countHidden={lens === "structure"} onSelect={(k) => k && go(href.area(k))} label={`Map of ${o.atlas.project.name}: ${o.atlas.areas.length} areas and the imports between them`} className="h-[480px] max-[760px]:h-[420px]" />
           <p className="mt-2 max-w-[92ch] text-[12.5px] text-mut">{LEGEND[lens]}</p>
         </Block>
         {o.activity.length > 0 && (
@@ -532,12 +587,12 @@ function AreaMain({ d }: { d: AreaDetail }) {
   const code = d.files.filter((f) => !f.test);
   const mapped = code.slice(0, MAP_FILES);
   const rel = (p: string): string => (area.key !== "(root)" && p.startsWith(`${area.key}/`) ? p.slice(area.key.length + 1) : p);
-  const nodes: FlowNode[] = mapped.map((f) => ({ id: f.path, title: rel(f.path), desc: plainText(f.summary), foot: `${plural(f.lines, "line")}${f.notes ? `, ${plural(f.notes, "note")}` : ""}`, short: plural(f.lines, "line"), ...(f.notes ? { tone: "plain" as const } : {}) }));
+  const nodes: FlowNode[] = mapped.map((f) => ({ id: f.path, title: rel(f.path), desc: plainText(f.summary), foot: plural(f.lines, "line"), short: plural(f.lines, "line"), ...(f.notes ? { mark: plural(f.notes, "note") } : {}) }));
   const purposeFrom = area.purposeFrom === "note" ? "From its concept note." : area.purposeFrom === "header" && area.tour[0] ? `From the header comment of ${area.tour[0].path}.` : "";
   return (
-    <div className="flex flex-col gap-7 px-7 py-5 max-[760px]:px-4">
+    <div className="flex flex-col gap-5 px-5 py-4 max-[760px]:px-4">
       <div>
-        <p className={cn("max-w-[68ch] font-serif text-[18px] leading-[1.45]", area.purpose ? "text-tx" : "italic text-mut")}>{area.purpose ? <InlineMd text={area.purpose} /> : "No description yet."}</p>
+        <p className={cn("max-w-[68ch] text-[14px] leading-[1.45]", area.purpose ? "text-tx" : "italic text-mut")}>{area.purpose ? <InlineMd text={area.purpose} /> : "No description yet."}</p>
         <p className="mt-2 text-[12.5px] text-mut">
           {purposeFrom}{" "}
           {area.purposeFrom !== "note" && (
@@ -559,7 +614,7 @@ function AreaMain({ d }: { d: AreaDetail }) {
 
       {mapped.length > 0 && (
         <Block title="How it is put together">
-          <FlowMap nodes={nodes} edges={d.edges} unit="file" countHidden onSelect={(p) => p && go(href.file(p))} label={`Files of ${area.key} and the imports among them`} className={mapped.length <= 6 ? "h-[340px]" : mapped.length <= 14 ? "h-[480px] max-[760px]:h-[400px]" : "h-[640px] max-[760px]:h-[420px]"} />
+          <FlowMap nodes={nodes} edges={d.edges} unit="file" countHidden onSelect={(p) => p && go(href.file(p))} label={`Files of ${area.key} and the imports among them`} className={mapped.length <= 6 ? "h-[340px]" : mapped.length <= 14 ? "h-[480px] max-[760px]:h-[400px]" : "h-[540px] max-[760px]:h-[420px]"} />
           <p className="mt-2 max-w-[92ch] text-[12.5px] text-mut">
             Each box is a file with the first sentence of its header comment, and an arrow points to a file it imports. Files further right are the ones the rest of the area is built on. Select a file to read it.
             {code.length > mapped.length ? ` The map draws the ${MAP_FILES} most imported of ${code.length} files; all of them are listed below.` : ""}
@@ -588,7 +643,7 @@ function AreaMain({ d }: { d: AreaDetail }) {
                     {f.test && <span className="ml-2 text-[11.5px] text-dim">test</span>}
                     {f.notes > 0 && <span className="ml-2 text-[11.5px] font-semibold text-note">{plural(f.notes, "note")}</span>}
                   </td>
-                  <td className="px-3 py-1.5 align-top font-serif text-[13.5px] leading-[1.4] text-mut">{f.summary && <InlineMd text={f.summary} />}</td>
+                  <td className="px-3 py-1.5 align-top text-[13px] leading-[1.4] text-mut">{f.summary && <InlineMd text={f.summary} />}</td>
                   <td className="px-3 py-1.5 text-right align-top tabular-nums text-mut">{f.lines.toLocaleString()}</td>
                   <td className="px-3 py-1.5 text-right align-top tabular-nums text-mut">{f.importers || ""}</td>
                 </tr>
@@ -616,7 +671,7 @@ function AreaMain({ d }: { d: AreaDetail }) {
         </Block>
       )}
 
-      <div className="grid max-w-[720px] grid-cols-2 gap-8 max-[560px]:grid-cols-1">
+      <div className="grid max-w-[720px] grid-cols-2 gap-6 max-[560px]:grid-cols-1">
         <Block title="Uses">
           <EdgeList edges={d.outgoing} dir="out" />
         </Block>
@@ -633,7 +688,7 @@ function AreaThing({ id, view, project, onOpenTree }: { id: string; view: View; 
   const area = useQuery({ queryKey: ["area", key], queryFn: () => api.area(key) });
   const { q: hood, showAll } = useHood(id);
   const header = (
-    <div className="flex flex-none flex-wrap items-center gap-3 border-b border-line px-7 py-2.5 max-[760px]:px-4">
+    <div className="flex flex-none flex-wrap items-center gap-3 border-b border-line px-5 py-2 max-[760px]:px-4">
       <Crumbs project={project} parts={[{ label: key }]} onOpenTree={onOpenTree} />
       <div className="ml-auto">
         <ViewTabs id={id} view={view} main="Overview" />
@@ -644,7 +699,7 @@ function AreaThing({ id, view, project, onOpenTree }: { id: string; view: View; 
   if (view === "connections")
     return (
       <Columns header={header}>
-        <div className="px-7 py-6 max-[760px]:px-4">{hood.data ? <Connections hood={hood.data} onShowAll={showAll} /> : <Loading>Collecting what is connected to {key}…</Loading>}</div>
+        <div className="px-5 py-4 max-[760px]:px-4">{hood.data ? <Connections hood={hood.data} onShowAll={showAll} /> : <Loading>Collecting what is connected to {key}…</Loading>}</div>
       </Columns>
     );
   return (
@@ -705,7 +760,7 @@ function CodeThing({ id, view, line, project, onOpenTree }: { id: string; view: 
   const inArea = area && area !== "(root)" && dir.startsWith(area) ? dir.slice(area.length + 1) : area ? "" : dir;
   const d = (hood.data?.detail ?? {}) as Record<string, any>;
   const header = (
-    <div className="flex-none border-b border-line px-5 py-2.5 max-[760px]:px-4">
+    <div className="flex-none border-b border-line px-5 py-2 max-[760px]:px-4">
       <div className="flex flex-wrap items-center gap-3">
         <Crumbs
           project={project}
@@ -717,7 +772,7 @@ function CodeThing({ id, view, line, project, onOpenTree }: { id: string; view: 
         </div>
       </div>
       {src?.summary && (
-        <p className="mt-1.5 max-w-[86ch] font-serif text-[14.5px] leading-[1.4] text-tx">
+        <p className="mt-1.5 max-w-[86ch] text-[13px] leading-[1.4] text-tx">
           <InlineMd text={src.summary} />
         </p>
       )}
@@ -733,7 +788,7 @@ function CodeThing({ id, view, line, project, onOpenTree }: { id: string; view: 
   if (view === "connections" || source.error)
     return (
       <Columns header={header}>
-        <div className="px-7 py-6 max-[760px]:px-4">
+        <div className="px-5 py-4 max-[760px]:px-4">
           {source.error && view !== "connections" && <p className="mb-5 text-[12.5px] text-mut">{path} is not in the index, so there is no source to show. What sgx knows about it:</p>}
           {hood.data ? <Connections hood={hood.data} onShowAll={showAll} /> : hood.error ? <Empty title={`Nothing in the index matches ${id}`}>The file may have been deleted or renamed. Search for it with ⌘K.</Empty> : <Loading>Collecting what is connected…</Loading>}
         </div>
@@ -883,13 +938,13 @@ function OtherThing({ id, project, onOpenTree }: { id: string; project: string; 
     if (f && f.id !== id && !q.isPlaceholderData) history.replaceState(null, "", href.to(f.id)), window.dispatchEvent(new HashChangeEvent("hashchange"));
   }, [f, id, q.isPlaceholderData]);
   const header = (
-    <div className="flex flex-none flex-wrap items-center gap-3 border-b border-line px-7 py-2.5 max-[760px]:px-4">
+    <div className="flex flex-none flex-wrap items-center gap-3 border-b border-line px-5 py-2 max-[760px]:px-4">
       <Crumbs project={project} parts={f ? [{ label: KIND[f.kind].label.toLowerCase() }] : []} onOpenTree={onOpenTree} />
     </div>
   );
   return (
     <Columns header={header}>
-      <div className="px-7 py-6 max-[760px]:px-4">
+      <div className="px-5 py-4 max-[760px]:px-4">
         {q.isPending && <Loading>Looking up {id}…</Loading>}
         {q.error && <Empty title={`Nothing in the index matches "${id}"`}>Search for a path, a symbol, a commit message, a person or a note with ⌘K.</Empty>}
         {hood && f && (
@@ -898,7 +953,7 @@ function OtherThing({ id, project, onOpenTree }: { id: string; project: string; 
               <KindDot kind={f.kind} />
               {KIND[f.kind].label}
             </div>
-            <h1 className={cn("mt-1 max-w-[70ch] leading-[1.3] text-tx", f.kind === "commit" || f.kind === "note" || f.kind === "doc" || f.kind === "pr" ? "font-serif text-[22px]" : "text-[19px] font-semibold")}>{f.label}</h1>
+            <h1 className={cn("mt-1 max-w-[70ch] leading-[1.3] text-tx", f.kind === "commit" || f.kind === "note" || f.kind === "doc" || f.kind === "pr" ? " text-[18px]" : "text-[14px] font-semibold")}>{f.label}</h1>
             <div className="mt-2">
               <Detail hood={hood} />
             </div>
@@ -908,7 +963,7 @@ function OtherThing({ id, project, onOpenTree }: { id: string; project: string; 
               {f.kind === "doc" && <Button onClick={() => go(href.file(f.id.slice(4)))}>Read the file</Button>}
               <CopyButton label="Copy as Mermaid" get={() => api.graphMermaid(f.id)} />
             </div>
-            <div className="mt-8">
+            <div className="mt-5">
               <Connections hood={hood} onShowAll={showAll} />
             </div>
           </>
@@ -932,7 +987,7 @@ export function ExplorePage({ route }: { route: Route }) {
   const current = kind === "file" ? id.slice(5) : kind === "sym" ? id.slice(4).split("#")[0]! : kind === "area" ? id : "";
   const openTree = () => setTreeOpen(true);
   return (
-    <div className="grid h-full min-h-0 grid-cols-[250px_minmax(0,1fr)] max-[900px]:grid-cols-1">
+    <div className="grid h-full min-h-0 grid-cols-[232px_minmax(0,1fr)] max-[900px]:grid-cols-1">
       <aside className={cn("min-h-0 border-r border-line bg-bg max-[900px]:hidden", treeOpen && "max-[900px]:fixed max-[900px]:inset-0 max-[900px]:z-40 max-[900px]:block max-[900px]:border-r-0")}>
         {treeOpen && (
           <div className="hidden border-b border-line px-2.5 py-2 max-[900px]:block">

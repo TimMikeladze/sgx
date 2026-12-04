@@ -1,3 +1,4 @@
+/** Rows and forms used by more than one section: a session row, a note row, deciding a question, and the note composer. */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { areaOf } from "../area-key.ts";
@@ -21,41 +22,40 @@ export function SessionItem({ s, selected }: { s: SessionRow; selected?: boolean
   const failed = tests.filter((c) => !c.ok).length;
   const tested = testedAfterEdits(s);
   return (
-    <a href={href.session(s.id)} aria-current={selected ? "page" : undefined} className={cn("block px-3 py-2 hover:bg-raise", selected && "bg-raise")}>
-      <span className="flex items-center gap-2 text-[12px] text-mut">
+    <a href={href.session(s.id)} aria-current={selected ? "page" : undefined} title={oneLine(s.intent)} className={cn("block px-3 py-1.5 hover:bg-raise", selected && "bg-raise")}>
+      <span className="flex items-center gap-2">
         <LiveDot live={s.state === "working"} />
-        <span className="font-medium text-tx">{agentName(s.agent)}</span>
-        {s.branch && <Mono className="truncate">{s.branch}</Mono>}
-        <span className={cn("ml-auto flex-none", s.state === "working" && "text-agent")}>{s.state === "working" ? "working now" : ago(s.ended)}</span>
+        <span className="min-w-0 flex-1 truncate text-[13px] text-tx">{oneLine(s.intent) || "No prompt recorded"}</span>
+        <span className={cn("flex-none text-[11.5px]", s.state === "working" ? "text-agent" : "text-dim")}>{s.state === "working" ? "working now" : ago(s.ended)}</span>
       </span>
-      <span className="mt-0.5 line-clamp-2 text-[13px] leading-[1.4] text-tx">{oneLine(s.intent) || "No prompt recorded"}</span>
-      <span className="mt-0.5 block text-[12px] text-mut">
-        {s.edited.length ? `Edited ${plural(s.edited.length, "file")}${areas.length ? ` in ${areas.slice(0, 3).join(", ")}${areas.length > 3 ? ` and ${areas.length - 3} more` : ""}` : ""}` : "No file edits"}
+      <span className="mt-px block truncate pl-[15px] text-[11.5px] text-mut">
+        {agentName(s.agent)}
+        {s.branch ? ` on ${s.branch}` : ""}. {s.edited.length ? `Edited ${plural(s.edited.length, "file")}${areas.length ? ` in ${areas.slice(0, 2).join(", ")}${areas.length > 2 ? ` and ${areas.length - 2} more` : ""}` : ""}` : "No file edits"}
         {tests.length ? `. Tests: ${tests.length - failed} passed${failed ? `, ${failed} failed` : ""}` : ""}
-        {tested === false && s.state !== "working" && <span className="text-warn">. No passing test after the last edit</span>}
+        {tested === false && s.state !== "working" && <span className="text-warn">. Untested after the last edit</span>}
       </span>
     </a>
   );
 }
 
-export function NoteItem({ n, selected, showArea }: { n: Pick<NoteView, "slug" | "kind" | "title" | "status" | "freshness" | "source"> & { area?: string }; selected?: boolean; showArea?: boolean }) {
+/** One note as a single row: its kind, its title, and only the state that needs attention. */
+export function NoteItem({ n, selected, showArea, view }: { n: Pick<NoteView, "slug" | "kind" | "title" | "status" | "freshness" | "source"> & { area?: string }; selected?: boolean; showArea?: boolean; view?: "review" | "all" }) {
   return (
-    <a href={href.note(n.slug)} aria-current={selected ? "page" : undefined} className={cn("block px-3 py-2 hover:bg-raise", selected && "bg-raise")}>
-      <span className="flex items-baseline gap-2">
-        <NoteKind kind={n.kind} />
-        <NoteState note={n} />
-        {showArea && n.area && <Mono className="ml-auto truncate text-dim">{n.area}</Mono>}
-      </span>
-      <span className="mt-0.5 block font-serif text-[14.5px] leading-[1.35] text-tx">{n.title}</span>
+    <a href={href.note(n.slug, view)} aria-current={selected ? "page" : undefined} title={n.title} className={cn("flex h-[32px] scroll-mt-8 items-center gap-2 px-3 hover:bg-raise", selected && "bg-raise")}>
+      <NoteKind kind={n.kind} className="w-[66px] justify-center" />
+      <span className={cn("min-w-0 flex-1 truncate text-[13px]", n.status === "retired" ? "text-dim line-through" : "text-tx")}>{n.title}</span>
+      {n.freshness !== "current" && <span role="img" aria-label={n.freshness === "changed" ? "code changed since" : "anchor gone"} title={n.freshness === "changed" ? "Code changed since it was written" : "Its anchor is gone"} className={cn("size-[6px] flex-none rounded-full", n.freshness === "changed" ? "bg-warn" : "bg-bad")} />}
+      {n.status === "accepted" && <span className="flex-none text-[11.5px] text-dim">accepted</span>}
+      {showArea && n.area && <Mono className="max-w-[96px] flex-none truncate text-[11.5px] text-dim">{n.area}</Mono>}
     </a>
   );
 }
 
 /** Answer a question where it is listed; the note becomes an accepted decision. */
-export function DecideInline({ slug, className }: { slug: string; className?: string }) {
+export function DecideInline({ slug, className, onDone }: { slug: string; className?: string; onDone?: () => void }) {
   const qc = useQueryClient();
   const [choice, setChoice] = useState("");
-  const decide = useMutation({ mutationFn: () => api.answer(slug, choice), onSuccess: () => (setChoice(""), void qc.invalidateQueries()) });
+  const decide = useMutation({ mutationFn: () => api.answer(slug, choice), onSuccess: () => (setChoice(""), void qc.invalidateQueries(), onDone?.()) });
   return (
     <form
       className={cn("flex flex-wrap gap-2", className)}
@@ -64,7 +64,7 @@ export function DecideInline({ slug, className }: { slug: string; className?: st
         if (choice.trim()) decide.mutate();
       }}
     >
-      <input value={choice} onChange={(e) => setChoice(e.target.value)} placeholder="Your decision, in one sentence" aria-label="Decision" className={cn(field, "h-[28px] min-w-[180px] flex-1 py-0 text-[12.5px]")} />
+      <input value={choice} onChange={(e) => setChoice(e.target.value)} data-decide placeholder="Your decision, in one sentence" aria-label="Decision" className={cn(field, "h-[28px] min-w-[180px] flex-1 py-0 text-[12.5px]")} />
       <Button type="submit" tone="primary" disabled={!choice.trim() || decide.isPending}>
         Decide
       </Button>
@@ -106,9 +106,9 @@ export function NoteComposer({ initial, onDone, save: saver, label = "Save note"
         <option value="concept">Concept: what an area or idea means</option>
         <option value="question">Question: needs a person to decide</option>
       </select>
-      <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title, as one sentence" aria-label="Title" className={cn(field, "font-serif text-[14.5px]")} />
+      <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title, as one sentence" aria-label="Title" className={cn(field, " text-[13px]")} />
       <input value={anchors} onChange={(e) => setAnchors(e.target.value)} placeholder="Anchors: src/x.ts#symbol, src/dir/" aria-label="Anchors" className={cn(field, "font-mono text-[12px]")} />
-      <textarea value={body} onChange={(e) => setBody(e.target.value)} placeholder="Why, and what someone changing this code must know" aria-label="Body" rows={4} className={cn(field, "font-serif text-[14.5px]")} />
+      <textarea value={body} onChange={(e) => setBody(e.target.value)} placeholder="Why, and what someone changing this code must know" aria-label="Body" rows={4} className={cn(field, " text-[13px]")} />
       {save.error && <p className="text-[12.5px] text-bad">{save.error.message}</p>}
       <div className="flex gap-2">
         <Button type="submit" tone="primary" disabled={!title.trim() || save.isPending}>

@@ -1,7 +1,7 @@
 ---
 kind: decision
 title: The web UI is one explorer that reads code, with Memory, Agents and Review beside it
-status: proposed
+status: retired
 anchors:
   - src/v2/web/explore.tsx#ExplorePage@23sg3f1i
   - src/v2/web/app.css

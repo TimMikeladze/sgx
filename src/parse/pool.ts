@@ -31,12 +31,15 @@ export class ParsePool {
   private readonly running = new Map<Worker, { id: number; job: Job }>();
   private nextId = 1;
   private closed = false;
+  /** Set while the queue is being parsed inline because no worker is left. */
+  private draining = false;
   /** Workers that crashed; their batches were parsed inline instead. */
   failures = 0;
 
-  constructor(readonly size = defaultWorkerCount()) {
+  /** `location` is the worker module; tests pass one that crashes. */
+  constructor(readonly size = defaultWorkerCount(), location: string | URL = workerLocation()) {
     for (let i = 0; i < size; i++) {
-      const w = new Worker(workerLocation());
+      const w = new Worker(location);
       w.onmessage = (e: MessageEvent<WorkerResponse>) => this.done(w, e.data);
       w.onerror = (e) => {
         if (process.env.SGX_DEBUG) console.error("worker error:", (e as ErrorEvent).message);
@@ -60,6 +63,10 @@ export class ParsePool {
   }
 
   private pump(): void {
+    if (!this.closed && this.workers.length === 0) {
+      void this.drainInline();
+      return;
+    }
     while (!this.closed && this.queue.length > 0 && this.idle.length > 0) {
       const w = this.idle.pop()!;
       const job = this.queue.shift()!;
@@ -78,16 +85,35 @@ export class ParsePool {
     this.pump();
   }
 
-  /** A crashed worker's batch is re-parsed inline; the worker is dropped. */
+  /**
+   * A crashed worker is dropped and its batch re-parsed inline. A worker can also die while idle,
+   * such as when its module fails to load (a checkout without node_modules: the main thread falls
+   * back to Bun's auto-install, workers don't), so it leaves the idle list too or pump() would post
+   * batches to it that never come back. Once no worker is left, the queue is parsed inline.
+   */
   private async failed(w: Worker): Promise<void> {
+    if (!this.workers.includes(w)) return;
     this.failures++;
+    this.workers.splice(this.workers.indexOf(w), 1);
+    const at = this.idle.indexOf(w);
+    if (at >= 0) this.idle.splice(at, 1);
     const r = this.running.get(w);
     this.running.delete(w);
     w.terminate();
-    if (r) r.job.resolve(await Promise.all(r.job.requests.map(parseFile)));
-    if (this.workers.every((x) => x === w || this.closed)) {
-      // Nothing left to run the queue: drain it inline.
-      for (const job of this.queue.splice(0)) job.resolve(await Promise.all(job.requests.map(parseFile)));
+    if (r) r.job.resolve(await inline(r.job.requests));
+    this.pump();
+  }
+
+  private async drainInline(): Promise<void> {
+    if (this.draining) return;
+    this.draining = true;
+    try {
+      while (this.queue.length > 0) {
+        const job = this.queue.shift()!;
+        job.resolve(await inline(job.requests));
+      }
+    } finally {
+      this.draining = false;
     }
   }
 
@@ -105,13 +131,16 @@ export interface ParseFilesOptions {
   pool?: ParsePool;
 }
 
+/** One at a time: each thread has one parser per language. */
+async function inline(requests: ParseRequest[]): Promise<ParseResult[]> {
+  const out: ParseResult[] = [];
+  for (const r of requests) out.push(await parseFile(r));
+  return out;
+}
+
 /** Parse many files: inline under 64, else across a worker pool. Results keep request order. */
 export async function parseFiles(requests: ParseRequest[], opts: ParseFilesOptions = {}): Promise<ParseResult[]> {
-  if (!opts.pool && !opts.forcePool && requests.length < INLINE_BELOW) {
-    const out: ParseResult[] = [];
-    for (const r of requests) out.push(await parseFile(r));
-    return out;
-  }
+  if (!opts.pool && !opts.forcePool && requests.length < INLINE_BELOW) return inline(requests);
   const pool = opts.pool ?? new ParsePool(opts.workers ?? defaultWorkerCount());
   try {
     return await pool.parse(requests);

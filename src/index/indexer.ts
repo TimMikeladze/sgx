@@ -160,6 +160,15 @@ function identityKeys(items: { qualname: string; kind: string; startByte: number
  * Bring the graph up to date with the work tree. One refresh runs at a time per repository
  * (src/index/lock.ts); a caller that waited then refreshes incrementally on top of the other's work.
  */
+/**
+ * Bump when extractors record something new for unchanged source (Rust locals, `pub use`, struct
+ * field types and receiver chains, 2026-12),
+ * so the next full index reparses every file once instead of keeping rows from the older extractor.
+ */
+export const EXTRACTOR_VERSION = "3";
+/** Rust kinds whose body holds types a receiver chain reads: struct fields, enum variants. */
+const RUST_TYPE_KINDS = new Set(["struct", "enum", "class"]);
+
 export async function indexRepo(graph: Graph, opts: IndexOptions = {}): Promise<IndexResult> {
   return withIndexLock(graph.root, () => indexUnlocked(graph, opts), opts.lockWaitMs);
 }
@@ -199,6 +208,7 @@ async function indexUnlocked(graph: Graph, opts: IndexOptions): Promise<IndexRes
   const existing = new Map<string, FileRow>();
   for (const r of graph.stmt<FileRow, []>("SELECT id, path, hash, size, mtime_ms FROM files").all()) existing.set(r.path, r);
   const cold = existing.size === 0;
+  const reparse = !!opts.force || (!partial && graph.getMeta("extractor") !== EXTRACTOR_VERSION);
 
   // ---- freshness: mtime+size, then content hash ------------------------------------------------
   const seen = new Set<string>();
@@ -215,7 +225,7 @@ async function indexUnlocked(graph: Graph, opts: IndexOptions): Promise<IndexRes
     }
     if (!st.isFile() || st.size > MAX_PARSE_BYTES) continue;
     const ex = existing.get(path);
-    if (!opts.force && !opts.verifyHashes && ex && ex.size === st.size && ex.mtime_ms === st.mtimeMs) {
+    if (!reparse && !opts.verifyHashes && ex && ex.size === st.size && ex.mtime_ms === st.mtimeMs) {
       seen.add(path);
       unchanged++;
       continue;
@@ -229,7 +239,7 @@ async function indexUnlocked(graph: Graph, opts: IndexOptions): Promise<IndexRes
     if (looksBinary(bytes)) continue;
     const hash = Bun.hash(bytes).toString(36);
     seen.add(path);
-    if (!opts.force && ex && ex.hash === hash) {
+    if (!reparse && ex && ex.hash === hash) {
       touch.push({ id: ex.id, mtime: st.mtimeMs });
       unchanged++;
       continue;
@@ -308,6 +318,8 @@ async function indexUnlocked(graph: Graph, opts: IndexOptions): Promise<IndexRes
     }
   });
 
+  if (!partial && graph.getMeta("extractor") !== EXTRACTOR_VERSION) graph.setMeta("extractor", EXTRACTOR_VERSION);
+
   // ---- git history -----------------------------------------------------------------------------
   let gitMined = false;
   const mined = await gitTask;
@@ -376,6 +388,7 @@ function applyBatch(graph: Graph, b: Batch): void {
   const dirtyNames = new Set<string>();
   const resolveFiles = new Set<number>();
   const surface = new Set<number>();
+  let rustTypesChanged = false;
   const removedIds = new Set<number>();
   const batchHandles = new Set<string>();
   let fileSetChanged = false;
@@ -473,6 +486,8 @@ function applyBatch(graph: Graph, b: Batch): void {
           ftsInsert.run(old.id, s.name, s.qualname, w.path, s.doc.slice(0, DOC_FTS_MAX));
         }
         if ((old.exported === 1) !== s.exported) surface.add(fileId);
+        // Rust receiver chains read field types (struct bodies) and return types (signatures) across files.
+        if (w.path.endsWith(".rs") && (sigChanged || (bodyChanged && RUST_TYPE_KINDS.has(s.kind)))) rustTypesChanged = true;
         if (s.kind !== "module") {
           if (sigChanged) feedRows.push({ handle: old.handle, path: w.path, kind: "signature", detail: `${old.signature} → ${s.signature}` });
           else if (bodyChanged) feedRows.push({ handle: old.handle, path: w.path, kind: "body", detail: "" });
@@ -488,6 +503,7 @@ function applyBatch(graph: Graph, b: Batch): void {
         if (s.kind !== "module") {
           dirtyNames.add(s.name);
           surface.add(fileId);
+          if (w.path.endsWith(".rs")) rustTypesChanged = true;
           addedSyms.push({ handle, path: w.path, qualname: s.qualname, kind: s.kind, bodyHash: s.bodyHash });
           feedRows.push({ handle, path: w.path, kind: "added", detail: s.signature });
         }
@@ -499,6 +515,7 @@ function applyBatch(graph: Graph, b: Batch): void {
       if (gone.kind !== "module") {
         dirtyNames.add(gone.name);
         surface.add(fileId);
+        if (w.path.endsWith(".rs")) rustTypesChanged = true;
         removedSyms.push({ handle: gone.handle, path: w.path, qualname: gone.qualname, kind: gone.kind, bodyHash: gone.body_hash });
       }
     }
@@ -575,8 +592,19 @@ function applyBatch(graph: Graph, b: Batch): void {
         if (local) resolveFiles.add(r.file_id);
       }
     }
-    const byName = graph.stmt<{ from_symbol_id: number; file_id: number }, [string, string]>("SELECT DISTINCT from_symbol_id, file_id FROM refs WHERE (name = ?1 OR member_of = ?2) AND from_symbol_id IS NOT NULL");
+    const byName = graph.stmt<{ from_symbol_id: number; file_id: number }, [string, string]>("SELECT DISTINCT from_symbol_id, file_id FROM refs WHERE (name = ?1 OR member_of = ?2 OR member_of = ?2 || '::') AND from_symbol_id IS NOT NULL");
     for (const name of dirtyNames) for (const r of byName.all(name, name)) if (!resolveFiles.has(r.file_id)) symbolsToResolve.add(r.from_symbol_id);
+    if (rustTypesChanged) {
+      // A chain (`self.0.data.lake`) never names the struct whose field it reads, so dirtyNames misses it.
+      const chains = graph.stmt<{ from_symbol_id: number; file_id: number }, []>(
+        `SELECT r.from_symbol_id, r.file_id FROM refs r JOIN files f ON f.id = r.file_id
+         WHERE f.lang = 'rust' AND r.kind = 'call' AND r.from_symbol_id IS NOT NULL AND r.member_of GLOB '*[.(?]*'
+         UNION
+         SELECT r.from_symbol_id, r.file_id FROM locals l JOIN refs r ON r.file_id = l.file_id AND r.member_of = l.name
+         WHERE l.type_name GLOB '=*' AND r.from_symbol_id IS NOT NULL`,
+      );
+      for (const r of chains.all()) if (!resolveFiles.has(r.file_id)) symbolsToResolve.add(r.from_symbol_id);
+    }
   }
   for (const id of removedIds) resolveFiles.delete(id);
 

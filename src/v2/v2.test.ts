@@ -10,7 +10,7 @@ import { areaOf } from "./area-key.ts";
 import { buildAtlas, headerSummary } from "./areas.ts";
 import { ask, explain } from "./ask.ts";
 import { commandArgs, parseArgs, runV2 } from "./cli.ts";
-import { handleHook, touchedPaths } from "./hook.ts";
+import { handleHook, shellPaths, shellWords, touchedPaths } from "./hook.ts";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { createV2Server } from "./mcp.ts";
@@ -134,6 +134,21 @@ describe("hooks", () => {
     expect(await handleHook(graph, { ...read, session_id: "s2" }, { home })).not.toBeNull();
     expect(await handleHook(graph, { ...read, tool_input: { file_path: join(repo.root, "src/util/format.ts") } }, { home })).toBeNull();
     expect(await handleHook(graph, { ...read, tool_name: "Bash" }, { home })).toBeNull();
+  });
+
+  test("a shell command that reads a noted file brings the note; one naming no file brings nothing", async () => {
+    const repo = await copyFixture();
+    cleanups.push(repo.cleanup);
+    const graph = await indexed(repo);
+    const home = await emptyHome();
+    writeNote(repo.root, graph, { kind: "gotcha", title: "Session tokens are not unique", anchors: ["src/auth/login.ts#login"] });
+    const bash = (command: string, session: string, cwd = repo.root) => handleHook(graph, { hook_event_name: "PreToolUse", session_id: session, cwd, tool_name: "Bash", tool_input: { command } }, { home });
+    expect((await bash("sed -n '1,40p' src/auth/login.ts | head", "b1"))?.hookSpecificOutput.additionalContext).toContain("Session tokens are not unique");
+    expect((await bash("rg -n token login.ts:12", "b2", join(repo.root, "src/auth")))?.hookSpecificOutput.additionalContext).toContain("Session tokens are not unique");
+    expect(await bash("ls src/auth && git status", "b3")).toBeNull();
+    expect(await bash("cat src/auth/*.ts", "b4")).toBeNull();
+    expect(shellPaths(`cat "${join(repo.root, "src/auth/login.ts")}" /etc/hosts missing.ts`, repo.root, repo.root)).toEqual(["src/auth/login.ts"]);
+    expect(shellWords("cat 'a b.ts' \"c\\\"d\" e\\ f;g|h $(i)")).toEqual(["cat", "a b.ts", 'c"d', "e f", "g", "h", "i"]);
   });
 
   test("a prompt about a noted problem brings the note; an unrelated prompt brings nothing", async () => {
@@ -526,6 +541,12 @@ describe("agent integration", () => {
     expect(readFileSync(join(repo.root, ".codex/config.toml"), "utf8")).toContain("[mcp_servers.sgx]");
     expect((await initV2(repo.root, { self, codex: true })).flatMap((r) => r.changes)).toEqual([]);
     expect(mergeClaudeSettings(settings, self).changes).toEqual([]);
+    // A matcher an older init wrote is widened in place; the user's own Bash entry is left alone.
+    const ours = settings.hooks.PreToolUse.find((e: { hooks: { command: string }[] }) => e.hooks[0]!.command.endsWith("sgx hook"));
+    ours.matcher = "Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch";
+    const widened = mergeClaudeSettings(settings, self);
+    expect(widened.changes).toEqual(["update hooks.PreToolUse matcher → Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch|Bash"]);
+    expect(widened.settings.hooks.PreToolUse.map((e: { matcher: string }) => e.matcher)).toEqual(["Bash", "Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch|Bash"]);
     expect(mergeCodexToml(readFileSync(join(repo.root, ".codex/config.toml"), "utf8"), self).changes).toEqual([]);
   });
 
@@ -549,7 +570,8 @@ describe("agent integration", () => {
     const self = { command: "sgx", args: [] };
     const old = ['[[hooks.SessionStart]]', 'matcher = "startup|resume"', "", "[[hooks.SessionStart.hooks]]", 'type = "command"', 'command = "sgx hook"', "", "[[hooks.PreToolUse]]", 'matcher = "Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch"', "", "[[hooks.PreToolUse.hooks]]", 'type = "command"', 'command = "sgx hook"', ""].join("\n");
     const merged = mergeCodexToml(old, self);
-    expect(merged.changes).toEqual(["add mcp_servers.sgx", "add hooks.UserPromptSubmit"]);
+    expect(merged.changes).toEqual(["add mcp_servers.sgx", "add hooks.UserPromptSubmit", "update hooks.PreToolUse matcher → Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch|Bash"]);
+    expect(merged.toml).toContain('[[hooks.PreToolUse]]\nmatcher = "Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch|Bash"');
     expect(merged.toml).toContain('[[hooks.UserPromptSubmit]]\n\n[[hooks.UserPromptSubmit.hooks]]\ntype = "command"\ncommand = "sgx hook"');
     expect(mergeCodexToml(merged.toml, self).changes).toEqual([]);
     const repo = await copyFixture();

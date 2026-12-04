@@ -118,6 +118,11 @@ export class ShownLedger {
   sessionsShown(slug: string): number {
     return Object.values(this.data).filter((seen) => seen[slug]).length;
   }
+  /** How many sessions were shown any note, and how many distinct notes were shown, in the days the ledger keeps. */
+  totals(): { sessions: number; notes: number } {
+    const all = Object.values(this.data).filter((seen) => Object.keys(seen).length);
+    return { sessions: all.length, notes: new Set(all.flatMap((seen) => Object.keys(seen))).size };
+  }
   add(session: string, slugs: string[], now = Date.now()): void {
     if (!slugs.length) return;
     const s = (this.data[session] ??= {});
@@ -185,7 +190,8 @@ export function startBrief(notes: Note[], sessions: SessionView[], current: stri
     const areas = [...new Set(s.edited.map((e) => areaOf(e.path)))].slice(0, 3);
     lines.push(`Also working here: ${s.agent}${s.branch ? ` on ${s.branch}` : ""}${s.worktree ? ` in ${s.worktree}` : ""}, ${ago(s.ended, now)}: "${s.intent.replace(/\s+/g, " ").slice(0, 120)}"${areas.length ? `, editing ${areas.join(", ")}` : ""}.`);
   }
-  const own = notes.filter((n) => n.source === "note");
+  // A retired note is never shown to an agent, so it is not one the repo "keeps".
+  const own = notes.filter((n) => n.source === "note" && n.status !== "retired");
   const answered = own.filter((n) => n.kind === "decision" && n.status === "accepted" && n.created && Date.parse(n.created) >= now - 7 * 86_400_000);
   for (const n of answered.slice(0, 3)) lines.push(`Decided recently: ${n.title} [.sgx/notes/${n.slug}.md]`);
   const open = own.filter((n) => n.kind === "question" && n.status !== "retired").length;

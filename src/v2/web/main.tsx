@@ -1,8 +1,10 @@
+/** The shell: the top bar with the four sections and the find-or-ask field, the route switch, and the error boundary around each screen. */
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { Component, StrictMode, useCallback, useEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { AgentsPage } from "./agents.tsx";
 import { api } from "./api.ts";
+import { AskPage } from "./ask.tsx";
 import { ExplorePage } from "./explore.tsx";
 import { applyTheme, storedTheme, useTheme, type ThemeChoice } from "./lib/theme.ts";
 import { MemoryPage } from "./memory.tsx";
@@ -14,11 +16,30 @@ applyTheme(storedTheme());
 
 const NAV: { section: Route["section"]; label: string; to: string; hint: string }[] = [
   { section: "explore", label: "Explore", to: href.home(), hint: "The project, its areas, files and symbols, and what is connected to each" },
-  { section: "memory", label: "Memory", to: href.note(), hint: "Decisions, rules, gotchas, concepts and questions, anchored to code" },
+  { section: "memory", label: "Memory", to: href.note(), hint: "What is written down: decisions, rules, gotchas, concepts and questions, anchored to code" },
   { section: "agents", label: "Agents", to: href.session(), hint: "Agent sessions, and what sgx gives agents" },
   { section: "review", label: "Review", to: href.review(), hint: "The current change: what it reaches, checks, notes" },
 ];
-const THEMES: ThemeChoice[] = ["auto", "light", "dark"];
+const THEMES: { id: ThemeChoice; label: string; icon: ReactNode }[] = [
+  { id: "auto", label: "System", icon: <path d="M2.5 3.5h11v7h-11zM6 13.5h4M8 10.5v3" /> },
+  { id: "light", label: "Light", icon: <path d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5ZM8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1" /> },
+  { id: "dark", label: "Dark", icon: <path d="M13 9.5A5.5 5.5 0 0 1 6.5 3a5.5 5.5 0 1 0 6.5 6.5Z" /> },
+];
+
+/** System, light or dark, as three icon buttons. */
+function ThemeSwitch({ theme, setTheme }: { theme: ThemeChoice; setTheme: (t: ThemeChoice) => void }) {
+  return (
+    <div role="radiogroup" aria-label="Theme" className="flex h-[30px] flex-none items-center rounded-full border border-line p-[3px] max-[480px]:hidden">
+      {THEMES.map((t) => (
+        <button key={t.id} type="button" role="radio" aria-checked={theme === t.id} title={t.label} aria-label={t.label} onClick={() => setTheme(t.id)} className={cn("grid size-[22px] place-items-center rounded-full", theme === t.id ? "bg-raise text-tx" : "text-dim hover:text-tx")}>
+          <svg aria-hidden viewBox="0 0 16 16" className="size-[14px]" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
+            {t.icon}
+          </svg>
+        </button>
+      ))}
+    </div>
+  );
+}
 
 function Shell() {
   const route = useRoute();
@@ -40,46 +61,65 @@ function Shell() {
   }, []);
   const waiting = overview.data?.needs.filter((n) => n.link.note).length ?? 0;
   const working = overview.data?.sessions.filter((s) => s.state === "working").length ?? 0;
+  const project = overview.data?.atlas.project.name ?? "";
 
   return (
-    <div className="grid h-dvh grid-rows-[auto_minmax(0,1fr)]">
-      <header className="flex h-[46px] items-center gap-1 border-b border-line bg-bg px-3 max-[760px]:h-auto max-[760px]:flex-wrap max-[760px]:py-1.5">
-        <a href={href.home()} className="mr-2 flex items-baseline gap-2 px-1 max-[480px]:hidden" title={overview.data?.atlas.project.name}>
-          <span className="font-mono text-[14px] font-bold text-tx">sgx</span>
+    <div className="grid h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)]">
+      <header className="flex h-[44px] items-stretch gap-2 border-b border-line bg-pane px-3 max-[760px]:h-auto max-[760px]:flex-wrap max-[760px]:gap-y-0">
+        <a href={href.home()} className="flex min-w-0 flex-none items-center gap-2 pr-1" title={project}>
+          <span aria-hidden className="grid size-[22px] place-items-center rounded-[5px] bg-tx font-mono text-[11px] font-bold leading-none text-pane">sg</span>
+          <span className="font-mono text-[13px] font-semibold text-tx max-[480px]:hidden">sgx</span>
+          {project && (
+            <>
+              <svg aria-hidden viewBox="0 0 24 24" className="size-[18px] flex-none text-line max-[640px]:hidden">
+                <path d="M16.88 3.55 7.12 20.45" stroke="currentColor" strokeWidth="1.5" />
+              </svg>
+              <span className="max-w-[180px] truncate text-[13px] font-medium text-tx max-[640px]:hidden">{project}</span>
+            </>
+          )}
         </a>
-        <nav aria-label="Sections" className="flex items-center gap-0.5">
-          {NAV.map((n) => (
-            <a key={n.section} href={n.to} title={n.hint} aria-current={route.section === n.section ? "page" : undefined} className={cn("flex h-[30px] items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium max-[480px]:px-2", route.section === n.section ? "bg-raise text-tx" : "text-mut hover:text-tx")}>
-              {n.label}
-              {n.section === "memory" && waiting > 0 && (
-                <span className="text-[11.5px] font-semibold tabular-nums text-note" title={`${waiting} waiting on a person`}>
-                  {waiting}
+        <nav aria-label="Sections" className="scroll-thin -mb-px ml-2 flex min-w-0 items-stretch overflow-x-auto [overscroll-behavior-x:contain] max-[760px]:order-last max-[760px]:ml-0 max-[760px]:basis-full">
+          {NAV.map((n) => {
+            const on = route.section === n.section;
+            return (
+              <a key={n.section} href={n.to} title={n.hint} aria-current={on ? "page" : undefined} className={cn("group relative flex flex-none items-center px-1 text-[13px]", on ? "text-tx" : "text-mut hover:text-tx")}>
+                <span className="flex h-[30px] items-center gap-1.5 rounded-md px-2.5 group-hover:bg-raise">
+                  {n.label}
+                  {n.section === "memory" && waiting > 0 && (
+                    <span className="rounded-full bg-notebg px-1.5 text-[11px] font-medium tabular-nums leading-[17px] text-note" title={`${waiting} waiting on a person`}>
+                      {waiting}
+                    </span>
+                  )}
+                  {n.section === "agents" && working > 0 && (
+                    <span className="flex items-center gap-1 text-[11px] font-medium tabular-nums text-agent" title={`${working} working now`}>
+                      <LiveDot live />
+                      {working}
+                    </span>
+                  )}
                 </span>
-              )}
-              {n.section === "agents" && working > 0 && (
-                <span className="flex items-center gap-1 text-[11.5px] font-semibold tabular-nums text-agent" title={`${working} working now`}>
-                  <LiveDot live />
-                  {working}
-                </span>
-              )}
-            </a>
-          ))}
+                {on && <span aria-hidden className="absolute inset-x-2 bottom-0 h-[2px] rounded-full bg-tx" />}
+              </a>
+            );
+          })}
         </nav>
-        <button type="button" onClick={() => setPalette(true)} className="ml-3 flex h-[30px] min-w-0 max-w-[420px] flex-1 items-center gap-2 rounded-md border border-line bg-pane px-2.5 text-left text-[13px] text-dim hover:border-mut max-[760px]:order-last max-[760px]:ml-0 max-[760px]:max-w-none max-[760px]:basis-full">
-          <span className="truncate">Find a file or symbol, or ask a question</span>
-          <kbd className="ml-auto flex-none rounded-sm border border-line px-1 font-mono text-[10.5px] text-dim">⌘K</kbd>
-        </button>
-        <div className="ml-auto flex items-center gap-3 pl-2 text-[12px] text-mut">
-          {!live && <span className="text-warn">Reconnecting</span>}
-          <button type="button" onClick={() => setTheme(THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length]!)} title="Theme: system, light or dark" className="h-[26px] rounded-md px-2 capitalize hover:bg-raise hover:text-tx">
-            {theme === "auto" ? "System" : theme}
+        <div className="ml-auto flex min-w-0 items-center gap-2 py-1.5">
+          {!live && <span className="text-[12px] text-warn">Reconnecting</span>}
+          <button type="button" onClick={() => setPalette(true)} className="flex h-[30px] w-[260px] min-w-0 items-center gap-2 rounded-md border border-line bg-bg px-2 text-left text-[13px] text-dim hover:border-mut hover:text-mut max-[1000px]:w-[200px] max-[480px]:w-[140px]">
+            <svg aria-hidden viewBox="0 0 16 16" className="size-[14px] flex-none">
+              <circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
+              <path d="m10.5 10.5 3 3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+            </svg>
+            <span className="truncate">Find or ask…</span>
+            <kbd className="ml-auto flex-none">⌘K</kbd>
           </button>
+          <ThemeSwitch theme={theme} setTheme={setTheme} />
         </div>
       </header>
       <main className="min-h-0 min-w-0">
         <Boundary page={`${route.section}/${route.id}`}>
           {route.section === "explore" && <ExplorePage route={route} />}
           {route.section === "memory" && <MemoryPage route={route} />}
+          {route.section === "ask" && <AskPage route={route} />}
           {route.section === "agents" && <AgentsPage route={route} />}
           {route.section === "review" && <ReviewPage />}
         </Boundary>

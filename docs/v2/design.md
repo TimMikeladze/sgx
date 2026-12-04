@@ -199,7 +199,7 @@ The benchmark evidence sets the rules:
 |---|---|---|
 | `SessionStart` | records the session; builds a brief | only non-empty parts, at most ~250 tok: other agents working in this repo and what they are touching, questions answered since the last session, a one-line `sgx note` hint when the repo has notes |
 | `UserPromptSubmit` | matches the prompt against note titles and bodies, and against past session intents | up to two notes, and "a codex session on 10-18 worked on this; it wrote docs/redesign/" when an earlier session had nearly the same intent |
-| `PreToolUse` on `Read`, `Edit`, `Write`, `MultiEdit` | finds notes anchored to that file or its symbols | up to three notes not yet shown this session, accepted first; a changed anchor says "may be out of date" |
+| `PreToolUse` on `Read`, `Edit`, `Write`, `MultiEdit`, and `Bash` commands that name a repository file | finds notes anchored to that file or its symbols | up to three notes not yet shown this session, accepted first; a changed anchor says "may be out of date" |
 | `PostToolUse` on `Edit`, `Write`, `Bash` | records the edit or command; recognizes test runs and their exit codes | nothing |
 | `Stop`, `SubagentStop` | records the outcome from `last_assistant_message` | nothing |
 
@@ -246,7 +246,9 @@ first screen is an index metric.
 
 The first UI built from this was six screens (Now, Atlas, Graph, Sessions, Review, Notes) and an Ask
 palette. It had no way to read code and showed nothing of what agents receive, so it was rebuilt
-around one explorer. [ui.md](ui.md) describes the UI as it is.
+around one explorer. That one read as a code browser with the notes beside it, so Memory became a
+review queue and a library, asking got its own page, and the project page states where the memory
+stands. [ui.md](ui.md) describes the UI as it is.
 
 Index statistics and sgx's own usage telemetry move to a diagnostics page for whoever maintains sgx.
 

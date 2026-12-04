@@ -1,3 +1,4 @@
+/** Review (docs/v2/ui.md): the packet for the current change, drawn on the map, with checks, notes and saving a verdict. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { api, type Overview, type ReviewPacket } from "./api.ts";
@@ -43,7 +44,7 @@ export function ReviewPage() {
         <Rows>
           {saved.data!.slice(0, 8).map((x) => (
             <li key={x.slug}>
-              <a href={href.thing(`review:${x.slug}`)} className="block px-3 py-2 hover:bg-raise">
+              <a href={href.thing(`review:${x.slug}`)} className="block px-3 py-1.5 hover:bg-raise">
                 <span className={cn("block text-[12px] font-medium", x.verdict === "approved" ? "text-agent" : x.verdict === "changes" ? "text-warn" : "text-mut")}>
                   {x.verdict === "approved" ? "Approved" : x.verdict === "changes" ? "Changes requested" : "Comment"}, {x.created}
                 </span>
@@ -59,17 +60,20 @@ export function ReviewPage() {
   if (!r.files.length)
     return (
       <div className="h-full overflow-y-auto bg-pane">
-        <div className="flex max-w-[760px] flex-col gap-7 px-8 py-6 max-[760px]:px-4">
-          <Empty title={`No change against ${r.base.label}`}>Edits in the working tree, or commits on a branch since it left the default branch, show up here with what they reach, the tests run after them and the notes they touch.</Empty>
+        <div className="flex max-w-[760px] flex-col gap-5 px-5 py-4 max-[760px]:px-4">
+          <div>
+            <h1 className="text-[14px] font-semibold leading-[1.3]">No change against {r.base.label}</h1>
+            <p className="mt-2 max-w-[68ch] text-[14px] leading-[1.5] text-tx">Edits in the working tree, or commits on a branch since it left the default branch, show up here with what they reach, the tests run after them and the notes they touch. An agent gets the same packet from sgx review before it says it is done.</p>
+          </div>
           {savedList}
         </div>
       </div>
     );
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)_420px] max-[1180px]:block max-[1180px]:overflow-y-auto">
+    <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)_340px] max-[1180px]:block max-[1180px]:overflow-y-auto">
       <div className="scroll-thin min-h-0 min-w-0 overflow-y-auto bg-pane max-[1180px]:overflow-visible">
-        <div className="flex flex-col gap-7 px-8 py-6 max-[760px]:px-4">
+        <div className="flex flex-col gap-5 px-5 py-4 max-[760px]:px-4">
           <header className="flex flex-wrap items-start gap-4">
             <div className="max-w-[76ch]">
               <h1 className="text-[20px] font-semibold leading-[1.3]">
@@ -96,9 +100,9 @@ export function ReviewPage() {
 
           <Block title="Where it reaches">
             {map ? (
-              <FlowMap nodes={map.nodes} edges={overview.data!.atlas.edges} reach={map.reach} unit="area" selected={selected} onSelect={(k) => setSelected(k === selected ? null : k)} label={`The change on the map: ${r.areas.length} changed areas and the areas that call into them`} className="h-[500px] max-[760px]:h-[380px]" />
+              <FlowMap nodes={map.nodes} edges={overview.data!.atlas.edges} reach={map.reach} unit="area" selected={selected} onSelect={(k) => setSelected(k === selected ? null : k)} label={`The change on the map: ${r.areas.length} changed areas and the areas that call into them`} className="h-[440px] max-[760px]:h-[380px]" />
             ) : (
-              <div className="h-[500px] rounded-md border border-line" />
+              <div className="h-[440px] rounded-md border border-line" />
             )}
             <p className="mt-2 max-w-[92ch] text-[12.5px] text-mut">
               Blue areas hold the change. An orange arrow points from an area that calls changed code to the area it calls into, with the number of callers.
@@ -153,7 +157,7 @@ export function ReviewPage() {
           </Block>
 
           <Block title="Changed files">
-            <ul className="columns-2 gap-8 max-[900px]:columns-1">
+            <ul className="columns-2 gap-6 max-[900px]:columns-1">
               {r.files.map((f) => (
                 <li key={f.path} className="flex items-baseline gap-2 py-0.5">
                   <span className={cn("w-[58px] flex-none text-[12px]", f.status === "added" ? "text-agent" : f.status === "deleted" ? "text-bad" : "text-mut")}>{f.status}</span>
@@ -172,7 +176,7 @@ export function ReviewPage() {
       </div>
 
       <aside className="scroll-thin min-h-0 min-w-0 overflow-y-auto border-l border-line max-[1180px]:overflow-visible max-[1180px]:border-l-0 max-[1180px]:border-t">
-        <div className="flex flex-col gap-6 px-4 py-5">
+        <div className="flex flex-col gap-4 px-4 py-5">
           <Block title="Checks">
             {r.tests.length === 0 ? (
               <p className="text-[12.5px] text-warn">No test file reaches this change.</p>
@@ -204,13 +208,13 @@ export function ReviewPage() {
               <Rows>
                 {r.governing.map((g) => (
                   <li key={g.slug}>
-                    <a href={href.note(g.slug)} className="block px-3 py-2 hover:bg-raise">
+                    <a href={href.note(g.slug)} className="block px-3 py-1.5 hover:bg-raise">
                       <span className="flex flex-wrap items-baseline gap-x-2">
                         <NoteKind kind={g.kind} />
                         {g.freshness !== "current" && <span className="text-[12px] text-warn">anchor {g.freshness}: confirm it still holds</span>}
                         {g.status === "proposed" && <span className="text-[12px] text-mut">proposed</span>}
                       </span>
-                      <span className="mt-0.5 block font-serif text-[14.5px] leading-[1.35] text-tx">{g.title}</span>
+                      <span className="mt-0.5 block text-[13px] leading-[1.35] text-tx">{g.title}</span>
                       <span className="mt-0.5 block truncate font-mono text-[11.5px] text-mut">on {g.hits.join(", ")}</span>
                     </a>
                   </li>
@@ -228,7 +232,7 @@ export function ReviewPage() {
                       <NoteKind kind={p.kind} />
                       <span className="text-[12px] text-mut">{p.status}</span>
                     </span>
-                    <a href={href.note(p.slug)} className="mt-0.5 block font-serif text-[14.5px] leading-[1.35] text-tx hover:underline">
+                    <a href={href.note(p.slug)} className="mt-0.5 block text-[13px] leading-[1.35] text-tx hover:underline">
                       {p.title}
                     </a>
                     {p.status === "proposed" && (
@@ -254,7 +258,7 @@ export function ReviewPage() {
               <Rows>
                 {r.sessions.map((s) => (
                   <li key={s.id}>
-                    <a href={href.session(s.id)} className="block px-3 py-2 hover:bg-raise">
+                    <a href={href.session(s.id)} className="block px-3 py-1.5 hover:bg-raise">
                       <span className="block text-[12px] text-mut">
                         <span className="font-medium text-tx">{agentName(s.agent)}</span> {s.state === "working" ? "working now" : ago(s.ended)}, edited {s.edited.length} of these files
                       </span>
