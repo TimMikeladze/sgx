@@ -71,9 +71,8 @@ function Shell() {
     <div className="grid h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)]">
       <header className="flex h-[44px] items-stretch gap-2 border-b border-line bg-pane px-3 max-[760px]:h-auto max-[760px]:flex-wrap max-[760px]:gap-y-0">
         <div className="flex min-w-0 flex-none items-center gap-1 pr-1">
-          <a href={href.home()} className="flex flex-none items-center gap-2" title={project}>
-            <span aria-hidden className="grid size-[22px] place-items-center rounded-[5px] bg-tx font-mono text-[11px] font-bold leading-none text-pane">sg</span>
-            <span className="font-mono text-[13px] font-semibold text-tx max-[480px]:hidden">sgx</span>
+          <a href={href.home()} className="flex flex-none items-center" title={project} aria-label="sgx home">
+            <span className="grid h-[22px] place-items-center rounded-[5px] bg-tx px-1.5 font-mono text-[12px] font-bold leading-none text-pane">sgx</span>
           </a>
           <svg aria-hidden viewBox="0 0 24 24" className="size-[18px] flex-none text-line">
             <path d="M16.88 3.55 7.12 20.45" stroke="currentColor" strokeWidth="1.5" />
