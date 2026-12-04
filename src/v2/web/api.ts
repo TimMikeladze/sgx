@@ -57,14 +57,32 @@ export interface SessionDetail {
 
 export type ToolName = "start" | "prompt" | "open" | "ask" | "brief" | "graph" | "review";
 
+/** The project this page shows: `?p=<id>` (docs/v2/project-switcher.md); empty is the one the server started in. */
+export const PROJECT = new URLSearchParams(location.search).get("p") ?? "";
+
+/** `/api/<path>` for this page's project. */
+export function apiUrl(path: string): string {
+  const u = `/api/${path}`;
+  return PROJECT ? `${u}${u.includes("?") ? "&" : "?"}p=${encodeURIComponent(PROJECT)}` : u;
+}
+
+export interface ProjectRow {
+  id: string;
+  name: string;
+  root: string;
+  opened: number;
+  /** Already open in this server, so switching to it won't index first. */
+  open: boolean;
+}
+
 async function get<T>(path: string): Promise<T> {
-  const res = await fetch(`/api/${path}`);
+  const res = await fetch(apiUrl(path));
   if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `${res.status} on /api/${path}`);
   return (await res.json()) as T;
 }
 
 async function post<T>(path: string, body: unknown): Promise<T> {
-  const res = await fetch(`/api/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const res = await fetch(apiUrl(path), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const data = (await res.json().catch(() => ({}))) as T & { error?: string };
   if (!res.ok) throw new Error(data.error ?? `${res.status} on /api/${path}`);
   return data;
@@ -82,12 +100,12 @@ export const api = {
   editNote: (slug: string, change: { title?: string; kind?: Note["kind"]; body?: string; anchors?: string[] }) => post<Note>("note/edit", { slug, ...change }),
   supersede: (slug: string, n: { kind: Note["kind"]; title: string; body: string; anchors: string[] }) => post<{ note: Note; retired: Note }>("note/supersede", { slug, ...n }),
   reanchor: (slug: string) => post<{ moved: { from: string; to: string; how: string }[]; ambiguous: string[] }>("note/reanchor", { slug }),
-  handoff: async (id: string) => (await fetch(`/api/session/handoff?id=${enc(id)}`)).text(),
-  digestMarkdown: async (days = 7) => (await fetch(`/api/digest?days=${days}&format=md`)).text(),
+  handoff: async (id: string) => (await fetch(apiUrl(`session/handoff?id=${enc(id)}`))).text(),
+  digestMarkdown: async (days = 7) => (await fetch(apiUrl(`digest?days=${days}&format=md`))).text(),
   explain: (q: string) => post<Explained>("ask/explain", { q }),
-  graphMermaid: async (id: string) => (await fetch(`/api/graph?id=${enc(id)}&format=mermaid`)).text(),
+  graphMermaid: async (id: string) => (await fetch(apiUrl(`graph?id=${enc(id)}&format=mermaid`))).text(),
   review: (base = "") => get<ReviewPacket>(`review${base ? `?base=${enc(base)}` : ""}`),
-  reviewMarkdown: async (base = "") => (await fetch(`/api/review?format=pr${base ? `&base=${enc(base)}` : ""}`)).text(),
+  reviewMarkdown: async (base = "") => (await fetch(apiUrl(`review?format=pr${base ? `&base=${enc(base)}` : ""}`))).text(),
   ask: (q: string) => get<Answer>(`ask?q=${enc(q)}`),
   graph: (id: string, all = false) => get<Neighbourhood>(`graph?id=${enc(id)}${all ? "&all=1" : ""}`),
   graphSearch: (q: string) => get<GNode[]>(`graph/search?q=${enc(q)}`),
@@ -100,5 +118,16 @@ export const api = {
   source: (path: string) => get<Source>(`source?path=${enc(path)}`),
   wiring: () => get<HostWiring[]>("wiring"),
   tool: (name: ToolName, input: string) => get<{ name: string; text: string }>(`tool?name=${name}&input=${enc(input)}`),
+  projects: async () => {
+    const res = await fetch("/api/projects");
+    if (!res.ok) throw new Error(`${res.status} on /api/projects`);
+    return (await res.json()) as { home: string; projects: ProjectRow[] };
+  },
+  addProject: async (path: string) => {
+    const res = await fetch("/api/projects", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path }) });
+    const data = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
+    if (!res.ok || !data.id) throw new Error(data.error ?? `${res.status} on /api/projects`);
+    return data.id;
+  },
   createNote: (n: { kind: Note["kind"]; title: string; body: string; anchors: string[] }) => post<{ note: Note; unknown: string[] }>("note", n),
 };

@@ -4,7 +4,7 @@
  * the notes directory or an agent transcript moves. Loopback only, like v1.
  */
 import { existsSync, readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { openGraph, type Graph } from "../db/graph.ts";
 import { indexRepo } from "../index/indexer.ts";
 import { startWatcher } from "../watch/watcher.ts";
@@ -25,6 +25,7 @@ import { readSessions, transcriptSources, type SessionView } from "./sessions.ts
 import { readRelayCache, readRelayConfig, relayOverlaps, relayPerson, startRelaySync, teammates, type RelayEntry } from "./relay.ts";
 import { repoPath } from "./paths.ts";
 import { uiRoutes } from "./web-routes.ts";
+import { projectId, projectRoot, readProjects, rememberProject } from "./projects.ts";
 
 const HOST = "127.0.0.1";
 export const V2_PORT = 4827;
@@ -130,7 +131,15 @@ export const TOOLS = ["start", "prompt", "open", "ask", "brief", "graph", "revie
 const json = (value: unknown, status = 200): Response => Response.json(value, { status, headers: { "cache-control": "no-store" } });
 const bad = (message: string, status = 400): Response => json({ error: message }, status);
 
-export async function serveV2(root: string, port?: number): Promise<{ url: string; stop: () => void }> {
+interface ProjectContext {
+  root: string;
+  api: (req: Request, path: string, url: URL) => Promise<Response>;
+  events: () => Response;
+  stop: () => void;
+}
+
+/** One repository's graph, watcher, relay sync, API and event stream. */
+async function openProject(root: string): Promise<ProjectContext> {
   const graph = openGraph(root);
   if (graph.epoch() === 0) await indexRepo(graph);
   // A commit lands as a full index pass (the watcher follows HEAD); link its hunks to symbols then.
@@ -398,6 +407,51 @@ export async function serveV2(root: string, port?: number): Promise<{ url: strin
     return new Response(stream, { headers: { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" } });
   };
 
+  return {
+    root,
+    api,
+    events,
+    stop: () => {
+      stopRelay();
+      void watcher.stop();
+      graph.close();
+    },
+  };
+}
+
+export async function serveV2(root: string, port?: number): Promise<{ url: string; stop: () => void }> {
+  // Projects other than `root` open on first use (docs/v2/project-switcher.md).
+  rememberProject(root);
+  const home = projectId(root);
+  const open = new Map<string, Promise<ProjectContext>>();
+  const contextFor = (id: string): Promise<ProjectContext> | undefined => {
+    let c = open.get(id);
+    if (c) return c;
+    const target = id === home ? root : readProjects().find((p) => projectId(p.root) === id)?.root;
+    if (!target) return undefined;
+    if (target !== root) rememberProject(target);
+    c = openProject(target);
+    c.catch(() => open.delete(id));
+    open.set(id, c);
+    return c;
+  };
+  await contextFor(home);
+  const projects = async (req: Request): Promise<Response> => {
+    if (req.method === "POST") {
+      const { path } = (await req.json().catch(() => ({}))) as { path?: string };
+      let target: string;
+      try {
+        target = projectRoot(String(path ?? ""));
+      } catch (e) {
+        return bad((e as Error).message);
+      }
+      rememberProject(target);
+      return json({ id: projectId(target) });
+    }
+    const list = readProjects();
+    if (!list.some((p) => p.root === root)) list.unshift({ root, name: basename(root), opened: Date.now() });
+    return json({ home, projects: list.map((p) => ({ id: projectId(p.root), name: p.name, root: p.root, opened: p.opened, open: open.has(projectId(p.root)) })) });
+  };
   const routes = await uiRoutes();
   let server: ReturnType<typeof Bun.serve> | undefined;
   const wanted = port ?? (process.env.PORT ? Number(process.env.PORT) : V2_PORT);
@@ -414,10 +468,15 @@ export async function serveV2(root: string, port?: number): Promise<{ url: strin
           const url = new URL(req.url);
           const host = req.headers.get("host") ?? "";
           if (!/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host)) return new Response("loopback only", { status: 403 });
-          if (url.pathname === "/api/events") return events();
+          if (url.pathname === "/api/projects") return projects(req);
           if (url.pathname.startsWith("/api/")) {
+            const id = url.searchParams.get("p") || home;
+            const pending = contextFor(id);
+            if (!pending) return bad(`no project ${id}`, 404);
             try {
-              return await api(req, url.pathname.slice(5), url);
+              const ctx = await pending;
+              if (url.pathname === "/api/events") return ctx.events();
+              return await ctx.api(req, url.pathname.slice(5), url);
             } catch (e) {
               return bad((e as Error).message, 500);
             }
@@ -435,10 +494,8 @@ export async function serveV2(root: string, port?: number): Promise<{ url: strin
   return {
     url,
     stop: () => {
-      stopRelay();
       server?.stop(true);
-      void watcher.stop();
-      graph.close();
+      for (const c of open.values()) void c.then((ctx) => ctx.stop(), () => {});
     },
   };
 }

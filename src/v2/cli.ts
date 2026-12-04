@@ -197,6 +197,7 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
     const codex = p.flags.has("codex");
     const opencode = p.flags.has("opencode");
     const results = await initV2(root, { claude: p.flags.has("claude") || (!codex && !opencode), codex, opencode, dryRun: p.flags.has("dry-run") });
+    if (!p.flags.has("dry-run")) (await import("./projects.ts")).rememberProject(root);
     emit(results, results.map((r) => (r.note ? `${r.file}: ${r.note}` : r.changes.length ? `${r.file}: ${p.flags.has("dry-run") ? "would " : ""}${r.changes.join("; ")}` : `${r.file}: already wired`)).join("\n"));
     return 0;
   }

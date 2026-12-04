@@ -506,7 +506,9 @@ the busiest areas, notes added, open questions, and accepted notes whose code ch
 lists busy areas with no decision, rule or gotcha yet. <code>sgx distill &lt;session&gt;</code> asks Claude for up to
 three proposed notes from a finished session.</p>
 </div></section>
-<section class="doc-section" id="the-web-ui"><h2>The web UI</h2><div class="prose"><figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>sgx ui            # http://127.0.0.1:4827, or the next free port</code></pre></figure><p>Four sections, an Ask page and a palette on <code>⌘K</code>:</p>
+<section class="doc-section" id="the-web-ui"><h2>The web UI</h2><div class="prose"><figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>sgx ui            # http://127.0.0.1:4827, or the next free port</code></pre></figure><p>Four sections, an Ask page and a palette on <code>⌘K</code>. The project name in the top bar is a menu of the
+repositories sgx has opened on this machine (kept in <code>~/.config/sgx/projects.json</code>), with a field to
+open another by path. One server holds them all; a project is <code>?p=&lt;id&gt;</code> in the address.</p>
 <ul>
 <li>Explore opens on the project: the README&#39;s first paragraph, a field to ask a question, what is
 written down and whether it reached agents, the map of areas with the notes in each, what needs

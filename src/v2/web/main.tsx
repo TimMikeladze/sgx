@@ -9,6 +9,7 @@ import { ExplorePage } from "./explore.tsx";
 import { applyTheme, storedTheme, useTheme, type ThemeChoice } from "./lib/theme.ts";
 import { MemoryPage } from "./memory.tsx";
 import { Palette } from "./palette.tsx";
+import { ProjectSwitcher } from "./projects.tsx";
 import { ReviewPage } from "./review.tsx";
 import { cn, href, LiveDot, useLive, useRoute, type Route } from "./ui.tsx";
 
@@ -62,22 +63,23 @@ function Shell() {
   const waiting = overview.data?.needs.filter((n) => n.link.note).length ?? 0;
   const working = overview.data?.sessions.filter((s) => s.state === "working").length ?? 0;
   const project = overview.data?.atlas.project.name ?? "";
+  useEffect(() => {
+    document.title = project ? `${project} · sgx` : "sgx";
+  }, [project]);
 
   return (
     <div className="grid h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)]">
       <header className="flex h-[44px] items-stretch gap-2 border-b border-line bg-pane px-3 max-[760px]:h-auto max-[760px]:flex-wrap max-[760px]:gap-y-0">
-        <a href={href.home()} className="flex min-w-0 flex-none items-center gap-2 pr-1" title={project}>
-          <span aria-hidden className="grid size-[22px] place-items-center rounded-[5px] bg-tx font-mono text-[11px] font-bold leading-none text-pane">sg</span>
-          <span className="font-mono text-[13px] font-semibold text-tx max-[480px]:hidden">sgx</span>
-          {project && (
-            <>
-              <svg aria-hidden viewBox="0 0 24 24" className="size-[18px] flex-none text-line max-[640px]:hidden">
-                <path d="M16.88 3.55 7.12 20.45" stroke="currentColor" strokeWidth="1.5" />
-              </svg>
-              <span className="max-w-[180px] truncate text-[13px] font-medium text-tx max-[640px]:hidden">{project}</span>
-            </>
-          )}
-        </a>
+        <div className="flex min-w-0 flex-none items-center gap-1 pr-1">
+          <a href={href.home()} className="flex flex-none items-center gap-2" title={project}>
+            <span aria-hidden className="grid size-[22px] place-items-center rounded-[5px] bg-tx font-mono text-[11px] font-bold leading-none text-pane">sg</span>
+            <span className="font-mono text-[13px] font-semibold text-tx max-[480px]:hidden">sgx</span>
+          </a>
+          <svg aria-hidden viewBox="0 0 24 24" className="size-[18px] flex-none text-line">
+            <path d="M16.88 3.55 7.12 20.45" stroke="currentColor" strokeWidth="1.5" />
+          </svg>
+          <ProjectSwitcher name={project} />
+        </div>
         <nav aria-label="Sections" className="scroll-thin -mb-px ml-2 flex min-w-0 items-stretch overflow-x-auto [overscroll-behavior-x:contain] max-[760px]:order-last max-[760px]:ml-0 max-[760px]:basis-full">
           {NAV.map((n) => {
             const on = route.section === n.section;

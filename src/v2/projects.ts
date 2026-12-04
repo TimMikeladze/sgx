@@ -1,0 +1,66 @@
+/**
+ * The repositories sgx has opened on this machine, for the web UI's project menu
+ * (docs/v2/project-switcher.md). One JSON file outside any repository.
+ */
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, join, resolve } from "node:path";
+import { gitSync } from "../git/git.ts";
+
+export interface ProjectEntry {
+  root: string;
+  name: string;
+  /** When sgx last opened it, ms. */
+  opened: number;
+}
+
+/** `$SGX_CONFIG_DIR`, else `$XDG_CONFIG_HOME/sgx`, else `~/.config/sgx`. */
+export function configDir(): string {
+  if (process.env.SGX_CONFIG_DIR) return process.env.SGX_CONFIG_DIR;
+  return join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "sgx");
+}
+
+const file = (): string => join(configDir(), "projects.json");
+
+/** A short, stable id for a repository root, used as `?p=` in the UI. */
+export const projectId = (root: string): string => Bun.hash(root).toString(36).slice(0, 8);
+
+const isDir = (p: string): boolean => existsSync(p) && statSync(p).isDirectory();
+
+/** Every recorded repository that still exists, last opened first. */
+export function readProjects(): ProjectEntry[] {
+  let list: ProjectEntry[] = [];
+  try {
+    const raw = JSON.parse(readFileSync(file(), "utf8")) as unknown;
+    if (Array.isArray(raw)) list = raw.filter((e): e is ProjectEntry => typeof e?.root === "string" && typeof e?.opened === "number");
+  } catch {
+    // No file yet, or one we can't read: an empty list either way.
+  }
+  return list.filter((e) => isDir(e.root)).map((e) => ({ ...e, name: e.name || basename(e.root) })).sort((a, b) => b.opened - a.opened);
+}
+
+/** Record that `root` was opened now. A failed write is ignored: the menu is a convenience. */
+export function rememberProject(root: string, now = Date.now()): ProjectEntry {
+  const entry = { root, name: basename(root), opened: now };
+  try {
+    const rest = readProjects().filter((e) => e.root !== root);
+    mkdirSync(configDir(), { recursive: true });
+    const tmp = `${file()}.${process.pid}.tmp`;
+    writeFileSync(tmp, `${JSON.stringify([entry, ...rest], null, 2)}\n`);
+    renameSync(tmp, file());
+  } catch {
+    // Read-only home, full disk: the UI still works for the project it was started in.
+  }
+  return entry;
+}
+
+/** A path someone typed, as the root of its git repository: `~` expands, a subdirectory is fine. */
+export function projectRoot(path: string, cwd = process.cwd()): string {
+  const raw = path.trim();
+  if (!raw) throw new Error("no path given");
+  const abs = resolve(cwd, raw === "~" ? homedir() : raw.startsWith("~/") ? join(homedir(), raw.slice(2)) : raw);
+  if (!isDir(abs)) throw new Error(`${abs} is not a directory`);
+  const top = gitSync(abs, ["rev-parse", "--show-toplevel"]);
+  if (top.code !== 0 || !top.stdout.trim()) throw new Error(`${abs} is not in a git repository`);
+  return top.stdout.trim();
+}

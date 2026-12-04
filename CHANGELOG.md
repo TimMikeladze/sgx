@@ -5,6 +5,11 @@ version that made them; see docs/json.md for what counts as breaking.
 
 ## Unreleased
 
+- The project name in `sgx ui`'s top bar is a menu: the repositories sgx has opened on this machine,
+  and a field to open another by path. One server holds several projects, picked by `?p=<id>`.
+  `sgx ui` and `sgx init` record the repository in `~/.config/sgx/projects.json`
+  (`SGX_CONFIG_DIR` overrides). `GET`/`POST /api/projects` list and add. See
+  docs/v2/project-switcher.md.
 - `sgx ui` is rebuilt as four sections: Explore (the project, an area, a file's source with its notes,
   callers and links to definitions), Memory, Agents and Review, with a palette on `⌘K`. See
   docs/v2/ui.md.

@@ -18,7 +18,10 @@ Agents shows the receiving end.
 
 ## Sections
 
-The top bar holds the project name, four sections, the find-or-ask field and the theme.
+The top bar holds the project menu, four sections, the find-or-ask field and the theme. The project
+menu lists the repositories sgx has opened on this machine and opens another by path; the server
+keeps each one it opened, and the page shows the one named by `?p=<id>`
+(docs/v2/project-switcher.md).
 
 **Explore** (`#/`, `#/x/<id>`). Left: the file tree, with a count on files that have notes and a dot
 on files an agent working now has edited. The project page shows, top to bottom: the README's first

@@ -2,7 +2,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "./lib/utils.ts";
-import type { GraphNode, NoteView } from "./api.ts";
+import { apiUrl, type GraphNode, type NoteView } from "./api.ts";
 
 export { cn };
 
@@ -95,7 +95,7 @@ export function useLive(): boolean {
   const qc = useQueryClient();
   const [up, setUp] = useState(false);
   useEffect(() => {
-    const es = new EventSource("/api/events");
+    const es = new EventSource(apiUrl("events"));
     let first = true;
     es.onopen = () => setUp(true);
     es.onerror = () => setUp(false);
