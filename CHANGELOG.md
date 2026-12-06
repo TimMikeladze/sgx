@@ -3,7 +3,9 @@
 Each published version of the `sgx.sh` package. Changes to the `--json` output are listed under the
 version that made them; see docs/json.md for what counts as breaking.
 
-## 0.1.0
+## Unreleased
+
+First version on npm.
 
 - `UserPromptSubmit` adds what the index has for the request (docs/v2/prompt-context.md): code the
   prompt names with its body and every use, code that matches with its body (or one line each when
@@ -109,10 +111,6 @@ version that made them; see docs/json.md for what counts as breaking.
 - The UI server adds `/api/tree`, `/api/source`, `/api/wiring` and `/api/tool`; `/api/area`,
   `/api/session` and `/api/note` carry more fields, and `/api/overview` has `memory`. No `--json`
   output changed.
-
-## 0.1.0
-
-First version on npm.
 
 - Commands: `init`, `eject`, `ui`, `ask`, `brief`, `symbols`, `graph`, `areas`, `gaps`, `note`,
   `notes`, `accept`, `retire`, `answer`, `distill`, `reanchor`, `sessions`, `review`, `handoff`,
