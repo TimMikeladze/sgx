@@ -6,7 +6,7 @@
  * Builds the JSON contract fixture (the mini repository with history, a Claude Code session in a
  * stand-in home directory and an uncommitted change), adds a few notes so the screens have
  * something to show, starts `sgx ui` on it and screenshots each route with headless Chrome at
- * 1440x900, driving Chrome over the DevTools protocol so each shot waits until the page has loaded.
+ * 1440x900 in the dark and the light theme, driving Chrome over the DevTools protocol so each shot waits until the page has loaded.
  * `CHROME` names the browser binary; the default is Chrome's macOS app path.
  */
 import { mkdirSync } from "node:fs";
@@ -22,7 +22,10 @@ const STEP_MS = 30_000;
 const CLI = join(project, "src", "cli.ts");
 const OUT = join(project, "site", "screens");
 
-/** Route for each screenshot; the file name is the key. */
+/** Each screen is shot once per theme, as `<name>-dark.jpg` and `<name>-light.jpg`. */
+export const THEMES = ["dark", "light"] as const;
+
+/** Route for each screenshot; the file name, before the theme, is the key. */
 export const SCREENS: Record<string, string> = {
   project: "#/",
   code: `#/x/${encodeURIComponent("file:src/auth/login.ts")}`,
@@ -61,12 +64,17 @@ if (import.meta.main) {
     const target = (await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" })).json()) as { webSocketDebuggerUrl: string };
     const page = await cdp(target.webSocketDebuggerUrl);
     await page("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-    for (const [name, route] of Object.entries(SCREENS)) {
-      await page("Page.navigate", { url: `${origin}/${route}` });
-      await settle(page, name);
-      const shot = (await page("Page.captureScreenshot", { format: "jpeg", quality: 80 })) as { data: string };
-      await Bun.write(join(OUT, `${name}.jpg`), Buffer.from(shot.data, "base64"));
-      console.log(`site/screens/${name}.jpg`);
+    // The UI follows the system theme when nothing is stored, so the emulated colour scheme picks it.
+    for (const theme of THEMES) {
+      await page("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] });
+      for (const [name, route] of Object.entries(SCREENS)) {
+        const file = `${name}-${theme}.jpg`;
+        await page("Page.navigate", { url: `${origin}/${route}` });
+        await settle(page, file);
+        const shot = (await page("Page.captureScreenshot", { format: "jpeg", quality: 80 })) as { data: string };
+        await Bun.write(join(OUT, file), Buffer.from(shot.data, "base64"));
+        console.log(`site/screens/${file}`);
+      }
     }
   } finally {
     // Both must be gone before the profile and the repository under them are deleted.
@@ -147,6 +155,6 @@ async function settle(page: Send, name: string): Promise<void> {
     stable = !loading && text === last ? stable + 1 : 0;
     last = text;
   }
-  if (stable < 3) throw new Error(`site/screens/${name}.jpg: the page was still loading after 20 s; nothing was written`);
+  if (stable < 3) throw new Error(`site/screens/${name}: the page was still loading after 20 s; nothing was written`);
   await Bun.sleep(400);
 }

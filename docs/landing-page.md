@@ -57,7 +57,9 @@ shows as fact:
 `scripts/site-screens.ts` builds the JSON contract fixture (`test/helpers/json-contract.ts`: the
 mini repository with history, a Claude Code session in a stand-in home directory, an uncommitted
 change), adds a rule, a gotcha and three concept notes, starts `sgx ui` and screenshots six routes at
-1440×900 through Chrome's DevTools protocol. Each shot waits until the page's loading text is gone.
+1440×900 through Chrome's DevTools protocol, once with the system theme emulated dark and once light,
+as `<name>-dark.jpg` and `<name>-light.jpg`. The page carries both and CSS shows the one matching
+its theme, including a theme picked with the toggle; the hidden copy is lazy and never downloads. Each shot waits until the page's loading text is gone.
 `CHROME` overrides the browser path. The model directory is the real one, so nothing downloads.
 A route still loading after 20 s fails the run instead of writing a half-loaded shot, and each step
 (Chrome starting, the UI listening, a DevTools call) gives up after 30 s. `SCREENS` must list

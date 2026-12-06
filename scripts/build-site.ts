@@ -176,8 +176,13 @@ const head = (id: string, title: string, lede?: string): string =>
 
 /** A screenshot from `site/screens/`; a missing file fails the build like a missing example. */
 function screen(shot: Shot): string {
-  if (!existsSync(join(project, "site", "screens", `${shot.src}.jpg`))) throw new Error(`site: site/screens/${shot.src}.jpg is missing; run bun scripts/site-screens.ts`);
-  return `<figure class="shot"><img src="screens/${escape(shot.src)}.jpg" width="1440" height="900" alt="${escape(shot.alt)}" loading="lazy" decoding="async"><figcaption class="caption">${inline(shot.caption)}</figcaption></figure>`;
+  // One image per theme; CSS shows the one matching the page, and the hidden one is never fetched.
+  const imgs = (["dark", "light"] as const).map((theme) => {
+    const file = `${shot.src}-${theme}.jpg`;
+    if (!existsSync(join(project, "site", "screens", file))) throw new Error(`site: site/screens/${file} is missing; run bun run site-screens`);
+    return `<img class="s-${theme}" src="screens/${escape(file)}" width="1440" height="900" alt="${escape(shot.alt)}" loading="lazy" decoding="async">`;
+  });
+  return `<figure class="shot">${imgs.join("")}<figcaption class="caption">${inline(shot.caption)}</figcaption></figure>`;
 }
 
 /** Boxes joined by labelled arrows: left to right on a wide screen, top to bottom on a narrow one. */
@@ -611,6 +616,13 @@ footer.site { border-top: 1px solid var(--line); padding-block: 3rem 3.5rem; col
 .shot { margin: 0; }
 .shot img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: .7rem; background: var(--paper); }
 .shot-row { margin-top: 2rem; }
+.shot .s-light { display: none; }
+:root[data-theme="light"] .shot .s-dark { display: none; }
+:root[data-theme="light"] .shot .s-light { display: block; }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]):not([data-theme="light"]) .shot .s-dark { display: none; }
+  :root:not([data-theme="dark"]):not([data-theme="light"]) .shot .s-light { display: block; }
+}
 .split.shot-split { grid-template-columns: minmax(0, .75fr) minmax(0, 1.6fr); }
 @media (max-width: 1000px) {
   .graph { grid-template-columns: minmax(0, 1fr); gap: .7rem; }

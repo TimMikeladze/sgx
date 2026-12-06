@@ -343,6 +343,13 @@ footer.site { border-top: 1px solid var(--line); padding-block: 3rem 3.5rem; col
 .shot { margin: 0; }
 .shot img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: .7rem; background: var(--paper); }
 .shot-row { margin-top: 2rem; }
+.shot .s-light { display: none; }
+:root[data-theme="light"] .shot .s-dark { display: none; }
+:root[data-theme="light"] .shot .s-light { display: block; }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]):not([data-theme="light"]) .shot .s-dark { display: none; }
+  :root:not([data-theme="dark"]):not([data-theme="light"]) .shot .s-light { display: block; }
+}
 .split.shot-split { grid-template-columns: minmax(0, .75fr) minmax(0, 1.6fr); }
 @media (max-width: 1000px) {
   .graph { grid-template-columns: minmax(0, 1fr); gap: .7rem; }

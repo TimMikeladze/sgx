@@ -20,7 +20,7 @@ import {
   url,
 } from "./build-site.ts";
 import { PAGE, type Ref } from "./site-content.ts";
-import { SCREENS } from "./site-screens.ts";
+import { SCREENS, THEMES } from "./site-screens.ts";
 import { project } from "./process.ts";
 
 const README = readFileSync(join(project, "README.md"), "utf8");
@@ -440,12 +440,15 @@ test("every screenshot is a committed file with its size and a description", () 
   // scripts/site-screens.ts captures exactly the screenshots the page shows.
   expect(new Set(shots.map((s) => s.src))).toEqual(new Set(Object.keys(SCREENS)));
   for (const shot of shots) {
-    expect(readFileSync(join(project, "site", "screens", `${shot.src}.jpg`)).length).toBeGreaterThan(10_000);
     expect(shot.alt.length).toBeGreaterThan(30);
-    expect(html).toContain(`<img src="screens/${shot.src}.jpg" width="1440" height="900" alt="`);
+    for (const theme of THEMES) {
+      expect(readFileSync(join(project, "site", "screens", `${shot.src}-${theme}.jpg`)).length).toBeGreaterThan(10_000);
+      expect(html).toContain(`<img class="s-${theme}" src="screens/${shot.src}-${theme}.jpg" width="1440" height="900" alt="`);
+    }
   }
-  // Below the fold, so each loads only when scrolled to.
-  expect(html.match(/<img [^>]*loading="lazy"/g)?.length).toBe(shots.length);
+  // Below the fold, so each loads only when scrolled to; the other theme's copy stays hidden and unfetched.
+  expect(html.match(/<img [^>]*loading="lazy"/g)?.length).toBe(shots.length * THEMES.length);
+  expect(html).toContain(':root[data-theme="light"] .shot .s-dark { display: none; }');
 });
 
 test("diagrams label every arrow", () => {
