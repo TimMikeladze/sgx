@@ -49,6 +49,7 @@
     "memory-ab": "bun run scripts/memory-ab.ts",
     "json-doc": "bun run scripts/json-doc.ts",
     "pack-check": "bun run scripts/pack-check.ts",
+    "release": "bumpp --all --execute \"bun scripts/release-prep.ts\" --commit \"release v%s\" --tag --push",
     "prepublishOnly": "bun run typecheck && bun test && bun run pack-check"
   },
   "dependencies": {
@@ -70,6 +71,7 @@
     "@types/d3-scale": "^4.0.9",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "bumpp": "^11.1.0",
     "marked": "^18.0.13",
     "typescript": "^7.0.2"
   },

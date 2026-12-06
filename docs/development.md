@@ -67,14 +67,19 @@ runtime: `sgx find` there searches by keywords only.
 
 ## Publishing
 
-Publishing is by hand, from a maintainer's machine:
+Publishing is by hand, from a maintainer's machine. Write what changed under `## Unreleased` in
+CHANGELOG.md, then:
 
 ```sh
-# bump "version" in package.json and add a section to CHANGELOG.md
+bun run release               # pick the version; bumps, stamps the changelog, rebuilds the site, commits, tags v<version> and pushes
 npm publish --dry-run         # check the file list
 npm publish                   # prepublishOnly runs typecheck, tests and the pack check first
-git tag v$(bun -e 'console.log(require("./package.json").version)') && git push --tags
 ```
+
+`release` is [bumpp](https://github.com/antfu-collective/bumpp). After the bump it runs
+`scripts/release-prep.ts`, which renames `## Unreleased` to `## <version>` and rebuilds the site
+(the page prints the version). It stops before committing if the changelog has neither section.
+`bun run release -- --release patch -y` skips the prompt.
 
 ## Layout
 
