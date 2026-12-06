@@ -12,12 +12,12 @@
  * Output is self-contained: inline CSS, system fonts, and two small inline scripts (the theme boot
  * and the toggle/copy handlers) that the page works without. See `docs/landing-page.md`.
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { marked } from "marked";
 import pkg from "../package.json" with { type: "json" };
 import { project } from "./process.ts";
-import { PAGE, type IconName, type Note, type Page, type Ref, type Section, type Social, type Stat } from "./site-content.ts";
+import { PAGE, type IconName, type Note, type Page, type Ref, type Section, type Shot, type Social, type Stage, type Figure, type Icon, type Tone } from "./site-content.ts";
 
 export interface DocSection {
   /** The `##` heading text. */
@@ -110,12 +110,6 @@ export function resolve(ref: Ref, blocks: Block[]): Block {
   return matches[0] as Block;
 }
 
-/** Read one figure out of a block, so a number printed on the page is a number from a real run. */
-export function figure(block: Block, stat: Stat): string {
-  const match = block.text.match(stat.from);
-  if (!match?.[1]) throw new Error(`site: "${stat.label}" did not match in the referenced block`);
-  return match[1];
-}
 
 const escape = (text: string): string => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -155,7 +149,24 @@ function panel(block: Block, extra = "", name?: string): string {
 }
 
 const notes = (items: Note[], cls = "notes"): string =>
-  `<div class="${cls}">${items.map((n) => `<div class="note"><h3>${inline(n.title)}</h3><p>${inline(n.body)}</p></div>`).join("")}</div>`;
+  `<div class="${cls}">${items
+    .map((n) => (n.tone ? `<div class="note toned" style="${tone(n.tone)}"><h3><span class="kind">${inline(n.title)}</span></h3><p>${inline(n.body)}</p></div>` : `<div class="note"><h3>${inline(n.title)}</h3><p>${inline(n.body)}</p></div>`))
+    .join("")}</div>`;
+
+const TONES: Tone[] = ["blue", "violet", "teal", "amber", "pink", "green"];
+const tone = (t: Tone): string => `--tone: var(--c-${t})`;
+
+/** 24px stroke icons, drawn for this page. */
+const ICONS: Record<Icon, string> = {
+  people: '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.2c3 .2 5.5 2.6 5.5 5.8"/>',
+  store: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+  agent: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3"/><path d="M13 15h4"/>',
+  review: '<path d="M20 6 9 17l-5-5"/>',
+  question: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  merge: '<path d="M4 6h16"/><path d="M4 12h12"/><path d="M4 18h8"/>',
+};
+const diagramIcon = (name: Icon): string =>
+  `<span class="d-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg></span>`;
 
 /** Section copy is markdown so it can carry `code` and emphasis; it is never block markdown. */
 const inline = (text: string): string => marked.parseInline(text) as string;
@@ -163,63 +174,92 @@ const inline = (text: string): string => marked.parseInline(text) as string;
 const head = (id: string, title: string, lede?: string): string =>
   `<h2 id="${id}-title">${inline(title)}</h2>${lede ? `<p class="lede">${inline(lede)}</p>` : ""}`;
 
+/** A screenshot from `site/screens/`; a missing file fails the build like a missing example. */
+function screen(shot: Shot): string {
+  if (!existsSync(join(project, "site", "screens", `${shot.src}.jpg`))) throw new Error(`site: site/screens/${shot.src}.jpg is missing; run bun scripts/site-screens.ts`);
+  return `<figure class="shot"><img src="screens/${escape(shot.src)}.jpg" width="1440" height="900" alt="${escape(shot.alt)}" loading="lazy" decoding="async"><figcaption class="caption">${inline(shot.caption)}</figcaption></figure>`;
+}
+
+/** Boxes joined by labelled arrows: left to right on a wide screen, top to bottom on a narrow one. */
+function flow(stages: Stage[], loop?: string): string {
+  const boxes = stages
+    .map((s, i) => {
+      const t = TONES[i % TONES.length]!;
+      const items = s.lanes
+        ? `<ul class="lanes">${s.items.map((item, j) => `<li style="${tone(TONES[(j + 2) % TONES.length]!)}">${inline(item)}</li>`).join("")}</ul>`
+        : `<ul>${s.items.map((item) => `<li>${inline(item)}</li>`).join("")}</ul>`;
+      const box = `<div class="flow-stage" role="listitem" style="${tone(t)}"><h3>${s.icon ? diagramIcon(s.icon) : ""}${inline(s.title)}</h3>${items}</div>`;
+      const edge = s.edge
+        ? `<div class="flow-edge" role="listitem" style="${tone(t)}"><span class="flow-arrow" aria-hidden="true"></span><span class="flow-label">${inline(s.edge)}</span></div>`
+        : "";
+      return box + edge;
+    })
+    .join("");
+  // The return arrow runs under the boxes from the last back to the first; it hides when they stack.
+  const back = loop
+    ? `<div class="flow-return" style="--n: ${stages.length}" aria-hidden="true"></div><p class="flow-loop"><span aria-hidden="true">↺</span> ${inline(loop)}</p>`
+    : "";
+  return `<div class="flow" role="list">${boxes}</div>${back}`;
+}
+
+/** A figure with two bars, with and without sgx, scaled to the larger of the two. */
+function figureCard(f: Figure, t: Tone): string {
+  const n = (s: string) => Number.parseFloat(s.replace(/,/g, "")) || 0;
+  const max = Math.max(n(f.value), n(f.against)) || 1;
+  const bar = (cls: string, label: string, v: string) =>
+    `<div class="bar ${cls}"><span class="bar-k">${label}</span><span class="bar-t"><span style="width: ${Math.max(1.5, (n(v) / max) * 100).toFixed(1)}%"></span></span><span class="bar-v">${escape(v)}</span></div>`;
+  const better = f.higher ? "more is better" : "less is better";
+  return `<div class="fig" style="${tone(t)}"><p class="fig-v">${escape(f.value)}</p><p class="fig-l">${inline(f.label)}</p><p class="fig-dir">${better}</p><div class="bars">${bar("bar-with", "with sgx", f.value)}${bar("bar-without", "without", f.against)}</div></div>`;
+}
+
+/** One symbol in the middle, the groups the graph links to it on either side, each edge named. */
+function graphDiagram(center: { name: string; kind: string; detail: string }, groups: { label: string; items: string[] }[]): string {
+  const half = Math.ceil(groups.length / 2);
+  const group = (side: string, offset: number) => (g: { label: string; items: string[] }, i: number) =>
+    `<div class="g-group g-${side}" style="${tone(TONES[(i + offset) % TONES.length]!)}"><p class="g-edge">${escape(g.label)}</p><ul>${g.items.map((item) => `<li><code>${escape(item)}</code></li>`).join("")}</ul></div>`;
+  return [
+    `<div class="graph" role="group" aria-label="${escape(`What sgx links to ${center.name}`)}">`,
+    `<div class="g-side left" style="--k: ${half}">${groups.slice(0, half).map(group("left", 0)).join("")}</div>`,
+    `<div class="g-center"><span class="g-kind">${escape(center.kind)}</span><code class="g-name">${escape(center.name)}</code><span class="g-detail">${escape(center.detail)}</span></div>`,
+    `<div class="g-side right" style="--k: ${groups.length - half}">${groups.slice(half).map(group("right", half)).join("")}</div>`,
+    "</div>",
+  ].join("");
+}
+
 function renderSection(section: Section, blocks: Block[], index: number, opts: Options): string {
   const band = index % 2 === 1 ? " band" : "";
   const open = `<section class="section${band}" id="${section.id}" aria-labelledby="${section.id}-title"><div class="shell">`;
   const close = `</div></section>`;
   const panels = (refs: Ref[], caption?: string) =>
     `<div class="stack">${refs.map((r) => panel(resolve(r, blocks), "", r.label)).join("")}${caption ? `<p class="caption">${inline(caption)}</p>` : ""}</div>`;
+  const extra = (ns?: Note[], refs?: Ref[]) => (ns || refs ? `<div class="split">${notes(ns ?? [])}${panels(refs ?? [])}</div>` : "");
+  const shotRow = (shot?: Shot) => (shot ? `<div class="shot-row">${screen(shot)}</div>` : "");
 
   switch (section.kind) {
-    case "steps":
-      return `${open}${head(section.id, section.title, section.lede)}
-<ol class="steps">${section.steps
-        .map((step) => {
-          resolve({ command: step.command }, blocks);
-          return `<li><h3>${inline(step.title)}</h3><p>${inline(step.body)}</p><p class="step-cmd"><span aria-hidden="true">$</span> <code>${escape(step.command)}</code></p></li>`;
-        })
-        .join("")}</ol>${close}`;
-
     case "split":
       return `${open}${head(section.id, section.title, section.lede)}
-<div class="split">${notes(section.notes)}${panels(section.panels, section.caption)}</div>${close}`;
+<div class="split">${notes(section.notes)}${panels(section.panels, section.caption)}</div>${shotRow(section.shot)}${close}`;
 
     case "cards":
       return `${open}${head(section.id, section.title, section.lede)}
 <div class="cards">${section.cards
         .map((c) => `<div class="card">${panel(resolve(c.block, blocks))}<h3>${inline(c.title)}</h3><p>${inline(c.body)}</p></div>`)
-        .join("")}</div>${close}`;
+        .join("")}</div>${shotRow(section.shot)}${close}`;
 
     case "annotated":
       return `${open}${head(section.id, section.title, section.lede)}
 <div class="split wide-left">${panel(resolve(section.block, blocks))}<ol class="annots">${section.notes
         .map((n) => `<li><span class="annot-n">${section.notes.indexOf(n) + 1}</span><div><strong>${inline(n.title)}</strong> ${inline(n.body)}</div></li>`)
-        .join("")}</ol></div>${close}`;
+        .join("")}</ol></div>${shotRow(section.shot)}${close}`;
 
     case "tiles":
       return `${open}${head(section.id, section.title, section.lede)}
 <div class="tiles">${section.tiles
         .map(
           (t, i) =>
-            `<div class="tile"><span class="tile-mark" data-hue="${i % 8}" aria-hidden="true">${escape(t.short)}</span><span class="tile-name">${escape(t.name)}</span><span class="badge ${t.badge.toLowerCase()}">${escape(t.badge)}</span></div>`,
+            `<div class="tile"><span class="tile-mark" data-hue="${i % 8}" aria-hidden="true">${escape(t.short)}</span><span class="tile-name">${escape(t.name)}</span>${t.badge ? `<span class="badge ${t.badge.toLowerCase()}">${escape(t.badge)}</span>` : ""}</div>`,
         )
-        .join("")}</div><p class="footnote">${inline(section.footnote)}</p>${close}`;
-
-    case "measured": {
-      const block = resolve(section.block, blocks);
-      return `${open}${head(section.id, section.title, section.lede)}
-<div class="stats">${section.stats.map((s) => `<div class="stat"><span class="stat-v">${escape(figure(block, s))}</span><span class="stat-l">${escape(s.label)}</span></div>`).join("")}</div>
-${panel(block, "", section.block.label)}<p class="footnote">${inline(section.footnote)}</p>${close}`;
-    }
-
-    case "columns":
-      return `${open}${head(section.id, section.title, section.lede)}
-<div class="columns">${section.columns
-        .map(
-          (c) =>
-            `<div class="column"><p class="col-head"><span>${escape(c.heading)}</span><span class="col-n">${c.items.length}</span></p><ul>${c.items.map((i) => `<li>${inline(i)}</li>`).join("")}</ul></div>`,
-        )
-        .join("")}</div><p class="more"><a href="${escape(link(section.link.href, opts))}">${inline(section.link.text)}</a></p>${close}`;
+        .join("")}</div><p class="footnote">${inline(section.footnote)}</p>${extra(section.notes, section.panels)}${close}`;
 
     case "questions":
       return `${open}${head(section.id, section.title)}
@@ -230,6 +270,22 @@ ${panel(block, "", section.block.label)}<p class="footnote">${inline(section.foo
     case "start":
       return `${open}${head(section.id, section.title, section.lede)}
 <div class="split">${notes(section.notes)}${panels(section.panels)}</div>${close}`;
+
+    case "flow":
+      return `${open}${head(section.id, section.title, section.lede)}
+${flow(section.stages, section.loop)}<p class="caption">${inline(section.caption)}</p>${extra(section.notes, section.panels)}${close}`;
+
+    case "figures":
+      return `${open}${head(section.id, section.title, section.lede)}
+<div class="figures">${section.figures.map((f, i) => figureCard(f, TONES[i % TONES.length]!)).join("")}</div><p class="footnote">${inline(section.footnote)}</p>${close}`;
+
+    case "graph":
+      return `${open}${head(section.id, section.title, section.lede)}
+${graphDiagram(section.center, section.groups)}<p class="caption">${inline(section.caption)}</p>${shotRow(section.shot)}<div class="shot-row">${panel(resolve(section.block, blocks))}</div>${close}`;
+
+    case "shot":
+      return `${open}${head(section.id, section.title, section.lede)}
+<div class="split shot-split">${notes(section.notes)}${screen(section.shot)}</div>${close}`;
   }
 }
 
@@ -264,6 +320,8 @@ const CSS = `
   --green: oklch(75% 0.17 150);
   --red: oklch(70% 0.19 20);
   --amber: oklch(80% 0.15 85);
+  --c-blue: oklch(72% 0.15 250); --c-violet: oklch(72% 0.16 300); --c-teal: oklch(77% 0.12 190);
+  --c-amber: oklch(81% 0.14 80); --c-pink: oklch(73% 0.17 355); --c-green: oklch(77% 0.16 150);
   --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 }
@@ -274,6 +332,8 @@ const CSS = `
   --line: oklch(0% 0 0 / .12); --line-soft: oklch(0% 0 0 / .06);
   --accent: oklch(52% 0.18 250);
   --green: oklch(50% 0.16 150); --red: oklch(50% 0.19 25); --amber: oklch(55% 0.13 80);
+  --c-blue: oklch(54% 0.18 255); --c-violet: oklch(52% 0.2 300); --c-teal: oklch(55% 0.11 195);
+  --c-amber: oklch(60% 0.14 70); --c-pink: oklch(55% 0.2 355); --c-green: oklch(53% 0.15 150);
 }
 /* With the script removed the page still honours the OS theme, and stays dark when the OS says nothing. */
 @media (prefers-color-scheme: light) {
@@ -284,6 +344,8 @@ const CSS = `
     --line: oklch(0% 0 0 / .12); --line-soft: oklch(0% 0 0 / .06);
     --accent: oklch(52% 0.18 250);
     --green: oklch(50% 0.16 150); --red: oklch(50% 0.19 25); --amber: oklch(55% 0.13 80);
+    --c-blue: oklch(54% 0.18 255); --c-violet: oklch(52% 0.2 300); --c-teal: oklch(55% 0.11 195);
+    --c-amber: oklch(60% 0.14 70); --c-pink: oklch(55% 0.2 355); --c-green: oklch(53% 0.15 150);
   }
 }
 * { box-sizing: border-box; }
@@ -344,7 +406,7 @@ button.control { cursor: pointer; }
 .glyph { flex: none; }
 .section h2 { margin: 0; font: 650 clamp(1.4rem, 2.6vw, 1.85rem)/1.2 var(--sans); letter-spacing: -.02em; max-width: 22ch; }
 .lede { margin: .6rem 0 0; max-width: 68ch; color: var(--body); font-size: 1rem; text-wrap: pretty; }
-.lede code, .note code, .annots code, .columns code, .q code, .footnote code, .steps code, .card code {
+.lede code, .note code, .annots code, .q code, .footnote code, .card code {
   font-size: .9em; color: var(--ink); background: var(--raise); padding: .1em .32em; border-radius: .28rem;
 }
 .caption { margin: .75rem 0 0; color: var(--soft); font: .76rem/1.5 var(--mono); text-wrap: pretty; }
@@ -385,15 +447,6 @@ button.control { cursor: pointer; }
 .t-note { color: var(--accent); font-weight: 600; }
 .t-handle { color: var(--accent); }
 
-/* steps */
-.steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem; margin: 1.6rem 0 0; padding: 0; list-style: none; }
-.steps li { display: flex; flex-direction: column; min-width: 0; border-top: 1px solid var(--line); padding-top: 1rem; }
-.step-n { display: block; margin-bottom: .7rem; color: var(--soft); font: 600 .72rem/1 var(--mono); letter-spacing: .1em; }
-.steps h3 { margin: 0 0 .5rem; font: 600 1.02rem/1.35 var(--sans); }
-.steps p { margin: 0; color: var(--body); font-size: .93rem; text-wrap: pretty; }
-.step-cmd { margin-top: auto !important; padding: .5rem .65rem; border: 1px solid var(--line); border-radius: .45rem; background: var(--raise); font: .78rem/1.4 var(--mono); color: var(--ink) !important; overflow-x: auto; }
-.step-cmd span { color: var(--soft); }
-
 /* split */
 .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: clamp(2rem, 4vw, 3.5rem); margin-top: 1.6rem; align-items: start; }
 .split.wide-left { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
@@ -426,20 +479,6 @@ button.control { cursor: pointer; }
 .badge { margin-left: auto; flex: none; padding: .2rem .42rem; border-radius: .3rem; font: 600 .65rem/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; }
 .badge.deep { color: var(--green); background: color-mix(in oklab, var(--green) 14%, transparent); }
 .badge.outline { color: var(--soft); background: var(--band); }
-
-/* stats */
-.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: .6rem; margin: 1.6rem 0 1rem; }
-.stat { padding: .95rem 1rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--raise); }
-.stat-v { display: block; font: 600 1.5rem/1.15 var(--sans); letter-spacing: -.03em; }
-.stat-l { display: block; margin-top: .3rem; color: var(--soft); font-size: .83rem; }
-
-/* columns */
-.columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(1.5rem, 3vw, 3rem); margin-top: 1.6rem; }
-.col-head { display: flex; align-items: baseline; margin: 0 0 .2rem; padding-bottom: .55rem; border-bottom: 1px solid var(--line); color: var(--soft); font: 600 .72rem/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
-.col-n { margin-left: auto; }
-.columns ul { margin: 0; padding: 0; list-style: none; }
-.columns li { padding: .7rem 0; border-bottom: 1px solid var(--line-soft); color: var(--body); font-size: .93rem; }
-.columns li:last-child { border-bottom: 0; }
 
 /* questions */
 .qa { margin-top: 1.6rem; border-top: 1px solid var(--line); }
@@ -494,10 +533,104 @@ footer.site { border-top: 1px solid var(--line); padding-block: 3rem 3.5rem; col
 .icon-links a:hover { color: var(--ink); }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
+/* flow diagrams: boxes joined by labelled arrows */
+/* diagrams: each box, its arrow and its label share one hue (--tone) */
+.section { --edge: 8.6rem; }
+.flow { display: flex; align-items: stretch; margin-top: 1.8rem; }
+.flow-stage { --tint: color-mix(in oklab, var(--tone) 9%, var(--raise)); flex: 1 1 0; min-width: 0; padding: 1rem 1.05rem 1.1rem; border: 1px solid color-mix(in oklab, var(--tone) 45%, var(--line)); border-radius: .8rem; background: var(--tint); }
+.flow-stage h3 { display: flex; align-items: center; gap: .55rem; margin: 0 0 .7rem; font: 600 1rem/1.3 var(--sans); }
+.d-icon { display: inline-grid; place-items: center; flex: none; width: 1.9rem; height: 1.9rem; border-radius: .5rem; color: var(--tone); background: color-mix(in oklab, var(--tone) 18%, transparent); }
+.flow-stage ul { margin: 0; padding: 0; list-style: none; display: grid; gap: .5rem; }
+.flow-stage li { position: relative; padding-left: .95rem; color: var(--body); font-size: .87rem; line-height: 1.45; text-wrap: pretty; }
+.flow-stage li::before { content: ""; position: absolute; left: 0; top: .55em; width: .38rem; height: .38rem; border-radius: 50%; background: var(--tone); }
+.flow-stage ul.lanes { gap: .4rem; }
+.lanes li { padding: .42rem .6rem; border: 1px solid color-mix(in oklab, var(--tone) 50%, transparent); border-radius: .5rem; background: color-mix(in oklab, var(--tone) 12%, var(--raise)); color: var(--ink); }
+.lanes li::before { display: none; }
+.flow-stage li code, .g-group code, .fig-l code { font-size: .92em; }
+.flow-edge { flex: 0 0 var(--edge); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .55rem; padding: 0 .45rem; text-align: center; }
+.flow-arrow { position: relative; display: block; width: 100%; height: 2px; border-radius: 2px; background: var(--tone); overflow: visible; }
+.flow-arrow::after { content: ""; position: absolute; right: -2px; top: -5px; border: 6px solid transparent; border-left: 9px solid var(--tone); border-right: 0; }
+.flow-arrow::before { content: ""; position: absolute; top: -3px; left: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--tone); animation: travel 2.6s linear infinite; }
+@keyframes travel { from { left: 0; opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } to { left: calc(100% - 10px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .flow-arrow::before { display: none; } }
+.flow-label { padding: .25rem .55rem; border: 1px solid color-mix(in oklab, var(--tone) 40%, transparent); border-radius: .5rem; background: color-mix(in oklab, var(--tone) 12%, var(--paper)); color: var(--ink); font: .72rem/1.35 var(--mono); }
+/* Box centres: each stage is (100% - edges) / n wide, so its centre is half that in from the edge.
+   flow() gives every box but the last an edge, so there are n - 1 of them. */
+.flow-return { position: relative; height: 1.8rem; margin: 0 calc((100% - (var(--n) - 1) * var(--edge)) / var(--n) / 2); border: 2px dashed var(--accent); border-top: 0; border-radius: 0 0 1rem 1rem; }
+.flow-return::before { content: ""; position: absolute; left: -7px; top: -9px; border: 6px solid transparent; border-bottom: 9px solid var(--accent); border-top: 0; }
+.flow-loop { margin: .7rem 0 0; color: var(--body); font-size: .92rem; text-align: center; }
+.flow-loop span { color: var(--accent); margin-right: .25rem; }
+.flow + .caption, .flow-loop + .caption, .graph + .caption { margin-top: .8rem; }
+
+/* note kinds */
+.note.toned .kind { display: inline-block; padding: .12rem .55rem; border-radius: 99px; color: var(--tone); background: color-mix(in oklab, var(--tone) 15%, transparent); border: 1px solid color-mix(in oklab, var(--tone) 40%, transparent); font-size: .85rem; }
+
+/* benchmark figures */
+.figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: .7rem; margin-top: 1.8rem; }
+.fig { padding: 1.1rem 1.15rem; border: 1px solid color-mix(in oklab, var(--tone) 35%, var(--line)); border-radius: .8rem; background: color-mix(in oklab, var(--tone) 6%, var(--raise)); }
+.fig p { margin: 0; }
+.fig-v { color: var(--tone); font: 650 2.2rem/1.05 var(--sans); letter-spacing: -.035em; }
+.fig-l { margin-top: .45rem !important; color: var(--body); font-size: .9rem; line-height: 1.45; }
+.fig-dir { margin-top: .35rem !important; color: var(--soft); font: .72rem/1.3 var(--mono); }
+.bars { display: grid; gap: .4rem; margin-top: .85rem; padding-top: .75rem; border-top: 1px solid var(--line-soft); }
+.bar { display: grid; grid-template-columns: 4.6rem minmax(0, 1fr) auto; align-items: center; gap: .55rem; font: .74rem/1.2 var(--mono); color: var(--soft); }
+.bar-t { height: .5rem; border-radius: 99px; background: var(--line-soft); overflow: hidden; }
+.bar-t span { display: block; height: 100%; border-radius: 99px; }
+.bar-with .bar-t span { background: var(--tone); }
+.bar-without .bar-t span { background: var(--soft); opacity: .55; }
+.bar-with .bar-v { color: var(--ink); }
+
+/* graph diagram: groups on either side of one function, each joined to it by a line in its hue */
+.graph { --gap: 2.8rem; --stack: .7rem; display: grid; grid-template-columns: minmax(0, 1fr) minmax(10rem, 13rem) minmax(0, 1fr); gap: 0 var(--gap); align-items: center; margin-top: 1.8rem; }
+/* Groups on a side share one height, so the bus can run from the first group's middle to the last's. */
+.g-side { position: relative; display: grid; grid-auto-rows: 1fr; gap: var(--stack); }
+.g-side::after { content: ""; position: absolute; top: calc((100% - (var(--k) - 1) * var(--stack)) / var(--k) / 2); bottom: calc((100% - (var(--k) - 1) * var(--stack)) / var(--k) / 2); width: 2px; background: var(--line); }
+.g-side.left::after { left: calc(100% + var(--gap) / 2 - 1px); }
+.g-side.right::after { right: calc(100% + var(--gap) / 2 - 1px); }
+.g-group { position: relative; padding: .8rem .95rem; border: 1px solid color-mix(in oklab, var(--tone) 45%, var(--line)); border-radius: .7rem; background: color-mix(in oklab, var(--tone) 8%, var(--raise)); }
+.g-group::after { content: ""; position: absolute; top: 50%; width: calc(var(--gap) / 2); height: 2px; margin-top: -1px; background: var(--tone); }
+.g-group::before { content: ""; position: absolute; top: 50%; width: 9px; height: 9px; margin-top: -4.5px; border-radius: 50%; background: var(--tone); z-index: 1; }
+.g-left::after { left: 100%; }
+.g-left::before { left: calc(100% + var(--gap) / 2 - 4.5px); }
+.g-right::after { right: 100%; }
+.g-right::before { right: calc(100% + var(--gap) / 2 - 4.5px); }
+.g-center { position: relative; }
+.g-center::before, .g-center::after { content: ""; position: absolute; top: 50%; width: calc(var(--gap) / 2 + 2px); height: 2px; margin-top: -1px; background: var(--line); }
+.g-center::before { right: calc(100% + 2px); }
+.g-center::after { left: calc(100% + 2px); }
+.g-edge { display: inline-block; margin: 0 0 .5rem; padding: .1rem .5rem; border-radius: 99px; color: var(--tone); background: color-mix(in oklab, var(--tone) 15%, transparent); font: 600 .72rem/1.4 var(--mono); }
+.g-group ul { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: .35rem; }
+.g-group li { font-size: .84rem; }
+.g-group li code { display: inline-block; padding: .12rem .45rem; border-radius: .35rem; background: color-mix(in oklab, var(--tone) 10%, var(--paper)); border: 1px solid color-mix(in oklab, var(--tone) 25%, transparent); }
+.g-center { display: flex; flex-direction: column; align-items: center; gap: .3rem; padding: 1.4rem 1rem; border: 2px solid var(--accent); border-radius: .9rem; background: color-mix(in oklab, var(--accent) 12%, var(--paper)); outline: 6px solid color-mix(in oklab, var(--accent) 14%, transparent); text-align: center; }
+.g-kind { color: var(--accent); font: .72rem/1 var(--mono); }
+.g-name { font: 650 1.35rem/1.1 var(--mono); }
+.g-detail { color: var(--soft); font-size: .8rem; }
+
+/* screenshots */
+.shot { margin: 0; }
+.shot img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: .7rem; background: var(--paper); }
+.shot-row { margin-top: 2rem; }
+.split.shot-split { grid-template-columns: minmax(0, .75fr) minmax(0, 1.6fr); }
+@media (max-width: 1000px) {
+  .graph { grid-template-columns: minmax(0, 1fr); gap: .7rem; }
+  .g-center { order: -1; }
+  .g-group::after, .g-group::before, .g-side::after, .g-center::before, .g-center::after { display: none; }
+  .split.shot-split { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 820px) {
+  .flow { flex-direction: column; }
+  .flow-edge { flex: none; flex-direction: row; justify-content: flex-start; padding: .45rem 0 .45rem 1.2rem; text-align: left; }
+  .flow-arrow { width: 2px; height: 1.8rem; flex: none; }
+  .flow-arrow::after { right: auto; left: -5px; top: auto; bottom: -2px; border: 6px solid transparent; border-top: 9px solid var(--tone); border-bottom: 0; }
+  .flow-arrow::before { display: none; }
+  .flow-return { display: none; }
+  .flow-loop { text-align: left; }
+}
 @media (max-width: 1000px) {
   .split, .split.wide-left { grid-template-columns: minmax(0, 1fr); }
   .stack { position: static; }
-  .steps, .cards, .columns { grid-template-columns: minmax(0, 1fr); gap: 1.8rem; }
+  .cards { grid-template-columns: minmax(0, 1fr); gap: 1.8rem; }
   .cards { grid-template-rows: none; row-gap: 1.8rem; }
   .card { grid-row: auto; grid-template-rows: none; }
   .hero h1, .section h2 { max-width: none; }
@@ -878,11 +1011,41 @@ ${footer}`,
 
 /** The example a composed section shows, as the README wrote it: for `llms.txt`, which is Markdown. */
 function sectionBlock(section: Section, blocks: Block[]): Block | null {
-  if (section.kind === "annotated" || section.kind === "measured") return resolve(section.block, blocks);
+  if (section.kind === "annotated" || section.kind === "graph") return resolve(section.block, blocks);
+  if ((section.kind === "flow" || section.kind === "tiles") && section.panels?.length) return resolve(section.panels[0] as Ref, blocks);
   if (section.kind === "split" || section.kind === "start") return resolve(section.panels[0] as Ref, blocks);
   if (section.kind === "cards") return resolve(section.cards[0]!.block, blocks);
-  if (section.kind === "steps") return resolve({ command: section.steps[0]!.command }, blocks);
   return null;
+}
+
+/** What a section shows besides its example, as Markdown lines: diagrams as lists, figures, notes. */
+function sectionText(section: Section): string[] {
+  const noteLines = (ns?: Note[]) => (ns ?? []).map((n) => `- **${n.title.replace(/\.$/, "")}**: ${n.body}`);
+  switch (section.kind) {
+    case "flow":
+      return [
+        ...section.stages.flatMap((s) => [`- **${s.title}**: ${s.items.join("; ")}`, ...(s.edge ? [`  - along the arrow: ${s.edge}`] : [])]),
+        ...(section.loop ? [`- ${section.loop}`] : []),
+        ...noteLines(section.notes),
+      ];
+    case "figures":
+      return [...section.figures.map((f) => `- ${f.value} ${f.label} (without sgx: ${f.against})`), "", section.footnote];
+    case "graph":
+      return [`${section.center.name}, ${section.center.detail}:`, ...section.groups.map((g) => `- ${g.label}: ${g.items.join(", ")}`)];
+    case "tiles":
+      return [section.tiles.map((t) => t.name).join(", "), "", section.footnote, ...noteLines(section.notes)];
+    case "split":
+    case "shot":
+    case "annotated":
+    case "start":
+      return noteLines(section.notes);
+    case "cards":
+      return section.cards.map((c) => `- **${c.title}**: ${c.body}`);
+    case "questions":
+      return section.questions.flatMap((q) => [`### ${q.title}`, "", q.body, ""]);
+    default:
+      return [];
+  }
 }
 
 /**
@@ -896,6 +1059,8 @@ export function renderLlms(doc: Doc, opts: Options): string {
   for (const section of content.sections) {
     const lede_ = "lede" in section ? section.lede : "";
     out.push(`## ${section.title}`, "", lede_, "");
+    const text = sectionText(section);
+    if (text.length) out.push(...text, "");
     const block = sectionBlock(section, blocks);
     if (block) out.push("```" + block.lang, block.text, "```", "");
   }
@@ -935,13 +1100,16 @@ export function renderAgents(doc: Doc, opts: Options): string {
     "",
     "With the hooks wired you get the same notes when you read the file; `brief` adds owners, callers and tests.",
     "",
-    "## Tools",
+    "## Tools and commands",
     "",
+    "- `find`: where the code that does X lives when you don't know its name: `path:line`, signature, the lines that matched, callers and notes.",
     "- `ask`: how does X work, where is X, why is X like this; answers from notes, code, history and sessions.",
     "- `brief`: notes, owners, callers and tests for the paths you are about to change.",
     "- `graph`: everything connected to a file, symbol, commit, person, note or session.",
     "- `review`: the current change's reach, the tests not run since the last edit, and the notes it touches.",
     "- `note`: record a decision, rule, gotcha or concept the next agent needs; it starts proposed.",
+    "",
+    "Claude Code gets `find` and `review` as MCP tools, plus `ask` and `note` once the repository keeps notes. The others are `sgx <command>` in the shell; `\"mcpTools\"` in `sgx.json` sets the list.",
     "",
     "## What to get right",
     "",

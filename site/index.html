@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>sgx — Notes your coding agent reads before it edits</title>
-<meta name="description" content="sgx keeps a team's decisions, rules and gotchas as Markdown notes anchored to the code, and hands an agent the ones for a file when it opens it.">
-<meta property="og:title" content="sgx — Notes your coding agent reads before it edits">
-<meta property="og:description" content="sgx keeps a team's decisions, rules and gotchas as Markdown notes anchored to the code, and hands an agent the ones for a file when it opens it.">
+<title>sgx — Project memory for your coding agents</title>
+<meta name="description" content="sgx gives Claude Code and Codex your project's memory: the decisions, rules and gotchas your team writes down, and a tree-sitter index of the code.">
+<meta property="og:title" content="sgx — Project memory for your coding agents">
+<meta property="og:description" content="sgx gives Claude Code and Codex your project's memory: the decisions, rules and gotchas your team writes down, and a tree-sitter index of the code.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="sgx">
 <meta property="og:url" content="https://sgx.sh/">
@@ -15,7 +15,7 @@
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:type" content="image/png">
-<meta property="og:image:alt" content="Notes your coding agent reads before it edits — Local · Markdown notes in git · hooks, MCP, CLI and a web UI">
+<meta property="og:image:alt" content="Project memory for your coding agents — Local · Claude Code and Codex · notes in git">
 <meta name="twitter:image" content="https://sgx.sh/og.png">
 <link rel="canonical" href="https://sgx.sh/">
 <meta name="theme-color" content="#060606" media="(prefers-color-scheme: dark)">
@@ -52,6 +52,8 @@
   --green: oklch(75% 0.17 150);
   --red: oklch(70% 0.19 20);
   --amber: oklch(80% 0.15 85);
+  --c-blue: oklch(72% 0.15 250); --c-violet: oklch(72% 0.16 300); --c-teal: oklch(77% 0.12 190);
+  --c-amber: oklch(81% 0.14 80); --c-pink: oklch(73% 0.17 355); --c-green: oklch(77% 0.16 150);
   --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 }
@@ -62,6 +64,8 @@
   --line: oklch(0% 0 0 / .12); --line-soft: oklch(0% 0 0 / .06);
   --accent: oklch(52% 0.18 250);
   --green: oklch(50% 0.16 150); --red: oklch(50% 0.19 25); --amber: oklch(55% 0.13 80);
+  --c-blue: oklch(54% 0.18 255); --c-violet: oklch(52% 0.2 300); --c-teal: oklch(55% 0.11 195);
+  --c-amber: oklch(60% 0.14 70); --c-pink: oklch(55% 0.2 355); --c-green: oklch(53% 0.15 150);
 }
 /* With the script removed the page still honours the OS theme, and stays dark when the OS says nothing. */
 @media (prefers-color-scheme: light) {
@@ -72,6 +76,8 @@
     --line: oklch(0% 0 0 / .12); --line-soft: oklch(0% 0 0 / .06);
     --accent: oklch(52% 0.18 250);
     --green: oklch(50% 0.16 150); --red: oklch(50% 0.19 25); --amber: oklch(55% 0.13 80);
+    --c-blue: oklch(54% 0.18 255); --c-violet: oklch(52% 0.2 300); --c-teal: oklch(55% 0.11 195);
+    --c-amber: oklch(60% 0.14 70); --c-pink: oklch(55% 0.2 355); --c-green: oklch(53% 0.15 150);
   }
 }
 * { box-sizing: border-box; }
@@ -132,7 +138,7 @@ button.control { cursor: pointer; }
 .glyph { flex: none; }
 .section h2 { margin: 0; font: 650 clamp(1.4rem, 2.6vw, 1.85rem)/1.2 var(--sans); letter-spacing: -.02em; max-width: 22ch; }
 .lede { margin: .6rem 0 0; max-width: 68ch; color: var(--body); font-size: 1rem; text-wrap: pretty; }
-.lede code, .note code, .annots code, .columns code, .q code, .footnote code, .steps code, .card code {
+.lede code, .note code, .annots code, .q code, .footnote code, .card code {
   font-size: .9em; color: var(--ink); background: var(--raise); padding: .1em .32em; border-radius: .28rem;
 }
 .caption { margin: .75rem 0 0; color: var(--soft); font: .76rem/1.5 var(--mono); text-wrap: pretty; }
@@ -173,15 +179,6 @@ button.control { cursor: pointer; }
 .t-note { color: var(--accent); font-weight: 600; }
 .t-handle { color: var(--accent); }
 
-/* steps */
-.steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem; margin: 1.6rem 0 0; padding: 0; list-style: none; }
-.steps li { display: flex; flex-direction: column; min-width: 0; border-top: 1px solid var(--line); padding-top: 1rem; }
-.step-n { display: block; margin-bottom: .7rem; color: var(--soft); font: 600 .72rem/1 var(--mono); letter-spacing: .1em; }
-.steps h3 { margin: 0 0 .5rem; font: 600 1.02rem/1.35 var(--sans); }
-.steps p { margin: 0; color: var(--body); font-size: .93rem; text-wrap: pretty; }
-.step-cmd { margin-top: auto !important; padding: .5rem .65rem; border: 1px solid var(--line); border-radius: .45rem; background: var(--raise); font: .78rem/1.4 var(--mono); color: var(--ink) !important; overflow-x: auto; }
-.step-cmd span { color: var(--soft); }
-
 /* split */
 .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: clamp(2rem, 4vw, 3.5rem); margin-top: 1.6rem; align-items: start; }
 .split.wide-left { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
@@ -214,20 +211,6 @@ button.control { cursor: pointer; }
 .badge { margin-left: auto; flex: none; padding: .2rem .42rem; border-radius: .3rem; font: 600 .65rem/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; }
 .badge.deep { color: var(--green); background: color-mix(in oklab, var(--green) 14%, transparent); }
 .badge.outline { color: var(--soft); background: var(--band); }
-
-/* stats */
-.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: .6rem; margin: 1.6rem 0 1rem; }
-.stat { padding: .95rem 1rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--raise); }
-.stat-v { display: block; font: 600 1.5rem/1.15 var(--sans); letter-spacing: -.03em; }
-.stat-l { display: block; margin-top: .3rem; color: var(--soft); font-size: .83rem; }
-
-/* columns */
-.columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(1.5rem, 3vw, 3rem); margin-top: 1.6rem; }
-.col-head { display: flex; align-items: baseline; margin: 0 0 .2rem; padding-bottom: .55rem; border-bottom: 1px solid var(--line); color: var(--soft); font: 600 .72rem/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
-.col-n { margin-left: auto; }
-.columns ul { margin: 0; padding: 0; list-style: none; }
-.columns li { padding: .7rem 0; border-bottom: 1px solid var(--line-soft); color: var(--body); font-size: .93rem; }
-.columns li:last-child { border-bottom: 0; }
 
 /* questions */
 .qa { margin-top: 1.6rem; border-top: 1px solid var(--line); }
@@ -282,10 +265,104 @@ footer.site { border-top: 1px solid var(--line); padding-block: 3rem 3.5rem; col
 .icon-links a:hover { color: var(--ink); }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
+/* flow diagrams: boxes joined by labelled arrows */
+/* diagrams: each box, its arrow and its label share one hue (--tone) */
+.section { --edge: 8.6rem; }
+.flow { display: flex; align-items: stretch; margin-top: 1.8rem; }
+.flow-stage { --tint: color-mix(in oklab, var(--tone) 9%, var(--raise)); flex: 1 1 0; min-width: 0; padding: 1rem 1.05rem 1.1rem; border: 1px solid color-mix(in oklab, var(--tone) 45%, var(--line)); border-radius: .8rem; background: var(--tint); }
+.flow-stage h3 { display: flex; align-items: center; gap: .55rem; margin: 0 0 .7rem; font: 600 1rem/1.3 var(--sans); }
+.d-icon { display: inline-grid; place-items: center; flex: none; width: 1.9rem; height: 1.9rem; border-radius: .5rem; color: var(--tone); background: color-mix(in oklab, var(--tone) 18%, transparent); }
+.flow-stage ul { margin: 0; padding: 0; list-style: none; display: grid; gap: .5rem; }
+.flow-stage li { position: relative; padding-left: .95rem; color: var(--body); font-size: .87rem; line-height: 1.45; text-wrap: pretty; }
+.flow-stage li::before { content: ""; position: absolute; left: 0; top: .55em; width: .38rem; height: .38rem; border-radius: 50%; background: var(--tone); }
+.flow-stage ul.lanes { gap: .4rem; }
+.lanes li { padding: .42rem .6rem; border: 1px solid color-mix(in oklab, var(--tone) 50%, transparent); border-radius: .5rem; background: color-mix(in oklab, var(--tone) 12%, var(--raise)); color: var(--ink); }
+.lanes li::before { display: none; }
+.flow-stage li code, .g-group code, .fig-l code { font-size: .92em; }
+.flow-edge { flex: 0 0 var(--edge); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .55rem; padding: 0 .45rem; text-align: center; }
+.flow-arrow { position: relative; display: block; width: 100%; height: 2px; border-radius: 2px; background: var(--tone); overflow: visible; }
+.flow-arrow::after { content: ""; position: absolute; right: -2px; top: -5px; border: 6px solid transparent; border-left: 9px solid var(--tone); border-right: 0; }
+.flow-arrow::before { content: ""; position: absolute; top: -3px; left: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--tone); animation: travel 2.6s linear infinite; }
+@keyframes travel { from { left: 0; opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } to { left: calc(100% - 10px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .flow-arrow::before { display: none; } }
+.flow-label { padding: .25rem .55rem; border: 1px solid color-mix(in oklab, var(--tone) 40%, transparent); border-radius: .5rem; background: color-mix(in oklab, var(--tone) 12%, var(--paper)); color: var(--ink); font: .72rem/1.35 var(--mono); }
+/* Box centres: each stage is (100% - edges) / n wide, so its centre is half that in from the edge.
+   flow() gives every box but the last an edge, so there are n - 1 of them. */
+.flow-return { position: relative; height: 1.8rem; margin: 0 calc((100% - (var(--n) - 1) * var(--edge)) / var(--n) / 2); border: 2px dashed var(--accent); border-top: 0; border-radius: 0 0 1rem 1rem; }
+.flow-return::before { content: ""; position: absolute; left: -7px; top: -9px; border: 6px solid transparent; border-bottom: 9px solid var(--accent); border-top: 0; }
+.flow-loop { margin: .7rem 0 0; color: var(--body); font-size: .92rem; text-align: center; }
+.flow-loop span { color: var(--accent); margin-right: .25rem; }
+.flow + .caption, .flow-loop + .caption, .graph + .caption { margin-top: .8rem; }
+
+/* note kinds */
+.note.toned .kind { display: inline-block; padding: .12rem .55rem; border-radius: 99px; color: var(--tone); background: color-mix(in oklab, var(--tone) 15%, transparent); border: 1px solid color-mix(in oklab, var(--tone) 40%, transparent); font-size: .85rem; }
+
+/* benchmark figures */
+.figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: .7rem; margin-top: 1.8rem; }
+.fig { padding: 1.1rem 1.15rem; border: 1px solid color-mix(in oklab, var(--tone) 35%, var(--line)); border-radius: .8rem; background: color-mix(in oklab, var(--tone) 6%, var(--raise)); }
+.fig p { margin: 0; }
+.fig-v { color: var(--tone); font: 650 2.2rem/1.05 var(--sans); letter-spacing: -.035em; }
+.fig-l { margin-top: .45rem !important; color: var(--body); font-size: .9rem; line-height: 1.45; }
+.fig-dir { margin-top: .35rem !important; color: var(--soft); font: .72rem/1.3 var(--mono); }
+.bars { display: grid; gap: .4rem; margin-top: .85rem; padding-top: .75rem; border-top: 1px solid var(--line-soft); }
+.bar { display: grid; grid-template-columns: 4.6rem minmax(0, 1fr) auto; align-items: center; gap: .55rem; font: .74rem/1.2 var(--mono); color: var(--soft); }
+.bar-t { height: .5rem; border-radius: 99px; background: var(--line-soft); overflow: hidden; }
+.bar-t span { display: block; height: 100%; border-radius: 99px; }
+.bar-with .bar-t span { background: var(--tone); }
+.bar-without .bar-t span { background: var(--soft); opacity: .55; }
+.bar-with .bar-v { color: var(--ink); }
+
+/* graph diagram: groups on either side of one function, each joined to it by a line in its hue */
+.graph { --gap: 2.8rem; --stack: .7rem; display: grid; grid-template-columns: minmax(0, 1fr) minmax(10rem, 13rem) minmax(0, 1fr); gap: 0 var(--gap); align-items: center; margin-top: 1.8rem; }
+/* Groups on a side share one height, so the bus can run from the first group's middle to the last's. */
+.g-side { position: relative; display: grid; grid-auto-rows: 1fr; gap: var(--stack); }
+.g-side::after { content: ""; position: absolute; top: calc((100% - (var(--k) - 1) * var(--stack)) / var(--k) / 2); bottom: calc((100% - (var(--k) - 1) * var(--stack)) / var(--k) / 2); width: 2px; background: var(--line); }
+.g-side.left::after { left: calc(100% + var(--gap) / 2 - 1px); }
+.g-side.right::after { right: calc(100% + var(--gap) / 2 - 1px); }
+.g-group { position: relative; padding: .8rem .95rem; border: 1px solid color-mix(in oklab, var(--tone) 45%, var(--line)); border-radius: .7rem; background: color-mix(in oklab, var(--tone) 8%, var(--raise)); }
+.g-group::after { content: ""; position: absolute; top: 50%; width: calc(var(--gap) / 2); height: 2px; margin-top: -1px; background: var(--tone); }
+.g-group::before { content: ""; position: absolute; top: 50%; width: 9px; height: 9px; margin-top: -4.5px; border-radius: 50%; background: var(--tone); z-index: 1; }
+.g-left::after { left: 100%; }
+.g-left::before { left: calc(100% + var(--gap) / 2 - 4.5px); }
+.g-right::after { right: 100%; }
+.g-right::before { right: calc(100% + var(--gap) / 2 - 4.5px); }
+.g-center { position: relative; }
+.g-center::before, .g-center::after { content: ""; position: absolute; top: 50%; width: calc(var(--gap) / 2 + 2px); height: 2px; margin-top: -1px; background: var(--line); }
+.g-center::before { right: calc(100% + 2px); }
+.g-center::after { left: calc(100% + 2px); }
+.g-edge { display: inline-block; margin: 0 0 .5rem; padding: .1rem .5rem; border-radius: 99px; color: var(--tone); background: color-mix(in oklab, var(--tone) 15%, transparent); font: 600 .72rem/1.4 var(--mono); }
+.g-group ul { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: .35rem; }
+.g-group li { font-size: .84rem; }
+.g-group li code { display: inline-block; padding: .12rem .45rem; border-radius: .35rem; background: color-mix(in oklab, var(--tone) 10%, var(--paper)); border: 1px solid color-mix(in oklab, var(--tone) 25%, transparent); }
+.g-center { display: flex; flex-direction: column; align-items: center; gap: .3rem; padding: 1.4rem 1rem; border: 2px solid var(--accent); border-radius: .9rem; background: color-mix(in oklab, var(--accent) 12%, var(--paper)); outline: 6px solid color-mix(in oklab, var(--accent) 14%, transparent); text-align: center; }
+.g-kind { color: var(--accent); font: .72rem/1 var(--mono); }
+.g-name { font: 650 1.35rem/1.1 var(--mono); }
+.g-detail { color: var(--soft); font-size: .8rem; }
+
+/* screenshots */
+.shot { margin: 0; }
+.shot img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: .7rem; background: var(--paper); }
+.shot-row { margin-top: 2rem; }
+.split.shot-split { grid-template-columns: minmax(0, .75fr) minmax(0, 1.6fr); }
+@media (max-width: 1000px) {
+  .graph { grid-template-columns: minmax(0, 1fr); gap: .7rem; }
+  .g-center { order: -1; }
+  .g-group::after, .g-group::before, .g-side::after, .g-center::before, .g-center::after { display: none; }
+  .split.shot-split { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 820px) {
+  .flow { flex-direction: column; }
+  .flow-edge { flex: none; flex-direction: row; justify-content: flex-start; padding: .45rem 0 .45rem 1.2rem; text-align: left; }
+  .flow-arrow { width: 2px; height: 1.8rem; flex: none; }
+  .flow-arrow::after { right: auto; left: -5px; top: auto; bottom: -2px; border: 6px solid transparent; border-top: 9px solid var(--tone); border-bottom: 0; }
+  .flow-arrow::before { display: none; }
+  .flow-return { display: none; }
+  .flow-loop { text-align: left; }
+}
 @media (max-width: 1000px) {
   .split, .split.wide-left { grid-template-columns: minmax(0, 1fr); }
   .stack { position: static; }
-  .steps, .cards, .columns { grid-template-columns: minmax(0, 1fr); gap: 1.8rem; }
+  .cards { grid-template-columns: minmax(0, 1fr); gap: 1.8rem; }
   .cards { grid-template-rows: none; row-gap: 1.8rem; }
   .card { grid-row: auto; grid-template-rows: none; }
   .hero h1, .section h2 { max-width: none; }
@@ -309,7 +386,7 @@ footer.site { border-top: 1px solid var(--line); padding-block: 3rem 3.5rem; col
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .control, .theme-toggle { transition: none; } }
 </style>
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"sgx","description":"sgx keeps a team's decisions, rules and gotchas as Markdown notes anchored to the code, and hands an agent the ones for a file when it opens it.","url":"https://sgx.sh/","codeRepository":"https://github.com/TimMikeladze/sgx","applicationCategory":"DeveloperApplication","softwareVersion":"0.1.0","programmingLanguage":"TypeScript","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"sgx","description":"sgx gives Claude Code and Codex your project's memory: the decisions, rules and gotchas your team writes down, and a tree-sitter index of the code.","url":"https://sgx.sh/","codeRepository":"https://github.com/TimMikeladze/sgx","applicationCategory":"DeveloperApplication","softwareVersion":"0.1.0","programmingLanguage":"TypeScript","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -318,8 +395,9 @@ footer.site { border-top: 1px solid var(--line); padding-block: 3rem 3.5rem; col
     <span class="brand"><a href="index.html">sgx</a></span>
     <nav class="nav-links" aria-label="Sections">
       <a href="index.html" aria-current="page">Overview</a>
-      <a href="#usage">Usage</a>
-      <a href="#notes">Notes</a>
+      <a href="#memory">Memory</a>
+      <a href="#search">Search</a>
+      <a href="#graph">Graph</a>
       <a href="#review">Review</a>
       <a href="reference.html">Reference</a>
       <a href="https://github.com/TimMikeladze/sgx">Source <span class="ext" aria-hidden="true">↗</span></a>
@@ -335,24 +413,26 @@ footer.site { border-top: 1px solid var(--line); padding-block: 3rem 3.5rem; col
   <div class="section hero">
     <div class="shell">
       <span class="mark-lg" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="6.4" cy="6.4" r="2.6"/><circle cx="17.6" cy="11.4" r="2.6"/><circle cx="6.4" cy="17.6" r="2.6"/><path d="m8.8 7.5 6.4 2.8M8.8 16.5l6.4-2.8"/></svg></span>
-      <h1>Notes your coding agent reads before it edits</h1>
-      <p class="lede">sgx keeps a team&#39;s decisions, rules and gotchas as Markdown notes anchored to the code, and hands an agent the ones for a file when it opens it. Built on <a href="https://tree-sitter.github.io/tree-sitter/">tree-sitter</a> and SQLite, it also reads what each agent did from its own transcripts and checks a change against the notes, callers and tests it touches.</p>
+      <h1>Project memory for your coding agents</h1>
+      <p class="lede">sgx gives Claude Code and Codex your project&#39;s memory: the decisions, rules and gotchas your team writes down, and a <a href="https://tree-sitter.github.io/tree-sitter/">tree-sitter</a> index of the code. The agent gets the part it needs when it reads your prompt or opens a file. A web UI shows you what each agent did and what waits on you.</p>
       <div class="action">
         <button class="control install" type="button" data-copy="bunx sgx.sh init --claude" aria-label="Copy install command: bunx sgx.sh init --claude"><svg class="glyph" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3.2 5.2h17.6v13.6H3.2Z"/><path d="m7 10 2.6 2L7 14M12.8 15h4.2"/></svg><code>bunx sgx.sh init --claude</code><svg class="glyph" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="9" width="11.4" height="11.4" rx="2.2"/><path d="M15.4 5.6a2.2 2.2 0 0 0-2.2-2.2H5.8a2.4 2.4 0 0 0-2.4 2.4v7.4a2.2 2.2 0 0 0 2.2 2.2"/></svg></button>
         <details class="agents">
           <summary class="control"><svg class="glyph" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3.6v11.2"/><path d="m7.4 10.4 4.6 4.4 4.6-4.4"/><path d="M4 19.4h16"/></svg><span>For agents</span><svg class="glyph" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m8.4 5.6 6.4 6.4-6.4 6.4"/></svg></summary>
-          <ul><li><a href="llms.txt">llms.txt — the whole page as Markdown, for a model</a></li><li><a href="AGENTS.md">AGENTS.md — install, the tools, and what to get right</a></li><li><a href="index.md" data-copy-url="index.md">Copy page as Markdown</a></li></ul>
+          <ul><li><a href="llms.txt">llms.txt: this page as Markdown, for a model</a></li><li><a href="AGENTS.md">AGENTS.md: install, the tools and what to get right</a></li><li><a href="index.md" data-copy-url="index.md">Copy page as Markdown</a></li></ul>
         </details>
         <a class="control control--solid" href="reference.html"><svg class="glyph" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 4.4h5.2c1.5 0 2.8 1.1 2.8 2.6v12c0-1.2-1.1-2.2-2.4-2.2H4Z"/><path d="M20 4.4h-5.2c-1.5 0-2.8 1.1-2.8 2.6v12c0-1.2 1.1-2.2 2.4-2.2H20Z"/></svg><span>Documentation</span></a>
       </div>
-      <p class="version">Currently v0.1.0 · Local · Markdown notes in git · hooks, MCP, CLI and a web UI</p>
+      <p class="version">Currently v0.1.0 · Local · Claude Code and Codex · notes in git</p>
     </div>
   </div>
 
-<section class="section" id="usage" aria-labelledby="usage-title"><div class="shell"><h2 id="usage-title">Write it, read it, check it</h2><p class="lede">Run <code>bunx sgx.sh init --claude</code> once in a repository. These three commands are then what you, and the agent through its hooks and tools, use every day.</p>
-<ol class="steps"><li><h3>Write down what the code doesn&#39;t say</h3><p>A decision, a rule, a gotcha, a concept or a question for a person, anchored to the symbols it is about and committed with the code in <code>.sgx/notes/</code>.</p><p class="step-cmd"><span aria-hidden="true">$</span> <code>sgx note decision &quot;Don't retry store.set inside login&quot; --on src/auth/login.ts#login --body &quot;A retry once created two sessions for one login. Callers retry the whole login instead.&quot;</code></p></li><li><h3>Read it back before changing the file</h3><p>Notes, owners, callers outside the file and the tests that reach it. An agent gets the notes without asking: the hook adds them when it opens the file.</p><p class="step-cmd"><span aria-hidden="true">$</span> <code>sgx brief src/auth/login.ts</code></p></li><li><h3>Check the change against it</h3><p>What the change reaches, which tests ran after the last edit, and the notes whose code it touched. <code>sgx ui</code> shows the same, with every agent session beside it.</p><p class="step-cmd"><span aria-hidden="true">$</span> <code>sgx review</code></p></li></ol></div></section>
-<section class="section band" id="notes" aria-labelledby="notes-title"><div class="shell"><h2 id="notes-title">Notes arrive with the file</h2><p class="lede">The <code>PreToolUse</code> hook adds a file&#39;s notes to the agent&#39;s context the first time it reads or edits the file in a session. Nothing is pasted into every turn, so a hundred notes cost what the notes for the open files cost.</p>
-<div class="split"><div class="notes"><div class="note"><h3>It is a file in the repository</h3><p>Front matter for kind, status and anchors, Markdown for the why. It is reviewed in a pull request like the code it governs, and <code>git log</code> is its history.</p></div><div class="note"><h3>It knows when its code moved</h3><p>Each anchor carries the symbol&#39;s body hash. When the code under a note changes, the note says so in briefs and reviews, and a moved symbol can be followed with <code>sgx reanchor</code>.</p></div><div class="note"><h3>An agent proposes, a person decides</h3><p>A note an agent writes starts <code>proposed</code>. Questions wait on a person; <code>sgx answer</code> turns one into an accepted decision, and Now lists them under Needs you.</p></div><div class="note"><h3>Measured</h3><p>On two tasks whose answer was only in a note, Claude Code without sgx passed 0 of 12 runs and with the hooks 12 of 12, at the same cost per run.</p></div></div><div class="stack"><figure class="panel"><figcaption class="p-bar"><code>The note</code><span class="p-tag">markdown</span></figcaption><pre class="p-body"><code>---
+<section class="section" id="how" aria-labelledby="how-title"><div class="shell"><h2 id="how-title">How sgx works</h2><p class="lede">Your agent gets what the team knows about the code while it works, and nobody has to remember to ask for it. Run <code>bunx sgx.sh init --claude</code> once and sgx works inside the agent&#39;s ordinary tool calls.</p>
+<div class="flow" role="list"><div class="flow-stage" role="listitem" style="--tone: var(--c-blue)"><h3><span class="d-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.2c3 .2 5.5 2.6 5.5 5.8"/></svg></span>You and your agents</h3><ul><li>Write down a decision, rule, gotcha, concept or question</li><li>Work in Claude Code or Codex as usual</li></ul></div><div class="flow-edge" role="listitem" style="--tone: var(--c-blue)"><span class="flow-arrow" aria-hidden="true"></span><span class="flow-label">notes in git, transcripts on disk</span></div><div class="flow-stage" role="listitem" style="--tone: var(--c-violet)"><h3><span class="d-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></span>sgx</h3><ul><li>Keeps notes in <code>.sgx/notes/</code></li><li>Indexes the code and its git history</li><li>Reads what each agent session did</li></ul></div><div class="flow-edge" role="listitem" style="--tone: var(--c-violet)"><span class="flow-arrow" aria-hidden="true"></span><span class="flow-label">hooks add context</span></div><div class="flow-stage" role="listitem" style="--tone: var(--c-teal)"><h3><span class="d-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3"/><path d="M13 15h4"/></svg></span>The agent</h3><ul><li>Gets the code a prompt asks about</li><li>Gets a file&#39;s notes when it opens the file</li><li>Gets the best matches when it greps</li></ul></div><div class="flow-edge" role="listitem" style="--tone: var(--c-teal)"><span class="flow-arrow" aria-hidden="true"></span><span class="flow-label">a change to review</span></div><div class="flow-stage" role="listitem" style="--tone: var(--c-amber)"><h3><span class="d-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>You</h3><ul><li>See what the change reaches and which tests ran</li><li>Accept or reject the notes agents proposed</li></ul></div></div><div class="flow-return" style="--n: 4" aria-hidden="true"></div><p class="flow-loop"><span aria-hidden="true">↺</span> Accepted notes reach the next agent that opens that code.</p><p class="caption">Each arrow is labelled with what passes along it. Nothing leaves your machine unless you run a command that says so.</p></div></section>
+<section class="section band" id="results" aria-labelledby="results-title"><div class="shell"><h2 id="results-title">Fewer searches, fewer tokens</h2><p class="lede">We ran Claude Code and Codex on the same tasks with and without sgx, in copies of the test fixture and on Vite. With sgx, the answer was usually in the agent&#39;s context before it made a tool call.</p>
+<div class="figures"><div class="fig" style="--tone: var(--c-blue)"><p class="fig-v">0.75</p><p class="fig-l">tool calls per question for Claude Code</p><p class="fig-dir">less is better</p><div class="bars"><div class="bar bar-with"><span class="bar-k">with sgx</span><span class="bar-t"><span style="width: 30.0%"></span></span><span class="bar-v">0.75</span></div><div class="bar bar-without"><span class="bar-k">without</span><span class="bar-t"><span style="width: 100.0%"></span></span><span class="bar-v">2.5</span></div></div></div><div class="fig" style="--tone: var(--c-violet)"><p class="fig-v">33,000</p><p class="fig-l">input tokens per question for Codex</p><p class="fig-dir">less is better</p><div class="bars"><div class="bar bar-with"><span class="bar-k">with sgx</span><span class="bar-t"><span style="width: 35.9%"></span></span><span class="bar-v">33,000</span></div><div class="bar bar-without"><span class="bar-k">without</span><span class="bar-t"><span style="width: 100.0%"></span></span><span class="bar-v">92,000</span></div></div></div><div class="fig" style="--tone: var(--c-teal)"><p class="fig-v">5.5 s</p><p class="fig-l">to answer a question, Claude Code</p><p class="fig-dir">less is better</p><div class="bars"><div class="bar bar-with"><span class="bar-k">with sgx</span><span class="bar-t"><span style="width: 71.4%"></span></span><span class="bar-v">5.5 s</span></div><div class="bar bar-without"><span class="bar-k">without</span><span class="bar-t"><span style="width: 100.0%"></span></span><span class="bar-v">7.7 s</span></div></div></div><div class="fig" style="--tone: var(--c-amber)"><p class="fig-v">3 of 3</p><p class="fig-l">Codex runs that found a decision written only in a note</p><p class="fig-dir">more is better</p><div class="bars"><div class="bar bar-with"><span class="bar-k">with sgx</span><span class="bar-t"><span style="width: 100.0%"></span></span><span class="bar-v">3 of 3</span></div><div class="bar bar-without"><span class="bar-k">without</span><span class="bar-t"><span style="width: 1.5%"></span></span><span class="bar-v">0 of 3</span></div></div></div></div><p class="footnote">Three runs per task on 2026-12-05, Claude Code <code>sonnet</code> and Codex <code>gpt-6.2-sol</code>. A rename cost more with sgx on both agents, because the prompt carries every line with the old name. Every run is in <a href="reference.html#what-an-agent-sees">What an agent sees</a>.</p></div></section>
+<section class="section" id="memory" aria-labelledby="memory-title"><div class="shell"><h2 id="memory-title">Memory your team writes down</h2><p class="lede">When you or an agent learn why the code is the way it is, write it down with one command. The note is a Markdown file committed next to the code, and the next agent that opens that code reads it.</p>
+<div class="split"><div class="notes"><div class="note toned" style="--tone: var(--c-blue)"><h3><span class="kind">Decision</span></h3><p>Why the code is the way it is. <em>Don&#39;t retry store.set inside login: a retry once created two sessions.</em></p></div><div class="note toned" style="--tone: var(--c-green)"><h3><span class="kind">Rule</span></h3><p>Something that must stay true. <em>login rejects a user with no password.</em></p></div><div class="note toned" style="--tone: var(--c-amber)"><h3><span class="kind">Gotcha</span></h3><p>A trap the code doesn&#39;t warn you about. <em>store.clear drops every session, not one.</em></p></div><div class="note toned" style="--tone: var(--c-violet)"><h3><span class="kind">Concept</span></h3><p>What a part of the code is for. <em>src/auth: login, logout and the session store.</em></p></div><div class="note toned" style="--tone: var(--c-pink)"><h3><span class="kind">Question</span></h3><p>Something only a person can decide. <em>Should tokens expire?</em> Answering it turns it into a decision.</p></div></div><div class="stack"><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx note decision &quot;Don't retry store.set inside login&quot; --on src/auth/login.ts#login --body &quot;A retry once created two sessions for one login. Callers retry the whole login instead.&quot;</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>wrote .sgx/notes/dont-retry-store-set-inside-login.md (decision, proposed)</code></pre></figure><figure class="panel"><figcaption class="p-bar"><code>The note</code><span class="p-tag">markdown</span></figcaption><pre class="p-body"><code>---
 kind: decision
 title: &quot;Don't retry store.set inside login&quot;
 status: proposed
@@ -364,21 +444,44 @@ created: 2026-11-13
 
 A retry once created two sessions for one login. Callers retry the whole login instead.</code></pre></figure><figure class="panel"><figcaption class="p-bar"><code>What the agent sees</code><span class="p-tag">text</span></figcaption><pre class="p-body"><code>sgx notes for src/auth/login.ts:
 - decision: Don't retry store.set inside login (proposed) [.sgx/notes/dont-retry-store-set-inside-login.md]
-  A retry once created two sessions for one login. Callers retry the whole login instead.</code></pre></figure><p class="caption">Top: a note in <code>.sgx/notes/</code>. Bottom: what the hook added when the agent read the file.</p></div></div></div></section>
-<section class="section" id="ask" aria-labelledby="ask-title"><div class="shell"><h2 id="ask-title">Ask how, where and why</h2><p class="lede">The same answers reach a person and an agent: <code>sgx &lt;command&gt;</code>, the MCP tools <code>ask</code>, <code>brief</code>, <code>graph</code>, <code>review</code> and <code>note</code>, and the web UI. Each answer says where it came from.</p>
-<div class="cards"><div class="card"><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx ask &quot;how does a note reach an agent&quot;</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>Notes
-  decision · Knowledge lives in .sgx/notes as Markdown in git, not in a shared service [proposed]  .sgx/notes/knowledge-lives-in-sgx-notes-as-markdown-in-git-not-in-a-shared.md
-    Context: v1 kept notes in graph.db (deleted by eject, never shared) and the map in one JSON file (ids collide on merge). The earlier redesign proposed a PostgreSQL service with membership and roles. Decision: one Markdown file per note, committed. Git gives sharing, review (the PR), history, ownership (CODEOWNERS) and 
-Code
-  file brief.ts  src/v2/brief.ts:98
-    98: /** Which notes each session has already been shown, so a note reaches an agent once per session. */
-  function createV2Server  src/v2/mcp.ts:39
-...</code></pre></figure><h3>How and where</h3><p><code>ask</code> searches the notes, the areas of the code, the code, git history, saved reviews and earlier agent sessions. <code>--explain</code> has Claude write a short answer that cites them.</p></div><div class="card"><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx brief src/auth/login.ts</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>src/auth/login.ts  (src/auth)
-  - decision: Don't retry store.set inside login (proposed) [.sgx/notes/dont-retry-store-set-inside-login.md]
-    A retry once created two sessions for one login. Callers retry the whole login instead.
-  owners: Test Author (4)
-  callers outside the file: 2 in 2 files: main src/cli.ts:3; testLogin tests/login.ts:3
-  tests that reach it: tests/login.ts</code></pre></figure><h3>Before changing a file</h3><p>Notes, owners, callers outside the file and the tests that reach it. Callers come from import-bound edges only, so a name that matches elsewhere doesn&#39;t count.</p></div><div class="card"><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx graph src/auth/login.ts#login</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>symbol login
+  A retry once created two sessions for one login. Callers retry the whole login instead.</code></pre></figure><p class="caption">Write the note, commit the file, and the hook hands it to the agent the first time it reads <code>src/auth/login.ts</code> in a session.</p></div></div></div></section>
+<section class="section band" id="decisions" aria-labelledby="decisions-title"><div class="shell"><h2 id="decisions-title">Agents propose, people decide</h2><p class="lede">A note an agent writes waits for a person. Memory in <code>sgx ui</code> is a review queue: accept, reject or edit each note, and answer the questions agents asked instead of guessing.</p>
+<div class="split shot-split"><div class="notes"><div class="note"><h3>Answers become decisions</h3><p><code>sgx answer &lt;slug&gt; &quot;&lt;choice&gt;&quot;</code>, or the Decide box, turns a question into an accepted decision the next agent reads.</p></div><div class="note"><h3>Notes notice when their code changes</h3><p>Each note pins the body hash of the code it is about. When that code changes, briefs and reviews say the note needs a second look, and <code>sgx reanchor</code> follows a renamed function.</p></div><div class="note"><h3>Reviewed like code</h3><p>Notes are files, so they go through the same pull request as the change they explain, and <code>git log</code> is their history.</p></div><div class="note"><h3>Gaps are listed</h3><p><code>sgx gaps</code> names busy parts of the code with no decision, rule or gotcha yet.</p></div></div><figure class="shot"><img src="screens/memory.jpg" width="1440" height="900" alt="The Memory page of sgx ui: a question an agent asked, with a field to decide it, the code it is anchored to and the text agents receive" loading="lazy" decoding="async"><figcaption class="caption">Memory: the open question, the code it is about and exactly what agents receive.</figcaption></figure></div></div></section>
+<section class="section" id="prompt" aria-labelledby="prompt-title"><div class="shell"><h2 id="prompt-title">Answers before the agent searches</h2><p class="lede">When you ask the agent for something, sgx looks it up in the index first and adds the code that answers it to the prompt. The agent can start the work instead of hunting for the code.</p>
+<div class="split"><div class="notes"><div class="note"><h3>Named code comes with its uses</h3><p>Ask to rename <code>formatName</code> and the agent gets the function and every line that uses it, and learns that <code>formatPerson</code> isn&#39;t taken.</p></div><div class="note"><h3>Described code is found too</h3><p>Describe what the code does instead of naming it, and the code that matches comes along, even when it uses none of your words.</p></div><div class="note"><h3>Quiet when there is nothing to find</h3><p><code>continue</code> or <code>run the tests and commit</code> adds nothing. The added text is capped at 5,000 characters, and <code>SGX_PROMPT_CONTEXT=0</code> turns it off.</p></div></div><div class="stack"><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx context &quot;Rename formatName to formatPerson everywhere it's used&quot;   # in test/fixtures/mini</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>sgx looked this request up in the code index (line numbers are current). Answer from it where it covers the question; open a file to edit it or to read past what is shown.
+## Code the request names
+formatName: function at src/util/format.ts:2-4. Normalise a display name.
+## Where the old name appears (git grep -w, tracked and untracked files)
+formatName: 5 lines in 3 files
+  src/auth/login.ts
+    2  import { formatName } from &quot;../util/format.ts&quot;;
+    18  const token = `${formatName(user.name)}-${opts.remember ? &quot;long&quot; : &quot;short&quot;}`;
+  src/ui/Button.tsx
+    1  import { formatName } from &quot;../util/format.ts&quot;;
+    9  return &lt;button onClick={onClick}&gt;{formatName(label)}&lt;/button&gt;;
+  src/util/format.ts
+    2  export function formatName(name: string): string {
+formatPerson: appears nowhere yet</code></pre></figure><p class="caption">What the <code>UserPromptSubmit</code> hook added to a rename request in the test fixture.</p></div></div></div></section>
+<section class="section band" id="search" aria-labelledby="search-title"><div class="shell"><h2 id="search-title">Search by what code does</h2><p class="lede">Ask in your own words and sgx finds the function, even when it uses none of them. <code>sgx find</code> gives you the top five, and when an agent greps with guessed words the hook adds the best matches to its search.</p>
+<div class="flow" role="list"><div class="flow-stage" role="listitem" style="--tone: var(--c-blue)"><h3><span class="d-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>Your question</h3><ul><li>&quot;where is the session saved after login&quot;</li></ul></div><div class="flow-edge" role="listitem" style="--tone: var(--c-blue)"><span class="flow-arrow" aria-hidden="true"></span><span class="flow-label">searched four ways</span></div><div class="flow-stage" role="listitem" style="--tone: var(--c-violet)"><h3>Four kinds of match</h3><ul class="lanes"><li style="--tone: var(--c-teal)">An exact function or class name</li><li style="--tone: var(--c-amber)">Keywords in names, doc comments and code</li><li style="--tone: var(--c-pink)">The words code uses: <code>two days</code> also looks for <code>86_400_000</code></li><li style="--tone: var(--c-green)">Meaning, from a 23 MB model on your machine</li></ul></div><div class="flow-edge" role="listitem" style="--tone: var(--c-violet)"><span class="flow-arrow" aria-hidden="true"></span><span class="flow-label">merged by rank</span></div><div class="flow-stage" role="listitem" style="--tone: var(--c-teal)"><h3><span class="d-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16"/><path d="M4 12h12"/><path d="M4 18h8"/></svg></span>The top five</h3><ul><li>File and line, signature and the lines that matched</li><li>How many callers, and the notes on it</li></ul></div></div><p class="caption">An exact name wins outright; the other three lists are merged by reciprocal rank fusion.</p><div class="split"><div class="notes"><div class="note"><h3>Local</h3><p>The embedding model (<code>snowflake-arctic-embed-xs</code>) downloads once and is checked by sha256. After that, search never touches the network.</p></div><div class="note"><h3>Works without it</h3><p>Without the model <code>find</code> uses keywords. On a fresh set of 20 requests the prompt context carried the answer 16 times either way.</p></div></div><div class="stack"><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx find &quot;where is the session saved after login&quot; --limit 2</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>src/auth/login.ts:17-25  function login  2 callers
+  Log a user in and remember the session.
+    17  export function login(user: User, opts: LoginOpts = {}): Session {
+    21  const token = `${formatName(user.name)}-${opts.remember ? &quot;long&quot; : &quot;short&quot;}`;
+    22  const session: Session = { token, user };
+    23  store.set(session);
+    24  return session;
+  note decision: Sessions are stored once per login [.sgx/notes/sessions-are-stored-once-per-login.md]
+  note question: Should tokens expire? [.sgx/notes/should-tokens-expire.md]
+src/auth/store.ts:14-16  method SessionStore.set  1 caller
+    14  set(session: Session): void {
+    15  this.sessions.set(session.token, session);
+  note gotcha: store.clear drops every session [.sgx/notes/store-clear-drops-every-session.md]</code></pre></figure><figure class="panel"><figcaption class="p-bar"><code>What the search hook adds</code><span class="p-tag">text</span></figcaption><pre class="p-body"><code>sgx index, best matches for &quot;seen|delivered|already (been )?(given|shown|sent|pushed)|de…&quot;:
+src/v2/brief.ts:100-134  class ShownLedger  5 callers
+  Which notes each session has already been shown, so a note reaches an agent once per session.
+   100  export class ShownLedger {
+   104  this.path = join(root, &quot;.sgx&quot;, &quot;v2&quot;, &quot;shown.json&quot;);</code></pre></figure></div></div></div></section>
+<section class="section" id="graph" aria-labelledby="graph-title"><div class="shell"><h2 id="graph-title">A map of your code</h2><p class="lede">sgx links every function to the code that calls it, the tests that reach it, the notes on it and the commits and people that changed it. <code>sgx graph</code> prints it, and Explore in the web UI draws it.</p>
+<div class="graph" role="group" aria-label="What sgx links to login"><div class="g-side left" style="--k: 3"><div class="g-group g-left" style="--tone: var(--c-blue)"><p class="g-edge">Called by</p><ul><li><code>main</code></li><li><code>testLogin</code></li></ul></div><div class="g-group g-left" style="--tone: var(--c-violet)"><p class="g-edge">Calls</p><ul><li><code>validate</code></li><li><code>formatName</code></li></ul></div><div class="g-group g-left" style="--tone: var(--c-teal)"><p class="g-edge">Tests that reach it</p><ul><li><code>tests/login.ts</code></li></ul></div></div><div class="g-center"><span class="g-kind">function</span><code class="g-name">login</code><span class="g-detail">function in login.ts:17</span></div><div class="g-side right" style="--k: 3"><div class="g-group g-right" style="--tone: var(--c-amber)"><p class="g-edge">Notes about it</p><ul><li><code>Don't retry store.set inside login</code></li></ul></div><div class="g-group g-right" style="--tone: var(--c-pink)"><p class="g-edge">Commits that changed its file</p><ul><li><code>auth tweak 3</code></li><li><code>initial import</code></li></ul></div><div class="g-group g-right" style="--tone: var(--c-green)"><p class="g-edge">People who changed its file</p><ul><li><code>Test Author</code></li></ul></div></div></div><p class="caption">The neighbourhood of <code>login</code> in the test fixture, as <code>sgx graph</code> prints it. <code>--mermaid</code> writes the same as a flowchart for a doc or a pull request.</p><div class="shot-row"><figure class="shot"><img src="screens/code.jpg" width="1440" height="900" alt="Explore in sgx ui: src/auth/login.ts with its notes shown above the code they are anchored to, and its tests, imports, sessions and commits listed beside it" loading="lazy" decoding="async"><figcaption class="caption">Explore: notes sit above the code they are about; callers, tests, sessions and commits are listed beside it.</figcaption></figure></div><div class="shot-row"><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx graph src/auth/login.ts#login</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>symbol login
   function in login.ts:17
 Defined in
   src/auth/login.ts
@@ -398,8 +501,30 @@ Commits that changed its file
   auth tweak 1  e99edba by Test Author  (+1 −0, 315d ago)
   initial import  c97ebbd by Test Author  (+27 −0, 316d ago)
 People who changed its file
-  Test Author  (4 commits)</code></pre></figure><h3>Everything connected to it</h3><p>Callers, tests, notes, the commits that changed it, the people and agents who made them, reviews and pull requests. <code>--mermaid</code> prints it as a flowchart.</p></div></div></div></section>
-<section class="section band" id="review" aria-labelledby="review-title"><div class="shell"><h2 id="review-title">Review against what the team knows</h2><p class="lede"><code>sgx review</code> reads the working tree against the merge-base of the default branch and says what it reaches, which tests ran after the last edit, and which notes it touches.</p>
+  Test Author  (4 commits)</code></pre></figure></div></div></section>
+<section class="section band" id="index" aria-labelledby="index-title"><div class="shell"><h2 id="index-title">Indexed on your machine</h2><p class="lede">sgx reads your code with tree-sitter into functions, classes and the calls and imports between them, and keeps the index in a SQLite file inside <code>.git/</code>. After the first run it only re-reads files that changed.</p>
+<div class="tiles"><div class="tile"><span class="tile-mark" data-hue="0" aria-hidden="true">TS</span><span class="tile-name">TypeScript</span></div><div class="tile"><span class="tile-mark" data-hue="1" aria-hidden="true">TSX</span><span class="tile-name">TSX</span></div><div class="tile"><span class="tile-mark" data-hue="2" aria-hidden="true">JS</span><span class="tile-name">JavaScript</span></div><div class="tile"><span class="tile-mark" data-hue="3" aria-hidden="true">Py</span><span class="tile-name">Python</span></div><div class="tile"><span class="tile-mark" data-hue="4" aria-hidden="true">Go</span><span class="tile-name">Go</span></div><div class="tile"><span class="tile-mark" data-hue="5" aria-hidden="true">Rust</span><span class="tile-name">Rust</span></div><div class="tile"><span class="tile-mark" data-hue="6" aria-hidden="true">C#</span><span class="tile-name">C#</span></div><div class="tile"><span class="tile-mark" data-hue="7" aria-hidden="true">Java</span><span class="tile-name">Java</span></div><div class="tile"><span class="tile-mark" data-hue="0" aria-hidden="true">PHP</span><span class="tile-name">PHP</span></div><div class="tile"><span class="tile-mark" data-hue="1" aria-hidden="true">Rb</span><span class="tile-name">Ruby</span></div><div class="tile"><span class="tile-mark" data-hue="2" aria-hidden="true">Lua</span><span class="tile-name">Lua</span></div><div class="tile"><span class="tile-mark" data-hue="3" aria-hidden="true">SQL</span><span class="tile-name">SQL</span></div><div class="tile"><span class="tile-mark" data-hue="4" aria-hidden="true">Rkt</span><span class="tile-name">Racket</span></div><div class="tile"><span class="tile-mark" data-hue="5" aria-hidden="true">JSON</span><span class="tile-name">JSON</span></div><div class="tile"><span class="tile-mark" data-hue="6" aria-hidden="true">YAML</span><span class="tile-name">YAML</span></div><div class="tile"><span class="tile-mark" data-hue="7" aria-hidden="true">MD</span><span class="tile-name">Markdown</span></div><div class="tile"><span class="tile-mark" data-hue="0" aria-hidden="true">HTML</span><span class="tile-name">HTML/HTMX</span></div><div class="tile"><span class="tile-mark" data-hue="1" aria-hidden="true">CSS</span><span class="tile-name">CSS</span></div><div class="tile"><span class="tile-mark" data-hue="2" aria-hidden="true">GQL</span><span class="tile-name">GraphQL</span></div></div><p class="footnote">Embedding this repository (1,700 symbols) takes about 9 seconds and Vite (6,000) about 15. Every command refreshes the index first if it has to; the web UI and the MCP server keep it current in the background.</p><div class="split"><div class="notes"><div class="note"><h3>Body hashes</h3><p>Every symbol gets a hash of its body. Notes pin it, so sgx can tell when the code under a note changed.</p></div><div class="note"><h3>Callers you can trust</h3><p>Calls are resolved through imports and scope, each with a confidence. Briefs and reviews count only the confident ones.</p></div></div><div class="stack"><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx symbols src/auth/login.ts</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>src/auth/login.ts:1-30  module      2hkp6ghc
+src/auth/login.ts:9-12  function  validate  exported  2g7cwl8e
+src/auth/login.ts:17-25  function  login  exported  1ak66d7n
+src/auth/login.ts:27-30  function  logout  exported  2iz8yqb3</code></pre></figure></div></div></div></section>
+<section class="section" id="ask" aria-labelledby="ask-title"><div class="shell"><h2 id="ask-title">Ask how, where and why</h2><p class="lede">The same answers reach you at the terminal or in the browser and reach the agent through the shell or MCP. Each answer says where it came from.</p>
+<div class="cards"><div class="card"><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx ask &quot;how does a note reach an agent&quot;</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>Notes
+  decision · Knowledge lives in .sgx/notes as Markdown in git, not in a shared service [proposed]  .sgx/notes/knowledge-lives-in-sgx-notes-as-markdown-in-git-not-in-a-shared.md
+    Context: v1 kept notes in graph.db (deleted by eject, never shared) and the map in one JSON file (ids collide on merge). The earlier redesign proposed a PostgreSQL service with membership and roles. Decision: one Markdown file per note, committed. Git gives sharing, review (the PR), history, ownership (CODEOWNERS) and 
+Code
+  file brief.ts  src/v2/brief.ts:98
+    98: /** Which notes each session has already been shown, so a note reaches an agent once per session. */
+  function createV2Server  src/v2/mcp.ts:39
+...</code></pre></figure><h3>How and where</h3><p>From notes, code, git history, reviews and earlier agent sessions. <code>--explain</code> has Claude write a short answer that cites them.</p></div><div class="card"><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx brief src/auth/login.ts</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>src/auth/login.ts  (src/auth)
+  - decision: Don't retry store.set inside login (proposed) [.sgx/notes/dont-retry-store-set-inside-login.md]
+    A retry once created two sessions for one login. Callers retry the whole login instead.
+  owners: Test Author (4)
+  callers outside the file: 2 in 2 files: main src/cli.ts:3; testLogin tests/login.ts:3
+  tests that reach it: tests/login.ts</code></pre></figure><h3>Before changing a file</h3><p>The notes, the owners, the callers outside the file and the tests that reach it.</p></div><div class="card"><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx notes</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>rule     proposed          login rejects a user with no password  .sgx/notes/login-rejects-a-user-with-no-password.md
+decision accepted          Sessions are stored once per login  .sgx/notes/sessions-are-stored-once-per-login.md
+question proposed          Should tokens expire?  .sgx/notes/should-tokens-expire.md
+gotcha   proposed          store.clear drops every session  .sgx/notes/store-clear-drops-every-session.md</code></pre></figure><h3>Everything written down</h3><p>Every note with its kind and status. <code>--changed</code> lists the ones whose code moved since.</p></div></div><div class="shot-row"><figure class="shot"><img src="screens/ask.jpg" width="1440" height="900" alt="The Ask page of sgx ui answering how login stores sessions from notes, areas of the code and the code itself, next to the text an agent receives" loading="lazy" decoding="async"><figcaption class="caption">Ask: the answer from notes, the map and the code, next to the text an agent gets for the same question.</figcaption></figure></div></div></section>
+<section class="section band" id="review" aria-labelledby="review-title"><div class="shell"><h2 id="review-title">Review against what the team knows</h2><p class="lede">Know what a change reaches, whether its tests ran and which decisions it touches before it merges. <code>sgx review</code> checks the change against the index and the notes, and <code>--pr</code> prints it for a pull request.</p>
 <div class="split wide-left"><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx review</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>change against HEAD on main: 1 file, 1 symbol, 1 area
 
 Needs attention
@@ -415,9 +540,9 @@ Checks
 - not run: tests/login.ts
 
 Notes this change touches
-- decision: Don't retry store.set inside login [proposed] (anchor changed: confirm it still holds) on login (src/auth/login.ts)</code></pre></figure><ol class="annots"><li><span class="annot-n">1</span><div><strong>Reach is callers you can trust.</strong> Only import-bound and same-scope edges count, so the list is short and every line is real.</div></li><li><span class="annot-n">2</span><div><strong>A test ran when its output says it passed.</strong> sgx reads the agent&#39;s own transcript: the run has to come after the last edit, and a run piped into <code>tail</code> is judged by its summary, not the pipe&#39;s exit code.</div></li><li><span class="annot-n">3</span><div><strong>A note whose code changed asks to be confirmed.</strong> The decision anchored to <code>login</code> is flagged because <code>login</code> changed under it.</div></li><li><span class="annot-n">4</span><div><strong>It travels.</strong> <code>--pr</code> prints Markdown for a pull request; <code>--save</code> writes the packet to <code>.sgx/reviews/</code> with a verdict, and the graph shows it on every file it covered.</div></li></ol></div></div></section>
-<section class="section" id="sessions" aria-labelledby="sessions-title"><div class="shell"><h2 id="sessions-title">What each agent did</h2><p class="lede">sgx reads the session files Claude Code and Codex already write (<code>~/.claude/projects</code>, <code>~/.codex/sessions</code>): what was asked, the files edited, the commands run and whether a test passed after the last edit. Nothing has to be logged for it.</p>
-<div class="split"><div class="notes"><div class="note"><h3>Hand work to the next agent</h3><p><code>sgx handoff &lt;session&gt;</code> writes a session as Markdown another agent or person can start from: what was asked, what changed, the checks, the notes on those files and where it ended.</p></div><div class="note"><h3>The week, in one page</h3><p><code>sgx digest --days 7</code>: sessions per agent, commits and how many an agent co-authored, the busiest areas, notes added, open questions and notes whose code changed.</p></div><div class="note"><h3>Where notes are missing</h3><p><code>sgx gaps</code> lists the busy areas with no decision, rule or gotcha. <code>sgx distill &lt;session&gt;</code> drafts up to three proposed notes from a finished session.</p></div><div class="note"><h3>Teammates&#39; agents</h3><p><code>sgx relay serve</code> and <code>relay join</code> share session summaries between clones, no code, so an agent opening a file a teammate&#39;s agent is editing is told whose and on which branch.</p></div></div><div class="stack"><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx handoff c0ffee00</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code># Handoff: make logout clear only the caller's session
+- decision: Don't retry store.set inside login [proposed] (anchor changed: confirm it still holds) on login (src/auth/login.ts)</code></pre></figure><ol class="annots"><li><span class="annot-n">1</span><div><strong>Reach is callers you can trust.</strong> Only calls resolved through imports and scope count, so the list is short and every line is real.</div></li><li><span class="annot-n">2</span><div><strong>A test ran when its output says it passed.</strong> sgx reads the agent&#39;s transcript: the run has to come after the last edit, and a run of zero tests is not a pass.</div></li><li><span class="annot-n">3</span><div><strong>A note whose code changed asks to be confirmed.</strong> The decision on <code>login</code> is flagged because <code>login</code> changed under it.</div></li></ol></div><div class="shot-row"><figure class="shot"><img src="screens/review.jpg" width="1440" height="900" alt="The Review page of sgx ui: the change, the areas it reaches, the tests missing and the notes added, with Accept and Reject buttons" loading="lazy" decoding="async"><figcaption class="caption">Review: where the change reaches, what still needs a test, and the notes agents added, ready to accept.</figcaption></figure></div></div></section>
+<section class="section" id="sessions" aria-labelledby="sessions-title"><div class="shell"><h2 id="sessions-title">What each agent did</h2><p class="lede">sgx reads the transcripts Claude Code and Codex already write, so you can see what each agent was asked, what it changed and whether its tests passed. Nothing has to be logged for it.</p>
+<div class="split"><div class="notes"><div class="note"><h3>Hand work on</h3><p><code>sgx handoff &lt;session&gt;</code> writes a session as Markdown the next agent or person can start from.</p></div><div class="note"><h3>The week</h3><p><code>sgx digest --days 7</code>: sessions per agent, the busiest areas, notes added and the questions waiting on a person.</p></div><div class="note"><h3>Teammates&#39; agents</h3><p><code>sgx relay join</code> shares session summaries between clones, never code. An agent about to edit a file a teammate&#39;s agent is editing is told whose.</p></div></div><div class="stack"><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx handoff c0ffee00</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code># Handoff: make logout clear only the caller's session
 
 From a claude session (c0ffee00) on `main`, still working.
 
@@ -433,26 +558,42 @@ Symbols in those files: `validate`, `login`, `logout`.
 ## Checks
 - passed: `bun test tests` (4 passed, 0 failed)
 - A test run passed after the last code edit.
-...</code></pre></figure><p class="caption">A Claude Code session in the test fixture, as a handoff.</p></div></div></div></section>
-<section class="section band" id="trust" aria-labelledby="trust-title"><div class="shell"><h2 id="trust-title">What holds, and what does not</h2><p class="lede">The index, the notes, the sessions and the UI are on your machine. Four things reach further, each only when you run it: <code>ask --explain</code> and <code>distill</code> call the <code>claude</code> CLI, <code>github sync</code> reads GitHub, and the relay you join gets session summaries.</p>
-<div class="columns"><div class="column"><p class="col-head"><span>Holds</span><span class="col-n">7</span></p><ul><li>Notes are files in git</li><li>The UI binds 127.0.0.1 only</li><li>Hooks never deny or rewrite a tool call</li><li><code>init</code> writes only inside the repository</li><li><code>eject</code> removes exactly what <code>init</code> added</li><li>The relay never receives code</li><li>Tests reach no model and no network</li></ul></div><div class="column"><p class="col-head"><span>A judgement</span><span class="col-n">4</span></p><ul><li>Edges are syntactic, with a confidence each</li><li>Commit-to-symbol links use today&#39;s line numbers</li><li>A session&#39;s commits are matched by time and files</li><li><code>ask</code> is lexical</li></ul></div><div class="column"><p class="col-head"><span>Not yet</span><span class="col-n">4</span></p><ul><li>A hook for opencode 2</li><li>Edits made through shell commands</li><li>Accounts on the relay</li><li>Type-accurate resolution</li></ul></div></div><p class="more"><a href="reference.html#limitations">Read the limitations</a></p></div></section>
+...</code></pre></figure><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx digest --days 3650</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code># The last 3650 days (since 2016-12-08)
+
+## Agent work
+- claude: 1 session, 1 working now, 1 file edited
+
+## Commits
+6 commits, 0 co-authored by an agent, by Test Author.
+
+## Busiest areas
+- `src/auth`: 4 commits, 1 agent session
+- `src/util`: 2 commits, 0 agent sessions
+...
+
+## Knowledge
+4 notes added:
+- rule (proposed): login rejects a user with no password
+- decision (accepted): Sessions are stored once per login
+- question (proposed): Should tokens expire?
+- gotcha (proposed): store.clear drops every session
+
+Open questions for a person:
+- Should tokens expire?</code></pre></figure><p class="caption">A Claude Code session in the test fixture as a handoff, and the fixture&#39;s history as a digest.</p></div></div><div class="shot-row"><figure class="shot"><img src="screens/agents.jpg" width="1440" height="900" alt="The Agents page of sgx ui: a Claude Code session with what it was asked, the file it edited, the test it ran and that the test passed after the last edit" loading="lazy" decoding="async"><figcaption class="caption">Agents: one session, what it edited and whether a test passed after the last edit.</figcaption></figure></div></div></section>
+<section class="section band" id="ui" aria-labelledby="ui-title"><div class="shell"><h2 id="ui-title">The whole project on one page</h2><p class="lede"><code>sgx ui</code> opens a local web app on your project. The first screen says what the code is, what is written down about it, what waits on you and what the agents are doing now.</p>
+<div class="split shot-split"><div class="notes"><div class="note"><h3>Explore</h3><p>A map of the code&#39;s areas and how they import each other, then any file with its notes, callers and history.</p></div><div class="note"><h3>Memory</h3><p>The review queue for notes and the library of everything written down.</p></div><div class="note"><h3>Agents</h3><p>Every session, and what each hook would hand an agent right now.</p></div><div class="note"><h3>Review</h3><p>The current change, ready to copy into a pull request.</p></div><div class="note"><h3>Several projects</h3><p>One server holds every repository you open; switch from the top bar.</p></div></div><figure class="shot"><img src="screens/project.jpg" width="1440" height="900" alt="The Explore page of sgx ui: the project's description, how many notes are written down, a map of the code's areas, questions waiting on a person and the agent working now" loading="lazy" decoding="async"><figcaption class="caption">Explore opens on the project: notes, the map of its areas, what needs you and what the agents are doing.</figcaption></figure></div></div></section>
 <section class="section" id="questions" aria-labelledby="questions-title"><div class="shell"><h2 id="questions-title">Before you wire anything</h2>
-<div class="qa"><details class="q"><summary><span>Does anything leave my machine?</span><span class="q-mark" aria-hidden="true"></span></summary><p>Only when you ask: <code>ask --explain</code> and <code>distill</code> send what sgx found to the <code>claude</code> CLI, <code>sgx github sync</code> reads GitHub, and a relay you joined receives session summaries without code.</p></details><details class="q"><summary><span>What does it write into my repository?</span><span class="q-mark" aria-hidden="true"></span></summary><p><code>.sgx/</code> with the index (ignored), <code>.sgx/notes/</code> and <code>.sgx/reviews/</code> (committed), and with <code>init</code> the entries in <code>.claude/settings.json</code>, <code>.mcp.json</code>, <code>.codex/config.toml</code> or <code>opencode.json</code> and <code>AGENTS.md</code>. <code>eject</code> removes those entries.</p></details><details class="q"><summary><span>Why not put everything in CLAUDE.md?</span><span class="q-mark" aria-hidden="true"></span></summary><p>That works, and every note then rides on every turn. With twenty notes it cost about 1.9 times as much per run in our benchmark, and the gap grows with the notes. A hook pays only for the notes of the files opened.</p></details><details class="q"><summary><span>Which agents does it work with?</span><span class="q-mark" aria-hidden="true"></span></summary><p>Claude Code (hooks and MCP), Codex (hooks and MCP, once the project is trusted) and opencode (MCP and a notes index in AGENTS.md). Sessions are read from Claude Code and Codex.</p></details><details class="q"><summary><span>What happens when I rename something?</span><span class="q-mark" aria-hidden="true"></span></summary><p>The note&#39;s anchor stops resolving and the note says its code is gone. <code>sgx reanchor</code> moves it to the one symbol with the same body or name, and reports anything ambiguous instead of guessing.</p></details></div></div></section>
-<section class="section band" id="start" aria-labelledby="start-title"><div class="shell"><h2 id="start-title">Install and start</h2><p class="lede">Run <code>bunx sgx.sh init --claude</code> in a repository; there is nothing to install first. It needs Bun 1.4+ and git.</p>
-<div class="split"><div class="notes"><div class="note"><h3>Pick your agent</h3><p><code>sgx init</code> takes <code>--claude</code>, <code>--codex</code> or <code>--opencode</code>, alone or together. Existing hooks, servers and instructions are kept.</p></div><div class="note"><h3>Take it back out</h3><p><code>sgx eject</code> removes the hooks, MCP entries and the AGENTS.md block, and nothing else. Notes stay; they are yours.</p></div></div><div class="stack"><figure class="panel"><figcaption class="p-bar"><code>Install and start</code><span class="p-tag">sh</span></figcaption><pre class="p-body"><code>bunx sgx.sh init --claude      # hooks and the MCP server for Claude Code, in this repository
+<div class="qa"><details class="q"><summary><span>Does anything leave my machine?</span><span class="q-mark" aria-hidden="true"></span></summary><p>Only when you ask: <code>ask --explain</code> and <code>distill</code> send what sgx found to the <code>claude</code> CLI, <code>sgx github sync</code> reads GitHub, a relay you joined gets session summaries, and the embedding model downloads once.</p></details><details class="q"><summary><span>What does it write into my repository?</span><span class="q-mark" aria-hidden="true"></span></summary><p><code>.sgx/notes/</code> and <code>.sgx/reviews/</code>, committed; caches in <code>.sgx/</code> that <code>.sgx/.gitignore</code> keeps out of git; the hook and MCP entries in <code>.claude/settings.json</code>, <code>.mcp.json</code> and <code>.codex/config.toml</code>, or <code>opencode.json</code> and an <code>AGENTS.md</code> block for opencode. The index lives in <code>.git/sgx/graph.db</code>. <code>sgx eject</code> removes the entries and nothing else.</p></details><details class="q"><summary><span>Why not put the notes in CLAUDE.md?</span><span class="q-mark" aria-hidden="true"></span></summary><p>Every note then rides on every turn: with 20 notes it cost about 1.9 times as much per run in the October benchmark. The hook sends only the notes for files the agent opens.</p></details><details class="q"><summary><span>Which agents does it work with?</span><span class="q-mark" aria-hidden="true"></span></summary><p>Claude Code and Codex get the hooks and the MCP server (Codex once the project is trusted). opencode gets the MCP server and a notes plugin.</p></details><details class="q"><summary><span>What doesn&#39;t work yet?</span><span class="q-mark" aria-hidden="true"></span></summary><p>Edits made through <code>sed</code> or heredocs aren&#39;t recorded as an agent&#39;s edits, <code>ask</code> matches words rather than meaning, and the opencode plugin hasn&#39;t run in a live opencode session. The rest is under <a href="reference.html#limitations">Limitations</a>.</p></details></div></div></section>
+<section class="section band" id="start" aria-labelledby="start-title"><div class="shell"><h2 id="start-title">Install and start</h2><p class="lede">Run <code>bunx sgx.sh init --claude</code> in a repository; it needs Bun 1.4+ and git. Every command indexes first, and the first <code>sgx index</code> downloads the 23 MB embedding model.</p>
+<div class="split"><div class="notes"><div class="note"><h3>Pick your agent</h3><p><code>sgx init</code> takes <code>--claude</code>, <code>--codex</code> or <code>--opencode</code>, alone or together.</p></div><div class="note"><h3>Take it back out</h3><p><code>sgx eject</code> removes the hooks, MCP entries and the AGENTS.md block. Notes stay.</p></div></div><div class="stack"><figure class="panel"><figcaption class="p-bar"><code>Install and start</code><span class="p-tag">sh</span></figcaption><pre class="p-body"><code>bunx sgx.sh init --claude      # hooks and the MCP server for Claude Code, in this repository
 bunx sgx.sh init --codex       # the same for Codex (.codex/config.toml)
 bunx sgx.sh init --opencode    # opencode: the MCP server, a notes plugin and a notes index in AGENTS.md
-bunx sgx.sh ui                 # the web UI on 127.0.0.1:4827, or the next free port</code></pre></figure><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx brief src/auth/login.ts</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>src/auth/login.ts  (src/auth)
-  - decision: Don't retry store.set inside login (proposed) [.sgx/notes/dont-retry-store-set-inside-login.md]
-    A retry once created two sessions for one login. Callers retry the whole login instead.
-  owners: Test Author (4)
-  callers outside the file: 2 in 2 files: main src/cli.ts:3; testLogin tests/login.ts:3
-  tests that reach it: tests/login.ts</code></pre></figure></div></div></div></section>
+bunx sgx.sh ui                 # the web UI on 127.0.0.1:4827, or the next free port</code></pre></figure></div></div></div></section>
 </main>
 
 <footer class="site">
   <div class="shell">
-    <p class="credit">Built by linesofcode, who also writes <a href="https://typesafe.sh">Jev</a> and a shelf of open source libraries. sgx is what they wanted while working beside coding agents all day: what the team learned, in front of the agent when it opens the file.</p>
+    <p class="credit">Built by linesofcode, who also writes <a href="https://typesafe.sh">Jev</a> and a shelf of open source libraries.</p>
     <div class="cols"><div><h2>sgx</h2><ul><li><a href="index.html">Home</a></li><li><a href="reference.html">Docs</a></li><li><a href="https://github.com/TimMikeladze/sgx">Source <span class="ext" aria-hidden="true">↗</span></a></li></ul></div><div><h2>For agents</h2><ul><li><a href="llms.txt">llms.txt</a></li><li><a href="AGENTS.md">AGENTS.md</a></li><li><a href="index.md">This page as Markdown</a></li></ul></div><div><h2>Community</h2><ul><li><a href="https://linesofcode.dev">linesofcode.dev <span class="ext" aria-hidden="true">↗</span></a></li><li><a href="https://x.com/linesofcode">X <span class="ext" aria-hidden="true">↗</span></a></li><li><a href="https://github.com/TimMikeladze/sgx">GitHub <span class="ext" aria-hidden="true">↗</span></a></li><li><a href="https://www.linkedin.com/in/tim-mikeladze">LinkedIn <span class="ext" aria-hidden="true">↗</span></a></li><li><a href="https://discord.com/users/linesofcode">Discord <span class="ext" aria-hidden="true">↗</span></a></li></ul></div></div>
     <div class="copyright">
       <span>© 2026 linesofcode</span>

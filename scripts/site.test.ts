@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import pkg from "../package.json" with { type: "json" };
 import {
-  figure,
   type Options,
   parseBlocks,
   parseDoc,
@@ -21,6 +20,7 @@ import {
   url,
 } from "./build-site.ts";
 import { PAGE, type Ref } from "./site-content.ts";
+import { SCREENS } from "./site-screens.ts";
 import { project } from "./process.ts";
 
 const README = readFileSync(join(project, "README.md"), "utf8");
@@ -66,16 +66,11 @@ test("every example the landing page shows is one the README really ran", () => 
   const blocks = parseBlocks(README);
   const refs: Ref[] = [];
   for (const section of PAGE.sections) {
-    if (section.kind === "steps") refs.push(...section.steps.map((s) => ({ command: s.command })));
     if (section.kind === "split" || section.kind === "start") refs.push(...section.panels);
+    if ((section.kind === "flow" || section.kind === "tiles") && section.panels) refs.push(...section.panels);
+    if (section.kind === "graph") refs.push(section.block);
     if (section.kind === "cards") refs.push(...section.cards.map((c) => c.block));
     if (section.kind === "annotated") refs.push(section.block);
-    if (section.kind === "measured") {
-      refs.push(section.block);
-      // Figures printed as headline numbers are read out of that same block, never retyped.
-      const block = resolve(section.block, blocks);
-      for (const stat of section.stats) expect(figure(block, stat)).toMatch(/\d/);
-    }
   }
   expect(refs.length).toBeGreaterThan(10);
   // `resolve` throws on a missing or ambiguous reference, which is the anti-drift guarantee.
@@ -235,6 +230,7 @@ test("both pages are self-contained files", () => {
   const doc = parseDoc(README);
   for (const html of [renderPage(doc, OPTS), renderReference(doc, OPTS)]) {
     // Three scripts, all inline: the JSON-LD (runs nothing), the theme boot, and the toggle/copy handlers.
+    // Screenshots are files beside the page (`screens/`), never fetched from another host.
     expect(html.match(/<script/g)).toHaveLength(3);
     expect(html).toContain('<script type="application/ld+json">');
     const inlineScripts = [...html.matchAll(/<script>\n([\s\S]*?)\n<\/script>/g)].map((m) => m[1]!);
@@ -293,16 +289,15 @@ test("the head carries the metadata a reader and a crawler need", () => {
   }
 });
 
-test("every composed section states its capability and names the option that turns it on", () => {
+test("every composed section states its capability in at most three sentences", () => {
   const doc = parseDoc(README);
   const html = renderPage(doc, OPTS);
   for (const section of PAGE.sections) {
     expect(html).toContain(`id="${section.id}"`);
     if (!("lede" in section)) continue;
-    // 1-3 sentences, at least one of which names a real flag, command or file in inline code.
+    // The lede says what the reader gets in plain words; the command goes in the example below it.
     const sentences = section.lede.split(/(?<=[.!?])\s+(?=[A-Z`])/).length;
     expect(sentences).toBeLessThanOrEqual(3);
-    expect(section.lede).toMatch(/`[^`]+`/);
   }
 });
 
@@ -401,5 +396,64 @@ test("the header leads with the brand and the footer with the credit", () => {
       expect(footer).toContain(`<h2>${column.heading}</h2>`);
       for (const l of column.links) expect(footer).toContain(`>${l.label}`);
     }
+  }
+});
+
+test("benchmark figures are printed as the README or the agents doc states them", () => {
+  // Both numbers of a figure sit in one paragraph or table row there, so neither is a stray match.
+  const paragraphs = (README + "\n\n" + readFileSync(join(project, "docs", "v2", "agents.md"), "utf8")).split(/\n\s*\n/).map((p) => p.replace(/\s+/g, " "));
+  const figures = PAGE.sections.flatMap((s) => (s.kind === "figures" ? s.figures : []));
+  expect(figures.length).toBeGreaterThan(0);
+  for (const f of figures) {
+    expect(paragraphs.some((p) => p.includes(f.value) && p.includes(f.against)), `${f.value} against ${f.against}`).toBe(true);
+  }
+});
+
+test("the graph diagram draws what sgx graph printed, label for label", () => {
+  const blocks = parseBlocks(README);
+  const graphs = PAGE.sections.filter((s) => s.kind === "graph");
+  expect(graphs.length).toBeGreaterThan(0);
+  for (const section of graphs) {
+    const block = resolve(section.block, blocks).text;
+    expect(block).toContain(`symbol ${section.center.name}`);
+    expect(block).toContain(`${section.center.kind} in `);
+    expect(block).toContain(section.center.detail);
+    // `sgx graph` prints a group label flush left and its items indented under it.
+    const printed = new Map<string, string[]>();
+    let label = "";
+    for (const line of block.split("\n")) {
+      if (/^\S/.test(line)) printed.set((label = line.trim()), []);
+      else if (line.trim()) printed.get(label)?.push(line.trim());
+    }
+    for (const g of section.groups) {
+      const under = printed.get(g.label);
+      expect(under, g.label).toBeDefined();
+      for (const item of g.items) expect(under!.some((l) => l === item || l.startsWith(`${item}  `)), `${item} under ${g.label}`).toBe(true);
+    }
+  }
+});
+
+test("every screenshot is a committed file with its size and a description", () => {
+  const html = renderPage(parseDoc(README), OPTS);
+  const shots = PAGE.sections.flatMap((s) => ("shot" in s && s.shot ? [s.shot] : []));
+  expect(shots.length).toBeGreaterThan(3);
+  // scripts/site-screens.ts captures exactly the screenshots the page shows.
+  expect(new Set(shots.map((s) => s.src))).toEqual(new Set(Object.keys(SCREENS)));
+  for (const shot of shots) {
+    expect(readFileSync(join(project, "site", "screens", `${shot.src}.jpg`)).length).toBeGreaterThan(10_000);
+    expect(shot.alt.length).toBeGreaterThan(30);
+    expect(html).toContain(`<img src="screens/${shot.src}.jpg" width="1440" height="900" alt="`);
+  }
+  // Below the fold, so each loads only when scrolled to.
+  expect(html.match(/<img [^>]*loading="lazy"/g)?.length).toBe(shots.length);
+});
+
+test("diagrams label every arrow", () => {
+  const flows = PAGE.sections.filter((s) => s.kind === "flow");
+  expect(flows.length).toBeGreaterThan(0);
+  for (const section of flows) {
+    // Every box but the last leads somewhere, and the arrow says what passes along it.
+    for (const stage of section.stages.slice(0, -1)) expect(stage.edge, stage.title).toBeTruthy();
+    expect(section.stages.at(-1)!.edge).toBeUndefined();
   }
 });

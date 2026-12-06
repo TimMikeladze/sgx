@@ -45,6 +45,7 @@
     "build": "bun run scripts/build.ts",
     "dev": "bun src/cli.ts ui",
     "site": "bun run scripts/build-site.ts",
+    "site-screens": "bun run scripts/site-screens.ts",
     "memory-ab": "bun run scripts/memory-ab.ts",
     "json-doc": "bun run scripts/json-doc.ts",
     "pack-check": "bun run scripts/pack-check.ts",

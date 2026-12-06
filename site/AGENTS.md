@@ -1,6 +1,6 @@
 # sgx for agents
 
-sgx keeps a team's decisions, rules and gotchas as Markdown notes anchored to the code, and hands an agent the ones for a file when it opens it. Built on [tree-sitter](https://tree-sitter.github.io/tree-sitter/) and SQLite, it also reads what each agent did from its own transcripts and checks a change against the notes, callers and tests it touches.
+sgx gives Claude Code and Codex your project's memory: the decisions, rules and gotchas your team writes down, and a [tree-sitter](https://tree-sitter.github.io/tree-sitter/) index of the code. The agent gets the part it needs when it reads your prompt or opens a file. A web UI shows you what each agent did and what waits on you.
 
 ## Install
 
@@ -25,13 +25,16 @@ src/auth/login.ts  (src/auth)
 
 With the hooks wired you get the same notes when you read the file; `brief` adds owners, callers and tests.
 
-## Tools
+## Tools and commands
 
+- `find`: where the code that does X lives when you don't know its name: `path:line`, signature, the lines that matched, callers and notes.
 - `ask`: how does X work, where is X, why is X like this; answers from notes, code, history and sessions.
 - `brief`: notes, owners, callers and tests for the paths you are about to change.
 - `graph`: everything connected to a file, symbol, commit, person, note or session.
 - `review`: the current change's reach, the tests not run since the last edit, and the notes it touches.
 - `note`: record a decision, rule, gotcha or concept the next agent needs; it starts proposed.
+
+Claude Code gets `find` and `review` as MCP tools, plus `ask` and `note` once the repository keeps notes. The others are `sgx <command>` in the shell; `"mcpTools"` in `sgx.json` sets the list.
 
 ## What to get right
 
