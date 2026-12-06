@@ -66,6 +66,17 @@ under a note has changed since it was written. A note an agent writes starts `pr
 `sgx retire` and `sgx answer <slug> "<choice>"` (which turns a question into a decision) are for a
 person, and so are the same buttons under Memory in the web UI.
 
+`sgx notes` lists them; `--kind`, `--status` and `--changed` (notes whose code changed since) filter
+the list. In the fixture behind docs/json.md, with a rule and a gotcha added:
+
+```text
+$ sgx notes
+rule     proposed          login rejects a user with no password  .sgx/notes/login-rejects-a-user-with-no-password.md
+decision accepted          Sessions are stored once per login  .sgx/notes/sessions-are-stored-once-per-login.md
+question proposed          Should tokens expire?  .sgx/notes/should-tokens-expire.md
+gotcha   proposed          store.clear drops every session  .sgx/notes/store-clear-drops-every-session.md
+```
+
 ## What an agent sees
 
 `init --claude` wires three hooks. When the agent opens a file, or runs a shell command that names one
@@ -189,6 +200,25 @@ src/v2/brief.ts:100-135  class ShownLedger  5 callers
    100  export class ShownLedger {
    119  return Object.values(this.data).filter((seen) => seen[slug]).length;
    121  /** How many sessions were shown any note, and how many distinct notes were shown, in the days the ledger keeps. */
+```
+
+In that fixture, a question in plain words finds the function that answers it, with the notes on it:
+
+```text
+$ sgx find "where is the session saved after login" --limit 2
+src/auth/login.ts:17-25  function login  2 callers
+  Log a user in and remember the session.
+    17  export function login(user: User, opts: LoginOpts = {}): Session {
+    21  const token = `${formatName(user.name)}-${opts.remember ? "long" : "short"}`;
+    22  const session: Session = { token, user };
+    23  store.set(session);
+    24  return session;
+  note decision: Sessions are stored once per login [.sgx/notes/sessions-are-stored-once-per-login.md]
+  note question: Should tokens expire? [.sgx/notes/should-tokens-expire.md]
+src/auth/store.ts:14-16  method SessionStore.set  1 caller
+    14  set(session: Session): void {
+    15  this.sessions.set(session.token, session);
+  note gotcha: store.clear drops every session [.sgx/notes/store-clear-drops-every-session.md]
 ```
 
 An exact name comes first. Then three lists are merged by reciprocal rank fusion: keyword search
@@ -353,7 +383,33 @@ Symbols in those files: `validate`, `login`, `logout`.
 `sgx digest --days 7` is the week: sessions per agent, commits and how many an agent co-authored,
 the busiest areas, notes added, open questions, and accepted notes whose code changed. `sgx gaps`
 lists busy areas with no decision, rule or gotcha yet. `sgx distill <session>` asks Claude for up to
-three proposed notes from a finished session.
+three proposed notes from a finished session. The fixture's whole history as a digest:
+
+```text
+$ sgx digest --days 3650
+# The last 3650 days (since 2016-12-08)
+
+## Agent work
+- claude: 1 session, 1 working now, 1 file edited
+
+## Commits
+6 commits, 0 co-authored by an agent, by Test Author.
+
+## Busiest areas
+- `src/auth`: 4 commits, 1 agent session
+- `src/util`: 2 commits, 0 agent sessions
+...
+
+## Knowledge
+4 notes added:
+- rule (proposed): login rejects a user with no password
+- decision (accepted): Sessions are stored once per login
+- question (proposed): Should tokens expire?
+- gotcha (proposed): store.clear drops every session
+
+Open questions for a person:
+- Should tokens expire?
+```
 
 ## The web UI
 

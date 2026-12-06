@@ -68,6 +68,8 @@ test("every example the landing page shows is one the README really ran", () => 
   for (const section of PAGE.sections) {
     if (section.kind === "steps") refs.push(...section.steps.map((s) => ({ command: s.command })));
     if (section.kind === "split" || section.kind === "start") refs.push(...section.panels);
+    if ((section.kind === "flow" || section.kind === "tiles") && section.panels) refs.push(...section.panels);
+    if (section.kind === "graph") refs.push(section.block);
     if (section.kind === "cards") refs.push(...section.cards.map((c) => c.block));
     if (section.kind === "annotated") refs.push(section.block);
     if (section.kind === "measured") {
@@ -235,6 +237,7 @@ test("both pages are self-contained files", () => {
   const doc = parseDoc(README);
   for (const html of [renderPage(doc, OPTS), renderReference(doc, OPTS)]) {
     // Three scripts, all inline: the JSON-LD (runs nothing), the theme boot, and the toggle/copy handlers.
+    // Screenshots are files beside the page (`screens/`), never fetched from another host.
     expect(html.match(/<script/g)).toHaveLength(3);
     expect(html).toContain('<script type="application/ld+json">');
     const inlineScripts = [...html.matchAll(/<script>\n([\s\S]*?)\n<\/script>/g)].map((m) => m[1]!);
@@ -293,16 +296,15 @@ test("the head carries the metadata a reader and a crawler need", () => {
   }
 });
 
-test("every composed section states its capability and names the option that turns it on", () => {
+test("every composed section states its capability in at most three sentences", () => {
   const doc = parseDoc(README);
   const html = renderPage(doc, OPTS);
   for (const section of PAGE.sections) {
     expect(html).toContain(`id="${section.id}"`);
     if (!("lede" in section)) continue;
-    // 1-3 sentences, at least one of which names a real flag, command or file in inline code.
+    // The lede says what the reader gets in plain words; the command goes in the example below it.
     const sentences = section.lede.split(/(?<=[.!?])\s+(?=[A-Z`])/).length;
     expect(sentences).toBeLessThanOrEqual(3);
-    expect(section.lede).toMatch(/`[^`]+`/);
   }
 });
 
@@ -401,5 +403,51 @@ test("the header leads with the brand and the footer with the credit", () => {
       expect(footer).toContain(`<h2>${column.heading}</h2>`);
       for (const l of column.links) expect(footer).toContain(`>${l.label}`);
     }
+  }
+});
+
+test("benchmark figures are printed as the README or the agents doc states them", () => {
+  const sources = README + readFileSync(join(project, "docs", "v2", "agents.md"), "utf8");
+  const figures = PAGE.sections.flatMap((s) => (s.kind === "figures" ? s.figures : []));
+  expect(figures.length).toBeGreaterThan(0);
+  for (const f of figures) {
+    expect(sources, f.value).toContain(f.value);
+    expect(sources, f.against).toContain(f.against);
+  }
+});
+
+test("the graph diagram draws what sgx graph printed, label for label", () => {
+  const blocks = parseBlocks(README);
+  for (const section of PAGE.sections) {
+    if (section.kind !== "graph") continue;
+    const block = resolve(section.block, blocks).text;
+    expect(block).toContain(`symbol ${section.center.name}`);
+    expect(block).toContain(section.center.detail);
+    for (const g of section.groups) {
+      expect(block, g.label).toContain(g.label);
+      for (const item of g.items) expect(block, item).toContain(item);
+    }
+  }
+});
+
+test("every screenshot is a committed file with its size and a description", () => {
+  const html = renderPage(parseDoc(README), OPTS);
+  const shots = PAGE.sections.flatMap((s) => ("shot" in s && s.shot ? [s.shot] : []));
+  expect(shots.length).toBeGreaterThan(3);
+  for (const shot of shots) {
+    expect(readFileSync(join(project, "site", "screens", `${shot.src}.jpg`)).length).toBeGreaterThan(10_000);
+    expect(shot.alt.length).toBeGreaterThan(30);
+    expect(html).toContain(`<img src="screens/${shot.src}.jpg" width="1440" height="900" alt="`);
+  }
+  // Below the fold, so each loads only when scrolled to.
+  expect(html.match(/<img [^>]*loading="lazy"/g)?.length).toBe(shots.length);
+});
+
+test("diagrams label every arrow", () => {
+  for (const section of PAGE.sections) {
+    if (section.kind !== "flow") continue;
+    // Every box but the last leads somewhere, and the arrow says what passes along it.
+    for (const stage of section.stages.slice(0, -1)) expect(stage.edge, stage.title).toBeTruthy();
+    expect(section.stages.at(-1)!.edge).toBeUndefined();
   }
 });
