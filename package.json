@@ -1,6 +1,6 @@
 {
   "name": "sgx.sh",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Project memory for coding agents and the people working with them: notes anchored to code, Claude Code and Codex sessions, a code graph and review packets. Not related to Intel SGX.",
   "keywords": [
     "claude-code",
