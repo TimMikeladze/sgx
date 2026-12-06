@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { marked } from "marked";
 import pkg from "../package.json" with { type: "json" };
 import { project } from "./process.ts";
-import { PAGE, type IconName, type Note, type Page, type Ref, type Section, type Shot, type Social, type Stage, type Stat, type Figure, type Icon, type Tone } from "./site-content.ts";
+import { PAGE, type IconName, type Note, type Page, type Ref, type Section, type Shot, type Social, type Stage, type Figure, type Icon, type Tone } from "./site-content.ts";
 
 export interface DocSection {
   /** The `##` heading text. */
@@ -110,12 +110,6 @@ export function resolve(ref: Ref, blocks: Block[]): Block {
   return matches[0] as Block;
 }
 
-/** Read one figure out of a block, so a number printed on the page is a number from a real run. */
-export function figure(block: Block, stat: Stat): string {
-  const match = block.text.match(stat.from);
-  if (!match?.[1]) throw new Error(`site: "${stat.label}" did not match in the referenced block`);
-  return match[1];
-}
 
 const escape = (text: string): string => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -214,18 +208,19 @@ function figureCard(f: Figure, t: Tone): string {
   const max = Math.max(n(f.value), n(f.against)) || 1;
   const bar = (cls: string, label: string, v: string) =>
     `<div class="bar ${cls}"><span class="bar-k">${label}</span><span class="bar-t"><span style="width: ${Math.max(1.5, (n(v) / max) * 100).toFixed(1)}%"></span></span><span class="bar-v">${escape(v)}</span></div>`;
-  return `<div class="fig" style="${tone(t)}"><p class="fig-v">${escape(f.value)}</p><p class="fig-l">${inline(f.label)}</p><div class="bars">${bar("bar-with", "with sgx", f.value)}${bar("bar-without", "without", f.against)}</div></div>`;
+  const better = f.higher ? "more is better" : "less is better";
+  return `<div class="fig" style="${tone(t)}"><p class="fig-v">${escape(f.value)}</p><p class="fig-l">${inline(f.label)}</p><p class="fig-dir">${better}</p><div class="bars">${bar("bar-with", "with sgx", f.value)}${bar("bar-without", "without", f.against)}</div></div>`;
 }
 
 /** One symbol in the middle, the groups the graph links to it on either side, each edge named. */
-function graphDiagram(center: { name: string; detail: string }, groups: { label: string; items: string[] }[]): string {
+function graphDiagram(center: { name: string; kind: string; detail: string }, groups: { label: string; items: string[] }[]): string {
   const half = Math.ceil(groups.length / 2);
   const group = (side: string, offset: number) => (g: { label: string; items: string[] }, i: number) =>
-    `<div class="g-group g-${side}" style="${tone(TONES[(i + offset) % TONES.length]!)}"><p class="g-edge">${escape(g.label)}</p><ul>${g.items.map((i) => `<li><code>${escape(i)}</code></li>`).join("")}</ul></div>`;
+    `<div class="g-group g-${side}" style="${tone(TONES[(i + offset) % TONES.length]!)}"><p class="g-edge">${escape(g.label)}</p><ul>${g.items.map((item) => `<li><code>${escape(item)}</code></li>`).join("")}</ul></div>`;
   return [
     `<div class="graph" role="group" aria-label="${escape(`What sgx links to ${center.name}`)}">`,
     `<div class="g-side left" style="--k: ${half}">${groups.slice(0, half).map(group("left", 0)).join("")}</div>`,
-    `<div class="g-center"><span class="g-kind">function</span><code class="g-name">${escape(center.name)}</code><span class="g-detail">${escape(center.detail)}</span></div>`,
+    `<div class="g-center"><span class="g-kind">${escape(center.kind)}</span><code class="g-name">${escape(center.name)}</code><span class="g-detail">${escape(center.detail)}</span></div>`,
     `<div class="g-side right" style="--k: ${groups.length - half}">${groups.slice(half).map(group("right", half)).join("")}</div>`,
     "</div>",
   ].join("");
@@ -237,18 +232,10 @@ function renderSection(section: Section, blocks: Block[], index: number, opts: O
   const close = `</div></section>`;
   const panels = (refs: Ref[], caption?: string) =>
     `<div class="stack">${refs.map((r) => panel(resolve(r, blocks), "", r.label)).join("")}${caption ? `<p class="caption">${inline(caption)}</p>` : ""}</div>`;
+  const extra = (ns?: Note[], refs?: Ref[]) => (ns || refs ? `<div class="split">${notes(ns ?? [])}${panels(refs ?? [])}</div>` : "");
   const shotRow = (shot?: Shot) => (shot ? `<div class="shot-row">${screen(shot)}</div>` : "");
 
   switch (section.kind) {
-    case "steps":
-      return `${open}${head(section.id, section.title, section.lede)}
-<ol class="steps">${section.steps
-        .map((step) => {
-          resolve({ command: step.command }, blocks);
-          return `<li><h3>${inline(step.title)}</h3><p>${inline(step.body)}</p><p class="step-cmd"><span aria-hidden="true">$</span> <code>${escape(step.command)}</code></p></li>`;
-        })
-        .join("")}</ol>${close}`;
-
     case "split":
       return `${open}${head(section.id, section.title, section.lede)}
 <div class="split">${notes(section.notes)}${panels(section.panels, section.caption)}</div>${shotRow(section.shot)}${close}`;
@@ -272,23 +259,7 @@ function renderSection(section: Section, blocks: Block[], index: number, opts: O
           (t, i) =>
             `<div class="tile"><span class="tile-mark" data-hue="${i % 8}" aria-hidden="true">${escape(t.short)}</span><span class="tile-name">${escape(t.name)}</span>${t.badge ? `<span class="badge ${t.badge.toLowerCase()}">${escape(t.badge)}</span>` : ""}</div>`,
         )
-        .join("")}</div><p class="footnote">${inline(section.footnote)}</p>${section.notes || section.panels ? `<div class="split">${notes(section.notes ?? [])}${panels(section.panels ?? [])}</div>` : ""}${close}`;
-
-    case "measured": {
-      const block = resolve(section.block, blocks);
-      return `${open}${head(section.id, section.title, section.lede)}
-<div class="stats">${section.stats.map((s) => `<div class="stat"><span class="stat-v">${escape(figure(block, s))}</span><span class="stat-l">${escape(s.label)}</span></div>`).join("")}</div>
-${panel(block, "", section.block.label)}<p class="footnote">${inline(section.footnote)}</p>${close}`;
-    }
-
-    case "columns":
-      return `${open}${head(section.id, section.title, section.lede)}
-<div class="columns">${section.columns
-        .map(
-          (c) =>
-            `<div class="column"><p class="col-head"><span>${escape(c.heading)}</span><span class="col-n">${c.items.length}</span></p><ul>${c.items.map((i) => `<li>${inline(i)}</li>`).join("")}</ul></div>`,
-        )
-        .join("")}</div><p class="more"><a href="${escape(link(section.link.href, opts))}">${inline(section.link.text)}</a></p>${close}`;
+        .join("")}</div><p class="footnote">${inline(section.footnote)}</p>${extra(section.notes, section.panels)}${close}`;
 
     case "questions":
       return `${open}${head(section.id, section.title)}
@@ -302,7 +273,7 @@ ${panel(block, "", section.block.label)}<p class="footnote">${inline(section.foo
 
     case "flow":
       return `${open}${head(section.id, section.title, section.lede)}
-${flow(section.stages, section.loop)}<p class="caption">${inline(section.caption)}</p>${section.notes || section.panels ? `<div class="split">${notes(section.notes ?? [])}${panels(section.panels ?? [])}</div>` : ""}${close}`;
+${flow(section.stages, section.loop)}<p class="caption">${inline(section.caption)}</p>${extra(section.notes, section.panels)}${close}`;
 
     case "figures":
       return `${open}${head(section.id, section.title, section.lede)}
@@ -435,7 +406,7 @@ button.control { cursor: pointer; }
 .glyph { flex: none; }
 .section h2 { margin: 0; font: 650 clamp(1.4rem, 2.6vw, 1.85rem)/1.2 var(--sans); letter-spacing: -.02em; max-width: 22ch; }
 .lede { margin: .6rem 0 0; max-width: 68ch; color: var(--body); font-size: 1rem; text-wrap: pretty; }
-.lede code, .note code, .annots code, .columns code, .q code, .footnote code, .steps code, .card code {
+.lede code, .note code, .annots code, .q code, .footnote code, .card code {
   font-size: .9em; color: var(--ink); background: var(--raise); padding: .1em .32em; border-radius: .28rem;
 }
 .caption { margin: .75rem 0 0; color: var(--soft); font: .76rem/1.5 var(--mono); text-wrap: pretty; }
@@ -476,15 +447,6 @@ button.control { cursor: pointer; }
 .t-note { color: var(--accent); font-weight: 600; }
 .t-handle { color: var(--accent); }
 
-/* steps */
-.steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem; margin: 1.6rem 0 0; padding: 0; list-style: none; }
-.steps li { display: flex; flex-direction: column; min-width: 0; border-top: 1px solid var(--line); padding-top: 1rem; }
-.step-n { display: block; margin-bottom: .7rem; color: var(--soft); font: 600 .72rem/1 var(--mono); letter-spacing: .1em; }
-.steps h3 { margin: 0 0 .5rem; font: 600 1.02rem/1.35 var(--sans); }
-.steps p { margin: 0; color: var(--body); font-size: .93rem; text-wrap: pretty; }
-.step-cmd { margin-top: auto !important; padding: .5rem .65rem; border: 1px solid var(--line); border-radius: .45rem; background: var(--raise); font: .78rem/1.4 var(--mono); color: var(--ink) !important; overflow-x: auto; }
-.step-cmd span { color: var(--soft); }
-
 /* split */
 .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: clamp(2rem, 4vw, 3.5rem); margin-top: 1.6rem; align-items: start; }
 .split.wide-left { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
@@ -517,20 +479,6 @@ button.control { cursor: pointer; }
 .badge { margin-left: auto; flex: none; padding: .2rem .42rem; border-radius: .3rem; font: 600 .65rem/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; }
 .badge.deep { color: var(--green); background: color-mix(in oklab, var(--green) 14%, transparent); }
 .badge.outline { color: var(--soft); background: var(--band); }
-
-/* stats */
-.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: .6rem; margin: 1.6rem 0 1rem; }
-.stat { padding: .95rem 1rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--raise); }
-.stat-v { display: block; font: 600 1.5rem/1.15 var(--sans); letter-spacing: -.03em; }
-.stat-l { display: block; margin-top: .3rem; color: var(--soft); font-size: .83rem; }
-
-/* columns */
-.columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(1.5rem, 3vw, 3rem); margin-top: 1.6rem; }
-.col-head { display: flex; align-items: baseline; margin: 0 0 .2rem; padding-bottom: .55rem; border-bottom: 1px solid var(--line); color: var(--soft); font: 600 .72rem/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
-.col-n { margin-left: auto; }
-.columns ul { margin: 0; padding: 0; list-style: none; }
-.columns li { padding: .7rem 0; border-bottom: 1px solid var(--line-soft); color: var(--body); font-size: .93rem; }
-.columns li:last-child { border-bottom: 0; }
 
 /* questions */
 .qa { margin-top: 1.6rem; border-top: 1px solid var(--line); }
@@ -587,6 +535,7 @@ footer.site { border-top: 1px solid var(--line); padding-block: 3rem 3.5rem; col
 
 /* flow diagrams: boxes joined by labelled arrows */
 /* diagrams: each box, its arrow and its label share one hue (--tone) */
+.section { --edge: 8.6rem; }
 .flow { display: flex; align-items: stretch; margin-top: 1.8rem; }
 .flow-stage { --tint: color-mix(in oklab, var(--tone) 9%, var(--raise)); flex: 1 1 0; min-width: 0; padding: 1rem 1.05rem 1.1rem; border: 1px solid color-mix(in oklab, var(--tone) 45%, var(--line)); border-radius: .8rem; background: var(--tint); }
 .flow-stage h3 { display: flex; align-items: center; gap: .55rem; margin: 0 0 .7rem; font: 600 1rem/1.3 var(--sans); }
@@ -598,15 +547,16 @@ footer.site { border-top: 1px solid var(--line); padding-block: 3rem 3.5rem; col
 .lanes li { padding: .42rem .6rem; border: 1px solid color-mix(in oklab, var(--tone) 50%, transparent); border-radius: .5rem; background: color-mix(in oklab, var(--tone) 12%, var(--raise)); color: var(--ink); }
 .lanes li::before { display: none; }
 .flow-stage li code, .g-group code, .fig-l code { font-size: .92em; }
-.flow-edge { flex: 0 0 8.6rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .55rem; padding: 0 .45rem; text-align: center; }
+.flow-edge { flex: 0 0 var(--edge); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .55rem; padding: 0 .45rem; text-align: center; }
 .flow-arrow { position: relative; display: block; width: 100%; height: 2px; border-radius: 2px; background: var(--tone); overflow: visible; }
 .flow-arrow::after { content: ""; position: absolute; right: -2px; top: -5px; border: 6px solid transparent; border-left: 9px solid var(--tone); border-right: 0; }
 .flow-arrow::before { content: ""; position: absolute; top: -3px; left: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--tone); animation: travel 2.6s linear infinite; }
 @keyframes travel { from { left: 0; opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } to { left: calc(100% - 10px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .flow-arrow::before { display: none; } }
 .flow-label { padding: .25rem .55rem; border: 1px solid color-mix(in oklab, var(--tone) 40%, transparent); border-radius: .5rem; background: color-mix(in oklab, var(--tone) 12%, var(--paper)); color: var(--ink); font: .72rem/1.35 var(--mono); }
-/* Box centres: each stage is (100% - edges) / n wide, so its centre is half that in from the edge. */
-.flow-return { position: relative; height: 1.8rem; margin: 0 calc((100% - (var(--n) - 1) * 8.6rem) / var(--n) / 2); border: 2px dashed var(--accent); border-top: 0; border-radius: 0 0 1rem 1rem; }
+/* Box centres: each stage is (100% - edges) / n wide, so its centre is half that in from the edge.
+   flow() gives every box but the last an edge, so there are n - 1 of them. */
+.flow-return { position: relative; height: 1.8rem; margin: 0 calc((100% - (var(--n) - 1) * var(--edge)) / var(--n) / 2); border: 2px dashed var(--accent); border-top: 0; border-radius: 0 0 1rem 1rem; }
 .flow-return::before { content: ""; position: absolute; left: -7px; top: -9px; border: 6px solid transparent; border-bottom: 9px solid var(--accent); border-top: 0; }
 .flow-loop { margin: .7rem 0 0; color: var(--body); font-size: .92rem; text-align: center; }
 .flow-loop span { color: var(--accent); margin-right: .25rem; }
@@ -621,6 +571,7 @@ footer.site { border-top: 1px solid var(--line); padding-block: 3rem 3.5rem; col
 .fig p { margin: 0; }
 .fig-v { color: var(--tone); font: 650 2.2rem/1.05 var(--sans); letter-spacing: -.035em; }
 .fig-l { margin-top: .45rem !important; color: var(--body); font-size: .9rem; line-height: 1.45; }
+.fig-dir { margin-top: .35rem !important; color: var(--soft); font: .72rem/1.3 var(--mono); }
 .bars { display: grid; gap: .4rem; margin-top: .85rem; padding-top: .75rem; border-top: 1px solid var(--line-soft); }
 .bar { display: grid; grid-template-columns: 4.6rem minmax(0, 1fr) auto; align-items: center; gap: .55rem; font: .74rem/1.2 var(--mono); color: var(--soft); }
 .bar-t { height: .5rem; border-radius: 99px; background: var(--line-soft); overflow: hidden; }
@@ -679,7 +630,7 @@ footer.site { border-top: 1px solid var(--line); padding-block: 3rem 3.5rem; col
 @media (max-width: 1000px) {
   .split, .split.wide-left { grid-template-columns: minmax(0, 1fr); }
   .stack { position: static; }
-  .steps, .cards, .columns { grid-template-columns: minmax(0, 1fr); gap: 1.8rem; }
+  .cards { grid-template-columns: minmax(0, 1fr); gap: 1.8rem; }
   .cards { grid-template-rows: none; row-gap: 1.8rem; }
   .card { grid-row: auto; grid-template-rows: none; }
   .hero h1, .section h2 { max-width: none; }
@@ -1060,11 +1011,10 @@ ${footer}`,
 
 /** The example a composed section shows, as the README wrote it: for `llms.txt`, which is Markdown. */
 function sectionBlock(section: Section, blocks: Block[]): Block | null {
-  if (section.kind === "annotated" || section.kind === "measured" || section.kind === "graph") return resolve(section.block, blocks);
+  if (section.kind === "annotated" || section.kind === "graph") return resolve(section.block, blocks);
   if ((section.kind === "flow" || section.kind === "tiles") && section.panels?.length) return resolve(section.panels[0] as Ref, blocks);
   if (section.kind === "split" || section.kind === "start") return resolve(section.panels[0] as Ref, blocks);
   if (section.kind === "cards") return resolve(section.cards[0]!.block, blocks);
-  if (section.kind === "steps") return resolve({ command: section.steps[0]!.command }, blocks);
   return null;
 }
 

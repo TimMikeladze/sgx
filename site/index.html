@@ -138,7 +138,7 @@ button.control { cursor: pointer; }
 .glyph { flex: none; }
 .section h2 { margin: 0; font: 650 clamp(1.4rem, 2.6vw, 1.85rem)/1.2 var(--sans); letter-spacing: -.02em; max-width: 22ch; }
 .lede { margin: .6rem 0 0; max-width: 68ch; color: var(--body); font-size: 1rem; text-wrap: pretty; }
-.lede code, .note code, .annots code, .columns code, .q code, .footnote code, .steps code, .card code {
+.lede code, .note code, .annots code, .q code, .footnote code, .card code {
   font-size: .9em; color: var(--ink); background: var(--raise); padding: .1em .32em; border-radius: .28rem;
 }
 .caption { margin: .75rem 0 0; color: var(--soft); font: .76rem/1.5 var(--mono); text-wrap: pretty; }
@@ -179,15 +179,6 @@ button.control { cursor: pointer; }
 .t-note { color: var(--accent); font-weight: 600; }
 .t-handle { color: var(--accent); }
 
-/* steps */
-.steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem; margin: 1.6rem 0 0; padding: 0; list-style: none; }
-.steps li { display: flex; flex-direction: column; min-width: 0; border-top: 1px solid var(--line); padding-top: 1rem; }
-.step-n { display: block; margin-bottom: .7rem; color: var(--soft); font: 600 .72rem/1 var(--mono); letter-spacing: .1em; }
-.steps h3 { margin: 0 0 .5rem; font: 600 1.02rem/1.35 var(--sans); }
-.steps p { margin: 0; color: var(--body); font-size: .93rem; text-wrap: pretty; }
-.step-cmd { margin-top: auto !important; padding: .5rem .65rem; border: 1px solid var(--line); border-radius: .45rem; background: var(--raise); font: .78rem/1.4 var(--mono); color: var(--ink) !important; overflow-x: auto; }
-.step-cmd span { color: var(--soft); }
-
 /* split */
 .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: clamp(2rem, 4vw, 3.5rem); margin-top: 1.6rem; align-items: start; }
 .split.wide-left { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
@@ -220,20 +211,6 @@ button.control { cursor: pointer; }
 .badge { margin-left: auto; flex: none; padding: .2rem .42rem; border-radius: .3rem; font: 600 .65rem/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; }
 .badge.deep { color: var(--green); background: color-mix(in oklab, var(--green) 14%, transparent); }
 .badge.outline { color: var(--soft); background: var(--band); }
-
-/* stats */
-.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: .6rem; margin: 1.6rem 0 1rem; }
-.stat { padding: .95rem 1rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--raise); }
-.stat-v { display: block; font: 600 1.5rem/1.15 var(--sans); letter-spacing: -.03em; }
-.stat-l { display: block; margin-top: .3rem; color: var(--soft); font-size: .83rem; }
-
-/* columns */
-.columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(1.5rem, 3vw, 3rem); margin-top: 1.6rem; }
-.col-head { display: flex; align-items: baseline; margin: 0 0 .2rem; padding-bottom: .55rem; border-bottom: 1px solid var(--line); color: var(--soft); font: 600 .72rem/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
-.col-n { margin-left: auto; }
-.columns ul { margin: 0; padding: 0; list-style: none; }
-.columns li { padding: .7rem 0; border-bottom: 1px solid var(--line-soft); color: var(--body); font-size: .93rem; }
-.columns li:last-child { border-bottom: 0; }
 
 /* questions */
 .qa { margin-top: 1.6rem; border-top: 1px solid var(--line); }
@@ -290,6 +267,7 @@ footer.site { border-top: 1px solid var(--line); padding-block: 3rem 3.5rem; col
 
 /* flow diagrams: boxes joined by labelled arrows */
 /* diagrams: each box, its arrow and its label share one hue (--tone) */
+.section { --edge: 8.6rem; }
 .flow { display: flex; align-items: stretch; margin-top: 1.8rem; }
 .flow-stage { --tint: color-mix(in oklab, var(--tone) 9%, var(--raise)); flex: 1 1 0; min-width: 0; padding: 1rem 1.05rem 1.1rem; border: 1px solid color-mix(in oklab, var(--tone) 45%, var(--line)); border-radius: .8rem; background: var(--tint); }
 .flow-stage h3 { display: flex; align-items: center; gap: .55rem; margin: 0 0 .7rem; font: 600 1rem/1.3 var(--sans); }
@@ -301,15 +279,16 @@ footer.site { border-top: 1px solid var(--line); padding-block: 3rem 3.5rem; col
 .lanes li { padding: .42rem .6rem; border: 1px solid color-mix(in oklab, var(--tone) 50%, transparent); border-radius: .5rem; background: color-mix(in oklab, var(--tone) 12%, var(--raise)); color: var(--ink); }
 .lanes li::before { display: none; }
 .flow-stage li code, .g-group code, .fig-l code { font-size: .92em; }
-.flow-edge { flex: 0 0 8.6rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .55rem; padding: 0 .45rem; text-align: center; }
+.flow-edge { flex: 0 0 var(--edge); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .55rem; padding: 0 .45rem; text-align: center; }
 .flow-arrow { position: relative; display: block; width: 100%; height: 2px; border-radius: 2px; background: var(--tone); overflow: visible; }
 .flow-arrow::after { content: ""; position: absolute; right: -2px; top: -5px; border: 6px solid transparent; border-left: 9px solid var(--tone); border-right: 0; }
 .flow-arrow::before { content: ""; position: absolute; top: -3px; left: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--tone); animation: travel 2.6s linear infinite; }
 @keyframes travel { from { left: 0; opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } to { left: calc(100% - 10px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .flow-arrow::before { display: none; } }
 .flow-label { padding: .25rem .55rem; border: 1px solid color-mix(in oklab, var(--tone) 40%, transparent); border-radius: .5rem; background: color-mix(in oklab, var(--tone) 12%, var(--paper)); color: var(--ink); font: .72rem/1.35 var(--mono); }
-/* Box centres: each stage is (100% - edges) / n wide, so its centre is half that in from the edge. */
-.flow-return { position: relative; height: 1.8rem; margin: 0 calc((100% - (var(--n) - 1) * 8.6rem) / var(--n) / 2); border: 2px dashed var(--accent); border-top: 0; border-radius: 0 0 1rem 1rem; }
+/* Box centres: each stage is (100% - edges) / n wide, so its centre is half that in from the edge.
+   flow() gives every box but the last an edge, so there are n - 1 of them. */
+.flow-return { position: relative; height: 1.8rem; margin: 0 calc((100% - (var(--n) - 1) * var(--edge)) / var(--n) / 2); border: 2px dashed var(--accent); border-top: 0; border-radius: 0 0 1rem 1rem; }
 .flow-return::before { content: ""; position: absolute; left: -7px; top: -9px; border: 6px solid transparent; border-bottom: 9px solid var(--accent); border-top: 0; }
 .flow-loop { margin: .7rem 0 0; color: var(--body); font-size: .92rem; text-align: center; }
 .flow-loop span { color: var(--accent); margin-right: .25rem; }
@@ -324,6 +303,7 @@ footer.site { border-top: 1px solid var(--line); padding-block: 3rem 3.5rem; col
 .fig p { margin: 0; }
 .fig-v { color: var(--tone); font: 650 2.2rem/1.05 var(--sans); letter-spacing: -.035em; }
 .fig-l { margin-top: .45rem !important; color: var(--body); font-size: .9rem; line-height: 1.45; }
+.fig-dir { margin-top: .35rem !important; color: var(--soft); font: .72rem/1.3 var(--mono); }
 .bars { display: grid; gap: .4rem; margin-top: .85rem; padding-top: .75rem; border-top: 1px solid var(--line-soft); }
 .bar { display: grid; grid-template-columns: 4.6rem minmax(0, 1fr) auto; align-items: center; gap: .55rem; font: .74rem/1.2 var(--mono); color: var(--soft); }
 .bar-t { height: .5rem; border-radius: 99px; background: var(--line-soft); overflow: hidden; }
@@ -382,7 +362,7 @@ footer.site { border-top: 1px solid var(--line); padding-block: 3rem 3.5rem; col
 @media (max-width: 1000px) {
   .split, .split.wide-left { grid-template-columns: minmax(0, 1fr); }
   .stack { position: static; }
-  .steps, .cards, .columns { grid-template-columns: minmax(0, 1fr); gap: 1.8rem; }
+  .cards { grid-template-columns: minmax(0, 1fr); gap: 1.8rem; }
   .cards { grid-template-rows: none; row-gap: 1.8rem; }
   .card { grid-row: auto; grid-template-rows: none; }
   .hero h1, .section h2 { max-width: none; }
@@ -447,10 +427,10 @@ footer.site { border-top: 1px solid var(--line); padding-block: 3rem 3.5rem; col
     </div>
   </div>
 
-<section class="section" id="how" aria-labelledby="how-title"><div class="shell"><h2 id="how-title">How sgx works</h2><p class="lede">Run <code>bunx sgx.sh init --claude</code> once. After that sgx works inside the agent&#39;s ordinary tool calls, so nobody has to remember to use it.</p>
+<section class="section" id="how" aria-labelledby="how-title"><div class="shell"><h2 id="how-title">How sgx works</h2><p class="lede">Your agent gets what the team knows about the code while it works, and nobody has to remember to ask for it. Run <code>bunx sgx.sh init --claude</code> once and sgx works inside the agent&#39;s ordinary tool calls.</p>
 <div class="flow" role="list"><div class="flow-stage" role="listitem" style="--tone: var(--c-blue)"><h3><span class="d-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.2c3 .2 5.5 2.6 5.5 5.8"/></svg></span>You and your agents</h3><ul><li>Write down a decision, rule, gotcha, concept or question</li><li>Work in Claude Code or Codex as usual</li></ul></div><div class="flow-edge" role="listitem" style="--tone: var(--c-blue)"><span class="flow-arrow" aria-hidden="true"></span><span class="flow-label">notes in git, transcripts on disk</span></div><div class="flow-stage" role="listitem" style="--tone: var(--c-violet)"><h3><span class="d-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></span>sgx</h3><ul><li>Keeps notes in <code>.sgx/notes/</code></li><li>Indexes the code and its git history</li><li>Reads what each agent session did</li></ul></div><div class="flow-edge" role="listitem" style="--tone: var(--c-violet)"><span class="flow-arrow" aria-hidden="true"></span><span class="flow-label">hooks add context</span></div><div class="flow-stage" role="listitem" style="--tone: var(--c-teal)"><h3><span class="d-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3"/><path d="M13 15h4"/></svg></span>The agent</h3><ul><li>Gets the code a prompt asks about</li><li>Gets a file&#39;s notes when it opens the file</li><li>Gets the best matches when it greps</li></ul></div><div class="flow-edge" role="listitem" style="--tone: var(--c-teal)"><span class="flow-arrow" aria-hidden="true"></span><span class="flow-label">a change to review</span></div><div class="flow-stage" role="listitem" style="--tone: var(--c-amber)"><h3><span class="d-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>You</h3><ul><li>See what the change reaches and which tests ran</li><li>Accept or reject the notes agents proposed</li></ul></div></div><div class="flow-return" style="--n: 4" aria-hidden="true"></div><p class="flow-loop"><span aria-hidden="true">↺</span> Accepted notes reach the next agent that opens that code.</p><p class="caption">Each arrow is labelled with what passes along it. Nothing leaves your machine unless you run a command that says so.</p></div></section>
 <section class="section band" id="results" aria-labelledby="results-title"><div class="shell"><h2 id="results-title">Fewer searches, fewer tokens</h2><p class="lede">We ran Claude Code and Codex on the same tasks with and without sgx, in copies of the test fixture and on Vite. With sgx, the answer was usually in the agent&#39;s context before it made a tool call.</p>
-<div class="figures"><div class="fig" style="--tone: var(--c-blue)"><p class="fig-v">0.75</p><p class="fig-l">tool calls per question for Claude Code</p><div class="bars"><div class="bar bar-with"><span class="bar-k">with sgx</span><span class="bar-t"><span style="width: 30.0%"></span></span><span class="bar-v">0.75</span></div><div class="bar bar-without"><span class="bar-k">without</span><span class="bar-t"><span style="width: 100.0%"></span></span><span class="bar-v">2.5</span></div></div></div><div class="fig" style="--tone: var(--c-violet)"><p class="fig-v">33,000</p><p class="fig-l">input tokens per question for Codex</p><div class="bars"><div class="bar bar-with"><span class="bar-k">with sgx</span><span class="bar-t"><span style="width: 35.9%"></span></span><span class="bar-v">33,000</span></div><div class="bar bar-without"><span class="bar-k">without</span><span class="bar-t"><span style="width: 100.0%"></span></span><span class="bar-v">92,000</span></div></div></div><div class="fig" style="--tone: var(--c-teal)"><p class="fig-v">5.5 s</p><p class="fig-l">to answer a question, Claude Code</p><div class="bars"><div class="bar bar-with"><span class="bar-k">with sgx</span><span class="bar-t"><span style="width: 71.4%"></span></span><span class="bar-v">5.5 s</span></div><div class="bar bar-without"><span class="bar-k">without</span><span class="bar-t"><span style="width: 100.0%"></span></span><span class="bar-v">7.7 s</span></div></div></div><div class="fig" style="--tone: var(--c-amber)"><p class="fig-v">3 of 3</p><p class="fig-l">Codex runs that found a decision written only in a note</p><div class="bars"><div class="bar bar-with"><span class="bar-k">with sgx</span><span class="bar-t"><span style="width: 100.0%"></span></span><span class="bar-v">3 of 3</span></div><div class="bar bar-without"><span class="bar-k">without</span><span class="bar-t"><span style="width: 1.5%"></span></span><span class="bar-v">0 of 3</span></div></div></div></div><p class="footnote">Three runs per task on 2026-12-05, Claude Code <code>sonnet</code> and Codex <code>gpt-6.2-sol</code>. A rename cost more with sgx on both agents, because the prompt carries every line with the old name. Every run is in <a href="reference.html#what-an-agent-sees">What an agent sees</a>.</p></div></section>
+<div class="figures"><div class="fig" style="--tone: var(--c-blue)"><p class="fig-v">0.75</p><p class="fig-l">tool calls per question for Claude Code</p><p class="fig-dir">less is better</p><div class="bars"><div class="bar bar-with"><span class="bar-k">with sgx</span><span class="bar-t"><span style="width: 30.0%"></span></span><span class="bar-v">0.75</span></div><div class="bar bar-without"><span class="bar-k">without</span><span class="bar-t"><span style="width: 100.0%"></span></span><span class="bar-v">2.5</span></div></div></div><div class="fig" style="--tone: var(--c-violet)"><p class="fig-v">33,000</p><p class="fig-l">input tokens per question for Codex</p><p class="fig-dir">less is better</p><div class="bars"><div class="bar bar-with"><span class="bar-k">with sgx</span><span class="bar-t"><span style="width: 35.9%"></span></span><span class="bar-v">33,000</span></div><div class="bar bar-without"><span class="bar-k">without</span><span class="bar-t"><span style="width: 100.0%"></span></span><span class="bar-v">92,000</span></div></div></div><div class="fig" style="--tone: var(--c-teal)"><p class="fig-v">5.5 s</p><p class="fig-l">to answer a question, Claude Code</p><p class="fig-dir">less is better</p><div class="bars"><div class="bar bar-with"><span class="bar-k">with sgx</span><span class="bar-t"><span style="width: 71.4%"></span></span><span class="bar-v">5.5 s</span></div><div class="bar bar-without"><span class="bar-k">without</span><span class="bar-t"><span style="width: 100.0%"></span></span><span class="bar-v">7.7 s</span></div></div></div><div class="fig" style="--tone: var(--c-amber)"><p class="fig-v">3 of 3</p><p class="fig-l">Codex runs that found a decision written only in a note</p><p class="fig-dir">more is better</p><div class="bars"><div class="bar bar-with"><span class="bar-k">with sgx</span><span class="bar-t"><span style="width: 100.0%"></span></span><span class="bar-v">3 of 3</span></div><div class="bar bar-without"><span class="bar-k">without</span><span class="bar-t"><span style="width: 1.5%"></span></span><span class="bar-v">0 of 3</span></div></div></div></div><p class="footnote">Three runs per task on 2026-12-05, Claude Code <code>sonnet</code> and Codex <code>gpt-6.2-sol</code>. A rename cost more with sgx on both agents, because the prompt carries every line with the old name. Every run is in <a href="reference.html#what-an-agent-sees">What an agent sees</a>.</p></div></section>
 <section class="section" id="memory" aria-labelledby="memory-title"><div class="shell"><h2 id="memory-title">Memory your team writes down</h2><p class="lede">When you or an agent learn why the code is the way it is, write it down with one command. The note is a Markdown file committed next to the code, and the next agent that opens that code reads it.</p>
 <div class="split"><div class="notes"><div class="note toned" style="--tone: var(--c-blue)"><h3><span class="kind">Decision</span></h3><p>Why the code is the way it is. <em>Don&#39;t retry store.set inside login: a retry once created two sessions.</em></p></div><div class="note toned" style="--tone: var(--c-green)"><h3><span class="kind">Rule</span></h3><p>Something that must stay true. <em>login rejects a user with no password.</em></p></div><div class="note toned" style="--tone: var(--c-amber)"><h3><span class="kind">Gotcha</span></h3><p>A trap the code doesn&#39;t warn you about. <em>store.clear drops every session, not one.</em></p></div><div class="note toned" style="--tone: var(--c-violet)"><h3><span class="kind">Concept</span></h3><p>What a part of the code is for. <em>src/auth: login, logout and the session store.</em></p></div><div class="note toned" style="--tone: var(--c-pink)"><h3><span class="kind">Question</span></h3><p>Something only a person can decide. <em>Should tokens expire?</em> Answering it turns it into a decision.</p></div></div><div class="stack"><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx note decision &quot;Don't retry store.set inside login&quot; --on src/auth/login.ts#login --body &quot;A retry once created two sessions for one login. Callers retry the whole login instead.&quot;</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>wrote .sgx/notes/dont-retry-store-set-inside-login.md (decision, proposed)</code></pre></figure><figure class="panel"><figcaption class="p-bar"><code>The note</code><span class="p-tag">markdown</span></figcaption><pre class="p-body"><code>---
 kind: decision
@@ -544,7 +524,7 @@ Code
 decision accepted          Sessions are stored once per login  .sgx/notes/sessions-are-stored-once-per-login.md
 question proposed          Should tokens expire?  .sgx/notes/should-tokens-expire.md
 gotcha   proposed          store.clear drops every session  .sgx/notes/store-clear-drops-every-session.md</code></pre></figure><h3>Everything written down</h3><p>Every note with its kind and status. <code>--changed</code> lists the ones whose code moved since.</p></div></div><div class="shot-row"><figure class="shot"><img src="screens/ask.jpg" width="1440" height="900" alt="The Ask page of sgx ui answering how login stores sessions from notes, areas of the code and the code itself, next to the text an agent receives" loading="lazy" decoding="async"><figcaption class="caption">Ask: the answer from notes, the map and the code, next to the text an agent gets for the same question.</figcaption></figure></div></div></section>
-<section class="section band" id="review" aria-labelledby="review-title"><div class="shell"><h2 id="review-title">Review against what the team knows</h2><p class="lede">Before a change merges, <code>sgx review</code> shows what it reaches, which tests ran after the last edit and which notes it touches. <code>--pr</code> prints it for a pull request.</p>
+<section class="section band" id="review" aria-labelledby="review-title"><div class="shell"><h2 id="review-title">Review against what the team knows</h2><p class="lede">Know what a change reaches, whether its tests ran and which decisions it touches before it merges. <code>sgx review</code> checks the change against the index and the notes, and <code>--pr</code> prints it for a pull request.</p>
 <div class="split wide-left"><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx review</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>change against HEAD on main: 1 file, 1 symbol, 1 area
 
 Needs attention

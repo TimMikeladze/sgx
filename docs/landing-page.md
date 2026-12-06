@@ -42,9 +42,12 @@ snippet("formatPerson: appears nowhere yet", "label")   // the one block contain
 breaks the build instead of leaving the page stale. The same holds for the rest of what the page
 shows as fact:
 
-- Benchmark figures (`kind: "figures"`) must appear verbatim in the README or `docs/v2/agents.md`.
-  Rerun the benchmark, update those docs, then the figures.
-- The graph diagram's labels and items must appear in the `sgx graph` block it names.
+- Benchmark figures (`kind: "figures"`) must appear verbatim in the README or `docs/v2/agents.md`,
+  both numbers of a figure in the same paragraph or table row. Rerun the benchmark, update those
+  docs, then the figures. `higher: true` marks a figure where the bigger number wins; the card says
+  which way is better.
+- The graph diagram's labels must appear in the `sgx graph` block it names, each item under its
+  own label, and `center.kind` must match what the block prints.
 - Every flow arrow but the last carries a label saying what passes along it.
 - Languages are read from `LANGUAGE_META`, not typed.
 - A screenshot named in the model must exist in `site/screens/`, or the build throws.
@@ -56,6 +59,9 @@ mini repository with history, a Claude Code session in a stand-in home directory
 change), adds a rule, a gotcha and three concept notes, starts `sgx ui` and screenshots six routes at
 1440×900 through Chrome's DevTools protocol. Each shot waits until the page's loading text is gone.
 `CHROME` overrides the browser path. The model directory is the real one, so nothing downloads.
+A route still loading after 20 s fails the run instead of writing a half-loaded shot, and each step
+(Chrome starting, the UI listening, a DevTools call) gives up after 30 s. `SCREENS` must list
+exactly the screenshots the page model names; the site test checks.
 
 ## Constraints the tests hold
 

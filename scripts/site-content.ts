@@ -28,13 +28,6 @@ export const snippet = (contains: string, label?: string): Ref => ({ contains, l
 
 export type Ref = { command: string; contains?: never; label?: never } | { contains: string; label?: string; command?: never };
 
-/** A figure read out of a resolved block, so the number on the page is the number in the README. */
-export interface Stat {
-  label: string;
-  /** First capture group is the value. */
-  from: RegExp;
-}
-
 /** Diagram hues. A box, its arrow and its label share one; note kinds keep a fixed one. */
 export type Tone = "blue" | "violet" | "teal" | "amber" | "pink" | "green";
 
@@ -79,6 +72,8 @@ export interface Figure {
   value: string;
   against: string;
   label: string;
+  /** The bigger number is the better one; by default the smaller is. */
+  higher?: boolean;
 }
 
 /**
@@ -86,13 +81,10 @@ export interface Figure {
  * artefact below. There is no eyebrow above the H2: the heading is the label.
  */
 export type Section =
-  | { kind: "steps"; id: string; title: string; lede: string; steps: (Note & { command: string })[] }
   | { kind: "split"; id: string; title: string; lede: string; notes: Note[]; panels: Ref[]; caption?: string; shot?: Shot }
   | { kind: "cards"; id: string; title: string; lede: string; cards: (Note & { block: Ref })[]; shot?: Shot }
   | { kind: "annotated"; id: string; title: string; lede: string; block: Ref; notes: Note[]; shot?: Shot }
   | { kind: "tiles"; id: string; title: string; lede: string; tiles: Tile[]; footnote: string; notes?: Note[]; panels?: Ref[] }
-  | { kind: "measured"; id: string; title: string; lede: string; block: Ref; stats: Stat[]; footnote: string }
-  | { kind: "columns"; id: string; title: string; lede: string; columns: { heading: string; items: string[] }[]; link: { text: string; href: string } }
   | { kind: "questions"; id: string; title: string; questions: Note[] }
   | { kind: "start"; id: string; title: string; lede: string; panels: Ref[]; notes: Note[] }
   /** A labelled box-and-arrow diagram, then optional notes and examples beside each other. */
@@ -102,7 +94,7 @@ export type Section =
    * One symbol and what the graph links to it, drawn from the README block `block`: every group
    * label and item must appear in that block, so the diagram is the command's real output.
    */
-  | { kind: "graph"; id: string; title: string; lede: string; center: { name: string; detail: string }; groups: { label: string; items: string[] }[]; block: Ref; caption: string; shot?: Shot }
+  | { kind: "graph"; id: string; title: string; lede: string; center: { name: string; kind: string; detail: string }; groups: { label: string; items: string[] }[]; block: Ref; caption: string; shot?: Shot }
   | { kind: "shot"; id: string; title: string; lede: string; notes: Note[]; shot: Shot };
 
 /**
@@ -130,7 +122,7 @@ export interface Page {
   nav: { text: string; href: string }[];
   hero: {
     headline: string;
-    /** Two or three sentences, markdown: the dependency and the maker are linked. The first sentence is the meta description. */
+    /** Two or three sentences of markdown. The first is the meta description, so it carries no link. */
     lede: string;
     /** The install command, shown as the primary control and copied by a button. */
     install: string;
@@ -185,7 +177,7 @@ export const PAGE: Page = {
       kind: "flow",
       id: "how",
       title: "How sgx works",
-      lede: "Run `bunx sgx.sh init --claude` once. After that sgx works inside the agent's ordinary tool calls, so nobody has to remember to use it.",
+      lede: "Your agent gets what the team knows about the code while it works, and nobody has to remember to ask for it. Run `bunx sgx.sh init --claude` once and sgx works inside the agent's ordinary tool calls.",
       stages: [
         { title: "You and your agents", icon: "people", items: ["Write down a decision, rule, gotcha, concept or question", "Work in Claude Code or Codex as usual"], edge: "notes in git, transcripts on disk" },
         { title: "sgx", icon: "store", items: ["Keeps notes in `.sgx/notes/`", "Indexes the code and its git history", "Reads what each agent session did"], edge: "hooks add context" },
@@ -205,7 +197,7 @@ export const PAGE: Page = {
         { value: "0.75", against: "2.5", label: "tool calls per question for Claude Code" },
         { value: "33,000", against: "92,000", label: "input tokens per question for Codex" },
         { value: "5.5 s", against: "7.7 s", label: "to answer a question, Claude Code" },
-        { value: "3 of 3", against: "0 of 3", label: "Codex runs that found a decision written only in a note" },
+        { value: "3 of 3", against: "0 of 3", higher: true, label: "Codex runs that found a decision written only in a note" },
       ],
       footnote: "Three runs per task on 2026-12-05, Claude Code `sonnet` and Codex `gpt-6.2-sol`. A rename cost more with sgx on both agents, because the prompt carries every line with the old name. Every run is in [What an agent sees](reference.html#what-an-agent-sees).",
     },
@@ -281,7 +273,7 @@ export const PAGE: Page = {
       id: "graph",
       title: "A map of your code",
       lede: "sgx links every function to the code that calls it, the tests that reach it, the notes on it and the commits and people that changed it. `sgx graph` prints it, and Explore in the web UI draws it.",
-      center: { name: "login", detail: "function in login.ts:17" },
+      center: { name: "login", kind: "function", detail: "function in login.ts:17" },
       groups: [
         { label: "Called by", items: ["main", "testLogin"] },
         { label: "Calls", items: ["validate", "formatName"] },
@@ -326,7 +318,7 @@ export const PAGE: Page = {
       kind: "annotated",
       id: "review",
       title: "Review against what the team knows",
-      lede: "Before a change merges, `sgx review` shows what it reaches, which tests ran after the last edit and which notes it touches. `--pr` prints it for a pull request.",
+      lede: "Know what a change reaches, whether its tests ran and which decisions it touches before it merges. `sgx review` checks the change against the index and the notes, and `--pr` prints it for a pull request.",
       block: terminal("sgx review"),
       notes: [
         { title: "Reach is callers you can trust.", body: "Only calls resolved through imports and scope count, so the list is short and every line is real." },

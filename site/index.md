@@ -4,7 +4,7 @@ sgx gives Claude Code and Codex your project's memory: the decisions, rules and 
 
 ## How sgx works
 
-Run `bunx sgx.sh init --claude` once. After that sgx works inside the agent's ordinary tool calls, so nobody has to remember to use it.
+Your agent gets what the team knows about the code while it works, and nobody has to remember to ask for it. Run `bunx sgx.sh init --claude` once and sgx works inside the agent's ordinary tool calls.
 
 - **You and your agents**: Write down a decision, rule, gotcha, concept or question; Work in Claude Code or Codex as usual
   - along the arrow: notes in git, transcripts on disk
@@ -182,7 +182,7 @@ Code
 
 ## Review against what the team knows
 
-Before a change merges, `sgx review` shows what it reaches, which tests ran after the last edit and which notes it touches. `--pr` prints it for a pull request.
+Know what a change reaches, whether its tests ran and which decisions it touches before it merges. `sgx review` checks the change against the index and the notes, and `--pr` prints it for a pull request.
 
 - **Reach is callers you can trust**: Only calls resolved through imports and scope count, so the list is short and every line is real.
 - **A test ran when its output says it passed**: sgx reads the agent's transcript: the run has to come after the last edit, and a run of zero tests is not a pass.
