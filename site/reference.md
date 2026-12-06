@@ -5,6 +5,8 @@ coding agent did from the transcripts Claude Code and Codex already write, and h
 they matter: in the agent's context when it opens a file a note covers, in the review of a change, and
 in a web UI that shows what the project is and what the agents are doing.
 
+Site: [sgx.sh](https://sgx.sh).
+
 ## Install and start
 
 Requires Bun 1.4+ and git. The npm package is `sgx.sh`; the command it installs is `sgx`.
