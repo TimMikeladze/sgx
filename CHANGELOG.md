@@ -3,7 +3,7 @@
 Each published version of the `sgx.sh` package. Changes to the `--json` output are listed under the
 version that made them; see docs/json.md for what counts as breaking.
 
-## Unreleased
+## 0.1.0
 
 - `UserPromptSubmit` adds what the index has for the request (docs/v2/prompt-context.md): code the
   prompt names with its body and every use, code that matches with its body (or one line each when
