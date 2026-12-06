@@ -56,7 +56,8 @@ budget and the fact that code changes under the agent while it works.
 
 ### 1. Store (`src/db/`)
 
-`<repo>/.sgx/graph.db`, WAL, `foreign_keys=ON`, `busy_timeout=5000`,
+`<repo>/.git/sgx/graph.db` (a linked worktree's own git directory; `<repo>/.sgx/graph.db`
+outside git), WAL, `foreign_keys=ON`, `busy_timeout=5000`,
 `synchronous=NORMAL`. `.sgx/` holds its own `.gitignore` containing `*`, so
 the indexed repo's `.gitignore` is never edited. Migrations are TypeScript
 string constants applied in order and recorded in `migrations`.
@@ -550,7 +551,7 @@ than quietly answering for one repository.
 ### 12. Workspaces, projects and repositories (`src/workspace/`)
 
 A workspace holds projects; a project holds repositories. Every repository keeps
-its own `.sgx/graph.db` — nothing about indexing, watching, resolution or the
+its own index (`.git/sgx/graph.db`) — nothing about indexing, watching, resolution or the
 ledger changes, and a repository works alone with no registry at all.
 
 The registry is one SQLite database outside the repositories,

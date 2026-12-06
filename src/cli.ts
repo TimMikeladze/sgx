@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import pkg from "../package.json" with { type: "json" };
 import { findRoot } from "./root.ts";
 import { runV2 } from "./v2/cli.ts";
+import { exitProcess } from "./search/vectors.ts";
 
 export const VERSION: string = pkg.version;
 
@@ -29,4 +30,4 @@ export async function main(argv: string[], out: (text: string) => void = (t) => 
   return runV2(findRoot(root ? resolve(root) : process.cwd()), rest, out);
 }
 
-if (import.meta.main) process.exit(await main(process.argv.slice(2)));
+if (import.meta.main) await exitProcess(await main(process.argv.slice(2)));

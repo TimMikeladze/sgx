@@ -6,6 +6,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { modelDir } from "../src/search/vectors.ts";
 
 const checkout = join(import.meta.dir, "..");
 const work = realpathSync(mkdtempSync(join(tmpdir(), "sgx-pack-")));
@@ -53,14 +54,21 @@ try {
   const bin = join(work, "bin");
   mkdirSync(bin);
   symlinkSync(process.execPath, join(bin, "bun"));
-  const env = { ...GIT, HOME: home, PATH: [bin, "/usr/bin", "/bin"].join(":") };
+  // The embedding model is shared with this machine's cache, so only the first pack check downloads it.
+  const env = { ...GIT, HOME: home, PATH: [bin, "/usr/bin", "/bin"].join(":"), SGX_MODEL_DIR: modelDir() };
   const sgxRun = (...args: string[]) => run([sgx, ...args], repo, env);
 
   sgxRun("init", "--claude");
   const settings = readFileSync(join(repo, ".claude", "settings.json"), "utf8");
   check("init --claude writes bunx sgx.sh", settings.includes('"bunx sgx.sh hook"') && !settings.includes("node_modules"), settings);
   check("init --claude adds the MCP server", JSON.parse(readFileSync(join(repo, ".mcp.json"), "utf8")).mcpServers.sgx.command === "bunx");
-  check("index", /"symbols": [1-9]/.test(sgxRun("index", "--json")));
+  const indexed = JSON.parse(sgxRun("index", "--json"));
+  check("index", indexed.symbols > 0);
+  // onnxruntime-node and the tokenizer come in as optional dependencies of the package.
+  check("index embeds with the optional runtime", indexed.vectors?.current > 0, JSON.stringify(indexed));
+  check("find", JSON.parse(sgxRun("find", "where is a session saved", "--json")).hits.some((h: { qualname: string }) => h.qualname));
+  const context = sgxRun("context", "rename login to signIn everywhere", "--json");
+  check("context", JSON.parse(context).sections.includes("named"), context);
   check("symbols", JSON.parse(sgxRun("symbols", "src/login.ts", "--json")).some((s: { qualname: string }) => s.qualname === "login"));
   check("ask", JSON.parse(sgxRun("ask", "how does login save a session", "--json")).symbols.length > 0);
   check("brief", JSON.parse(sgxRun("brief", "src/store.ts", "--json"))[0].callers.count === 1);
@@ -109,7 +117,7 @@ try {
       text += new TextDecoder().decode(value);
     }
     const list = text.split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((m) => m.id === 2);
-    check("mcp lists its tools", list?.result?.tools?.some((t: { name: string }) => t.name === "brief"), text.slice(0, 300));
+    check("mcp lists its tools", list?.result?.tools?.some((t: { name: string }) => t.name === "find"), text.slice(0, 300));
   } finally {
     mcp.kill();
   }

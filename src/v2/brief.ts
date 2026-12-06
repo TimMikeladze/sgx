@@ -120,8 +120,9 @@ export class ShownLedger {
   }
   /** How many sessions were shown any note, and how many distinct notes were shown, in the days the ledger keeps. */
   totals(): { sessions: number; notes: number } {
-    const all = Object.values(this.data).filter((seen) => Object.keys(seen).length);
-    return { sessions: all.length, notes: new Set(all.flatMap((seen) => Object.keys(seen))).size };
+    // `relay:` and `find:` entries record other context the hooks added; only note slugs count here.
+    const all = Object.values(this.data).map((seen) => Object.keys(seen).filter((k) => !k.includes(":"))).filter((keys) => keys.length);
+    return { sessions: all.length, notes: new Set(all.flat()).size };
   }
   add(session: string, slugs: string[], now = Date.now()): void {
     if (!slugs.length) return;

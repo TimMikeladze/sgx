@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdtempSync, rmSync, existsSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { applyPragmas, migrate, openGraph, type Graph } from "./graph.ts";
@@ -57,6 +57,31 @@ test("openGraph creates .sgx/graph.db with WAL, pragmas and a self-ignoring .git
   expect(g.db.query<{ timeout: number }, []>("PRAGMA busy_timeout").get()?.timeout).toBe(5000);
   expect(g.db.query<{ synchronous: number }, []>("PRAGMA synchronous").get()?.synchronous).toBe(1);
   expect(g.epoch()).toBe(0);
+});
+
+test("in a git checkout the index lives in the git directory, and one left in .sgx/ is moved there", () => {
+  const root = tempDir();
+  mkdirSync(join(root, ".git"));
+  // An index an earlier version wrote.
+  const old = new Database(join((mkdirSync(join(root, ".sgx"), { recursive: true }), root), ".sgx", "graph.db"), { create: true });
+  old.run("CREATE TABLE kept (x TEXT)");
+  old.run("INSERT INTO kept VALUES ('from .sgx')");
+  old.close();
+  const g = openGraph(root);
+  cleanups.push(() => g.close());
+  expect(g.dbPath).toBe(join(root, ".git", "sgx", "graph.db"));
+  expect(existsSync(join(root, ".sgx", "graph.db"))).toBe(false);
+  expect(g.db.query<{ x: string }, []>("SELECT x FROM kept").get()?.x).toBe("from .sgx");
+  expect(readFileSync(join(root, ".sgx", ".gitignore"), "utf8")).toBe("*\n");
+
+  // A linked worktree: `.git` is a file naming its own git directory.
+  const wt = tempDir();
+  const gitdir = join(root, ".git", "worktrees", "wt");
+  mkdirSync(gitdir, { recursive: true });
+  writeFileSync(join(wt, ".git"), `gitdir: ${gitdir}\n`);
+  const w = openGraph(wt);
+  cleanups.push(() => w.close());
+  expect(w.dbPath).toBe(join(gitdir, "sgx", "graph.db"));
 });
 
 test("reopening an existing graph keeps data and applies nothing", () => {

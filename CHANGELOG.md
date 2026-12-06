@@ -5,6 +5,64 @@ version that made them; see docs/json.md for what counts as breaking.
 
 ## Unreleased
 
+- `UserPromptSubmit` adds what the index has for the request (docs/v2/prompt-context.md): code the
+  prompt names with its body and every use, code that matches with its body (or one line each when
+  the match is weaker), the symbols of paths the prompt names, and matching commits for a question
+  about who, when or which commit. At most 5,000 characters; nothing for a prompt with nothing to find
+  (`continue`, `run the tests and commit`); a symbol shown once a session isn't shown again by this
+  hook or the search hook. A file edited since the last index pass is re-indexed before its lines are
+  quoted. A rename (`rename X to Y`) gets every line `git grep -w X` finds, code line by line and docs
+  and data files as counts, and whether `Y` is already used. The hook loads the embedding model only
+  when it is already on disk and the prompt passes the gate, and never downloads it.
+  `SGX_PROMPT_CONTEXT=0` or `"promptContext": false` turns it off. `sgx context "<prompt>"` prints
+  the same, with a new `--json` shape in docs/json.md.
+- Search indexes functions longer than 28 lines also as 20-line windows of their body, folded into the
+  function when ranked, and `find --json` hits gain `key` and, for a window match, `focus`. A query
+  is also searched in the words code uses for what it describes (`cap`: `max`, `limit`; `two
+  days`: `86_400_000`), and the embedding list leaves out Markdown and config. Every file's search
+  rows are rebuilt once after upgrading.
+- The index moves from `.sgx/graph.db` to the git directory, `.git/sgx/graph.db` (a linked
+  worktree's own git directory; `.sgx/` outside git), and an existing one is moved on the next run.
+  Agents renaming with `grep -rl name . | xargs sed -i` listed the database, which holds every symbol
+  name, and sed failed on it; they already leave `.git` out. Notes and caches stay in `.sgx/`. An
+  `sgx mcp` or `sgx ui` started by an earlier version answers "disk I/O error" after the move;
+  restart it (`/mcp` in Claude Code reconnects the server).
+- Under Bun, a process that loaded onnxruntime-node now exits through libc `_exit` after flushing
+  its output: Bun panicked in the addon's destructors at exit once, after `sgx index` had finished.
+- `scripts/context-eval.ts` checks whether the prompt's context carries each answer, over the
+  benchmark prompts, a set written after the ranking was frozen (`--set fresh`) and prompts with
+  nothing to find. `--suite concept` gains two Vite tasks (`vite-env`, `vite-hmr`), and Codex runs
+  with its curated plugins turned off.
+- `sgx find "<question or name>"` and the MCP tool `find`: the top five symbols with `path:line`,
+  signature, doc comment, the body lines where the words are, callers count, notes and the values of
+  constants the excerpt uses. Ranking puts an exact name first, then merges keyword search (FTS5 over
+  split names, docs and body lines) with a local embedding model by reciprocal rank fusion. New
+  `--json` shape in docs/json.md.
+- `sgx index` builds the search index and the embeddings and afterwards updates only changed files
+  and symbols. The model (`Snowflake/snowflake-arctic-embed-xs`, 23 MB) is downloaded once at a pinned
+  revision into `~/.cache/sgx/models`. `onnxruntime-node` and `@huggingface/tokenizers` are optional
+  dependencies; without them, in the compiled binary, or with `SGX_VECTORS=0`, search uses keywords
+  only. `sgx index --json` gains `vectors` (null when off).
+- `PreToolUse` on `Grep`, and on `Bash` running `rg`, `grep` or `git grep`, adds sgx's top three
+  matches for the pattern when it reads as two or more words: once per set of words, at most four
+  searches a session, keywords only. Nothing for a pattern that names a symbol the index has, or a
+  grep reading a pipe. The matcher gains `Grep`; run `init` again to widen it.
+- `sgx mcp` offers Claude Code `find` and `review`, plus `ask` and `note` once the repository keeps
+  notes; Codex the same without `find`; other hosts, which have no sgx hooks, all six.
+  `"mcpTools"` in `sgx.json` or `SGX_MCP_TOOLS` lists them instead. Every tool is always-loaded with a one-line description, and the instructions are one
+  sentence that no longer asks for `review` before finishing (agents called it after every edit). In Claude Code this removes the
+  `ToolSearch` turn before the first sgx call and about 600 tokens a turn of deferred-tool overhead.
+- `--suite concept` in `scripts/memory-ab.ts`: five tasks whose prompt describes behaviour in words
+  the code doesn't use, one on Vite at a pinned commit. Codex `turns` now counts model steps (tool
+  calls plus the final message) instead of final messages. `--work` sets where the copies go.
+  `scripts/find-eval.ts` scores `find`'s ranking on a set of questions with known answers.
+- `scripts/memory-ab.ts` runs Codex as well as Claude Code (`--agents claude,codex`). Codex runs with
+  its own `CODEX_HOME` so the user's plugins and hooks stay out, and each sgx-arm row records whether a
+  hook or an sgx tool actually reached the agent. The `claudemd` arm is now `notesfile`. Results from
+  2026-12-05 are in docs/v2/agents.md.
+- `--suite daily` runs four everyday tasks on this repository at a pinned commit with every note
+  removed (callers, a commit lookup, a planted bug, a rename), to see what sgx does when no note
+  applies.
 - The project name in `sgx ui`'s top bar is a menu: the repositories sgx has opened on this machine,
   and a field to open another by path. One server holds several projects, picked by `?p=<id>`.
   `sgx ui` and `sgx init` record the repository in `~/.config/sgx/projects.json`

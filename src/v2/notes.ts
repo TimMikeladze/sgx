@@ -1,7 +1,7 @@
 /**
  * Notes (docs/v2/design.md): one Markdown file per decision, rule, gotcha, concept or question under
  * `.sgx/notes/`, committed with the code. The index is only used to pin and check anchors; a note
- * never lives in a database, so deleting `.sgx/graph.db` loses nothing a person wrote.
+ * never lives in a database, so deleting the index (`.git/sgx/graph.db`) loses nothing a person wrote.
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

@@ -1,7 +1,11 @@
 /**
  * Agent-host hooks for v2 (docs/v2/design.md, "Agent contract"). One entry point reads the hook's
  * JSON from stdin and answers with `additionalContext` or nothing. It never denies, rewrites or
- * delays a tool call, and a repository with no notes and no other agents adds zero tokens.
+ * delays a tool call, and a repository with no notes and no other agents adds zero tokens. A search
+ * an agent runs with guessed words (`Grep`, or `rg`/`grep` in the shell) also gets the top symbols
+ * sgx's index has for those words (docs/v2/agent-speed.md), once per set of words. A prompt gets
+ * what the index has for the request (docs/v2/prompt-context.md): the code it names with every use,
+ * the code that matches it, and the commits it asks about.
  */
 import { realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
@@ -11,6 +15,11 @@ import { relayStart, relayTouch } from "./relay.ts";
 import { promptBrief, ShownLedger, startBrief, touchBrief } from "./brief.ts";
 import { TOUCH_MATCHER } from "./init.ts";
 import { readNotes } from "./notes.ts";
+import { find, renderFind } from "./find.ts";
+import { identifiers, queryTerms } from "../search/terms.ts";
+import { loadEmbedder, vectorCoverage, vectorsEnabled } from "../search/vectors.ts";
+import { promptContext, staleFiles } from "./context.ts";
+import { readFileSync } from "node:fs";
 import { readSessions } from "./sessions.ts";
 
 export interface HookInput {
@@ -27,7 +36,12 @@ export interface HookOutput {
   hookSpecificOutput: { hookEventName: string; additionalContext: string };
 }
 
-const TOUCH_TOOLS = new Set(["Read", "Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch", "Bash"]);
+const TOUCH_TOOLS = new Set(["Read", "Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch", "Bash", "Grep"]);
+/** Searches per session that get sgx's matches; past this the agent has what it needs or isn't reading them. */
+const SEARCHES_MAX = 4;
+const GREP_COMMANDS = new Set(["rg", "grep", "egrep", "fgrep", "ag", "ack"]);
+/** Flags of rg and grep that take a value as the next word; the pattern is the first word that is neither. */
+const VALUE_FLAGS = new Set(["-g", "--glob", "--iglob", "-t", "--type", "-T", "--type-not", "-A", "-B", "-C", "--after-context", "--before-context", "--context", "-m", "--max-count", "-M", "--max-columns", "-j", "--threads", "-d", "--max-depth", "--max-filesize", "-E", "--encoding", "-r", "--replace", "--sort", "--sortr", "--color", "--colors", "--type-add", "--pre", "--pre-glob", "--include", "--exclude", "--exclude-dir", "-f", "--file", "--context-separator", "--path-separator"]);
 /** Files one shell command can bring notes for; `cat $(git ls-files)` must not flood the context. */
 const SHELL_PATHS_MAX = 8;
 const PATCH_FILE = /\*\*\* (?:Add|Update|Delete) File: ([^\n]+)/g;
@@ -93,6 +107,115 @@ export function shellPaths(command: string, cwd: string, root: string): string[]
   return out;
 }
 
+/**
+ * The patterns of the `rg`/`grep`/`git grep` calls in a shell command: `-e`/`--regexp` values, else
+ * the first word after the command that isn't a flag or a flag's value. A word holding a whole command
+ * (`zsh -lc "rg -n x src"`) is read too.
+ */
+export function grepPatterns(command: string): string[] {
+  const out: string[] = [];
+  const scan = (words: string[], piped: boolean): void => {
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i]!;
+      if (/\s/.test(w)) {
+        out.push(...grepPatterns(w));
+        continue;
+      }
+      const base = w.split("/").pop()!;
+      const isGrep = GREP_COMMANDS.has(base) || (base === "git" && words[i + 1] === "grep");
+      // `bun test | grep -E "fail|pass"` filters output; it isn't looking for code.
+      if (!isGrep || (piped && i === 0)) continue;
+      let j = base === "git" ? i + 2 : i + 1;
+      let found: string | null = null;
+      for (; j < words.length; j++) {
+        const a = words[j]!;
+        if (a === "-e" || a === "--regexp") {
+          if (words[j + 1]) out.push(words[++j]!);
+          found = found ?? "";
+          continue;
+        }
+        if (a.startsWith("--regexp=")) {
+          out.push(a.slice(9));
+          found = found ?? "";
+          continue;
+        }
+        if (a === "--") {
+          if (found === null && words[j + 1]) out.push(words[j + 1]!);
+          break;
+        }
+        if (a.startsWith("-")) {
+          if (VALUE_FLAGS.has(a)) j++;
+          continue;
+        }
+        if (found === null) out.push(a);
+        break;
+      }
+      // Resume after this command's words, so `git grep` isn't read twice and a pattern isn't taken for a command.
+      i = j;
+    }
+  };
+  pipeSegments(command).forEach((segment, n) => scan(shellWords(segment), n > 0));
+  return out.filter((p) => p.trim());
+}
+
+/** A command cut at each unquoted `|` (not `||`). */
+function pipeSegments(command: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let quote: string | null = null;
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i]!;
+    if (quote) {
+      if (c === quote) quote = null;
+      else if (c === "\\" && quote === '"') {
+        cur += c + (command[++i] ?? "");
+        continue;
+      }
+    } else if (c === "'" || c === '"') quote = c;
+    else if (c === "\\") {
+      // Kept as written: shellWords reads the escape.
+      cur += c + (command[++i] ?? "");
+      continue;
+    } else if (c === "|" && command[i + 1] !== "|" && command[i - 1] !== "|") {
+      out.push(cur);
+      cur = "";
+      continue;
+    }
+    cur += c;
+  }
+  out.push(cur);
+  return out;
+}
+
+/**
+ * sgx's matches for a search the agent is about to run, when the pattern reads as guessed words
+ * (two or more of them, `seen|delivered|already shown`): a single exact name is grep's best case and
+ * gets nothing. Keywords only: a search runs often, and the prompt's context already had the model's say.
+ */
+export async function searchContext(graph: Graph, pattern: string, notes: ReturnType<typeof readNotes>, unseen: (key: string) => boolean = () => true): Promise<{ text: string; key: string } | null> {
+  const terms = queryTerms(pattern);
+  if (terms.length < 2) return null;
+  // `\bopenGraph\b` or `touchBrief|TouchBrief`: the agent already names real code, and grep finds that.
+  const named = graph.stmt<{ n: number }, [string]>("SELECT 1 AS n FROM symbols WHERE name = ? LIMIT 1");
+  if (identifiers(pattern.replace(/\\[a-zA-Z]/g, " ")).some((id) => named.get(id))) return null;
+  const r = await find(graph, pattern, { limit: 3, lines: 2, notes });
+  // Symbols the prompt's context already showed this session aren't sent twice.
+  r.hits = r.hits.filter((h) => unseen(`sym:${h.key}`));
+  if (!r.hits.length) return null;
+  const shown = pattern.length > 60 ? `${pattern.slice(0, 59)}…` : pattern;
+  return { key: `find:${[...terms].sort().join(" ")}`, text: `sgx index, best matches for "${shown}":\n${renderFind(r, { compact: true })}` };
+}
+
+/** Whether prompts get the index's context: on unless `SGX_PROMPT_CONTEXT=0` or sgx.json says `"promptContext": false`. */
+export function promptContextOn(root: string, env: Record<string, string | undefined> = process.env): boolean {
+  if (env.SGX_PROMPT_CONTEXT === "0" || env.SGX_PROMPT_CONTEXT === "off") return false;
+  try {
+    return JSON.parse(readFileSync(join(root, "sgx.json"), "utf8"))?.promptContext !== false;
+  } catch {
+    return true;
+  }
+}
+
 /** A repository-relative path, resolving symlinks when the plain form falls outside (macOS reports /private/var for /var). */
 function repoPath(root: string, raw: string): string {
   if (!isAbsolute(raw)) return raw;
@@ -118,17 +241,39 @@ export async function handleHook(graph: Graph, input: HookInput, opts: { now?: n
   if (event === "SessionStart") {
     text = [startBrief(readNotes(root), readSessions(root, { now, ...home }), session, now), relayStart(root, now)].filter(Boolean).join("\n");
   } else if (event === "UserPromptSubmit" && input.prompt) {
-    const r = promptBrief(graph, readNotes(root), readSessions(root, { now, ...home }), input.prompt, session, unseen);
+    const notes = readNotes(root);
+    const r = promptBrief(graph, notes, readSessions(root, { now, ...home }), input.prompt, session, unseen);
     ledger.add(session, r.slugs, now);
-    text = r.text;
+    let text2 = "";
+    if (promptContextOn(root)) {
+      // Loaded only when the prompt has something to search for: `continue` doesn't pay for the model.
+      const embedder = () => (vectorsEnabled(root) && vectorCoverage(graph).vectors > 0 ? loadEmbedder() : Promise.resolve(null));
+      const pack = () => promptContext(graph, input.prompt!, { notes, embedder, shown: (k) => !unseen(`sym:${k}`) }).catch(() => null);
+      let p = await pack();
+      // A file edited since the last index pass is re-read and the pack made again, so its line numbers are the file's own.
+      const stale = p ? staleFiles(graph, p.paths) : [];
+      if (stale.length && (await indexRepo(graph, { files: stale, skipGit: true, lockWaitMs: 0 }).then(() => true, () => false))) p = await pack();
+      if (p?.text) {
+        ledger.add(session, p.keys.map((k) => `sym:${k}`), now);
+        text2 = p.text;
+      }
+    }
+    text = [r.text, text2].filter(Boolean).join("\n\n");
   } else if (event === "PreToolUse" && TOUCH_TOOLS.has(input.tool_name ?? "")) {
-    const paths = input.tool_name === "Bash"
-      ? shellPaths(String(input.tool_input?.command ?? ""), input.cwd ?? root, root)
-      : touchedPaths(input.tool_input);
-    // Most shell commands name no file: answer before reading any notes.
-    if (paths.length === 0) return null;
+    const command = String(input.tool_input?.command ?? "");
+    const patterns = input.tool_name === "Grep" ? [String(input.tool_input?.pattern ?? "")].filter(Boolean) : input.tool_name === "Bash" ? grepPatterns(command) : [];
+    const paths = input.tool_name === "Bash" ? shellPaths(command, input.cwd ?? root, root) : input.tool_name === "Grep" ? [] : touchedPaths(input.tool_input);
+    // Most shell commands name no file and search nothing: answer before reading any notes.
+    if (paths.length === 0 && patterns.length === 0) return null;
     const notes = readNotes(root);
     const parts: string[] = [];
+    const searched = Object.keys(ledger.entries(session)).filter((k) => k.startsWith("find:")).length;
+    for (const pattern of searched < SEARCHES_MAX ? patterns.slice(0, 1) : []) {
+      const found = await searchContext(graph, pattern, notes, unseen).catch(() => null);
+      if (!found || !unseen(found.key)) continue;
+      ledger.add(session, [found.key], now);
+      parts.push(found.text);
+    }
     for (const raw of paths) {
       const path = repoPath(root, raw);
       if (!path || path.startsWith("..")) continue;

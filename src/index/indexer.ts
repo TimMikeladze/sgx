@@ -16,6 +16,7 @@ import { listFiles } from "./files.ts";
 import { freshHandle } from "./handles.ts";
 import { Resolver } from "./resolve.ts";
 import { withIndexLock } from "./lock.ts";
+import { refreshSearch } from "../search/index.ts";
 
 export interface IndexOptions {
   /** Only consider these repo-relative paths (hooks and watchers); default is the whole file set. */
@@ -319,6 +320,8 @@ async function indexUnlocked(graph: Graph, opts: IndexOptions): Promise<IndexRes
   });
 
   if (!partial && graph.getMeta("extractor") !== EXTRACTOR_VERSION) graph.setMeta("extractor", EXTRACTOR_VERSION);
+  // Rows for files whose hash moved; a pass that changed nothing costs one query.
+  refreshSearch(graph);
 
   // ---- git history -----------------------------------------------------------------------------
   let gitMined = false;

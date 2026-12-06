@@ -71,5 +71,9 @@
     "@types/react-dom": "^19.3.0",
     "marked": "^18.0.13",
     "typescript": "^7.0.2"
+  },
+  "optionalDependencies": {
+    "@huggingface/tokenizers": "0.2.0",
+    "onnxruntime-node": "1.30.0"
   }
 }

@@ -17,6 +17,8 @@ const CLI = join(import.meta.dir, "..", "..", "src", "cli.ts");
 export const CONTRACT: { name: string; args: string[] }[] = [
   { name: "index", args: ["index"] },
   { name: "ask", args: ["ask", "how does login store sessions"] },
+  { name: "find", args: ["find", "where is the session saved after login", "--limit", "2"] },
+  { name: "context", args: ["context", "Rename formatName to formatPerson everywhere it's used"] },
   { name: "brief", args: ["brief", "src/auth/login.ts"] },
   { name: "symbols", args: ["symbols", "src/auth/login.ts"] },
   { name: "graph", args: ["graph", "src/auth/login.ts#login"] },
@@ -77,7 +79,7 @@ export async function contractRepo(): Promise<ContractRepo> {
 
 /** Run `sgx <args> --json` in the repository with `home` as the home directory; the parsed output. */
 export async function runJson(root: string, home: string, args: string[]): Promise<unknown> {
-  const proc = Bun.spawn(["bun", CLI, ...args, "--json"], { cwd: root, env: { ...process.env, HOME: home, CLAUDE_CODE_SESSION_ID: "", CODEX_THREAD_ID: "", CODEX_SESSION_ID: "" }, stdout: "pipe", stderr: "pipe" });
+  const proc = Bun.spawn(["bun", CLI, ...args, "--json"], { cwd: root, env: { ...process.env, HOME: home, CLAUDE_CODE_SESSION_ID: "", CODEX_THREAD_ID: "", CODEX_SESSION_ID: "", SGX_VECTORS: "0" }, stdout: "pipe", stderr: "pipe" });
   const [code, out, err] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
   if (code !== 0) throw new Error(`sgx ${args.join(" ")} exited ${code}: ${err}`);
   return JSON.parse(out);

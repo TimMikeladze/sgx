@@ -181,8 +181,11 @@ This repository is wired for Claude Code: `sgx init --claude` added the three ho
 MCP entries, the opencode instruction and marked plugin, and the marked `AGENTS.md` block. Anything
 else in those files stays. `--dry-run` prints what it would remove.
 
-`sgx mcp` is the MCP server: `ask`, `graph`, `brief`, `review` and `note`, none always-loaded,
-2,735 bytes of schema and 471 characters of instructions. A note written through it is attributed to
+`sgx mcp` is the MCP server. Claude Code gets `find` and `review`, plus `ask` and `note` when the
+repository keeps notes; hosts without sgx hooks get all six, `graph` and `brief` too; `"mcpTools"` in
+`sgx.json` picks them yourself. Each is always-loaded
+with a one-line description, so Claude Code can call it without a `ToolSearch` turn. Codex gets no
+`find`; the `PreToolUse` hook adds the same matches to its `rg` calls. A note written through it is attributed to
 the connected client. [agents.md](agents.md) has what each agent did with all of this in real runs.
 
 ## Draft notes from a session
@@ -299,7 +302,7 @@ The root `.gitignore` now ignores `.sgx/*` instead of `.sgx/` and re-includes `.
 | Store knowledge | notes in `.sgx/notes`, anchored to symbols with body hashes; concept notes as area purposes; `distill`, `reanchor`, `import-v1` | tests for each; 25 notes on this repository |
 | Collaborate | notes and saved reviews are files in git; the relay for teammates' sessions; overlap warnings in hooks and on the project page | relay tests; `scripts/relay-two-clones.ts`: a Claude Code session edits `src/auth/login.ts` in one clone, and the other clone's `relay status` and hook name that agent (run twice on 2026-10-19, about $0.03 each) |
 | Make decisions informed | decision and question notes, the review queue in Memory with Accept, Reject and Decide from the keyboard, Decide on the project page, supersede with history, notes in briefs and review packets, "changed since written" | tests; the v1 question here was answered and is now a decision |
-| Agent integration | `init` and `eject` for Claude Code, Codex and opencode; three hooks; five MCP tools; Agents in the web UI shows which hosts are wired and the text each hook and tool returns | Claude Code: 4 of 4 with sgx against 0 of 4 without after the rename, MCP tools called by name; Codex and opencode runs in [agents.md](agents.md) |
+| Agent integration | `init` and `eject` for Claude Code, Codex and opencode; three hooks; six MCP tools, two to four offered by default; Agents in the web UI shows which hosts are wired and the text each hook and tool returns | Claude Code: 4 of 4 with sgx against 0 of 4 without after the rename, MCP tools called by name; Codex and opencode runs in [agents.md](agents.md) |
 
 ## Checked
 

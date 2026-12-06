@@ -198,7 +198,7 @@ The benchmark evidence sets the rules:
 | Event | What sgx does | Output to the model |
 |---|---|---|
 | `SessionStart` | records the session; builds a brief | only non-empty parts, at most ~250 tok: other agents working in this repo and what they are touching, questions answered since the last session, a one-line `sgx note` hint when the repo has notes |
-| `UserPromptSubmit` | matches the prompt against note titles and bodies, and against past session intents | up to two notes, and "a codex session on 10-18 worked on this; it wrote docs/redesign/" when an earlier session had nearly the same intent |
+| `UserPromptSubmit` | matches the prompt against note titles and bodies and past session intents, then looks the request up in the index (docs/v2/prompt-context.md) | up to two notes, "a codex session on 10-18 worked on this; it wrote docs/redesign/" when an earlier session had nearly the same intent, and the code the request names or matches with bodies and uses, under 5,000 characters |
 | `PreToolUse` on `Read`, `Edit`, `Write`, `MultiEdit`, and `Bash` commands that name a repository file | finds notes anchored to that file or its symbols | up to three notes not yet shown this session, accepted first; a changed anchor says "may be out of date" |
 | `PostToolUse` on `Edit`, `Write`, `Bash` | records the edit or command; recognizes test runs and their exit codes | nothing |
 | `Stop`, `SubagentStop` | records the outcome from `last_assistant_message` | nothing |
@@ -228,9 +228,13 @@ sgx review                              # the packet for the current change
 sgx handoff <session>                   # a session as Markdown the next agent starts from
 ```
 
-An MCP server with five tools (`brief`, `ask`, `graph`, `note`, `review`) exists for hosts that use
-tools rather than a shell. None is marked always-loaded. Its schemas are 2,735 bytes against v1's
-7,589 for 21 tools, and its instructions are 471 characters.
+An MCP server with six tools (`find`, `ask`, `graph`, `brief`, `review`, `note`) exists for hosts that
+use tools rather than a shell. Claude Code gets `find` and `review`, plus `ask` and `note` once the
+repository keeps notes; Codex the same without `find` (its grep hook carries the matches); a host
+without sgx hooks, such as opencode, all six. `"mcpTools"` in `sgx.json` overrides that. Every tool is marked
+always-loaded with a one-line description: Claude Code defers MCP tools otherwise, which costs about
+600 input tokens a turn and a `ToolSearch` turn before the first call. Measured on a first turn, Claude
+Code's default two tools add 334 tokens, four add 674 and all six 953 (docs/v2/agent-speed.md).
 
 `sgx init --claude --codex` merges the hooks into `.claude/settings.json` and `.codex/config.toml` and
 the MCP server into `.mcp.json` and `[mcp_servers]`, adding only what is missing. `sgx eject` takes

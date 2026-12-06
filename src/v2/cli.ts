@@ -7,6 +7,9 @@ import { openGraph, type Graph } from "../db/graph.ts";
 import { indexRepo } from "../index/indexer.ts";
 import { buildAtlas } from "./areas.ts";
 import { ask, renderAnswer } from "./ask.ts";
+import { find, renderFind } from "./find.ts";
+import { promptContext } from "./context.ts";
+import { embedIndex } from "../search/vectors.ts";
 import { briefPaths, renderBrief } from "./brief.ts";
 import { claudeHooks, handleHook, type HookInput } from "./hook.ts";
 import { anchorStates, findNote, freshness, KINDS, readNotes, STATUSES, updateNote, writeNote, type NoteKind, type NoteStatus } from "./notes.ts";
@@ -33,6 +36,10 @@ Ask
   sgx ask "<question>" [--explain]
                                   how does X work, where is X, why: notes, areas, code, history,
                                   sessions; --explain has Claude write a cited answer from them
+  sgx find "<question or name>" [--limit n]
+  sgx context "<request>" [--budget chars]   what the prompt hook adds for a request
+                                  the symbols that answer it: path:line, signature, the body
+                                  lines that matched, callers, notes; keywords plus local vectors
   sgx brief <path>... | "<task>"  notes, owners, callers, tests and recent sessions for paths
   sgx symbols <path>...           symbols in files or directories: qualname, kind, lines, body hash
   sgx graph <id|path|path#symbol|sha|text> [--mermaid]
@@ -79,6 +86,8 @@ const COMMAND_FLAGS: Record<string, string[]> = {
   eject: ["dry-run"],
   ui: ["port"],
   ask: ["explain", "model"],
+  find: ["limit"],
+  context: ["budget"],
   graph: ["mermaid"],
   note: ["on", "body", "by", "status", "supersedes"],
   notes: ["kind", "status", "changed"],
@@ -91,7 +100,7 @@ const COMMAND_FLAGS: Record<string, string[]> = {
   relay: ["port", "token", "data", "host", "name"],
 };
 const COMMON_FLAGS = ["json", "no-refresh"];
-const COMMANDS = new Set(["accept", "answer", "areas", "ask", "brief", "digest", "distill", "eject", "gaps", "github", "graph", "handoff", "help", "hook", "hooks", "import-v1", "index", "init", "mcp", "note", "notes", "reanchor", "relay", "retire", "review", "sessions", "symbols", "ui"]);
+const COMMANDS = new Set(["accept", "answer", "areas", "ask", "brief", "digest", "distill", "eject", "find", "context", "gaps", "github", "graph", "handoff", "help", "hook", "hooks", "import-v1", "index", "init", "mcp", "note", "notes", "reanchor", "relay", "retire", "review", "sessions", "symbols", "ui"]);
 
 function distance(a: string, b: string): number {
   let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
@@ -469,7 +478,29 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
       }
       case "index": {
         const s = graph.stmt<{ files: number; symbols: number }, []>("SELECT (SELECT count(*) FROM files) AS files, (SELECT count(*) FROM symbols) AS symbols").get()!;
-        emit({ epoch: graph.epoch(), ...s }, `indexed ${root}: ${s.files} files, ${s.symbols} symbols, epoch ${graph.epoch()}`);
+        // Vectors for search: the model is fetched once on the first index, then this embeds only what changed.
+        const t0 = performance.now();
+        const v = await embedIndex(graph, { download: true, log: (m) => console.error(`sgx: ${m}`) });
+        const vectors = v ? { model: v.embedder.model, embedded: v.embedded, current: v.vectors, of: v.docs, ms: Math.round(performance.now() - t0) } : null;
+        const line = vectors ? `; vectors ${vectors.current} of ${vectors.of} (${vectors.embedded} embedded in ${(vectors.ms / 1000).toFixed(1)}s)` : "; keyword search only";
+        emit({ epoch: graph.epoch(), ...s, vectors }, `indexed ${root}: ${s.files} files, ${s.symbols} symbols, epoch ${graph.epoch()}${line}`);
+        return 0;
+      }
+      case "context": {
+        const q = rest.join(" ").trim();
+        if (!q) return usage("context needs a request");
+        const v = await embedIndex(graph, { maxStale: 200 });
+        const pack = await promptContext(graph, q, { notes: readNotes(root, graph), embedder: v?.embedder ?? null, budget: Number(one(p, "budget") ?? 5000) });
+        emit(pack, pack.text || "nothing in the index is worth adding for this request");
+        return 0;
+      }
+      case "find": {
+        const q = rest.join(" ").trim();
+        if (!q) return usage("find needs a question or a name");
+        // Embeds what an edit changed since the last index, but never a whole unembedded checkout.
+        const v = await embedIndex(graph, { maxStale: 200 });
+        const r = await find(graph, q, { notes: readNotes(root, graph), embedder: v?.embedder ?? null, limit: Number(one(p, "limit") ?? 5) });
+        emit(r, renderFind(r));
         return 0;
       }
       case "github": {

@@ -9,5 +9,13 @@
     "symbol-resolution": "resolving a name, call, import specifier or binding to the symbol or file it refers to",
     "context-packing": "choosing, ranking and rendering code to fit a token budget: seeds, PageRank, fidelity levels, repo map",
     "tool-usage": "recording or reporting which sgx tools an agent called, what they cost and how they ended"
-  }
+  },
+  "mcpTools": [
+    "find",
+    "ask",
+    "graph",
+    "brief",
+    "review",
+    "note"
+  ]
 }

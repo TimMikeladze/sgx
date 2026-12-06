@@ -650,6 +650,38 @@ CREATE TABLE summaries (
 ) WITHOUT ROWID;
 `;
 
+/**
+ * Search (docs/v2/agent-speed.md): one row per symbol and per file with split identifier names, doc
+ * comment and body lines, under FTS5's porter stemmer so a question's words meet the code's. Rows of a
+ * file are rebuilt when its hash in `files` no longer matches `search_files`. `vtext` is what gets
+ * embedded; `search_vectors` holds one float32 vector per key and the hash of the text it was made from.
+ */
+const M21_SEARCH = `
+CREATE TABLE search_docs (
+  id         INTEGER PRIMARY KEY,
+  path       TEXT NOT NULL,
+  key        TEXT NOT NULL,
+  kind       TEXT NOT NULL,
+  qualname   TEXT NOT NULL,
+  line       INTEGER NOT NULL,
+  end_line   INTEGER NOT NULL,
+  vtext      TEXT NOT NULL DEFAULT '',
+  vtext_hash TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX search_docs_path ON search_docs(path);
+CREATE INDEX search_docs_key ON search_docs(key);
+CREATE VIRTUAL TABLE search_fts USING fts5(name, doc, body, tokenize = 'porter unicode61');
+CREATE TABLE search_files (
+  path TEXT PRIMARY KEY,
+  hash TEXT NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE search_vectors (
+  key       TEXT PRIMARY KEY,
+  text_hash TEXT NOT NULL,
+  vec       BLOB NOT NULL
+) WITHOUT ROWID;
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { id: 1, name: "init", sql: M1_INIT },
   { id: 2, name: "imports-exports", sql: M2_IMPORTS },
@@ -671,6 +703,7 @@ export const MIGRATIONS: readonly Migration[] = [
   { id: 18, name: "summaries", sql: M18_SUMMARIES },
   { id: 19, name: "map", sql: MAP_SQL },
   { id: 20, name: "agent", sql: AGENT_MIGRATION },
+  { id: 21, name: "search", sql: M21_SEARCH },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.id;

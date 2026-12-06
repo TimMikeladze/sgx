@@ -26,7 +26,7 @@ Not covered here, because they need a model, a network or a token: `distill`, `a
 
 ## index
 
-Indexes or refreshes the repository, then reports the index. `epoch` goes up by one each time a refresh changes something.
+Indexes or refreshes the repository, then reports the index. `epoch` goes up by one each time a refresh changes something. `vectors` reports the embeddings `find` uses: `model`, `embedded` (this run), `current` and `of` (symbols and files with a vector, of all), `ms`. It is null when the embedding runtime or model isn't available, or vectors are off (`SGX_VECTORS=0`, or `"vectors": false` in sgx.json); the examples here run with vectors off.
 
 <!-- json:index -->
 ```sh
@@ -37,7 +37,8 @@ sgx index --json
 {
   "epoch": 2,
   "files": 23,
-  "symbols": 67
+  "symbols": 67,
+  "vectors": null
 }
 ```
 <!-- /json:index -->
@@ -108,6 +109,118 @@ sgx ask "how does login store sessions" --json
 ```
 <!-- /json:ask -->
 
+## find
+
+The symbols and files that best match a question or a name, best first. `key` is the symbol's handle, or `file:<path>` for a file. `via` says how each matched: `name` (the query names it), `words` (keyword search over names, doc comments and body lines) or `meaning` (the embedding model). `excerpt` is the first line and the lines around the best-matching words; `consts` are module constants the excerpt names, with their values (`MAX_TOUCH = 3 (line 25)`). `callers` counts call sites with confidence 0.5 or more. `vectors` is false when the search ran on keywords alone. `focus`, when present, is the window of a long body that matched (a function over 28 lines is also searched by 20-line windows), and `excerpt` is taken from it. `find` embeds up to 200 changed symbols before searching and no more, so an unembedded checkout searches by keywords until `sgx index` runs.
+
+<!-- json:find -->
+```sh
+sgx find "where is the session saved after login" --limit 2 --json
+```
+
+```json
+{
+  "query": "where is the session saved after login",
+  "terms": [
+    "session",
+    "saved"
+  ],
+  "hits": [
+    {
+      "key": "@twtp1",
+      "kind": "function",
+      "qualname": "login",
+      "path": "src/auth/login.ts",
+      "line": 17,
+      "end": 25,
+      "signature": "login(user: User, opts: LoginOpts = {}): Session",
+      "doc": "Log a user in and remember the session.",
+      "excerpt": [
+        {
+          "line": 17,
+          "text": "export function login(user: User, opts: LoginOpts = {}): Session {"
+        },
+        {
+          "line": 21,
+          "text": "  const token = `${formatName(user.name)}-${opts.remember ? \"long\" : \"short\"}`;"
+        }
+      ],
+      "consts": [],
+      "callers": 2,
+      "notes": [
+        {
+          "slug": "sessions-are-stored-once-per-login",
+          "kind": "decision",
+          "title": "Sessions are stored once per login"
+        },
+        {
+          "slug": "should-tokens-expire",
+          "kind": "question",
+          "title": "Should tokens expire?"
+        }
+      ],
+      "via": [
+        "words"
+      ]
+    },
+    {
+      "key": "@sn2v2",
+      "kind": "interface",
+      "qualname": "Session",
+      "path": "src/auth/types.ts",
+      "line": 10,
+      "end": 13,
+      "signature": "interface Session",
+      "doc": "",
+      "excerpt": [
+        {
+          "line": 10,
+          "text": "export interface Session {"
+        },
+        {
+          "line": 11,
+          "text": "  token: string;"
+        }
+      ],
+      "consts": [],
+      "callers": 4,
+      "notes": [],
+      "via": [
+        "words"
+      ]
+    }
+  ],
+  "vectors": false
+}
+```
+<!-- /json:find -->
+
+## context
+
+What the `UserPromptSubmit` hook adds for a request (docs/v2/prompt-context.md). `text` is what the agent reads, empty when the index has nothing confident. `sections` names what it holds: `named` (code the request names, with its body and every use; for a rename, its definition line), `rename` (every line `git grep -w` finds with the old name, and whether the new one is used), `matches` (the code that matches, the first two with their bodies), `pointers` (the same as one line each, when the match is weaker or the bodies don't fit), `files` (repository paths the request names) and `history` (commits, for a question about who, when or which commit). `keys` are the symbols shown, which the hook records so a session isn't shown them twice; `paths` are the files the text quotes lines from. `--budget` caps `text` in characters (5000 by default).
+
+<!-- json:context -->
+```sh
+sgx context "Rename formatName to formatPerson everywhere it's used" --json
+```
+
+```json
+{
+  "text": "sgx looked this request up in the code index (line numbers are current). Answer from it where it covers the question; open a file to edit it or to read past what is shown.\n## Code the request names\nformatName: function at src/util/format.ts:3-5. Normalise a display name.\n## Where the old name appears (git grep -w, tracked and untracked files)\nformatName: 5 lines in 3 files\n  src/auth/login.ts\n    5  import { formatName } from \"../util/format.ts\";\n    21  const token = `${formatName(user.name)}-${opts.remember ? \"long\" : \"short\"}`;\n  src/ui/Button.tsx\n    1  import { formatName } from \"../util/format.ts\";\n    9  return <button onClick={onClick}>{formatName(label)}</button>;\n  src/util/format.ts\n    3  export function formatName(name: string): string {\nformatPerson: appears nowhere yet",
+  "paths": [
+    "src/util/format.ts"
+  ],
+  "keys": [
+    "@b0q5q"
+  ],
+  "sections": [
+    "named",
+    "rename"
+  ]
+}
+```
+<!-- /json:context -->
+
 ## brief
 
 One object per path, in argument order. A path that is not in the index still gets an entry, with empty lists. `callers` counts call sites outside the file with an import binding or the same scope behind them; `tests` are test files with such an edge into the file's symbols; `sessions` are the last three agent sessions that edited the file.
@@ -162,7 +275,7 @@ sgx brief src/auth/login.ts --json
     "sessions": [
       {
         "agent": "claude",
-        "ended": 1794592112740,
+        "ended": 1796524911185,
         "intent": "make logout clear only the caller's session"
       }
     ]
@@ -347,7 +460,7 @@ sgx graph src/auth/login.ts#login --json
       "kind": "session",
       "label": "make logout clear only the caller's session",
       "sub": "claude on main",
-      "ts": 1794592112740,
+      "ts": 1796524911185,
       "tone": "ok"
     }
   },
@@ -526,8 +639,8 @@ sgx notes --json
         "hash": "1ak66d7n"
       }
     ],
-    "by": "2026-11-13",
-    "created": "2026-11-13",
+    "by": "2026-12-06",
+    "created": "2026-12-06",
     "body": "A retry once created two sessions for one login.",
     "source": "note",
     "freshness": "current"
@@ -545,8 +658,8 @@ sgx notes --json
         "hash": "1ak66d7n"
       }
     ],
-    "by": "2026-11-13",
-    "created": "2026-11-13",
+    "by": "2026-12-06",
+    "created": "2026-12-06",
     "body": "",
     "source": "note",
     "freshness": "current"
@@ -575,8 +688,8 @@ sgx note gotcha "store.clear drops every session" --on src/auth/store.ts --body 
         "path": "src/auth/store.ts"
       }
     ],
-    "by": "2026-11-13",
-    "created": "2026-11-13",
+    "by": "2026-12-06",
+    "created": "2026-12-06",
     "body": "logout clears all sessions, not one.",
     "slug": "store-clear-drops-every-session",
     "file": ".sgx/notes/store-clear-drops-every-session.md",
@@ -605,14 +718,14 @@ sgx sessions --json
     "cwd": "/work/app",
     "worktree": "",
     "branch": "main",
-    "started": 1794592062740,
-    "ended": 1794592112740,
+    "started": 1796524861185,
+    "ended": 1796524911185,
     "intent": "make logout clear only the caller's session",
     "prompts": 1,
     "edited": [
       {
         "path": "src/auth/login.ts",
-        "ts": 1794592082740,
+        "ts": 1796524881185,
         "count": 1
       }
     ],
@@ -625,7 +738,7 @@ sgx sessions --json
     ],
     "commands": [
       {
-        "ts": 1794592092740,
+        "ts": 1796524891185,
         "cmd": "bun test tests",
         "ok": true,
         "kind": "test",
@@ -660,8 +773,8 @@ sgx handoff c0ffee00 --json
     "branch": "main",
     "worktree": "",
     "state": "working",
-    "started": 1794592062740,
-    "ended": 1794592112740,
+    "started": 1796524861185,
+    "ended": 1796524911185,
     "intent": "make logout clear only the caller's session"
   },
   "asked": [
@@ -671,7 +784,7 @@ sgx handoff c0ffee00 --json
     {
       "path": "src/auth/login.ts",
       "count": 1,
-      "ts": 1794592082740
+      "ts": 1796524881185
     }
   ],
   "areas": [
@@ -686,7 +799,7 @@ sgx handoff c0ffee00 --json
       "cmd": "bun test tests",
       "kind": "test",
       "ok": true,
-      "ts": 1794592092740,
+      "ts": 1796524891185,
       "passed": 4,
       "failed": 0,
       "total": 4
@@ -733,7 +846,7 @@ sgx digest --days 3650 --json
 ```json
 {
   "days": 3650,
-  "since": 1479235663720,
+  "since": 1481168461835,
   "sessions": [
     {
       "agent": "claude",
@@ -799,8 +912,8 @@ sgx review --base HEAD --json
 ```json
 {
   "base": {
-    "ref": "1c1a2e9dee50c57aa9f9cd1483b32299c987272a",
-    "label": "HEAD (merge-base 1c1a2e9)",
+    "ref": "b9cdc677b279923a023cf7bf83c824cf0d5840d2",
+    "label": "HEAD (merge-base b9cdc67)",
     "branch": "main"
   },
   "files": [
@@ -840,7 +953,7 @@ sgx review --base HEAD --json
   "untested": [
     "logout src/auth/login.ts:27"
   ],
-  "lastEdit": 1794595663484.0151,
+  "lastEdit": 1796528461707.791,
   "governing": [],
   "proposed": [
     {
@@ -861,7 +974,7 @@ sgx review --base HEAD --json
       "edited": [
         "src/auth/login.ts"
       ],
-      "ended": 1794592112740,
+      "ended": 1796524911185,
       "state": "working"
     }
   ],

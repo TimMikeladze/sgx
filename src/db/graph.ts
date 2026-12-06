@@ -1,6 +1,6 @@
 import { Database, type SQLQueryBindings, type Statement } from "bun:sqlite";
-import { mkdirSync, existsSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { MIGRATIONS, SCHEMA_VERSION } from "./migrations.ts";
 
 export const SGX_DIR = ".sgx";
@@ -109,15 +109,43 @@ export function wrapGraph(db: Database, root: string, dbPath: string): Graph {
 }
 
 /**
- * Open (creating if needed) the graph for a repository root:
- * `<root>/.sgx/graph.db`. `.sgx/` gets its own `.gitignore` containing `*`.
+ * Where the index file lives: `sgx/` in the repository's git directory (`.git/sgx/`, or a linked
+ * worktree's own git directory), else `<root>/.sgx/`. The index holds every symbol name, and
+ * agents rename with `grep -rl name . | xargs sed -i`: a database in the working tree was listed,
+ * and sed failed on it. `.git` is the directory they already exclude.
+ */
+export function indexDir(root: string): string {
+  const dotgit = join(root, ".git");
+  try {
+    const st = statSync(dotgit);
+    if (st.isDirectory()) return join(dotgit, "sgx");
+    const gitdir = /^gitdir:\s*(.+)$/m.exec(readFileSync(dotgit, "utf8"))?.[1]?.trim();
+    if (gitdir) return join(resolve(root, gitdir), "sgx");
+  } catch {
+    // Not a git checkout.
+  }
+  return join(root, SGX_DIR);
+}
+
+/**
+ * Open (creating if needed) the graph for a repository root, in `indexDir(root)`. `.sgx/`, which
+ * holds the notes and local caches, gets its own `.gitignore` containing `*`.
  */
 export function openGraph(root: string): Graph {
-  const dir = join(root, SGX_DIR);
-  mkdirSync(dir, { recursive: true });
-  const ignore = join(dir, ".gitignore");
+  const sgx = join(root, SGX_DIR);
+  mkdirSync(sgx, { recursive: true });
+  const ignore = join(sgx, ".gitignore");
   if (!existsSync(ignore)) writeFileSync(ignore, "*\n");
+  const dir = indexDir(root);
+  mkdirSync(dir, { recursive: true });
   const dbPath = join(dir, DB_FILE);
+  // An index an earlier version kept in .sgx/ is moved, not rebuilt. A process an earlier version
+  // started (`sgx mcp`, `sgx ui`) loses it: SQLite answers "disk I/O error" once the WAL files move
+  // under an open connection, until that process is restarted.
+  const old = join(sgx, DB_FILE);
+  if (dir !== sgx && existsSync(old) && !existsSync(dbPath)) {
+    for (const suffix of ["", "-wal", "-shm"]) if (existsSync(old + suffix)) renameSync(old + suffix, dbPath + suffix);
+  }
   const db = new Database(dbPath, { create: true, strict: true });
   applyPragmas(db);
   migrate(db);

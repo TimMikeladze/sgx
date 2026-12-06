@@ -13,7 +13,7 @@ import { commandArgs, parseArgs, runV2 } from "./cli.ts";
 import { handleHook, shellPaths, shellWords, touchedPaths } from "./hook.ts";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { createV2Server } from "./mcp.ts";
+import { createV2Server, MCP_TOOLS, offeredTools } from "./mcp.ts";
 import { isInstalled } from "./self.ts";
 import { ejectV2, initV2, mergeAgentsMd, mergeClaudeSettings, mergeCodexToml, mergeOpencodeJson } from "./init.ts";
 import { distill, parseDrafts, type Completer } from "./distill.ts";
@@ -504,21 +504,42 @@ describe("knowledge graph", () => {
 });
 
 describe("agent integration", () => {
-  test("the MCP server offers five tools, none always-loaded, and a note written through it is attributed to the client", async () => {
+  test("the MCP server offers find and review, adds ask and note once notes exist, loads them all up front, and attributes a note to the client", async () => {
     const repo = await copyFixture();
     cleanups.push(repo.cleanup);
     const graph = await indexed(repo);
-    const server = createV2Server(graph);
+    // Each tool costs input tokens on every turn: with no notes, only the two that pay for themselves.
+    expect(offeredTools(repo.root, {}, "claude-code")).toEqual(["find", "review"]);
+    expect(offeredTools(repo.root, {}, "codex-mcp-client")).toEqual(["review"]);
+    // A host without sgx hooks (opencode) is told to call brief and graph: it gets every tool.
+    expect(offeredTools(repo.root, {}, "opencode")).toEqual([...MCP_TOOLS]);
+    expect(offeredTools(repo.root, { SGX_MCP_TOOLS: "find,graph,nonsense" }, "claude-code")).toEqual(["find", "graph"]);
+    const server = createV2Server(graph, { tools: MCP_TOOLS });
     const [a, b] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: "claude-code", version: "2.1" });
     await Promise.all([server.connect(a), client.connect(b)]);
     cleanups.push(async () => void (await client.close()));
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["ask", "brief", "graph", "note", "review"]);
-    expect(tools.some((t) => (t._meta as Record<string, unknown> | undefined)?.["anthropic/alwaysLoad"])).toBe(false);
+    expect(tools.map((t) => t.name).sort()).toEqual(["ask", "brief", "find", "graph", "note", "review"]);
+    // Deferred tools would cost a ToolSearch turn and ~600 tokens per turn in Claude Code.
+    expect(tools.every((t) => (t._meta as Record<string, unknown> | undefined)?.["anthropic/alwaysLoad"] === true)).toBe(true);
+    // Without a list, the set follows the client: Codex gets no find, its grep hook brings the matches.
+    const connect = async (name: string) => {
+      const [sa, sb] = InMemoryTransport.createLinkedPair();
+      const c = new Client({ name, version: "1" });
+      await Promise.all([createV2Server(graph).connect(sa), c.connect(sb)]);
+      cleanups.push(async () => void (await c.close()));
+      return { tools: (await c.listTools()).tools.map((t) => t.name), instructions: c.getInstructions() };
+    };
+    expect(await connect("claude-code")).toEqual({ tools: ["find", "review"], instructions: "sgx: use find instead of grep to locate code by what it does." });
+    expect(await connect("codex-mcp-client")).toEqual({ tools: ["review"], instructions: undefined });
+    expect((await connect("opencode")).tools).toHaveLength(6);
+    const found = (await client.callTool({ name: "find", arguments: { query: "where does login save the session" } })).content as { text: string }[];
+    expect(found[0]!.text).toContain("src/auth/login.ts");
     const wrote = await client.callTool({ name: "note", arguments: { kind: "gotcha", title: "Tokens collide within a millisecond", anchors: ["src/auth/login.ts#login"] } });
     expect((wrote.content as { text: string }[])[0]!.text).toContain("wrote .sgx/notes/tokens-collide-within-a-millisecond.md");
     expect(readNotes(repo.root)[0]!.by).toStartWith("claude ");
+    expect(offeredTools(repo.root, {}, "claude-code")).toEqual(["find", "review", "ask", "note"]);
     const graphText = (await client.callTool({ name: "graph", arguments: { node: "src/auth/login.ts" } })).content as { text: string }[];
     expect(graphText[0]!.text).toContain("Tokens collide within a millisecond");
     const bad = await client.callTool({ name: "graph", arguments: { node: "nothing-like-this-anywhere" } });
@@ -545,8 +566,11 @@ describe("agent integration", () => {
     const ours = settings.hooks.PreToolUse.find((e: { hooks: { command: string }[] }) => e.hooks[0]!.command.endsWith("sgx hook"));
     ours.matcher = "Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch";
     const widened = mergeClaudeSettings(settings, self);
-    expect(widened.changes).toEqual(["update hooks.PreToolUse matcher → Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch|Bash"]);
-    expect(widened.settings.hooks.PreToolUse.map((e: { matcher: string }) => e.matcher)).toEqual(["Bash", "Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch|Bash"]);
+    expect(widened.changes).toEqual(["update hooks.PreToolUse matcher → Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch|Bash|Grep"]);
+    expect(widened.settings.hooks.PreToolUse.map((e: { matcher: string }) => e.matcher)).toEqual(["Bash", "Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch|Bash|Grep"]);
+    // So is the matcher of the release before Grep was added.
+    ours.matcher = "Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch|Bash";
+    expect(mergeClaudeSettings(settings, self).changes).toEqual(["update hooks.PreToolUse matcher → Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch|Bash|Grep"]);
     expect(mergeCodexToml(readFileSync(join(repo.root, ".codex/config.toml"), "utf8"), self).changes).toEqual([]);
   });
 
@@ -570,8 +594,8 @@ describe("agent integration", () => {
     const self = { command: "sgx", args: [] };
     const old = ['[[hooks.SessionStart]]', 'matcher = "startup|resume"', "", "[[hooks.SessionStart.hooks]]", 'type = "command"', 'command = "sgx hook"', "", "[[hooks.PreToolUse]]", 'matcher = "Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch"', "", "[[hooks.PreToolUse.hooks]]", 'type = "command"', 'command = "sgx hook"', ""].join("\n");
     const merged = mergeCodexToml(old, self);
-    expect(merged.changes).toEqual(["add mcp_servers.sgx", "add hooks.UserPromptSubmit", "update hooks.PreToolUse matcher → Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch|Bash"]);
-    expect(merged.toml).toContain('[[hooks.PreToolUse]]\nmatcher = "Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch|Bash"');
+    expect(merged.changes).toEqual(["add mcp_servers.sgx", "add hooks.UserPromptSubmit", "update hooks.PreToolUse matcher → Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch|Bash|Grep"]);
+    expect(merged.toml).toContain('[[hooks.PreToolUse]]\nmatcher = "Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch|Bash|Grep"');
     expect(merged.toml).toContain('[[hooks.UserPromptSubmit]]\n\n[[hooks.UserPromptSubmit.hooks]]\ntype = "command"\ncommand = "sgx hook"');
     expect(mergeCodexToml(merged.toml, self).changes).toEqual([]);
     const repo = await copyFixture();

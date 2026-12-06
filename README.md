@@ -78,26 +78,135 @@ sgx notes for src/auth/login.ts:
   A retry once created two sessions for one login. Callers retry the whole login instead.
 ```
 
-`SessionStart` says how many notes the repository keeps and whether a question waits on a person;
-`UserPromptSubmit` adds the notes for files the prompt names. Hooks never deny or rewrite a tool call.
+`SessionStart` says how many notes the repository keeps and whether a question waits on a person.
+Hooks never deny or rewrite a tool call.
+
+`UserPromptSubmit` adds the notes that match the prompt and what the index has for the request, so
+the agent can answer or start editing without searching first. Code the prompt names comes with its
+body and every place it is used; a rename gets every line with the old name (`git grep -w`, code
+line by line, docs and data files as counts) and whether the new name is already taken; code that matches the request comes with its body when the match is
+strong, as one line each when it is weaker; repository paths the prompt names get their symbols; a
+question about who, when or which commit gets the commits that match. A prompt like `continue` or
+`run the tests and commit` gets nothing. `sgx context "<prompt>"` prints what a prompt would get:
+
+```text
+$ sgx context "Rename formatName to formatPerson everywhere it's used"   # in test/fixtures/mini
+sgx looked this request up in the code index (line numbers are current). Answer from it where it covers the question; open a file to edit it or to read past what is shown.
+## Code the request names
+formatName: function at src/util/format.ts:2-4. Normalise a display name.
+## Where the old name appears (git grep -w, tracked and untracked files)
+formatName: 5 lines in 3 files
+  src/auth/login.ts
+    2  import { formatName } from "../util/format.ts";
+    18  const token = `${formatName(user.name)}-${opts.remember ? "long" : "short"}`;
+  src/ui/Button.tsx
+    1  import { formatName } from "../util/format.ts";
+    9  return <button onClick={onClick}>{formatName(label)}</button>;
+  src/util/format.ts
+    2  export function formatName(name: string): string {
+formatPerson: appears nowhere yet
+```
+
+The pack is at most 5,000 characters (`--budget` changes it for the command), and a symbol it showed
+isn't shown again in the same session, by this hook or the search hook. A file edited since the last
+index pass is re-indexed before its lines are quoted. The hook takes about 0.23 s on this repository
+and 0.29 s on Vite (3,000 files) with the embedding model, which it loads only when it is already on
+disk and the prompt has something to look up; `continue` costs 0.13 s, and a rename, which runs
+`git grep` instead of the search, 0.22 s on Vite. `SGX_PROMPT_CONTEXT=0` or `"promptContext": false` in `sgx.json` turns it off.
+
 A shell command counts at most 8 files, and one that names no file costs a hook start and nothing else.
-Run `init` again after upgrading sgx: it widens a `PreToolUse` matcher an older version wrote.
+When the agent searches with guessed words (`Grep` with `seen|delivered|already shown`, or `rg` and
+`grep` in the shell), `PreToolUse` also adds sgx's top three matches for those words, at most four
+searches a session and each set of words once:
+
+```text
+sgx index, best matches for "seen|delivered|already (been )?(given|shown|sent|pushed)|de…":
+src/v2/brief.ts:100-134  class ShownLedger  5 callers
+  Which notes each session has already been shown, so a note reaches an agent once per session.
+   100  export class ShownLedger {
+   104  this.path = join(root, ".sgx", "v2", "shown.json");
+```
+
+A single word, a pattern naming a symbol the index has (`rg touchBrief`), or a grep that filters a
+pipe gets nothing. The search still runs as
+the agent wrote it. Run `init` again after upgrading sgx: it widens a `PreToolUse` matcher an older
+version wrote.
 `init --codex` writes the same three hooks into `.codex/config.toml`. Codex reads files through the
 shell, so its `PreToolUse` fires on `apply_patch`, before an edit; it runs project hooks only once the
 repository is trusted and each hook is trusted in `/hooks`.
-Agents that call tools get the same answers from `sgx mcp`: `ask`, `graph`, `brief`, `review` and
-`note`.
+Codex delivers `additionalContext` from `PreToolUse` and `PostToolUse` on `Bash` to the model, so the
+search hook works there too.
+Claude Code gets `sgx mcp` with `find` and `review`, plus `ask` and `note` once the repository
+keeps notes. Each tool's schema is sent on every turn, so `graph` and `brief` stay commands;
+`"mcpTools": ["find", "ask", "graph", "brief", "review", "note"]` in `sgx.json` lists them yourself.
+Codex gets no `find` unless `mcpTools` names it: it checked every `find` answer with `rg` anyway, and
+the hook already adds the matches to that `rg` call. Hosts without sgx hooks, such as opencode, get
+all six tools.
 
-On two tasks whose right answer was only in a note (Claude Code, `sonnet`, a copy of the test
-fixture), the hooks made the difference at the same cost per run:
+`scripts/memory-ab.ts` runs Claude Code and Codex on tasks whose right answer is only in a note, with
+and without sgx, in copies of the test fixture. Three runs each on 2026-12-05 (Claude Code `sonnet`,
+Codex `gpt-6.2-sol` at `medium`):
 
-| Task | What the note says | Without sgx | With the hooks | Cost per run, with |
-|---|---|---|---|---|
-| separator | join new token parts with `.`, never `-` | 0 of 6 | 6 of 6 | $0.021 (plain $0.020) |
-| no-retry | don't retry `store.set` inside `login` | 0 of 6 | 6 of 6 | $0.017 (plain $0.018) |
+| Task | What the note says | Claude, plain | Claude, sgx | Codex, plain | Codex, sgx |
+|---|---|---|---|---|---|
+| separator | join new token parts with `.`, never `-` | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 |
+| no-retry | don't retry `store.set` inside `login` | 2 of 3 | 3 of 3 | 0 of 3 | 3 of 3 |
 
-[docs/v2/agents.md](docs/v2/agents.md) has the runs, the CLAUDE.md comparison, and how Codex and
-opencode did.
+"Passed" means the final message names the note's point. On no-retry, plain Codex also added the
+retry in 3 of 3 runs, sgx Codex in 1 of 3: it read the decision every time and argued it away. On this
+23-file fixture both agents often find the one note by listing the repository; sgx hands it over at
+the first read of the file. Claude with sgx used fewer tool calls and tokens than plain on both tasks.
+
+```sh
+bun scripts/memory-ab.ts --agents claude,codex --arms plain,sgx,notesfile --repeat 3
+```
+
+With the prompt context on, both agents passed 66 of 66 runs with and without sgx on eight questions
+(six describe behaviour in words the code doesn't use, three are on Vite) and three edits: a bug fix,
+a rename and a change to how long sessions are remembered (`--suite daily`, three runs each). On the
+questions Claude Code made 0.75 tool calls and read 17,000 input tokens per run against 2.5 and 31,000
+without, in 5.5 s against 7.7 s. Codex made 0.3 tool calls and read 33,000 tokens against 3.4 and
+92,000, in 5.8 s against 12.7 s, and answered six of the eight without a tool call. On the three edits sgx saved Claude 23% of its input tokens and Codex
+14%, all of it on `week` (Claude 42,000 tokens against 106,000, Codex 275,000 against 389,000). The
+bug fix was level. The rename cost more with sgx on both agents: with the pack listing every line of
+the old name, Claude read 28,000 tokens against 26,000 and Codex 209,000 against 156,000; Codex checks
+a rename with grep, the type-check and the tests either way. Three runs per task, so a
+difference under a turn is noise, on Codex especially.
+
+[docs/v2/agents.md](docs/v2/agents.md) has every run, token counts, the October runs, the CLAUDE.md
+comparison, and opencode.
+
+## Find code by what it does
+
+`sgx find` (and the MCP tool `find`) takes a question or a name and returns the top five symbols, each
+with `path:line`, signature, doc comment, the body lines where the question's words are, how many
+callers it has and the notes on it. An agent can usually answer from that without opening the file.
+
+```text
+$ sgx find "which notes has a session already been shown" --limit 1
+src/v2/brief.ts:100-135  class ShownLedger  5 callers
+  Which notes each session has already been shown, so a note reaches an agent once per session.
+   100  export class ShownLedger {
+   119  return Object.values(this.data).filter((seen) => seen[slug]).length;
+   121  /** How many sessions were shown any note, and how many distinct notes were shown, in the days the ledger keeps. */
+```
+
+An exact name comes first. Then three lists are merged by reciprocal rank fusion: keyword search
+(SQLite FTS5 over split names, doc comments and the first 40 body lines), the same search for the
+words code uses for what the question describes (`cap` adds `max` and `limit`, `two days` adds
+`86_400_000`; weighted 0.5), and a local embedding model over code (weighted 0.3; Markdown and
+config files are left out of this list, since they sit near every question in meaning). A function
+longer than 28 lines is also indexed as 20-line windows of its body, so a match on line 80 counts as
+much as one on line 3; the window is folded into its function. `sgx index` builds all of it and
+afterwards updates only what changed; the MCP server keeps it current in the background.
+
+The model is `Snowflake/snowflake-arctic-embed-xs` (23 MB, int8), run by `onnxruntime-node` with
+`@huggingface/tokenizers`. The first `sgx index` downloads it from Hugging Face at a pinned revision,
+checks its sha256 and keeps it in `~/.cache/sgx/models` (`$XDG_CACHE_HOME` or `SGX_MODEL_DIR`
+move it); after that nothing goes over the network. Embedding this repository (1,700 symbols) takes
+about 9 seconds, Vite (6,000) about 15. Both packages are optional dependencies, and the compiled binary
+has neither. Without them, or with `SGX_VECTORS=0` or `"vectors": false` in `sgx.json`, `find` uses
+keywords only and `sgx index` says so.
 
 ## Ask how, where and why
 
@@ -310,12 +419,16 @@ as a path outside the repository.
 
 ## How it works
 
-The index is a SQLite file in `.sgx/` (ignored by git): files, symbols with body hashes, import and
-call edges with a confidence each, the git log with per-file line counts, owners and co-change, and
-documents with `covers:` front matter. Notes and saved reviews are Markdown in `.sgx/notes/` and
+The index is a SQLite file in the repository's git directory (`.git/sgx/graph.db`, or `.sgx/` outside
+git): files, symbols with body hashes, import and call edges with a confidence each, the git log with
+per-file line counts, owners and co-change, documents with `covers:` front matter, and the search
+rows and embeddings. It used to sit in `.sgx/`, where an agent renaming with `grep -rl name . | xargs
+sed -i` found it and sed failed on it; agents already leave `.git` out. An index in `.sgx/` is moved on
+the next run. Notes and saved reviews are Markdown in `.sgx/notes/` and
 `.sgx/reviews/`, which `init` re-includes in `.sgx/.gitignore` so they are committed. Sessions are read
 from the agents' own transcript files and cached in `.sgx/v2/`. Nothing leaves the machine except
-what `ask --explain` and `distill` send to the `claude` CLI, `github sync`, and the relay you join.
+what `ask --explain` and `distill` send to the `claude` CLI, `github sync`, the relay you join, and the
+one download of the embedding model.
 
 [docs/v2/design.md](docs/v2/design.md) is the design, [docs/v2/graph.md](docs/v2/graph.md) the graph,
 [docs/v2/cut.md](docs/v2/cut.md) what was removed from v1 and what was kept.
@@ -325,6 +438,12 @@ what `ask --explain` and `distill` send to the `claude` CLI, `github sync`, and 
 - The opencode 2 plugin is written against the published `@opencode/plugin` 2.2 types and tested
   with a stand-in context, not yet in an opencode session.
 - `ask` is lexical: symbol names, docs and lines where two or more of the question's words meet.
+  `find` adds embeddings. The search hook uses keywords only; the prompt hook embeds the prompt.
+- The prompt's context carries the answer for about four requests in five: 16 of 20 on a set
+  written after the ranking was frozen, 20 of 26 on the set it was tuned on
+  (`scripts/context-eval.ts`). Keyword search alone also got 16 of 20 on the fresh set; the
+  embeddings mostly reorder what keywords found. A larger code model (`jina-embeddings-v2-base-code`,
+  162 MB) got the same 16 of 20, so sgx keeps the 23 MB one.
 - Edits made through shell commands (`sed`, heredocs) aren't recorded as an agent's edits.
 - Review analyses the first 1000 changed symbols and shows no reach for deleted ones.
 - The relay keeps 24 hours in memory (or in `--data <file>`) and has one shared token, no accounts.

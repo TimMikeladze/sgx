@@ -14,11 +14,11 @@ const LEGACY_MCP_ID = "sgx-v2";
 /**
  * Claude's read and edit tools, Codex's `apply_patch`, and `Bash` for files read with `cat`, `sed` or
  * `rg` (Claude Code's Code Mode reports a REPL `$` command as `Bash` too): every way an agent opens
- * or changes a file.
+ * or changes a file. `Grep`, and `rg` or `grep` in `Bash`, also bring sgx's matches for the search.
  */
-export const TOUCH_MATCHER = "Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch|Bash";
+export const TOUCH_MATCHER = "Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch|Bash|Grep";
 /** Matchers earlier versions of `init` wrote; `init` replaces them with {@link TOUCH_MATCHER}. */
-const OLD_TOUCH_MATCHERS = ["Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch"];
+const OLD_TOUCH_MATCHERS = ["Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch", "Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch|Bash"];
 
 type Json = Record<string, any>;
 export interface Self {
