@@ -55,10 +55,17 @@ comes from this machine's cache (`~/.cache/sgx/models`), so only the first run d
 ## How the package runs
 
 The package ships the TypeScript source; `bin` is `src/cli.ts`, run by Bun. Tree-sitter's WASM and
-the parse worker resolve relative to their source files. The web UI is built in-process on `sgx ui`
-(src/v2/web-routes.ts), because Bun only applies the Tailwind plugin to an HTML import through the
-`bunfig.toml` in the current directory, which is the user's repository. The bundle is built once, when
-the server starts: restart `sgx ui` and reload the page to see a change under `src/v2/web/`.
+the parse worker resolve relative to their source files. From a checkout the web UI is built
+in-process on `sgx ui` (src/v2/web-routes.ts), because Bun only applies the Tailwind plugin to an HTML
+import through the `bunfig.toml` in the current directory, which is the user's repository. The bundle
+is built once, when the server starts: restart `sgx ui` and reload the page to see a change under
+`src/v2/web/`.
+
+React, Tailwind and the other UI packages are dev dependencies. `prepack` runs `bun run build-ui`,
+which writes the bundle to `dist-web/`, and the package serves that when `bun-plugin-tailwind` isn't
+installed. Keep UI-only packages out of `dependencies`: `bun-plugin-tailwind` has `bun` as a peer
+dependency, so as a runtime dependency it installed a second copy of Bun for every user, and `npm`
+scripts then ran that copy ahead of the one on PATH.
 
 Releases don't attach the standalone binary. It is about 80 MB per platform and needs one build per
 OS and architecture, and everyone the README targets already has Bun. `bun run build` still makes one

@@ -13,10 +13,11 @@ Three things only resolved from this checkout, and how each is fixed:
 - The web UI. `src/v2/web/index.html` was an HTML import bundled by `bun-plugin-tailwind`, which
   Bun only loads from the `bunfig.toml` in the current directory. Run from any other directory
   (`~/.local/bin/sgx` in dagr, or an installed package) the CSS came out unprocessed and the UI
-  unstyled. `sgx ui` now builds the UI in-process with `Bun.build` and the Tailwind plugin (about
-  0.2s), and `base.css` imports Tailwind with `source(none)` so it scans `src/v2/web/` instead of
-  the caller's directory. The compiled binary keeps the HTML import, which `bun build --compile`
-  bundles at build time.
+  unstyled. From a checkout `sgx ui` builds the UI in-process with `Bun.build` and the Tailwind
+  plugin (about 0.2s), and `base.css` imports Tailwind with `source(none)` so it scans
+  `src/v2/web/` instead of the caller's directory. The package ships the bundle prebuilt in
+  `dist-web/` (`prepack` runs `bun run build-ui`), so React and Tailwind are dev dependencies. The
+  compiled binary keeps the HTML import, which `bun build --compile` bundles at build time.
 - The command `init` writes into hooks and MCP entries. From a checkout it stays `bun <checkout>/src/cli.ts`.
   From an installed package (the path runs through `node_modules` or Bun's install cache) it is
   `sgx` when `sgx` is on PATH, else `bunx sgx.sh`, so a bunx cache path never lands in a committed

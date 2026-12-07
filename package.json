@@ -31,6 +31,7 @@
   "files": [
     "src",
     "!src/**/*.test.ts",
+    "dist-web",
     "README.md",
     "LICENSE",
     "CHANGELOG.md"
@@ -43,6 +44,7 @@
     "sgx": "bun src/cli.ts",
     "test": "bun test",
     "build": "bun run scripts/build.ts",
+    "build-ui": "bun run scripts/build-ui.ts",
     "dev": "bun src/cli.ts ui",
     "site": "bun run scripts/build-site.ts",
     "site-screens": "bun run scripts/site-screens.ts",
@@ -50,29 +52,30 @@
     "json-doc": "bun run scripts/json-doc.ts",
     "pack-check": "bun run scripts/pack-check.ts",
     "release": "bumpp --all --execute \"bun scripts/release-prep.ts\" --commit \"release v%s\" --tag --push",
-    "prepublishOnly": "bun run typecheck && bun test && bun run pack-check"
+    "prepublishOnly": "bun run typecheck && bun test && bun run pack-check",
+    "prepack": "bun run build-ui"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",
-    "@tanstack/charts": "^0.18.0",
-    "@tanstack/react-query": "^5.102.8",
     "@vscode/tree-sitter-wasm": "^0.3.1",
-    "bun-plugin-tailwind": "^0.1.2",
-    "clsx": "^2.1.1",
-    "d3-scale": "^4.0.2",
-    "react": "^19.3.0",
-    "react-dom": "^19.3.0",
-    "tailwind-merge": "^3.6.0",
-    "tailwindcss": "^4.3.3",
     "zod": "^4.6.2"
   },
   "devDependencies": {
+    "@tanstack/charts": "^0.18.0",
+    "@tanstack/react-query": "^5.102.8",
     "@types/bun": "^1.4.2",
     "@types/d3-scale": "^4.0.9",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "bumpp": "^11.1.0",
+    "bun-plugin-tailwind": "^0.1.2",
+    "clsx": "^2.1.1",
+    "d3-scale": "^4.0.2",
     "marked": "^18.0.13",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "tailwind-merge": "^3.6.0",
+    "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2"
   },
   "optionalDependencies": {
