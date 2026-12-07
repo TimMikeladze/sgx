@@ -3,6 +3,13 @@
 Each published version of the `sgx.sh` package. Changes to the `--json` output are listed under the
 version that made them; see docs/json.md for what counts as breaking.
 
+## Unreleased
+
+- `sgx enable [path]`, `sgx disable [path]` and `sgx enabled` keep a list in
+  `~/.config/sgx/config.json` of the repositories `sgx hook` and `sgx mcp` run in. No list means
+  every repository. Outside the list the hook prints nothing and creates no `.sgx/`, and `sgx mcp`
+  serves no tools. `sgx init` adds its repository when a list exists (docs/v2/enabled-projects.md).
+
 ## 0.1.0
 
 First version on npm.

@@ -32,6 +32,7 @@ export const CONTRACT: { name: string; args: string[] }[] = [
   { name: "review", args: ["review", "--base", "HEAD"] },
   { name: "reanchor", args: ["reanchor", "--dry-run"] },
   { name: "init", args: ["init", "--claude", "--dry-run"] },
+  { name: "enabled", args: ["enabled"] },
 ];
 
 export interface ContractRepo {
@@ -79,7 +80,7 @@ export async function contractRepo(): Promise<ContractRepo> {
 
 /** Run `sgx <args> --json` in the repository with `home` as the home directory; the parsed output. */
 export async function runJson(root: string, home: string, args: string[]): Promise<unknown> {
-  const proc = Bun.spawn(["bun", CLI, ...args, "--json"], { cwd: root, env: { ...process.env, HOME: home, CLAUDE_CODE_SESSION_ID: "", CODEX_THREAD_ID: "", CODEX_SESSION_ID: "", SGX_VECTORS: "0" }, stdout: "pipe", stderr: "pipe" });
+  const proc = Bun.spawn(["bun", CLI, ...args, "--json"], { cwd: root, env: { ...process.env, HOME: home, SGX_CONFIG_DIR: join(home, ".config", "sgx"), CLAUDE_CODE_SESSION_ID: "", CODEX_THREAD_ID: "", CODEX_SESSION_ID: "", SGX_VECTORS: "0" }, stdout: "pipe", stderr: "pipe" });
   const [code, out, err] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
   if (code !== 0) throw new Error(`sgx ${args.join(" ")} exited ${code}: ${err}`);
   return JSON.parse(out);

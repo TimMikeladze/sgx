@@ -38,6 +38,28 @@ exist. `sgx eject` removes everything `init` added and nothing else. Codex reads
 Every command indexes the repository first if it has to (incrementally: unchanged files are a stat).
 `sgx help` lists them all.
 
+### Run sgx in some repositories only
+
+Wired for the user instead of per repository (the `sgx hooks` output in `~/.claude/settings.json`,
+and `claude mcp add -s user sgx -- sgx mcp`), sgx indexes every repository Claude opens. The enabled
+list in `~/.config/sgx/config.json` limits the hook and the MCP server to the repositories on it:
+
+```sh
+sgx enable                     # this repository
+sgx enable ~/clients           # a directory outside git: every repository under it
+sgx disable ~/workspace/old
+sgx enabled                    # the list, and whether this repository is on it
+```
+
+```json
+{ "enabled": ["~/workspace/sgx", "~/clients"] }
+```
+
+No file, or no `enabled` key, means every repository. Outside the list the hook prints nothing and
+creates no `.sgx/`, and `sgx mcp` serves no tools. A file that isn't valid JSON turns both off
+until it's fixed. `sgx init` adds its repository when a list exists. Other commands run anywhere.
+The list is per machine and isn't committed (docs/v2/enabled-projects.md).
+
 ## Write down what the code doesn't say
 
 A note is a decision, a rule that must stay true, a gotcha, a concept, or a question for a person,

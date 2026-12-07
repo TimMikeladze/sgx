@@ -1030,3 +1030,25 @@ sgx init --claude --dry-run --json
 ]
 ```
 <!-- /json:init -->
+
+With an enabled list that doesn't cover the repository (docs/v2/enabled-projects.md), `init` adds one more object: `{ "file": "<config dir>/config.json", "changes": ["add <root> to enabled"] }`.
+
+## enabled
+
+The enabled list (docs/v2/enabled-projects.md). `enabled` is `null` when there is no list, which means every repository; `error` says why the file couldn't be read, in which case sgx runs nowhere. `here` is whether the repository the command ran in is covered. `sgx enable` and `sgx disable` print `{ file, dir, changed, enabled }`: the directory added or removed, whether the file changed, and the list after.
+
+<!-- json:enabled -->
+```sh
+sgx enabled --json
+```
+
+```json
+{
+  "file": "/home/dev/.config/sgx/config.json",
+  "enabled": null,
+  "error": null,
+  "root": "/work/app",
+  "here": true
+}
+```
+<!-- /json:enabled -->

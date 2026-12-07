@@ -5,10 +5,11 @@
  * sgx call; Claude Code's default two tools cost 334. The hooks, not these tools, carry the briefs.
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { InitializeRequestSchema, type InitializeResult } from "@modelcontextprotocol/sdk/types.js";
+import { InitializeRequestSchema, ListToolsRequestSchema, type InitializeResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import pkg from "../../package.json" with { type: "json" };
 import { openGraph, type Graph } from "../db/graph.ts";
@@ -215,6 +216,18 @@ export function createV2Server(graph: Graph, opts: { tools?: readonly string[] }
     return sdk._oninitialize(request);
   });
   return server;
+}
+
+/** The server for a repository outside the enabled list (docs/v2/enabled-projects.md): no tools, no index. */
+export async function serveIdleMcp(): Promise<void> {
+  // Tools declared and listed as empty, so a client that asks gets [] rather than "method not found".
+  const server = new Server({ name: "sgx", version: pkg.version }, { capabilities: { tools: {} } });
+  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: [] }));
+  await server.connect(new StdioServerTransport());
+  await new Promise<void>((resolve) => {
+    process.stdin.on("close", resolve);
+    process.stdin.on("end", resolve);
+  });
 }
 
 export async function serveV2Mcp(root: string): Promise<void> {
