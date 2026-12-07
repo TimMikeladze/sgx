@@ -40,9 +40,16 @@ Every command indexes the repository first if it has to (incrementally: unchange
 
 ### Run sgx in some repositories only
 
-Wired for the user instead of per repository (the `sgx hooks` output in `~/.claude/settings.json`,
-and `claude mcp add -s user sgx -- sgx mcp`), sgx indexes every repository Claude opens. The enabled
-list in `~/.config/sgx/config.json` limits the hook and the MCP server to the repositories on it:
+`init` wires one repository. To wire sgx once for every repository Claude Code opens, put the hooks
+in your user settings and add the MCP server at user scope:
+
+```sh
+sgx hooks                               # prints a "hooks" block: merge it into ~/.claude/settings.json
+claude mcp add -s user sgx -- sgx mcp
+```
+
+Wired that way, sgx indexes every repository Claude opens. The enabled list in
+`~/.config/sgx/config.json` limits the hook and the MCP server to the repositories on it:
 
 ```sh
 sgx enable                     # this repository
@@ -57,8 +64,11 @@ sgx enabled                    # the list, and whether this repository is on it
 
 No file, or no `enabled` key, means every repository. Outside the list the hook prints nothing and
 creates no `.sgx/`, and `sgx mcp` serves no tools. A file that isn't valid JSON turns both off
-until it's fixed. `sgx init` adds its repository when a list exists. Other commands run anywhere.
-The list is per machine and isn't committed (docs/v2/enabled-projects.md).
+until it's fixed. `sgx init` adds its repository when a list exists. `sgx disable` refuses a
+repository that a parent entry still covers and names the entry. Other commands run anywhere.
+
+The hook reads the list on every call. The MCP server reads it when it starts, so restart Claude Code
+after changing the list. The list is per machine and isn't committed (docs/v2/enabled-projects.md).
 
 ## Write down what the code doesn't say
 

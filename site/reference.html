@@ -453,16 +453,20 @@ exist. <code>sgx eject</code> removes everything <code>init</code> added and not
 <code>.codex/config.toml</code> only once the project is trusted; <code>init --codex</code> says so.</p>
 <p>Every command indexes the repository first if it has to (incrementally: unchanged files are a stat).
 <code>sgx help</code> lists them all.</p>
-<h4 class="sub" id="run-sgx-in-some-repositories-only">Run sgx in some repositories only</h4><p>Wired for the user instead of per repository (the <code>sgx hooks</code> output in <code>~/.claude/settings.json</code>,
-and <code>claude mcp add -s user sgx -- sgx mcp</code>), sgx indexes every repository Claude opens. The enabled
-list in <code>~/.config/sgx/config.json</code> limits the hook and the MCP server to the repositories on it:</p>
+<h4 class="sub" id="run-sgx-in-some-repositories-only">Run sgx in some repositories only</h4><p><code>init</code> wires one repository. To wire sgx once for every repository Claude Code opens, put the hooks
+in your user settings and add the MCP server at user scope:</p>
+<figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>sgx hooks                               # prints a &quot;hooks&quot; block: merge it into ~/.claude/settings.json
+claude mcp add -s user sgx -- sgx mcp</code></pre></figure><p>Wired that way, sgx indexes every repository Claude opens. The enabled list in
+<code>~/.config/sgx/config.json</code> limits the hook and the MCP server to the repositories on it:</p>
 <figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>sgx enable                     # this repository
 sgx enable ~/clients           # a directory outside git: every repository under it
 sgx disable ~/workspace/old
 sgx enabled                    # the list, and whether this repository is on it</code></pre></figure><figure class="panel"><figcaption class="p-bar"><code>json</code></figcaption><pre class="p-body"><code>{ &quot;enabled&quot;: [&quot;~/workspace/sgx&quot;, &quot;~/clients&quot;] }</code></pre></figure><p>No file, or no <code>enabled</code> key, means every repository. Outside the list the hook prints nothing and
 creates no <code>.sgx/</code>, and <code>sgx mcp</code> serves no tools. A file that isn&#39;t valid JSON turns both off
-until it&#39;s fixed. <code>sgx init</code> adds its repository when a list exists. Other commands run anywhere.
-The list is per machine and isn&#39;t committed (docs/v2/enabled-projects.md).</p>
+until it&#39;s fixed. <code>sgx init</code> adds its repository when a list exists. <code>sgx disable</code> refuses a
+repository that a parent entry still covers and names the entry. Other commands run anywhere.</p>
+<p>The hook reads the list on every call. The MCP server reads it when it starts, so restart Claude Code
+after changing the list. The list is per machine and isn&#39;t committed (docs/v2/enabled-projects.md).</p>
 </div></section>
 <section class="doc-section" id="write-down-what-the-code-doesn-t-say"><h2>Write down what the code doesn&#39;t say</h2><div class="prose"><p>A note is a decision, a rule that must stay true, a gotcha, a concept, or a question for a person,
 anchored to the symbols or files it is about. Each one is a file in <code>.sgx/notes/</code>, committed with the
