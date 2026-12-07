@@ -50,7 +50,8 @@ const written = (p: string): number => Math.max(...["", "-wal"].map((s) => (exis
 function usable(path: string): boolean {
   let db: Database | undefined;
   try {
-    db = new Database(path, { create: false });
+    // `readwrite` spelled out: Bun 1.4.2 rejects `create: false` on its own, and npm runs the bun in node_modules.
+    db = new Database(path, { readwrite: true, create: false });
     db.run("PRAGMA busy_timeout = 2000");
     const known = Math.max(...MIGRATIONS.map((m) => m.id));
     if ((db.query<{ id: number | null }, []>("SELECT max(id) AS id FROM migrations").get()?.id ?? Infinity) > known) return false;
@@ -77,7 +78,7 @@ export function seedIndex(root: string, dbPath: string): string | null {
   };
   try {
     clean();
-    const src = new Database(source, { create: false });
+    const src = new Database(source, { readwrite: true, create: false });
     try {
       src.run("PRAGMA busy_timeout = 5000");
       // An index from before the shared store still holds its vectors; put them where the copy finds them.
