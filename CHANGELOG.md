@@ -3,7 +3,7 @@
 Each published version of the `sgx.sh` package. Changes to the `--json` output are listed under the
 version that made them; see docs/json.md for what counts as breaking.
 
-## Unreleased
+## 0.2.0
 
 - Embeddings move out of each checkout's index into `.git/sgx/vectors.db`, one store for the main
   checkout and every linked worktree, keyed by model and the hash of the text embedded. A new
