@@ -512,8 +512,14 @@ as a path outside the repository.
 The index is a SQLite file in the repository's git directory (`.git/sgx/graph.db`, or `.sgx/` outside
 git): files, symbols with body hashes, import and call edges with a confidence each, the git log with
 per-file line counts, owners and co-change, documents with `covers:` front matter, and the search
-rows and embeddings. It used to sit in `.sgx/`, where an agent renaming with `grep -rl name . | xargs
-sed -i` found it and sed failed on it; agents already leave `.git` out. An index in `.sgx/` is moved on
+rows. Embeddings sit beside it in `vectors.db`, one store for every worktree of the repository: a
+linked worktree's index is in its own git directory, but its vectors are in the main checkout's
+`.git/sgx/vectors.db`, keyed by the text embedded. A new worktree embeds only the symbols it
+changed, and a vector no checkout used for 30 days is deleted. A checkout with no index starts
+from a copy of the most recently written sibling's (`VACUUM INTO`), so its first pass re-hashes
+files and parses only those that differ. The hook never builds an index: with none yet it starts a
+seeded `sgx index` in the background when a sibling exists (docs/v2/shared-vectors.md). The
+index used to sit in `.sgx/`, where an agent renaming with `grep -rl name . | xargs sed -i` found it and sed failed on it; agents already leave `.git` out. An index in `.sgx/` is moved on
 the next run. Notes and saved reviews are Markdown in `.sgx/notes/` and
 `.sgx/reviews/`, which `init` re-includes in `.sgx/.gitignore` so they are committed. Sessions are read
 from the agents' own transcript files and cached in `.sgx/v2/`. Nothing leaves the machine except

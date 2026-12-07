@@ -5,6 +5,24 @@ version that made them; see docs/json.md for what counts as breaking.
 
 ## Unreleased
 
+- Embeddings move out of each checkout's index into `.git/sgx/vectors.db`, one store for the main
+  checkout and every linked worktree, keyed by model and the hash of the text embedded. A new
+  worktree embeds only what it changed: on a 9,876-file repository its first index took 2.3 s with
+  nothing embedded, against 24 s and 89 s of CPU before, and its index is 44 MB instead of 105 MB.
+  One process embeds at a time per repository. A vector no checkout used for 30 days is deleted.
+  An existing index's vectors are moved into the store on the next refresh rather than made again;
+  the pages they free stay in `graph.db` until `sqlite3 .git/sgx/graph.db VACUUM`
+  (docs/v2/shared-vectors.md). Restart `sgx mcp` and `sgx ui` processes started before the
+  upgrade: they still write vectors into `graph.db`.
+- A checkout with no index starts from a copy of a sibling worktree's (or the main checkout's), made
+  by `sgx mcp`, `sgx ui` and any command that refreshes the index. Its first pass parses only the
+  files that differ: 0.7 s on the same repository, against 2.3 s from scratch. Its first full pass
+  runs before the MCP server or UI answers from it, and writes no change-feed rows. Vectors an older
+  sibling index still holds are copied into the store first. The hook in a checkout with no index
+  reads an empty one in memory and starts `sgx index` in the background when a sibling can seed it;
+  with no sibling it starts nothing.
+- `sgx mcp` answers `initialize` before its first index pass, and tool calls wait for that pass. A
+  fresh clone's MCP server answered in 65 ms instead of after its whole first index.
 - `sgx enable [path]`, `sgx disable [path]` and `sgx enabled` keep a list in
   `~/.config/sgx/config.json` of the repositories `sgx hook` and `sgx mcp` run in. No list means
   every repository. Outside the list the hook prints nothing and creates no `.sgx/`, and `sgx mcp`

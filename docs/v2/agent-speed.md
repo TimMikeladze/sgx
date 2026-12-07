@@ -79,8 +79,9 @@ its leading comment). `search_files` records the file hash each file's rows were
 after every index pass, rows are rebuilt only for files whose hash changed. Unchanged files stay a
 stat in the indexer and a hash comparison here.
 
-**Vectors.** `search_vectors`: one float32 blob per search row, keyed by symbol handle (or
-`file:<path>`) and the hash of the text embedded. Built by `sgx index` and by the MCP server in the background after
+**Vectors.** `vectors.db` in the common git directory: one float32 blob per distinct text, keyed
+by model and the hash of the text embedded, shared by every worktree of the repository
+(docs/v2/shared-vectors.md). Built by `sgx index` and by the MCP server in the background after
 each index pass. A `find` call embeds at most 100 changed symbols itself (`sgx find` 200); a hook
 never loads the model. Brute-force cosine; this repository has 1,600
 rows, Vite about 15,000.

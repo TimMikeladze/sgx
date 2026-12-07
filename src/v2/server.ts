@@ -7,6 +7,7 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { openGraph, type Graph } from "../db/graph.ts";
 import { indexRepo } from "../index/indexer.ts";
+import { needsFullPass, seedIndex } from "../index/seed.ts";
 import { startWatcher } from "../watch/watcher.ts";
 import { linkCommits } from "./commit-links.ts";
 import { areaOf, buildAtlas } from "./areas.ts";
@@ -140,8 +141,8 @@ interface ProjectContext {
 
 /** One repository's graph, watcher, relay sync, API and event stream. */
 async function openProject(root: string): Promise<ProjectContext> {
-  const graph = openGraph(root);
-  if (graph.epoch() === 0) await indexRepo(graph);
+  const graph = openGraph(root, { seed: seedIndex });
+  if (needsFullPass(graph)) await indexRepo(graph);
   // A commit lands as a full index pass (the watcher follows HEAD); link its hunks to symbols then.
   const watcher = startWatcher(graph, { debounceMs: 300, onIndexed: () => void linkCommits(graph).catch(() => {}) });
   void linkCommits(graph).catch(() => {});

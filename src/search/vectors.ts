@@ -7,13 +7,15 @@
  * is already on disk.
  */
 import { createHash } from "node:crypto";
+import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
-import type { Graph } from "../db/graph.ts";
+import { dirname, join } from "node:path";
+import { applyPragmas, sharedDir, type Graph } from "../db/graph.ts";
+import { IndexBusyError, withFileLock } from "../index/lock.ts";
 
 export interface Embedder {
-  /** Stored with the vectors; a different model means every vector is rebuilt. */
+  /** Stored with the vectors; a different model embeds every text again (the old model's rows are pruned once unused). */
   readonly model: string;
   embed(texts: string[], as: "query" | "doc"): Promise<Float32Array[]>;
 }
@@ -176,61 +178,244 @@ export function normalize(v: Float32Array): Float32Array {
   return v;
 }
 
+/** `sgx/vectors.db` in the common git directory: one vector store for every checkout of the repository (docs/v2/shared-vectors.md). */
+export function vectorStorePath(root: string): string {
+  return join(sharedDir(root), "vectors.db");
+}
+
+/** A rowid table, so a 1.5 KB vector stays in its leaf page; keyed `WITHOUT ROWID` it spilled onto a 4 KB overflow page each. */
+const STORE_SCHEMA = `
+CREATE TABLE IF NOT EXISTS vectors (
+  id    INTEGER PRIMARY KEY,
+  model TEXT NOT NULL,
+  hash  TEXT NOT NULL,
+  vec   BLOB NOT NULL,
+  seen  INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS vectors_key ON vectors(model, hash);
+CREATE INDEX IF NOT EXISTS vectors_seen ON vectors(seen);
+`;
+
+/** A row no checkout has used for this many days is deleted: removed worktrees, old models. */
+export const PRUNE_DAYS = 30;
+const DAY_MS = 86_400_000;
+
+interface Store {
+  path: string;
+  db: Database;
+  /** Commits made through this connection; `data_version` only counts other connections'. */
+  wrote: number;
+  hashes?: { key: string; set: Set<string> };
+}
+const stores = new Map<string, Store>();
+
 /**
- * Embed the search rows whose text has no vector yet, and drop vectors no row uses. Rows are keyed by
- * symbol handle and the hash of the embedded text, so a file that changed re-embeds only the symbols
- * whose text changed. A different model empties the table first.
+ * The repository's vector store, one connection per process. Its own connection, not `ATTACH`ed to
+ * the graph: `graph.tx` begins immediate, and an attached store would make one worktree's index pass
+ * wait on another's. With `create` false, null when no checkout has made it yet (the hook never does).
  */
-export async function refreshVectors(graph: Graph, embedder: Embedder, opts: { batch?: number } = {}): Promise<{ embedded: number; removed: number }> {
-  if (graph.getMeta("vectors_model") !== embedder.model) {
-    graph.tx(() => {
-      graph.stmt("DELETE FROM search_vectors").run();
-      graph.setMeta("vectors_model", embedder.model);
-    });
+function openStore(root: string, create = true): Store | null {
+  const path = vectorStorePath(root);
+  const open = stores.get(path);
+  if (open && existsSync(path)) return open;
+  if (open) {
+    open.db.close();
+    stores.delete(path);
   }
-  const todo = graph
-    .stmt<{ key: string; vtext: string; vtext_hash: string }, []>(
-      `SELECT d.key, d.vtext, d.vtext_hash FROM search_docs d LEFT JOIN search_vectors v ON v.key = d.key
-       WHERE v.key IS NULL OR v.text_hash != d.vtext_hash GROUP BY d.key`,
-    )
-    .all();
-  const size = opts.batch ?? 256;
-  for (let i = 0; i < todo.length; i += size) {
-    const chunk = todo.slice(i, i + size);
-    const vecs = await embedder.embed(chunk.map((r) => r.vtext), "doc");
-    graph.tx(() => {
-      const put = graph.stmt("INSERT OR REPLACE INTO search_vectors (key, text_hash, vec) VALUES (?, ?, ?)");
-      chunk.forEach((r, k) => put.run(r.key, r.vtext_hash, new Uint8Array(vecs[k]!.buffer, vecs[k]!.byteOffset, vecs[k]!.byteLength)));
-    });
+  if (!create && !existsSync(path)) return null;
+  mkdirSync(dirname(path), { recursive: true });
+  const db = new Database(path, { create: true, strict: true });
+  applyPragmas(db);
+  db.transaction(() => db.exec(STORE_SCHEMA)).immediate();
+  const store: Store = { path, db, wrote: 0 };
+  stores.set(path, store);
+  return store;
+}
+
+/** Changes whenever any process commits to the store. */
+function storeVersion(s: Store): string {
+  return `${s.db.query<{ data_version: number }, []>("PRAGMA data_version").get()!.data_version}:${s.wrote}`;
+}
+
+/** The text hashes the store has a vector for, under `model`; re-read only after the store changed. */
+function storedHashes(s: Store, model: string): Set<string> {
+  const key = `${model}\0${storeVersion(s)}`;
+  if (s.hashes?.key === key) return s.hashes.set;
+  const set = new Set(s.db.query<{ hash: string }, [string]>("SELECT hash FROM vectors WHERE model = ?").all(model).map((r) => r.hash));
+  s.hashes = { key, set };
+  return set;
+}
+
+const today = (): number => Math.floor(Date.now() / DAY_MS);
+/** The model this checkout's vectors were made with: the last one `refreshVectors` ran. */
+const searchModel = (graph: Graph): string => graph.getMeta("vectors_model") ?? MODEL_ID;
+const blob = (v: Float32Array): Uint8Array => new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+
+/**
+ * Copy the WAL into the store and truncate it. SQLite's own checkpoint leaves the WAL file at its
+ * largest, which for the store is the size of everything one refresh wrote. Skipped while another
+ * process is reading.
+ */
+function checkpoint(s: Store): void {
+  try {
+    s.db.run("PRAGMA wal_checkpoint(TRUNCATE)");
+  } catch {
+    // Busy: the next refresh truncates it.
   }
-  const removed = graph.stmt("DELETE FROM search_vectors WHERE key NOT IN (SELECT key FROM search_docs)").run().changes;
-  if (todo.length || removed) graph.setMeta("vectors_version", String(Number(graph.getMeta("vectors_version") ?? 0) + 1));
-  return { embedded: todo.length, removed };
+}
+
+/** The text of each hash in `missing`, read from the search rows: by hash for a few, in one pass for many. */
+function textsFor(graph: Graph, missing: Set<string>): { hash: string; vtext: string }[] {
+  if (!missing.size) return [];
+  const out = new Map<string, string>();
+  if (missing.size <= 500) {
+    const list = [...missing];
+    for (const r of graph
+      .stmt<{ hash: string; vtext: string }, string[]>(`SELECT vtext_hash AS hash, vtext FROM search_docs WHERE vtext_hash IN (${list.map(() => "?").join(",")})`)
+      .all(...list)) out.set(r.hash, r.vtext);
+  } else {
+    for (const r of graph.stmt<{ hash: string; vtext: string }, []>("SELECT vtext_hash AS hash, vtext FROM search_docs").iterate()) {
+      if (missing.has(r.hash) && !out.has(r.hash)) out.set(r.hash, r.vtext);
+    }
+  }
+  return [...out].map(([hash, vtext]) => ({ hash, vtext }));
+}
+
+/**
+ * Copy the vectors an older index keeps in its own `search_vectors` into the store, leaving that index
+ * as it is (it belongs to another checkout). Used when a new worktree is seeded from it, so the copy
+ * doesn't have to embed them again.
+ */
+export function storeVectorsFrom(root: string, source: Database): number {
+  const model = source.query<{ value: string }, []>("SELECT value FROM meta WHERE key = 'vectors_model'").get()?.value;
+  if (!model || !source.query("SELECT 1 FROM search_vectors LIMIT 1").get()) return 0;
+  const s = openStore(root)!;
+  return copyVectors(s, model, today(), source.query<{ text_hash: string; vec: Uint8Array }, []>("SELECT text_hash, vec FROM search_vectors").iterate());
+}
+
+/** Insert `(text_hash, vec)` rows the store doesn't have, 2,000 to a transaction so its WAL holds one batch. */
+function copyVectors(s: Store, model: string, day: number, rows: Iterable<{ text_hash: string; vec: Uint8Array }>): number {
+  const put = s.db.query("INSERT INTO vectors (model, hash, vec, seen) VALUES (?, ?, ?, ?) ON CONFLICT(model, hash) DO NOTHING");
+  let moved = 0;
+  let batch: { text_hash: string; vec: Uint8Array }[] = [];
+  const flush = () => {
+    s.db.transaction(() => batch.forEach((r) => (moved += put.run(model, r.text_hash, r.vec, day).changes))).immediate();
+    batch = [];
+    checkpoint(s);
+  };
+  for (const r of rows) {
+    batch.push(r);
+    if (batch.length >= 2000) flush();
+  }
+  if (batch.length) flush();
+  s.wrote++;
+  return moved;
+}
+
+/** Move vectors an older index kept in its own `search_vectors` into the store, so they aren't made again. */
+function importOwnVectors(graph: Graph, s: Store, model: string | undefined, day: number): number {
+  if (!graph.stmt<{ n: number }, []>("SELECT count(*) AS n FROM (SELECT 1 FROM search_vectors LIMIT 1)").get()!.n) return 0;
+  let moved = 0;
+  if (model) moved = copyVectors(s, model, day, graph.stmt<{ text_hash: string; vec: Uint8Array }, []>("SELECT text_hash, vec FROM search_vectors").iterate());
+  graph.tx(() => graph.stmt("DELETE FROM search_vectors").run());
+  return moved;
+}
+
+/**
+ * Embed the search texts the repository's store has no vector for. The store is keyed by model and
+ * the hash of the text embedded, so a text embedded in any checkout of the repository is not embedded
+ * again in another, and an edit re-embeds only the symbols whose text changed. One process embeds
+ * at a time (`vectors.lock` beside the store); one that waited re-reads the store and embeds what is
+ * still missing. `waitMs` 0 gives up at once with an SGX_INDEX_BUSY error.
+ */
+export async function refreshVectors(graph: Graph, embedder: Embedder, opts: { batch?: number; waitMs?: number } = {}): Promise<{ embedded: number; pruned: number }> {
+  const s = openStore(graph.root)!;
+  const lock = join(dirname(s.path), "vectors.lock");
+  return withFileLock(lock, async () => {
+    const day = today();
+    const model = embedder.model;
+    importOwnVectors(graph, s, graph.getMeta("vectors_model"), day);
+    if (graph.getMeta("vectors_model") !== model) graph.setMeta("vectors_model", model);
+    const have = storedHashes(s, model);
+    const hashes = graph.stmt<{ hash: string }, []>("SELECT DISTINCT vtext_hash AS hash FROM search_docs").all().map((r) => r.hash);
+    const todo = textsFor(graph, new Set(hashes.filter((h) => !have.has(h))));
+    const put = s.db.query("INSERT INTO vectors (model, hash, vec, seen) VALUES (?, ?, ?, ?) ON CONFLICT(model, hash) DO UPDATE SET vec = excluded.vec, seen = excluded.seen");
+    const size = opts.batch ?? 256;
+    for (let i = 0; i < todo.length; i += size) {
+      const chunk = todo.slice(i, i + size);
+      const vecs = await embedder.embed(chunk.map((r) => r.vtext), "doc");
+      s.db.transaction(() => chunk.forEach((r, k) => put.run(model, r.hash, blob(vecs[k]!), day))).immediate();
+      s.wrote++;
+      if ((i / size) % 20 === 19) checkpoint(s);
+    }
+    // Once a day per checkout: mark the rows it uses, then drop what nothing used for PRUNE_DAYS.
+    let pruned = 0;
+    const mark = `${model}:${day}`;
+    if (graph.getMeta("vectors_seen") !== mark) {
+      const seen = s.db.query("UPDATE vectors SET seen = ? WHERE model = ? AND hash = ? AND seen < ?");
+      s.db.transaction(() => {
+        for (const h of hashes) seen.run(day, model, h, day);
+        pruned = s.db.query("DELETE FROM vectors WHERE seen < ?").run(day - PRUNE_DAYS).changes;
+      }).immediate();
+      s.wrote++;
+      graph.setMeta("vectors_seen", mark);
+    }
+    if (todo.length || pruned) checkpoint(s);
+    return { embedded: todo.length, pruned };
+  }, opts.waitMs ?? 3_600_000, (waited) => new IndexBusyError(dirname(s.path), waited));
 }
 
 interface Matrix {
-  version: string;
+  epoch: number;
+  model: string;
+  store: string;
+  /** Text hashes of this checkout's rows the store had no vector for when the matrix was built. */
+  missing: Set<string>;
   ids: number[];
   dims: number;
   data: Float32Array;
 }
 const matrices = new Map<string, Matrix>();
 
-/** All current vectors as one matrix, cached per database until the vectors change. */
+/**
+ * All of this checkout's vectors as one matrix, cached per database. Rebuilt when the epoch changes,
+ * or when the store, written by any process, now has a vector this matrix was missing.
+ */
 function matrix(graph: Graph): Matrix | null {
-  const version = `${graph.getMeta("vectors_version") ?? 0}:${graph.epoch()}`;
+  const s = openStore(graph.root, false);
+  if (!s) return null;
+  const epoch = graph.epoch();
+  const model = searchModel(graph);
+  const version = storeVersion(s);
   const hit = matrices.get(graph.dbPath);
-  if (hit && hit.version === version) return hit;
-  const rows = graph
-    .stmt<{ id: number; vec: Uint8Array }, []>("SELECT d.id, v.vec FROM search_docs d JOIN search_vectors v ON v.key = d.key AND v.text_hash = d.vtext_hash")
-    .all();
-  if (!rows.length) return null;
-  const dims = rows[0]!.vec.byteLength / 4;
-  const data = new Float32Array(rows.length * dims);
-  rows.forEach((r, i) => data.set(new Float32Array(r.vec.buffer.slice(r.vec.byteOffset, r.vec.byteOffset + r.vec.byteLength)), i * dims));
-  const m = { version, ids: rows.map((r) => r.id), dims, data };
+  if (hit && hit.epoch === epoch && hit.model === model) {
+    if (hit.store === version) return hit.ids.length ? hit : null;
+    const have = storedHashes(s, model);
+    if (![...hit.missing].some((h) => have.has(h))) {
+      hit.store = version;
+      return hit.ids.length ? hit : null;
+    }
+  }
+  const docs = graph.stmt<{ id: number; hash: string }, []>("SELECT id, vtext_hash AS hash FROM search_docs").all();
+  const byHash = new Map<string, Uint8Array>();
+  const wanted = [...new Set(docs.map((d) => d.hash))];
+  for (let i = 0; i < wanted.length; i += 500) {
+    const part = wanted.slice(i, i + 500);
+    const rows = s.db
+      .query<{ hash: string; vec: Uint8Array }, string[]>(`SELECT hash, vec FROM vectors WHERE model = ? AND hash IN (${part.map(() => "?").join(",")})`)
+      .all(model, ...part);
+    for (const r of rows) byHash.set(r.hash, r.vec);
+  }
+  const found = docs.filter((d) => byHash.has(d.hash));
+  const dims = found.length ? byHash.get(found[0]!.hash)!.byteLength / 4 : 0;
+  const data = new Float32Array(found.length * dims);
+  found.forEach((d, i) => {
+    const v = byHash.get(d.hash)!;
+    data.set(new Float32Array(v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength)), i * dims);
+  });
+  const m: Matrix = { epoch, model, store: version, missing: new Set(wanted.filter((h) => !byHash.has(h))), ids: found.map((d) => d.id), dims, data };
   matrices.set(graph.dbPath, m);
-  return m;
+  return m.ids.length ? m : null;
 }
 
 /** search_docs ids by cosine similarity to `query` (unit length), best first. Brute force over every vector. */
@@ -250,21 +435,41 @@ export function vectorSearch(graph: Graph, query: Float32Array, limit = 100): nu
 /**
  * Bring the vectors up to date when vectors are on and the runtime loads. `maxStale` caps the work:
  * a question asked in a checkout nobody embedded yet answers from keywords rather than wait for
- * every symbol. Returns null when vectors are off or unavailable.
+ * every symbol, and it doesn't wait for another process that is embedding. Returns null when vectors
+ * are off or unavailable.
  */
 export async function embedIndex(graph: Graph, opts: { download?: boolean; log?: (msg: string) => void; maxStale?: number } = {}): Promise<{ embedder: Embedder; embedded: number; vectors: number; docs: number } | null> {
   if (!vectorsEnabled(graph.root)) return null;
   const embedder = await loadEmbedder({ download: opts.download, log: opts.log });
   if (!embedder) return null;
   let embedded = 0;
-  const before = vectorCoverage(graph);
-  if (opts.maxStale === undefined || before.docs - before.vectors <= opts.maxStale) embedded = (await refreshVectors(graph, embedder)).embedded;
-  return { embedder, embedded, ...vectorCoverage(graph) };
+  const before = vectorCoverage(graph, embedder.model);
+  if (opts.maxStale === undefined || before.docs - before.vectors <= opts.maxStale) {
+    try {
+      embedded = (await refreshVectors(graph, embedder, opts.maxStale === undefined ? {} : { waitMs: 0 })).embedded;
+    } catch (e) {
+      if ((e as { code?: string }).code !== "SGX_INDEX_BUSY") throw e;
+    }
+  }
+  return { embedder, embedded, ...vectorCoverage(graph, embedder.model) };
 }
 
-/** How many search rows have a current vector, out of how many rows. */
-export function vectorCoverage(graph: Graph): { vectors: number; docs: number } {
+/** How many search rows have a vector in the store, out of how many rows. */
+export function vectorCoverage(graph: Graph, model = searchModel(graph)): { vectors: number; docs: number } {
   const docs = graph.stmt<{ n: number }, []>("SELECT count(DISTINCT key) AS n FROM search_docs").get()!.n;
-  const vectors = graph.stmt<{ n: number }, []>("SELECT count(*) AS n FROM search_vectors v JOIN (SELECT DISTINCT key, vtext_hash FROM search_docs) d ON d.key = v.key AND d.vtext_hash = v.text_hash").get()!.n;
+  const s = openStore(graph.root, false);
+  if (!s) return { vectors: 0, docs };
+  const have = storedHashes(s, model);
+  let vectors = 0;
+  for (const r of graph.stmt<{ hash: string; n: number }, []>("SELECT vtext_hash AS hash, count(DISTINCT key) AS n FROM search_docs GROUP BY vtext_hash").all()) {
+    if (have.has(r.hash)) vectors += r.n;
+  }
   return { vectors, docs };
+}
+
+/** Whether the store holds any vector for this checkout's model: the hook's check, one indexed row read. */
+export function hasVectors(graph: Graph): boolean {
+  if (!graph.stmt("SELECT 1 FROM search_docs LIMIT 1").get()) return false;
+  const s = openStore(graph.root, false);
+  return !!s?.db.query<{ n: number }, [string]>("SELECT 1 AS n FROM vectors WHERE model = ? LIMIT 1").get(searchModel(graph));
 }

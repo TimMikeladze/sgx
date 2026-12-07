@@ -210,6 +210,9 @@ async function indexUnlocked(graph: Graph, opts: IndexOptions): Promise<IndexRes
   for (const r of graph.stmt<FileRow, []>("SELECT id, path, hash, size, mtime_ms FROM files").all()) existing.set(r.path, r);
   const cold = existing.size === 0;
   const reparse = !!opts.force || (!partial && graph.getMeta("extractor") !== EXTRACTOR_VERSION);
+  // A copy of a sibling's index (src/index/seed.ts): until its first full pass, a pass records what
+  // differs from the sibling, which is not a change anyone made here, so it writes no change-feed rows.
+  const pending = graph.getMeta("seed_pending") === "1";
 
   // ---- freshness: mtime+size, then content hash ------------------------------------------------
   const seen = new Set<string>();
@@ -289,7 +292,7 @@ async function indexUnlocked(graph: Graph, opts: IndexOptions): Promise<IndexRes
       nextEpoch = startEpoch + 1;
       applyBatch(graph, {
         epoch: nextEpoch,
-        feed: startEpoch >= 1,
+        feed: startEpoch >= 1 && !pending,
         cold,
         force: !!opts.force,
         existing,
@@ -301,6 +304,7 @@ async function indexUnlocked(graph: Graph, opts: IndexOptions): Promise<IndexRes
         stats,
       });
     }
+    if (pending && !partial) graph.stmt("DELETE FROM meta WHERE key = 'seed_pending'").run();
     const flavors = refreshFlavors(graph);
     flavorChanged = beforeFlavors !== JSON.stringify(flavors);
     if (flavorChanged && !anyChange) {

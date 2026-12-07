@@ -14,6 +14,7 @@ import { z } from "zod";
 import pkg from "../../package.json" with { type: "json" };
 import { openGraph, type Graph } from "../db/graph.ts";
 import { indexRepo } from "../index/indexer.ts";
+import { needsFullPass, seedIndex } from "../index/seed.ts";
 import { startWatcher } from "../watch/watcher.ts";
 import { linkCommits } from "./commit-links.ts";
 import { buildAtlas } from "./areas.ts";
@@ -78,7 +79,8 @@ export function offeredTools(root: string, env: Record<string, string | undefine
   return [...(/codex/i.test(client) ? [] : ["find"]), "review", ...(notes ? ["ask", "note"] : [])];
 }
 
-export function createV2Server(graph: Graph, opts: { tools?: readonly string[] } = {}): McpServer {
+/** `ready`: every tool call waits for it (the server's first index pass). */
+export function createV2Server(graph: Graph, opts: { tools?: readonly string[]; ready?: Promise<unknown> } = {}): McpServer {
   // Every tool is registered; initialize narrows them to the client's set (offeredTools).
   const offered = new Set<string>(opts.tools ?? configuredTools(graph.root) ?? MCP_TOOLS);
   const registered = new Map<string, { remove(): void }>();
@@ -91,6 +93,7 @@ export function createV2Server(graph: Graph, opts: { tools?: readonly string[] }
   };
   const guard = async (fn: () => Promise<string> | string): Promise<Text> => {
     try {
+      await opts.ready;
       return text(await fn());
     } catch (e) {
       return text(`error: ${(e as Error).message}`, true);
@@ -231,8 +234,18 @@ export async function serveIdleMcp(): Promise<void> {
 }
 
 export async function serveV2Mcp(root: string): Promise<void> {
-  const graph = openGraph(root);
-  if (graph.epoch() === 0) await indexRepo(graph);
+  // A new worktree's index starts as a copy of a sibling's; the first pass then parses what differs.
+  const graph = openGraph(root, { seed: seedIndex });
+  // Answer initialize first and index after: a fresh clone's first pass can outlast the client's
+  // startup timeout. Tool calls wait for it.
+  const ready = new Promise((r) => setImmediate(r)).then(() => (needsFullPass(graph) ? indexRepo(graph) : null)).catch(() => null);
+  const server = createV2Server(graph, { ready });
+  await server.connect(new StdioServerTransport());
+  const closed = new Promise<void>((resolve) => {
+    process.stdin.on("close", resolve);
+    process.stdin.on("end", resolve);
+  });
+  await ready;
   // A commit lands as a full index pass (the watcher follows HEAD); link its hunks to symbols then.
   // Vectors follow the index in the background; the first start fetches the model. A `find` call embeds
   // at most 100 changed symbols itself, so an edit made since the last pass is still found by meaning.
@@ -252,12 +265,7 @@ export async function serveV2Mcp(root: string): Promise<void> {
   writeNotesIndex(root);
   // While an agent has this server open, its sessions reach the relay and teammates' come back.
   const stopRelay = startRelaySync(graph, () => readSessions(root), () => relayPerson(root));
-  const server = createV2Server(graph);
-  await server.connect(new StdioServerTransport());
-  await new Promise<void>((resolve) => {
-    process.stdin.on("close", resolve);
-    process.stdin.on("end", resolve);
-  });
+  await closed;
   stopRelay();
   await watcher.stop();
   graph.close();

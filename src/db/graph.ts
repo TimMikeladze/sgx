@@ -1,5 +1,5 @@
 import { Database, type SQLQueryBindings, type Statement } from "bun:sqlite";
-import { mkdirSync, existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, existsSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { MIGRATIONS, SCHEMA_VERSION } from "./migrations.ts";
 
@@ -115,23 +115,53 @@ export function wrapGraph(db: Database, root: string, dbPath: string): Graph {
  * and sed failed on it. `.git` is the directory they already exclude.
  */
 export function indexDir(root: string): string {
+  const dir = gitDir(root);
+  return dir ? join(dir, "sgx") : join(root, SGX_DIR);
+}
+
+/** The checkout's git directory: `.git`, or the one a linked worktree's `.git` file names; null outside git. */
+function gitDir(root: string): string | null {
   const dotgit = join(root, ".git");
   try {
-    const st = statSync(dotgit);
-    if (st.isDirectory()) return join(dotgit, "sgx");
+    if (statSync(dotgit).isDirectory()) return dotgit;
     const gitdir = /^gitdir:\s*(.+)$/m.exec(readFileSync(dotgit, "utf8"))?.[1]?.trim();
-    if (gitdir) return join(resolve(root, gitdir), "sgx");
+    if (gitdir) return resolve(root, gitdir);
   } catch {
     // Not a git checkout.
   }
-  return join(root, SGX_DIR);
+  return null;
+}
+
+/**
+ * Where every checkout of one repository keeps what they share (the vector store): `sgx/` in the
+ * common git directory, which a linked worktree's git directory names in its `commondir` file. That
+ * is the main checkout's `.git/sgx/`. Outside git, `<root>/.sgx/`.
+ */
+export function sharedDir(root: string): string {
+  const dir = gitDir(root);
+  if (!dir) return join(root, SGX_DIR);
+  let common = dir;
+  try {
+    const named = readFileSync(join(dir, "commondir"), "utf8").trim();
+    if (named) common = resolve(dir, named);
+  } catch {
+    // No commondir: this is the common directory.
+  }
+  // Real path: git writes a worktree's gitdir resolved (/private/var on macOS), and every checkout
+  // must name the same store, and the same lock file, the same way.
+  try {
+    common = realpathSync(common);
+  } catch {
+    // Missing: use it as named.
+  }
+  return join(common, "sgx");
 }
 
 /**
  * Open (creating if needed) the graph for a repository root, in `indexDir(root)`. `.sgx/`, which
  * holds the notes and local caches, gets its own `.gitignore` containing `*`.
  */
-export function openGraph(root: string): Graph {
+export function openGraph(root: string, opts: { seed?: (root: string, dbPath: string) => unknown } = {}): Graph {
   const sgx = join(root, SGX_DIR);
   mkdirSync(sgx, { recursive: true });
   const ignore = join(sgx, ".gitignore");
@@ -146,8 +176,21 @@ export function openGraph(root: string): Graph {
   if (dir !== sgx && existsSync(old) && !existsSync(dbPath)) {
     for (const suffix of ["", "-wal", "-shm"]) if (existsSync(old + suffix)) renameSync(old + suffix, dbPath + suffix);
   }
+  if (opts.seed && !existsSync(dbPath)) opts.seed(root, dbPath);
   const db = new Database(dbPath, { create: true, strict: true });
   applyPragmas(db);
   migrate(db);
   return wrapGraph(db, root, dbPath);
+}
+
+/** Where `openGraph` keeps the index file for `root`. */
+export function graphPath(root: string): string {
+  return join(indexDir(root), DB_FILE);
+}
+
+/** An empty graph in memory, for a reader that must not create the index (the hook in a new checkout). */
+export function memoryGraph(root: string): Graph {
+  const db = new Database(":memory:", { strict: true });
+  migrate(db);
+  return wrapGraph(db, root, ":memory:");
 }

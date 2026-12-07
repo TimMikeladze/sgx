@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { openGraph, type Graph } from "../db/graph.ts";
 import { indexRepo } from "../index/indexer.ts";
@@ -9,7 +9,10 @@ import { find } from "../v2/find.ts";
 import { leadingComment, lexicalSearch } from "./index.ts";
 import { fuse, ordered } from "./rank.ts";
 import { identifiers, queryTerms, splitIdentifiers } from "./terms.ts";
-import { normalize, refreshVectors, vectorSearch, type Embedder } from "./vectors.ts";
+import { Database } from "bun:sqlite";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { normalize, PRUNE_DAYS, refreshVectors, vectorCoverage, vectorSearch, vectorStorePath, type Embedder } from "./vectors.ts";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -96,7 +99,8 @@ describe("search index", () => {
     const { repo, graph } = await indexed();
     const e = fakeEmbedder();
     const first = await refreshVectors(graph, e);
-    const docs = graph.stmt<{ n: number }, []>("SELECT count(DISTINCT key) AS n FROM search_docs").get()!.n;
+    // One vector per distinct text: two rows with the same text share it.
+    const docs = graph.stmt<{ n: number }, []>("SELECT count(DISTINCT vtext_hash) AS n FROM search_docs").get()!.n;
     expect(first.embedded).toBe(docs);
     expect((await refreshVectors(graph, e)).embedded).toBe(0);
 
@@ -111,6 +115,86 @@ describe("search index", () => {
     const [q] = await e.embed(["greet"], "query");
     const top = vectorSearch(graph, q!, 3).map((id) => graph.stmt<{ path: string }, [number]>("SELECT path FROM search_docs WHERE id = ?").get(id)!.path);
     expect(top.some((p) => p.includes("greeter"))).toBe(true);
+  });
+
+  test("a linked worktree embeds only the texts it changed, and sees vectors another checkout stores", async () => {
+    const repo = await copyFixture();
+    cleanups.push(repo.cleanup);
+    await repo.commit("initial");
+    const wtRoot = join(await mkdtemp(join(tmpdir(), "sgx-wt-")), "wt");
+    cleanups.push(() => rm(join(wtRoot, ".."), { recursive: true, force: true }));
+    await repo.git("worktree", "add", "-q", "-b", "wt", wtRoot);
+    const main = openGraph(repo.root);
+    const wt = openGraph(wtRoot);
+    cleanups.push(async () => (main.close(), wt.close()));
+    expect(wt.dbPath).not.toBe(main.dbPath);
+    expect(vectorStorePath(wtRoot)).toBe(vectorStorePath(repo.root));
+    await indexRepo(main);
+    await indexRepo(wt);
+    const e = fakeEmbedder();
+    expect((await refreshVectors(main, e)).embedded).toBeGreaterThan(5);
+    expect((await refreshVectors(wt, e)).embedded).toBe(0);
+
+    // A file only the worktree has: its rows have no vector, so its matrix is built without them.
+    const extra = "/** Greet twice. */\nexport function greetTwice(name: string): string {\n  return name + name;\n}\n";
+    await Bun.write(join(wtRoot, "src/extra.ts"), extra);
+    await indexRepo(wt);
+    const [q] = await e.embed(["greet"], "query");
+    const extraIds = () => wt.stmt<{ id: number }, []>("SELECT id FROM search_docs WHERE path = 'src/extra.ts'").all().map((r) => r.id);
+    expect(vectorSearch(wt, q!, 1000).filter((id) => extraIds().includes(id))).toEqual([]);
+    const epoch = wt.epoch();
+
+    // The main checkout gets the same file and embeds it; the worktree's search has those vectors with no pass of its own.
+    await repo.write("src/extra.ts", extra);
+    await indexRepo(main);
+    expect((await refreshVectors(main, e)).embedded).toBeGreaterThan(0);
+    expect(wt.epoch()).toBe(epoch);
+    expect(vectorSearch(wt, q!, 1000).filter((id) => extraIds().includes(id)).length).toBe(extraIds().length);
+    expect(vectorCoverage(wt)).toEqual({ vectors: vectorCoverage(wt).docs, docs: vectorCoverage(wt).docs });
+    expect((await refreshVectors(wt, e)).embedded).toBe(0);
+  });
+
+  test("two checkouts embedding at once make each text once", async () => {
+    const repo = await copyFixture();
+    cleanups.push(repo.cleanup);
+    await repo.commit("initial");
+    const wtRoot = join(await mkdtemp(join(tmpdir(), "sgx-wt-")), "wt");
+    cleanups.push(() => rm(join(wtRoot, ".."), { recursive: true, force: true }));
+    await repo.git("worktree", "add", "-q", "-b", "wt", wtRoot);
+    const main = openGraph(repo.root);
+    const wt = openGraph(wtRoot);
+    cleanups.push(async () => (main.close(), wt.close()));
+    await Promise.all([indexRepo(main), indexRepo(wt)]);
+    const base = fakeEmbedder();
+    const slow: Embedder = { model: base.model, embed: async (texts, as) => (await Bun.sleep(20), base.embed(texts, as)) };
+    const runs = await Promise.all([refreshVectors(main, slow, { batch: 4 }), refreshVectors(wt, slow, { batch: 4 })]);
+    const texts = main.stmt<{ n: number }, []>("SELECT count(DISTINCT vtext_hash) AS n FROM search_docs").get()!.n;
+    expect(runs[0]!.embedded + runs[1]!.embedded).toBe(texts);
+    expect(base.calls.flat().length).toBe(texts);
+  });
+
+  test("vectors an older index kept are moved into the store, and rows no checkout used for 30 days go", async () => {
+    const { repo, graph } = await indexed();
+    const e = fakeEmbedder();
+    // What an index from before the store held: a vector per row in its own search_vectors.
+    const rows = graph.stmt<{ key: string; vtext: string; vtext_hash: string }, []>("SELECT key, vtext, vtext_hash FROM search_docs").all();
+    const vecs = await e.embed(rows.map((r) => r.vtext), "doc");
+    graph.tx(() => rows.forEach((r, i) => graph.stmt("INSERT OR REPLACE INTO search_vectors (key, text_hash, vec) VALUES (?, ?, ?)").run(r.key, r.vtext_hash, new Uint8Array(vecs[i]!.buffer))));
+    graph.setMeta("vectors_model", e.model);
+    e.calls.length = 0;
+    expect((await refreshVectors(graph, e)).embedded).toBe(0);
+    expect(e.calls).toEqual([]);
+    expect(graph.stmt<{ n: number }, []>("SELECT count(*) AS n FROM search_vectors").get()!.n).toBe(0);
+
+    const store = new Database(vectorStorePath(repo.root));
+    cleanups.push(async () => store.close());
+    const old = Math.floor(Date.now() / 86_400_000) - PRUNE_DAYS - 1;
+    store.run("UPDATE vectors SET seen = ?", [old]);
+    store.run("INSERT INTO vectors (model, hash, vec, seen) VALUES ('old@1', 'x', x'00', ?)", [old]);
+    graph.setMeta("vectors_seen", "");
+    // This checkout still uses its rows, so they are marked before the prune; the old model's row goes.
+    expect((await refreshVectors(graph, e)).pruned).toBe(1);
+    expect(store.query<{ n: number }, []>("SELECT count(*) AS n FROM vectors WHERE model = 'fake@1'").get()!.n).toBe(graph.stmt<{ n: number }, []>("SELECT count(DISTINCT vtext_hash) AS n FROM search_docs").get()!.n);
   });
 
   test("find names the symbol, its lines and callers, and puts an exact name first", async () => {
@@ -151,6 +235,9 @@ describe("search context in hooks", () => {
     expect(await grep("formatName")).toBeNull();
     // Words around a name the index has: the agent knows where it's going.
     expect(await grep("\\bformatName\\b|format name")).toBeNull();
+    // The hook reads vectors only when some checkout made them; it never creates the store.
+    await handleHook(graph, { hook_event_name: "UserPromptSubmit", session_id: "s4", cwd: repo.root, prompt: "where are sessions kept after a login" });
+    expect(existsSync(vectorStorePath(repo.root))).toBe(false);
     const shell = await handleHook(graph, { hook_event_name: "PreToolUse", session_id: "s3", cwd: repo.root, tool_name: "Bash", tool_input: { command: "rg -n 'reject users|without a name' src" } });
     expect(shell!.hookSpecificOutput.additionalContext).toContain("validate");
     expect(await handleHook(graph, { hook_event_name: "PreToolUse", session_id: "s3", cwd: repo.root, tool_name: "Bash", tool_input: { command: "bun test" } })).toBeNull();

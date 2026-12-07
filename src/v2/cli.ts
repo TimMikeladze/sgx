@@ -3,8 +3,9 @@
  * Every command takes `--json`; read commands refresh the index for what they touch, not the repo.
  */
 import { gitSync } from "../git/git.ts";
-import { openGraph, type Graph } from "../db/graph.ts";
+import { graphPath, memoryGraph, openGraph, type Graph } from "../db/graph.ts";
 import { indexRepo } from "../index/indexer.ts";
+import { seedIndex, startBackgroundSeed } from "../index/seed.ts";
 import { buildAtlas } from "./areas.ts";
 import { ask, renderAnswer } from "./ask.ts";
 import { find, renderFind } from "./find.ts";
@@ -262,7 +263,15 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
     console.error(`sgx: ${outside} is outside the repository (${root})`);
     return 2;
   }
-  const graph = openGraph(root);
+  // The hook neither creates nor seeds the index: in a checkout without one it reads an empty one in
+  // memory and starts `sgx index` in the background when a sibling can seed it. Everything else
+  // starts a new checkout's index from a sibling's (src/index/seed.ts).
+  const hookGraph = (): Graph => {
+    if (existsSync(graphPath(root))) return openGraph(root);
+    startBackgroundSeed(root, graphPath(root));
+    return memoryGraph(root);
+  };
+  const graph = cmd === "hook" ? hookGraph() : openGraph(root, { seed: seedIndex });
   try {
     // The hook must answer in milliseconds; it reads the index as it is and never refreshes it.
     if (cmd === "hook") {

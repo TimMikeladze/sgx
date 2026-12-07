@@ -5,7 +5,7 @@
  * holding the owner's pid; a lock whose pid is gone is stale and taken over.
  */
 import { mkdirSync, openSync, readFileSync, unlinkSync, writeSync, closeSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 export class IndexBusyError extends Error {
   readonly code = "SGX_INDEX_BUSY";
@@ -67,21 +67,25 @@ function release(path: string): void {
  * Run `fn` holding the repository's index lock. Waits up to `waitMs` for another holder (0 means
  * don't wait), then throws IndexBusyError so the caller can answer from the index as it is.
  */
-export async function withIndexLock<T>(root: string, fn: () => Promise<T>, waitMs = 120_000): Promise<T> {
-  const prev = inProcess.get(root) ?? Promise.resolve();
+export function withIndexLock<T>(root: string, fn: () => Promise<T>, waitMs = 120_000): Promise<T> {
+  return withFileLock(lockPath(root), fn, waitMs, (waited) => new IndexBusyError(root, waited));
+}
+
+/** The same lock on any file: the pid in `path`, one holder across processes and in this one. */
+export async function withFileLock<T>(path: string, fn: () => Promise<T>, waitMs: number, busy: (waitedMs: number) => Error): Promise<T> {
+  const prev = inProcess.get(path) ?? Promise.resolve();
   let done!: () => void;
   const mine = new Promise<void>((r) => (done = r));
   const chain = prev.then(() => mine);
-  inProcess.set(root, chain);
+  inProcess.set(path, chain);
   try {
     await prev;
-    const path = lockPath(root);
-    mkdirSync(join(root, ".sgx"), { recursive: true });
+    mkdirSync(dirname(path), { recursive: true });
     const start = Date.now();
     let delay = 10;
     while (!tryAcquire(path)) {
       const waited = Date.now() - start;
-      if (waited >= waitMs) throw new IndexBusyError(root, waited);
+      if (waited >= waitMs) throw busy(waited);
       await Bun.sleep(Math.min(delay, Math.max(1, waitMs - waited)));
       delay = Math.min(delay * 2, 200);
     }
@@ -92,6 +96,6 @@ export async function withIndexLock<T>(root: string, fn: () => Promise<T>, waitM
     }
   } finally {
     done();
-    if (inProcess.get(root) === chain) inProcess.delete(root);
+    if (inProcess.get(path) === chain) inProcess.delete(path);
   }
 }

@@ -771,7 +771,14 @@ as a path outside the repository.</p>
 <section class="doc-section" id="how-it-works"><h2>How it works</h2><div class="prose"><p>The index is a SQLite file in the repository&#39;s git directory (<code>.git/sgx/graph.db</code>, or <code>.sgx/</code> outside
 git): files, symbols with body hashes, import and call edges with a confidence each, the git log with
 per-file line counts, owners and co-change, documents with <code>covers:</code> front matter, and the search
-rows and embeddings. It used to sit in <code>.sgx/</code>, where an agent renaming with <code>grep -rl name . | xargs sed -i</code> found it and sed failed on it; agents already leave <code>.git</code> out. An index in <code>.sgx/</code> is moved on
+rows. Embeddings sit beside it in <code>vectors.db</code>, one store for every worktree of the repository: a
+linked worktree&#39;s index is in its own git directory, but its vectors are in the main checkout&#39;s
+<code>.git/sgx/vectors.db</code>, keyed by the text embedded. A new worktree embeds only the symbols it
+changed, and a vector no checkout used for 30 days is deleted. A checkout with no index starts
+from a copy of the most recently written sibling&#39;s (<code>VACUUM INTO</code>), so its first pass re-hashes
+files and parses only those that differ. The hook never builds an index: with none yet it starts a
+seeded <code>sgx index</code> in the background when a sibling exists (docs/v2/shared-vectors.md). The
+index used to sit in <code>.sgx/</code>, where an agent renaming with <code>grep -rl name . | xargs sed -i</code> found it and sed failed on it; agents already leave <code>.git</code> out. An index in <code>.sgx/</code> is moved on
 the next run. Notes and saved reviews are Markdown in <code>.sgx/notes/</code> and
 <code>.sgx/reviews/</code>, which <code>init</code> re-includes in <code>.sgx/.gitignore</code> so they are committed. Sessions are read
 from the agents&#39; own transcript files and cached in <code>.sgx/v2/</code>. Nothing leaves the machine except

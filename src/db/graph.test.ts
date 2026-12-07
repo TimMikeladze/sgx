@@ -1,9 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdirSync, mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { applyPragmas, migrate, openGraph, type Graph } from "./graph.ts";
+import { applyPragmas, migrate, openGraph, sharedDir, type Graph } from "./graph.ts";
 import { MIGRATIONS, SCHEMA_VERSION } from "./migrations.ts";
 
 const cleanups: (() => void)[] = [];
@@ -79,9 +79,13 @@ test("in a git checkout the index lives in the git directory, and one left in .s
   const gitdir = join(root, ".git", "worktrees", "wt");
   mkdirSync(gitdir, { recursive: true });
   writeFileSync(join(wt, ".git"), `gitdir: ${gitdir}\n`);
+  writeFileSync(join(gitdir, "commondir"), "../..\n");
   const w = openGraph(wt);
   cleanups.push(() => w.close());
   expect(w.dbPath).toBe(join(gitdir, "sgx", "graph.db"));
+  // What checkouts share lives in the common git directory, reached through commondir.
+  expect(sharedDir(wt)).toBe(join(realpathSync(root), ".git", "sgx"));
+  expect(sharedDir(root)).toBe(join(realpathSync(root), ".git", "sgx"));
 });
 
 test("reopening an existing graph keeps data and applies nothing", () => {

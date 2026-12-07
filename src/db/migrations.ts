@@ -654,7 +654,8 @@ CREATE TABLE summaries (
  * Search (docs/v2/agent-speed.md): one row per symbol and per file with split identifier names, doc
  * comment and body lines, under FTS5's porter stemmer so a question's words meet the code's. Rows of a
  * file are rebuilt when its hash in `files` no longer matches `search_files`. `vtext` is what gets
- * embedded; `search_vectors` holds one float32 vector per key and the hash of the text it was made from.
+ * embedded. `search_vectors` held one float32 vector per key; vectors now live in the shared store
+ * (src/search/vectors.ts), which empties this table on the first refresh.
  */
 const M21_SEARCH = `
 CREATE TABLE search_docs (

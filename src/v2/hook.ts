@@ -17,7 +17,7 @@ import { TOUCH_MATCHER } from "./init.ts";
 import { readNotes } from "./notes.ts";
 import { find, renderFind } from "./find.ts";
 import { identifiers, queryTerms } from "../search/terms.ts";
-import { loadEmbedder, vectorCoverage, vectorsEnabled } from "../search/vectors.ts";
+import { hasVectors, loadEmbedder, vectorsEnabled } from "../search/vectors.ts";
 import { promptContext, staleFiles } from "./context.ts";
 import { readFileSync } from "node:fs";
 import { readSessions } from "./sessions.ts";
@@ -247,7 +247,7 @@ export async function handleHook(graph: Graph, input: HookInput, opts: { now?: n
     let text2 = "";
     if (promptContextOn(root)) {
       // Loaded only when the prompt has something to search for: `continue` doesn't pay for the model.
-      const embedder = () => (vectorsEnabled(root) && vectorCoverage(graph).vectors > 0 ? loadEmbedder() : Promise.resolve(null));
+      const embedder = () => (vectorsEnabled(root) && hasVectors(graph) ? loadEmbedder() : Promise.resolve(null));
       const pack = () => promptContext(graph, input.prompt!, { notes, embedder, shown: (k) => !unseen(`sym:${k}`) }).catch(() => null);
       let p = await pack();
       // A file edited since the last index pass is re-read and the pack made again, so its line numbers are the file's own.
