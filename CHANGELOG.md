@@ -3,7 +3,7 @@
 Each published version of the `sgx.sh` package. Changes to the `--json` output are listed under the
 version that made them; see docs/json.md for what counts as breaking.
 
-## Unreleased
+## 0.3.0
 
 - An index pass after a save no longer walks every ref. For each symbol name the change added,
   removed or renamed, the pass looked up the refs naming it with a query that read all of `refs`
