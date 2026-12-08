@@ -21,6 +21,7 @@ import { hasVectors, loadEmbedder, vectorsEnabled } from "../search/vectors.ts";
 import { promptContext, staleFiles } from "./context.ts";
 import { readFileSync } from "node:fs";
 import { readSessions } from "./sessions.ts";
+import { olderSgxNotice } from "./older.ts";
 
 export interface HookInput {
   hook_event_name?: string;
@@ -258,7 +259,10 @@ export async function handleHook(graph: Graph, input: HookInput, opts: { now?: n
         text2 = p.text;
       }
     }
-    text = [r.text, text2].filter(Boolean).join("\n\n");
+    // Once per session: an older sgx still running here hangs the way 0.2.0 did until restarted.
+    const older = unseen("sgx:older-writer") ? olderSgxNotice(graph, now) : "";
+    if (older) ledger.add(session, ["sgx:older-writer"], now);
+    text = [r.text, text2, older].filter(Boolean).join("\n\n");
   } else if (event === "PreToolUse" && TOUCH_TOOLS.has(input.tool_name ?? "")) {
     const command = String(input.tool_input?.command ?? "");
     const patterns = input.tool_name === "Grep" ? [String(input.tool_input?.pattern ?? "")].filter(Boolean) : input.tool_name === "Bash" ? grepPatterns(command) : [];

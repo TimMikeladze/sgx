@@ -144,7 +144,9 @@ export function refreshSearch(graph: Graph): { files: number; docs: number } {
   const gone = graph
     .stmt<{ path: string }, []>("SELECT s.path FROM search_files s WHERE NOT EXISTS (SELECT 1 FROM files f WHERE f.path = s.path AND f.source_id IS NULL)")
     .all();
-  if (!stale.length && !gone.length) return { files: 0, docs: 0 };
+  // Rows an sgx from before migration 22 rewrote: it leaves rev at 0 and doesn't bump search_rev.
+  const older = graph.stmt<{ n: number }, []>("SELECT count(*) AS n FROM search_files WHERE rev = 0").get()!.n;
+  if (!stale.length && !gone.length && !older) return { files: 0, docs: 0 };
   const symbolsOf = graph.stmt<SymRow, [number]>("SELECT handle, name, qualname, kind, signature, doc, start_line, end_line FROM symbols WHERE file_id = ? ORDER BY start_line");
   const built = stale.map((f) => {
     let source = "";
@@ -157,11 +159,19 @@ export function refreshSearch(graph: Graph): { files: number; docs: number } {
   });
   let n = 0;
   graph.tx(() => {
+    // Bumped with every change to the rows; each rebuilt file records it (docs/v2/responsive-find.md).
+    const rev = Number(graph.getMeta("search_rev") ?? "0") + 1;
+    graph.setMeta("search_rev", String(rev));
+    if (older) {
+      // Stamped, so in-memory views patch them; and remembered, so the user hears to restart it.
+      graph.stmt("UPDATE search_files SET rev = ? WHERE rev = 0").run(rev);
+      graph.setMeta("older_writer_at", String(Date.now()));
+    }
     const dropFts = graph.stmt("DELETE FROM search_fts WHERE rowid IN (SELECT id FROM search_docs WHERE path = ?)");
     const dropDocs = graph.stmt("DELETE FROM search_docs WHERE path = ?");
     const insDoc = graph.stmt("INSERT INTO search_docs (path, key, kind, qualname, line, end_line, vtext, vtext_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
     const insFts = graph.stmt("INSERT INTO search_fts (rowid, name, doc, body) VALUES (?, ?, ?, ?)");
-    const mark = graph.stmt("INSERT OR REPLACE INTO search_files (path, hash) VALUES (?, ?)");
+    const mark = graph.stmt("INSERT OR REPLACE INTO search_files (path, hash, rev) VALUES (?, ?, ?)");
     for (const { path } of gone) {
       dropFts.run(path);
       dropDocs.run(path);
@@ -175,7 +185,7 @@ export function refreshSearch(graph: Graph): { files: number; docs: number } {
         insFts.run(Number(r.lastInsertRowid), d.name, d.doc, d.body);
         n++;
       }
-      mark.run(f.path, f.hash);
+      mark.run(f.path, f.hash, rev);
     }
   });
   return { files: built.length + gone.length, docs: n };

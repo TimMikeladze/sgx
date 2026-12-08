@@ -15,8 +15,10 @@ import { compileMatchers, loadConfig } from "./config.ts";
 import { listFiles } from "./files.ts";
 import { freshHandle } from "./handles.ts";
 import { Resolver } from "./resolve.ts";
-import { withIndexLock } from "./lock.ts";
+import { IndexBusyError, withIndexLock } from "./lock.ts";
 import { refreshSearch } from "../search/index.ts";
+import { PASS_INDEXES } from "../db/migrations.ts";
+import { remoteFor } from "./remote.ts";
 
 export interface IndexOptions {
   /** Only consider these repo-relative paths (hooks and watchers); default is the whole file set. */
@@ -170,13 +172,37 @@ export const EXTRACTOR_VERSION = "3";
 /** Rust kinds whose body holds types a receiver chain reads: struct fields, enum variants. */
 const RUST_TYPE_KINDS = new Set(["struct", "enum", "class"]);
 
+/** The refs that name a changed symbol, directly or as a member's receiver. One indexed lookup per name; `+` keeps the planner off `refs_from`, which walks every ref. */
+export const REFS_NAMING = `SELECT from_symbol_id, file_id FROM refs WHERE name = ?1 AND +from_symbol_id IS NOT NULL
+  UNION SELECT from_symbol_id, file_id FROM refs WHERE member_of IN (?1, ?1 || '::') AND +from_symbol_id IS NOT NULL`;
+
+const indexed = new WeakSet<Graph>();
+/**
+ * Builds PASS_INDEXES once per index; the first pass after an upgrade pays for it (17 s at 30 million
+ * refs). A caller that won't wait for the lock (`lockWaitMs` 0: the hook) won't wait for that either:
+ * it gets IndexBusyError and answers from the index as it is.
+ */
+function ensurePassIndexes(graph: Graph, waitMs: number | undefined): void {
+  if (indexed.has(graph)) return;
+  const have = graph.stmt<{ n: number }, []>("SELECT count(*) AS n FROM sqlite_master WHERE type = 'index' AND name IN ('refs_member', 'refs_routes', 'symbols_routes')").get()!.n;
+  if (have < 3) {
+    if (waitMs === 0) throw new IndexBusyError(graph.root, 0);
+    graph.db.exec(PASS_INDEXES);
+  }
+  indexed.add(graph);
+}
+
 export async function indexRepo(graph: Graph, opts: IndexOptions = {}): Promise<IndexResult> {
+  // A ParsePool can't cross threads: a caller that brings one runs here.
+  const remote = opts.pool ? undefined : remoteFor(graph);
+  if (remote) return remote.run({ op: "index", opts: { ...opts } }) as Promise<IndexResult>;
   return withIndexLock(graph.root, () => indexUnlocked(graph, opts), opts.lockWaitMs);
 }
 
 async function indexUnlocked(graph: Graph, opts: IndexOptions): Promise<IndexResult> {
   const t0 = performance.now();
   const root = graph.root;
+  ensurePassIndexes(graph, opts.lockWaitMs);
   const cfg = loadConfig(root);
   const matchers = compileMatchers(cfg);
   const partial = opts.files !== undefined;
@@ -599,16 +625,16 @@ function applyBatch(graph: Graph, b: Batch): void {
         if (local) resolveFiles.add(r.file_id);
       }
     }
-    const byName = graph.stmt<{ from_symbol_id: number; file_id: number }, [string, string]>("SELECT DISTINCT from_symbol_id, file_id FROM refs WHERE (name = ?1 OR member_of = ?2 OR member_of = ?2 || '::') AND from_symbol_id IS NOT NULL");
-    for (const name of dirtyNames) for (const r of byName.all(name, name)) if (!resolveFiles.has(r.file_id)) symbolsToResolve.add(r.from_symbol_id);
+    const byName = graph.stmt<{ from_symbol_id: number; file_id: number }, [string]>(REFS_NAMING);
+    for (const name of dirtyNames) for (const r of byName.all(name)) if (!resolveFiles.has(r.file_id)) symbolsToResolve.add(r.from_symbol_id);
     if (rustTypesChanged) {
       // A chain (`self.0.data.lake`) never names the struct whose field it reads, so dirtyNames misses it.
       const chains = graph.stmt<{ from_symbol_id: number; file_id: number }, []>(
-        `SELECT r.from_symbol_id, r.file_id FROM refs r JOIN files f ON f.id = r.file_id
-         WHERE f.lang = 'rust' AND r.kind = 'call' AND r.from_symbol_id IS NOT NULL AND r.member_of GLOB '*[.(?]*'
+        `SELECT r.from_symbol_id, r.file_id FROM files f CROSS JOIN refs r ON r.file_id = f.id
+         WHERE f.lang = 'rust' AND r.kind = 'call' AND +r.from_symbol_id IS NOT NULL AND r.member_of GLOB '*[.(?]*'
          UNION
-         SELECT r.from_symbol_id, r.file_id FROM locals l JOIN refs r ON r.file_id = l.file_id AND r.member_of = l.name
-         WHERE l.type_name GLOB '=*' AND r.from_symbol_id IS NOT NULL`,
+         SELECT r.from_symbol_id, r.file_id FROM locals l CROSS JOIN refs r ON r.member_of = l.name AND r.file_id = l.file_id
+         WHERE l.type_name GLOB '=*' AND +r.from_symbol_id IS NOT NULL`,
       );
       for (const r of chains.all()) if (!resolveFiles.has(r.file_id)) symbolsToResolve.add(r.from_symbol_id);
     }

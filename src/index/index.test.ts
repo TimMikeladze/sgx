@@ -7,7 +7,7 @@ import { openGraph, type Graph } from "../db/graph.ts";
 import { mineHistory } from "../git/mine.ts";
 import { fixtureWithHistory, makeTempRepo, type TempRepo } from "../../test/helpers/repo.ts";
 import { freshHandle, handleFor, lookupSymbol } from "./handles.ts";
-import { indexRepo } from "./indexer.ts";
+import { indexRepo, REFS_NAMING } from "./indexer.ts";
 import { findSymbols } from "./search.ts";
 import { graphStats } from "./stats.ts";
 import { compileMatchers, loadConfig } from "./config.ts";
@@ -227,6 +227,26 @@ test("tsconfig paths, ambiguous names, and re-resolution when symbols appear and
   rmSync(join(repo.root, "src/fresh.ts"));
   await indexRepo(graph);
   expect(edgesFrom(graph, "src/user.ts", "later", "calls")).toEqual([]);
+});
+
+test("per-save lookups on refs and symbols use an index, never a walk of refs_from", async () => {
+  // A full walk seeks the table once per ref: one save cost minutes to hours on a monorepo's index.
+  const { graph } = await history();
+  await indexRepo(graph);
+  const plan = (sql: string) => graph.db.query<{ detail: string }, []>(`EXPLAIN QUERY PLAN ${sql}`).all().map((r) => r.detail).join("; ");
+  expect(plan(REFS_NAMING.replaceAll("?1", "'x'"))).toContain("refs_name (name=?)");
+  expect(plan(REFS_NAMING.replaceAll("?1", "'x'"))).toContain("refs_member (member_of=?)");
+  expect(plan("SELECT DISTINCT from_symbol_id AS src, name, line FROM refs WHERE from_symbol_id IS NOT NULL AND name GLOB '[A-Z]* /*'")).toContain("refs_routes");
+  expect(plan("SELECT id, name FROM symbols WHERE kind = 'route' ORDER BY id")).toContain("symbols_routes");
+  expect(plan(REFS_NAMING.replaceAll("?1", "'x'"))).not.toContain("refs_from");
+  // An index from before these existed: a pass that won't wait (the hook) doesn't build them.
+  const again = openGraph(graph.root);
+  cleanups.push(() => again.close());
+  again.db.exec("DROP INDEX refs_member");
+  await expect(indexRepo(again, { files: ["src/user.ts"], lockWaitMs: 0 })).rejects.toMatchObject({ code: "SGX_INDEX_BUSY" });
+  await indexRepo(again);
+  expect(again.db.query("SELECT 1 FROM sqlite_master WHERE name = 'refs_member'").get()).not.toBeNull();
+  expect(plan(REFS_NAMING.replaceAll("?1", "'x'"))).toContain("refs_member");
 });
 
 test("name matches do not cross languages, claim built-ins, or ignore the receiver's file", async () => {

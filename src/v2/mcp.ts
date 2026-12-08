@@ -14,7 +14,9 @@ import { z } from "zod";
 import pkg from "../../package.json" with { type: "json" };
 import { openGraph, type Graph } from "../db/graph.ts";
 import { indexRepo } from "../index/indexer.ts";
-import { needsFullPass, seedIndex } from "../index/seed.ts";
+import { needsFullPass, SEED_PENDING, seedIndex } from "../index/seed.ts";
+import { startIndexWorker } from "../index/worker-host.ts";
+import { olderSgxNotice } from "./older.ts";
 import { startWatcher } from "../watch/watcher.ts";
 import { linkCommits } from "./commit-links.ts";
 import { buildAtlas } from "./areas.ts";
@@ -79,8 +81,14 @@ export function offeredTools(root: string, env: Record<string, string | undefine
   return [...(/codex/i.test(client) ? [] : ["find"]), "review", ...(notes ? ["ask", "note"] : [])];
 }
 
-/** `ready`: every tool call waits for it (the server's first index pass). */
-export function createV2Server(graph: Graph, opts: { tools?: readonly string[]; ready?: Promise<unknown> } = {}): McpServer {
+/** Added to every answer while the index is a sibling's copy whose first pass here hasn't finished. */
+export const CATCHING_UP = "note: this checkout's index is still a copy of a sibling worktree's while its first index pass runs; paths and lines may be the sibling's.";
+
+/**
+ * `ready`: every tool call waits for it (the first index pass of a checkout with no index).
+ * `notice`: a line added to every answer while it returns one.
+ */
+export function createV2Server(graph: Graph, opts: { tools?: readonly string[]; ready?: Promise<unknown>; notice?: () => string } = {}): McpServer {
   // Every tool is registered; initialize narrows them to the client's set (offeredTools).
   const offered = new Set<string>(opts.tools ?? configuredTools(graph.root) ?? MCP_TOOLS);
   const registered = new Map<string, { remove(): void }>();
@@ -94,7 +102,9 @@ export function createV2Server(graph: Graph, opts: { tools?: readonly string[]; 
   const guard = async (fn: () => Promise<string> | string): Promise<Text> => {
     try {
       await opts.ready;
-      return text(await fn());
+      const out = await fn();
+      const notice = opts.notice?.() ?? "";
+      return text(notice ? `${out}\n\n${notice}` : out);
     } catch (e) {
       return text(`error: ${(e as Error).message}`, true);
     }
@@ -113,7 +123,7 @@ export function createV2Server(graph: Graph, opts: { tools?: readonly string[]; 
     ({ query }) =>
       guard(async () => {
         // Embeds what changed since the last pass, but never a whole unembedded checkout inside a call.
-        const v = await embedIndex(graph, { maxStale: 100 }).catch(() => null);
+        const v = await embedIndex(graph, { maxStale: 100, view: true }).catch(() => null);
         return renderFind(await find(graph, query, { notes: readNotes(root, graph), embedder: v?.embedder ?? null }));
       }),
   ));
@@ -236,10 +246,17 @@ export async function serveIdleMcp(): Promise<void> {
 export async function serveV2Mcp(root: string): Promise<void> {
   // A new worktree's index starts as a copy of a sibling's; the first pass then parses what differs.
   const graph = openGraph(root, { seed: seedIndex });
+  // Index passes run on a worker, so tool calls are answered while one runs (docs/v2/responsive-find.md).
+  const worker = startIndexWorker(graph);
   // Answer initialize first and index after: a fresh clone's first pass can outlast the client's
-  // startup timeout. Tool calls wait for it.
+  // startup timeout. Tool calls wait for it only when there is nothing to answer from yet; a seeded
+  // copy answers at once and says so.
+  const seeded = graph.epoch() > 0;
   const ready = new Promise((r) => setImmediate(r)).then(() => (needsFullPass(graph) ? indexRepo(graph) : null)).catch(() => null);
-  const server = createV2Server(graph, { ready });
+  const server = createV2Server(graph, {
+    ready: seeded ? undefined : ready,
+    notice: () => [graph.getMeta(SEED_PENDING) === "1" ? CATCHING_UP : "", olderSgxNotice(graph)].filter(Boolean).join("\n"),
+  });
   await server.connect(new StdioServerTransport());
   const closed = new Promise<void>((resolve) => {
     process.stdin.on("close", resolve);
@@ -251,7 +268,7 @@ export async function serveV2Mcp(root: string): Promise<void> {
   // at most 100 changed symbols itself, so an edit made since the last pass is still found by meaning.
   let embedding: Promise<unknown> | null = null;
   const embed = (): void => {
-    if (!embedding) embedding = embedIndex(graph, { download: true }).catch(() => null).finally(() => (embedding = null));
+    if (!embedding) embedding = embedIndex(graph, { download: true, view: true }).catch(() => null).finally(() => (embedding = null));
   };
   const watcher = startWatcher(graph, {
     debounceMs: 300,
@@ -268,5 +285,6 @@ export async function serveV2Mcp(root: string): Promise<void> {
   await closed;
   stopRelay();
   await watcher.stop();
+  await worker.stop();
   graph.close();
 }

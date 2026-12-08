@@ -64,6 +64,17 @@ function release(path: string): void {
 }
 
 /**
+ * Remove the index lock file when it names this process but no thread here holds it: a worker that
+ * died or was terminated mid-job. Other processes treat a lock under a live pid as held, so it would
+ * otherwise outlive the worker until this process exits.
+ */
+export function releaseOwnIndexLock(root: string): void {
+  const path = lockPath(root);
+  if (inProcess.has(path)) return;
+  release(path);
+}
+
+/**
  * Run `fn` holding the repository's index lock. Waits up to `waitMs` for another holder (0 means
  * don't wait), then throws IndexBusyError so the caller can answer from the index as it is.
  */

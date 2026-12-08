@@ -6,11 +6,11 @@ import { adhocSign } from "./build-plugins.ts";
 const root = join(import.meta.dir, "..");
 
 /**
- * Entrypoints of the compiled binary: the CLI and the parse worker (so Bun Workers run inside the
+ * Entrypoints of the compiled binary: the CLI, the parse worker and the index worker (so Bun Workers run inside the
  * binary). The UI is embedded through the HTML import in src/v2/server.ts, bundled with Tailwind.
  */
 const entrypoints = [join(root, "src/cli.ts")];
-for (const optional of ["src/parse/worker.ts"]) {
+for (const optional of ["src/parse/worker.ts", "src/index/worker.ts"]) {
   const p = join(root, optional);
   if (existsSync(p)) entrypoints.push(p);
 }

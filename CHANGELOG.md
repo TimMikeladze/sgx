@@ -3,6 +3,34 @@
 Each published version of the `sgx.sh` package. Changes to the `--json` output are listed under the
 version that made them; see docs/json.md for what counts as breaking.
 
+## Unreleased
+
+- An index pass after a save no longer walks every ref. For each symbol name the change added,
+  removed or renamed, the pass looked up the refs naming it with a query that read all of `refs`
+  through `refs_from`, a table seek per row. Two route queries also scanned `refs` and `symbols`
+  on every pass. On a monorepo's 3 GB index one save took minutes, and a seeded worktree's first
+  pass ran for 16 hours. `find` waits behind that pass, so it hung too. The lookups now use
+  `refs_member`, `refs_routes` and `symbols_routes`. On a synthetic index with 3 million refs, a
+  pass that changed 2,189 names was still running after 15 minutes; it now takes 0.6 s.
+- The first index pass after upgrading builds those indexes: 1 s at 3 million refs, 17 s at 30
+  million. The prompt hook doesn't build them; it answers from the index as it is until `sgx mcp`,
+  `sgx ui` or `sgx index` has.
+
+- `sgx mcp` and `sgx ui` run index passes, and commit linking, on a worker thread with its own
+  connection. Tool calls are answered from the last committed pass while one runs, instead of
+  waiting for it: a `find` asked 300 ms into a 3.9 s pass answered after 4 ms instead of 3.6 s
+  (docs/v2/responsive-find.md).
+- A seeded worktree's MCP server answers at once instead of after its first pass, and each answer
+  ends with a line saying the index is still a sibling's copy. A checkout with no index still waits.
+- `find` keeps this checkout's vectors as int8 with one scale per row and patches them after each
+  pass instead of rebuilding. At 1M rows: 0.23 s right after a pass instead of 3 s plus 0.85 s of
+  coverage checks, and 0.98 GB of memory instead of 4.4 GB or more. Rankings against float32 on
+  this repository: top 10 overlap 0.99, same first hit for 28 of 29 queries. Migration 22 adds
+  `search_files.rev`.
+- Restart `sgx mcp` and `sgx ui` processes started before the upgrade: in Claude Code, `/mcp`, pick
+  sgx, reconnect. Until then they keep the old main-thread passes. When one writes to the index,
+  MCP answers and the first prompt of each session say so, with those instructions.
+
 ## 0.2.0
 
 - Embeddings move out of each checkout's index into `.git/sgx/vectors.db`, one store for the main

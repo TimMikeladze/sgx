@@ -7,6 +7,7 @@
 import type { Graph } from "../db/graph.ts";
 import { git } from "../git/git.ts";
 import { withIndexLock } from "../index/lock.ts";
+import { remoteFor } from "../index/remote.ts";
 
 /** Commits mapped to symbols per run; the rest link by file until the next run. */
 export const LINK_COMMITS = 200;
@@ -40,6 +41,8 @@ export async function commitHunks(root: string, shas: string[]): Promise<Map<str
 
 /** Under the index lock: two processes linking at once would insert the same commits twice. */
 export async function linkCommits(graph: Graph, lockWaitMs?: number): Promise<number> {
+  const remote = remoteFor(graph);
+  if (remote) return remote.run({ op: "link", lockWaitMs }) as Promise<number>;
   return withIndexLock(graph.root, () => linkUnlocked(graph), lockWaitMs);
 }
 

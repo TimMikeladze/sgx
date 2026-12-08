@@ -8,6 +8,7 @@ import { basename, join } from "node:path";
 import { openGraph, type Graph } from "../db/graph.ts";
 import { indexRepo } from "../index/indexer.ts";
 import { needsFullPass, seedIndex } from "../index/seed.ts";
+import { startIndexWorker } from "../index/worker-host.ts";
 import { startWatcher } from "../watch/watcher.ts";
 import { linkCommits } from "./commit-links.ts";
 import { areaOf, buildAtlas } from "./areas.ts";
@@ -142,7 +143,11 @@ interface ProjectContext {
 /** One repository's graph, watcher, relay sync, API and event stream. */
 async function openProject(root: string): Promise<ProjectContext> {
   const graph = openGraph(root, { seed: seedIndex });
-  if (needsFullPass(graph)) await indexRepo(graph);
+  // Passes run on a worker (docs/v2/responsive-find.md). A seeded copy serves while its first pass
+  // runs; an empty index has nothing to serve, so the page waits for it.
+  const worker = startIndexWorker(graph);
+  const first = needsFullPass(graph) ? indexRepo(graph).catch(() => null) : null;
+  if (graph.epoch() === 0) await first;
   // A commit lands as a full index pass (the watcher follows HEAD); link its hunks to symbols then.
   const watcher = startWatcher(graph, { debounceMs: 300, onIndexed: () => void linkCommits(graph).catch(() => {}) });
   void linkCommits(graph).catch(() => {});
@@ -414,7 +419,7 @@ async function openProject(root: string): Promise<ProjectContext> {
     events,
     stop: () => {
       stopRelay();
-      void watcher.stop();
+      void watcher.stop().then(() => worker.stop());
       graph.close();
     },
   };

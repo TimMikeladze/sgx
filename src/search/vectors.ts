@@ -13,6 +13,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { applyPragmas, sharedDir, type Graph } from "../db/graph.ts";
 import { IndexBusyError, withFileLock } from "../index/lock.ts";
+import { graphWrite } from "../index/remote.ts";
 
 export interface Embedder {
   /** Stored with the vectors; a different model embeds every text again (the old model's rows are pruned once unused). */
@@ -237,15 +238,6 @@ function storeVersion(s: Store): string {
   return `${s.db.query<{ data_version: number }, []>("PRAGMA data_version").get()!.data_version}:${s.wrote}`;
 }
 
-/** The text hashes the store has a vector for, under `model`; re-read only after the store changed. */
-function storedHashes(s: Store, model: string): Set<string> {
-  const key = `${model}\0${storeVersion(s)}`;
-  if (s.hashes?.key === key) return s.hashes.set;
-  const set = new Set(s.db.query<{ hash: string }, [string]>("SELECT hash FROM vectors WHERE model = ?").all(model).map((r) => r.hash));
-  s.hashes = { key, set };
-  return set;
-}
-
 const today = (): number => Math.floor(Date.now() / DAY_MS);
 /** The model this checkout's vectors were made with: the last one `refreshVectors` ran. */
 const searchModel = (graph: Graph): string => graph.getMeta("vectors_model") ?? MODEL_ID;
@@ -313,12 +305,24 @@ function copyVectors(s: Store, model: string, day: number, rows: Iterable<{ text
 }
 
 /** Move vectors an older index kept in its own `search_vectors` into the store, so they aren't made again. */
-function importOwnVectors(graph: Graph, s: Store, model: string | undefined, day: number): number {
+async function importOwnVectors(graph: Graph, s: Store, model: string | undefined, day: number): Promise<number> {
   if (!graph.stmt<{ n: number }, []>("SELECT count(*) AS n FROM (SELECT 1 FROM search_vectors LIMIT 1)").get()!.n) return 0;
   let moved = 0;
   if (model) moved = copyVectors(s, model, day, graph.stmt<{ text_hash: string; vec: Uint8Array }, []>("SELECT text_hash, vec FROM search_vectors").iterate());
-  graph.tx(() => graph.stmt("DELETE FROM search_vectors").run());
+  // Not awaited: on a server it queues behind the worker's pass. Until it lands the next refresh
+  // copies the same rows again, which the store ignores.
+  void graphWrite(graph, "DELETE FROM search_vectors").catch(() => {});
   return moved;
+}
+
+/** Store rows for these hashes, read through the `(model, hash)` index, 500 to a query. */
+function existing(s: Store, model: string, hashes: string[]): Set<string> {
+  const out = new Set<string>();
+  for (let i = 0; i < hashes.length; i += 500) {
+    const part = hashes.slice(i, i + 500);
+    for (const r of s.db.query<{ hash: string }, string[]>(`SELECT hash FROM vectors WHERE model = ? AND hash IN (${part.map(() => "?").join(",")})`).all(model, ...part)) out.add(r.hash);
+  }
+  return out;
 }
 
 /**
@@ -326,7 +330,8 @@ function importOwnVectors(graph: Graph, s: Store, model: string | undefined, day
  * the hash of the text embedded, so a text embedded in any checkout of the repository is not embedded
  * again in another, and an edit re-embeds only the symbols whose text changed. One process embeds
  * at a time (`vectors.lock` beside the store); one that waited re-reads the store and embeds what is
- * still missing. `waitMs` 0 gives up at once with an SGX_INDEX_BUSY error.
+ * still missing. `waitMs` 0 gives up at once with an SGX_INDEX_BUSY error. With a view in memory
+ * (a server that answered `find`), what is missing comes from the view instead of a scan.
  */
 export async function refreshVectors(graph: Graph, embedder: Embedder, opts: { batch?: number; waitMs?: number } = {}): Promise<{ embedded: number; pruned: number }> {
   const s = openStore(graph.root)!;
@@ -334,11 +339,27 @@ export async function refreshVectors(graph: Graph, embedder: Embedder, opts: { b
   return withFileLock(lock, async () => {
     const day = today();
     const model = embedder.model;
-    importOwnVectors(graph, s, graph.getMeta("vectors_model"), day);
-    if (graph.getMeta("vectors_model") !== model) graph.setMeta("vectors_model", model);
-    const have = storedHashes(s, model);
-    const hashes = graph.stmt<{ hash: string }, []>("SELECT DISTINCT vtext_hash AS hash FROM search_docs").all().map((r) => r.hash);
-    const todo = textsFor(graph, new Set(hashes.filter((h) => !have.has(h))));
+    await importOwnVectors(graph, s, graph.getMeta("vectors_model"), day);
+    // The meta writes aren't awaited: on a server they run on the index worker, behind whatever pass
+    // it is running, and a `find` top-up must not wait for that. Until vectors_model lands the view
+    // keeps the old model and this refresh takes the scan path below.
+    if (graph.getMeta("vectors_model") !== model) void graphWrite(graph, "INSERT OR REPLACE INTO meta (key, value) VALUES ('vectors_model', ?)", [model]).catch(() => {});
+    const view = views.has(graph.dbPath) ? syncView(graph) : null;
+    // Under the lock the store is current: whatever another embedder stored is read now, not up to
+    // a minute later, so it isn't embedded twice.
+    if (view && view.missing.size) recheckMissing(view, s);
+    let missing: string[];
+    let all: () => string[];
+    if (view && view.model === model) {
+      missing = [...view.missing.keys()];
+      all = () => [...new Set(view.hashes.filter((h): h is string => h !== null))];
+    } else {
+      const hashes = graph.stmt<{ hash: string }, []>("SELECT DISTINCT vtext_hash AS hash FROM search_docs").all().map((r) => r.hash);
+      const have = existing(s, model, hashes);
+      missing = hashes.filter((h) => !have.has(h));
+      all = () => hashes;
+    }
+    const todo = textsFor(graph, new Set(missing));
     const put = s.db.query("INSERT INTO vectors (model, hash, vec, seen) VALUES (?, ?, ?, ?) ON CONFLICT(model, hash) DO UPDATE SET vec = excluded.vec, seen = excluded.seen");
     const size = opts.batch ?? 256;
     for (let i = 0; i < todo.length; i += size) {
@@ -346,102 +367,301 @@ export async function refreshVectors(graph: Graph, embedder: Embedder, opts: { b
       const vecs = await embedder.embed(chunk.map((r) => r.vtext), "doc");
       s.db.transaction(() => chunk.forEach((r, k) => put.run(model, r.hash, blob(vecs[k]!), day))).immediate();
       s.wrote++;
+      if (view) chunk.forEach((r, k) => fill(view, r.hash, blob(vecs[k]!)));
       if ((i / size) % 20 === 19) checkpoint(s);
     }
     // Once a day per checkout: mark the rows it uses, then drop what nothing used for PRUNE_DAYS.
+    // In chunks that yield, so a server's tool calls get the thread between them.
     let pruned = 0;
     const mark = `${model}:${day}`;
     if (graph.getMeta("vectors_seen") !== mark) {
-      const seen = s.db.query("UPDATE vectors SET seen = ? WHERE model = ? AND hash = ? AND seen < ?");
-      s.db.transaction(() => {
-        for (const h of hashes) seen.run(day, model, h, day);
-        pruned = s.db.query("DELETE FROM vectors WHERE seen < ?").run(day - PRUNE_DAYS).changes;
-      }).immediate();
+      const hashes = all();
+      for (let i = 0; i < hashes.length; i += 10_000) {
+        const block = hashes.slice(i, i + 10_000);
+        s.db.transaction(() => {
+          for (let j = 0; j < block.length; j += 500) {
+            const part = block.slice(j, j + 500);
+            s.db.query(`UPDATE vectors SET seen = ? WHERE model = ? AND seen < ? AND hash IN (${part.map(() => "?").join(",")})`).run(day, model, day, ...part);
+          }
+        }).immediate();
+        await Bun.sleep(0);
+      }
+      pruned = s.db.transaction(() => s.db.query("DELETE FROM vectors WHERE seen < ?").run(day - PRUNE_DAYS).changes).immediate();
       s.wrote++;
-      graph.setMeta("vectors_seen", mark);
+      void graphWrite(graph, "INSERT OR REPLACE INTO meta (key, value) VALUES ('vectors_seen', ?)", [mark]).catch(() => {});
     }
     if (todo.length || pruned) checkpoint(s);
     return { embedded: todo.length, pruned };
   }, opts.waitMs ?? 3_600_000, (waited) => new IndexBusyError(dirname(s.path), waited));
 }
 
-interface Matrix {
-  epoch: number;
-  model: string;
-  store: string;
-  /** Text hashes of this checkout's rows the store had no vector for when the matrix was built. */
-  missing: Set<string>;
-  ids: number[];
-  dims: number;
-  data: Float32Array;
-}
-const matrices = new Map<string, Matrix>();
-
 /**
- * All of this checkout's vectors as one matrix, cached per database. Rebuilt when the epoch changes,
- * or when the store, written by any process, now has a vector this matrix was missing.
+ * One checkout's vectors in memory (docs/v2/responsive-find.md): a slot per search_docs row, int8
+ * with one scale per slot, 388 bytes a row at 384 dimensions instead of 1,536. Patched from
+ * `search_files.rev` after each search pass instead of rebuilt.
  */
-function matrix(graph: Graph): Matrix | null {
-  const s = openStore(graph.root, false);
-  if (!s) return null;
-  const epoch = graph.epoch();
-  const model = searchModel(graph);
-  const version = storeVersion(s);
-  const hit = matrices.get(graph.dbPath);
-  if (hit && hit.epoch === epoch && hit.model === model) {
-    if (hit.store === version) return hit.ids.length ? hit : null;
-    const have = storedHashes(s, model);
-    if (![...hit.missing].some((h) => have.has(h))) {
-      hit.store = version;
-      return hit.ids.length ? hit : null;
-    }
+interface View {
+  model: string;
+  /** `search_rev` as of the last sync. */
+  rev: string;
+  /** Store version as of the last check of `missing`. */
+  store: string;
+  checkedAt: number;
+  /** `search_files.rev` per path as of the last sync. */
+  files: Map<string, number>;
+  byPath: Map<string, number[]>;
+  /** search_docs id per slot, -1 for a free slot. */
+  ids: Int32Array;
+  hashes: (string | null)[];
+  has: Uint8Array;
+  scale: Float32Array;
+  q: Int8Array;
+  dims: number;
+  /** Slots ever used; free ones are reused first. */
+  size: number;
+  free: number[];
+  live: number;
+  withVec: number;
+  /** Hashes with no vector yet, and the slots waiting on each. */
+  missing: Map<string, number[]>;
+}
+const views = new Map<string, View>();
+/** Above this many missing hashes, another process's writes are re-checked at most once a minute. */
+const RECHECK_MANY = 5000;
+const RECHECK_MS = 60_000;
+/** Patching more than this share of the files costs more than one scan of search_docs. */
+const FULL_SHARE = 0.2;
+
+function emptyView(model: string): View {
+  const cap = 1024;
+  return {
+    model, rev: "", store: "", checkedAt: 0, files: new Map(), byPath: new Map(),
+    ids: new Int32Array(cap).fill(-1), hashes: [], has: new Uint8Array(cap), scale: new Float32Array(cap), q: new Int8Array(0),
+    dims: 0, size: 0, free: [], live: 0, withVec: 0, missing: new Map(),
+  };
+}
+
+function grow(v: View, need: number): void {
+  if (need <= v.ids.length) return;
+  const cap = Math.max(need, v.ids.length * 2);
+  const ids = new Int32Array(cap).fill(-1);
+  ids.set(v.ids);
+  const has = new Uint8Array(cap);
+  has.set(v.has);
+  const scale = new Float32Array(cap);
+  scale.set(v.scale);
+  if (v.dims) {
+    const q = new Int8Array(cap * v.dims);
+    q.set(v.q);
+    v.q = q;
   }
-  const docs = graph.stmt<{ id: number; hash: string }, []>("SELECT id, vtext_hash AS hash FROM search_docs").all();
-  const byHash = new Map<string, Uint8Array>();
-  const wanted = [...new Set(docs.map((d) => d.hash))];
-  for (let i = 0; i < wanted.length; i += 500) {
-    const part = wanted.slice(i, i + 500);
+  Object.assign(v, { ids, has, scale });
+}
+
+function addRow(v: View, id: number, path: string, hash: string): void {
+  const slot = v.free.pop() ?? v.size++;
+  grow(v, slot + 1);
+  v.ids[slot] = id;
+  v.hashes[slot] = hash;
+  v.has[slot] = 0;
+  (v.byPath.get(path) ?? v.byPath.set(path, []).get(path)!).push(slot);
+  (v.missing.get(hash) ?? v.missing.set(hash, []).get(hash)!).push(slot);
+  v.live++;
+}
+
+function dropPath(v: View, path: string): void {
+  for (const slot of v.byPath.get(path) ?? []) {
+    const hash = v.hashes[slot]!;
+    if (v.has[slot]) v.withVec--;
+    else {
+      const waiting = v.missing.get(hash)?.filter((x) => x !== slot);
+      if (waiting?.length) v.missing.set(hash, waiting);
+      else v.missing.delete(hash);
+    }
+    v.ids[slot] = -1;
+    v.hashes[slot] = null;
+    v.has[slot] = 0;
+    v.free.push(slot);
+    v.live--;
+  }
+  v.byPath.delete(path);
+}
+
+/** Quantize one stored vector (float32 bytes) into `slot`: int8 against the row's largest magnitude. */
+function setVec(v: View, slot: number, bytes: Uint8Array): void {
+  const f = bytes.byteOffset % 4 === 0 ? new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4) : new Float32Array(bytes.slice().buffer);
+  if (!v.dims) {
+    v.dims = f.length;
+    v.q = new Int8Array(v.ids.length * v.dims);
+  }
+  if (f.length !== v.dims) return;
+  let max = 0;
+  for (const x of f) max = Math.max(max, Math.abs(x));
+  const scale = max / 127;
+  const off = slot * v.dims;
+  for (let d = 0; d < v.dims; d++) v.q[off + d] = scale ? Math.round(f[d]! / scale) : 0;
+  v.scale[slot] = scale;
+  if (!v.has[slot]) {
+    v.has[slot] = 1;
+    v.withVec++;
+  }
+}
+
+function fill(v: View, hash: string, bytes: Uint8Array): void {
+  const slots = v.missing.get(hash);
+  if (!slots) return;
+  v.missing.delete(hash);
+  for (const slot of slots) setVec(v, slot, bytes);
+}
+
+function fetchVectors(v: View, s: Store, hashes: string[]): void {
+  for (let i = 0; i < hashes.length; i += 500) {
+    const part = hashes.slice(i, i + 500);
     const rows = s.db
       .query<{ hash: string; vec: Uint8Array }, string[]>(`SELECT hash, vec FROM vectors WHERE model = ? AND hash IN (${part.map(() => "?").join(",")})`)
-      .all(model, ...part);
-    for (const r of rows) byHash.set(r.hash, r.vec);
+      .all(v.model, ...part);
+    for (const r of rows) fill(v, r.hash, r.vec);
   }
-  const found = docs.filter((d) => byHash.has(d.hash));
-  const dims = found.length ? byHash.get(found[0]!.hash)!.byteLength / 4 : 0;
-  const data = new Float32Array(found.length * dims);
-  found.forEach((d, i) => {
-    const v = byHash.get(d.hash)!;
-    data.set(new Float32Array(v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength)), i * dims);
-  });
-  const m: Matrix = { epoch, model, store: version, missing: new Set(wanted.filter((h) => !byHash.has(h))), ids: found.map((d) => d.id), dims, data };
-  matrices.set(graph.dbPath, m);
-  return m.ids.length ? m : null;
 }
 
-/** search_docs ids by cosine similarity to `query` (unit length), best first. Brute force over every vector. */
-export function vectorSearch(graph: Graph, query: Float32Array, limit = 100): number[] {
-  const m = matrix(graph);
-  if (!m || m.dims !== query.length) return [];
-  const scores = new Float32Array(m.ids.length);
-  for (let i = 0; i < m.ids.length; i++) {
-    let s = 0;
-    const off = i * m.dims;
-    for (let d = 0; d < m.dims; d++) s += m.data[off + d]! * query[d]!;
-    scores[i] = s;
+/** Drop this checkout's view; the next search builds it from scratch. */
+export function forgetVectorView(graph: Graph): void {
+  views.delete(graph.dbPath);
+}
+
+function recheckMissing(v: View, s: Store): void {
+  fetchVectors(v, s, [...v.missing.keys()]);
+  v.checkedAt = Date.now();
+  v.store = storeVersion(s);
+}
+
+/** This checkout's view, brought up to date: rows of rebuilt files swapped, new vectors read. */
+function syncView(graph: Graph): View {
+  const model = searchModel(graph);
+  let v = views.get(graph.dbPath);
+  const added = new Set<string>();
+  // One read snapshot, so a pass the worker commits meanwhile is seen whole or not at all.
+  graph.db.transaction(() => {
+    const rev = graph.getMeta("search_rev") ?? "0";
+    if (v && v.model === model && v.rev === rev) {
+      // An sgx from before search_files.rev, still running on this checkout, rewrites rows at rev 0
+      // without bumping search_rev, and deletes rows the same way. Patch those until a pass here
+      // stamps them (src/search/index.ts).
+      const older = graph.stmt<{ path: string }, []>("SELECT path FROM search_files WHERE rev = 0").all().map((r) => r.path);
+      const count = graph.stmt<{ n: number }, []>("SELECT count(*) AS n FROM search_files").get()!.n;
+      if (count === v.files.size) {
+        if (!older.length) return;
+        const rows = graph.stmt<{ id: number; hash: string }, [string]>("SELECT id, vtext_hash AS hash FROM search_docs WHERE path = ?");
+        for (const p of older) dropPath(v, p);
+        for (const p of older) {
+          for (const r of rows.all(p)) {
+            addRow(v, r.id, p, r.hash);
+            added.add(r.hash);
+          }
+          v.files.set(p, 0);
+        }
+        return;
+      }
+    }
+    const files = new Map(graph.stmt<{ path: string; rev: number }, []>("SELECT path, rev FROM search_files").all().map((r) => [r.path, r.rev]));
+    const same = v && v.model === model ? v : null;
+    const changed = same ? [...files].filter(([p, r]) => r === 0 || same.files.get(p) !== r).map(([p]) => p) : [];
+    if (!same || changed.length > files.size * FULL_SHARE) {
+      v = emptyView(model);
+      for (const r of graph.stmt<{ id: number; path: string; hash: string }, []>("SELECT id, path, vtext_hash AS hash FROM search_docs").iterate()) {
+        addRow(v, r.id, r.path, r.hash);
+        added.add(r.hash);
+      }
+    } else {
+      // Every drop before any add: search_docs reuses rowids.
+      for (const p of same.files.keys()) if (!files.has(p)) dropPath(same, p);
+      for (const p of changed) dropPath(same, p);
+      const rows = graph.stmt<{ id: number; hash: string }, [string]>("SELECT id, vtext_hash AS hash FROM search_docs WHERE path = ?");
+      for (const p of changed) {
+        for (const r of rows.all(p)) {
+          addRow(same, r.id, p, r.hash);
+          added.add(r.hash);
+        }
+      }
+    }
+    v!.files = files;
+    v!.rev = rev;
+  })();
+  views.set(graph.dbPath, v!);
+  const view = v!;
+  const s = openStore(graph.root, false);
+  if (s) {
+    if (added.size) fetchVectors(view, s, [...added].filter((h) => view.missing.has(h)));
+    const version = storeVersion(s);
+    if (version !== view.store) {
+      if (!view.missing.size) view.store = version;
+      else if (view.missing.size <= RECHECK_MANY || Date.now() - view.checkedAt >= RECHECK_MS) recheckMissing(view, s);
+    }
   }
-  return [...scores.keys()].sort((a, b) => scores[b]! - scores[a]!).slice(0, limit).map((i) => m.ids[i]!);
+  return view;
+}
+
+/** search_docs ids by cosine similarity to `query` (unit length), best first. Brute force over every vector, the best `limit` kept in a heap. */
+export function vectorSearch(graph: Graph, query: Float32Array, limit = 100): number[] {
+  if (!openStore(graph.root, false)) return [];
+  const v = syncView(graph);
+  if (!v.withVec || v.dims !== query.length || limit <= 0) return [];
+  const dims = v.dims;
+  // Min-heap of the best scores so far.
+  const hs = new Float32Array(limit);
+  const hi = new Int32Array(limit);
+  let n = 0;
+  const down = (i: number) => {
+    for (;;) {
+      const l = 2 * i + 1;
+      const r = l + 1;
+      let m = i;
+      if (l < n && hs[l]! < hs[m]!) m = l;
+      if (r < n && hs[r]! < hs[m]!) m = r;
+      if (m === i) return;
+      [hs[i], hs[m]] = [hs[m]!, hs[i]!];
+      [hi[i], hi[m]] = [hi[m]!, hi[i]!];
+      i = m;
+    }
+  };
+  for (let slot = 0; slot < v.size; slot++) {
+    if (!v.has[slot]) continue;
+    let s = 0;
+    const off = slot * dims;
+    for (let d = 0; d < dims; d++) s += v.q[off + d]! * query[d]!;
+    s *= v.scale[slot]!;
+    if (n < limit) {
+      let i = n++;
+      hs[i] = s;
+      hi[i] = v.ids[slot]!;
+      while (i > 0) {
+        const p = (i - 1) >> 1;
+        if (hs[p]! <= hs[i]!) break;
+        [hs[i], hs[p]] = [hs[p]!, hs[i]!];
+        [hi[i], hi[p]] = [hi[p]!, hi[i]!];
+        i = p;
+      }
+    } else if (s > hs[0]!) {
+      hs[0] = s;
+      hi[0] = v.ids[slot]!;
+      down(0);
+    }
+  }
+  return [...Array(n).keys()].sort((a, b) => hs[b]! - hs[a]!).map((i) => hi[i]!);
 }
 
 /**
  * Bring the vectors up to date when vectors are on and the runtime loads. `maxStale` caps the work:
  * a question asked in a checkout nobody embedded yet answers from keywords rather than wait for
- * every symbol, and it doesn't wait for another process that is embedding. Returns null when vectors
- * are off or unavailable.
+ * every symbol, and it doesn't wait for another process that is embedding. `view` keeps this
+ * checkout's vectors in memory (servers), so later calls patch rather than scan. Returns null when
+ * vectors are off or unavailable.
  */
-export async function embedIndex(graph: Graph, opts: { download?: boolean; log?: (msg: string) => void; maxStale?: number } = {}): Promise<{ embedder: Embedder; embedded: number; vectors: number; docs: number } | null> {
+export async function embedIndex(graph: Graph, opts: { download?: boolean; log?: (msg: string) => void; maxStale?: number; view?: boolean } = {}): Promise<{ embedder: Embedder; embedded: number; vectors: number; docs: number } | null> {
   if (!vectorsEnabled(graph.root)) return null;
   const embedder = await loadEmbedder({ download: opts.download, log: opts.log });
   if (!embedder) return null;
+  if (opts.view && !views.has(graph.dbPath)) syncView(graph);
   let embedded = 0;
   const before = vectorCoverage(graph, embedder.model);
   if (opts.maxStale === undefined || before.docs - before.vectors <= opts.maxStale) {
@@ -454,17 +674,18 @@ export async function embedIndex(graph: Graph, opts: { download?: boolean; log?:
   return { embedder, embedded, ...vectorCoverage(graph, embedder.model) };
 }
 
-/** How many search rows have a vector in the store, out of how many rows. */
+/** How many search rows have a vector in the store, out of how many rows. Read from the view when this process keeps one. */
 export function vectorCoverage(graph: Graph, model = searchModel(graph)): { vectors: number; docs: number } {
-  const docs = graph.stmt<{ n: number }, []>("SELECT count(DISTINCT key) AS n FROM search_docs").get()!.n;
+  if (views.has(graph.dbPath) && model === searchModel(graph)) {
+    const v = syncView(graph);
+    return { vectors: v.withVec, docs: v.live };
+  }
+  const rows = graph.stmt<{ hash: string; n: number }, []>("SELECT vtext_hash AS hash, count(*) AS n FROM search_docs GROUP BY vtext_hash").all();
+  const docs = rows.reduce((t, r) => t + r.n, 0);
   const s = openStore(graph.root, false);
   if (!s) return { vectors: 0, docs };
-  const have = storedHashes(s, model);
-  let vectors = 0;
-  for (const r of graph.stmt<{ hash: string; n: number }, []>("SELECT vtext_hash AS hash, count(DISTINCT key) AS n FROM search_docs GROUP BY vtext_hash").all()) {
-    if (have.has(r.hash)) vectors += r.n;
-  }
-  return { vectors, docs };
+  const have = existing(s, model, rows.map((r) => r.hash));
+  return { vectors: rows.reduce((t, r) => t + (have.has(r.hash) ? r.n : 0), 0), docs };
 }
 
 /** Whether the store holds any vector for this checkout's model: the hook's check, one indexed row read. */

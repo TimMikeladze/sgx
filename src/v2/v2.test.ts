@@ -13,7 +13,7 @@ import { commandArgs, parseArgs, runV2 } from "./cli.ts";
 import { handleHook, shellPaths, shellWords, touchedPaths } from "./hook.ts";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { createV2Server, MCP_TOOLS, offeredTools } from "./mcp.ts";
+import { CATCHING_UP, createV2Server, MCP_TOOLS, offeredTools } from "./mcp.ts";
 import { isInstalled } from "./self.ts";
 import { ejectV2, initV2, mergeAgentsMd, mergeClaudeSettings, mergeCodexToml, mergeOpencodeJson } from "./init.ts";
 import { distill, parseDrafts, type Completer } from "./distill.ts";
@@ -544,6 +544,14 @@ describe("agent integration", () => {
     expect(graphText[0]!.text).toContain("Tokens collide within a millisecond");
     const bad = await client.callTool({ name: "graph", arguments: { node: "nothing-like-this-anywhere" } });
     expect(bad.isError).toBe(true);
+    // A seeded copy answers at once, and every answer says it is a sibling's copy still catching up.
+    const [na, nb] = InMemoryTransport.createLinkedPair();
+    const nc = new Client({ name: "opencode", version: "1" });
+    await Promise.all([createV2Server(graph, { notice: () => CATCHING_UP }).connect(na), nc.connect(nb)]);
+    cleanups.push(async () => void (await nc.close()));
+    for (const call of [{ name: "find", arguments: { query: "login" } }, { name: "graph", arguments: { node: "src/auth/login.ts" } }]) {
+      expect(((await nc.callTool(call)).content as { text: string }[])[0]!.text).toEndWith(CATCHING_UP);
+    }
   });
 
   test("init merges the hooks and MCP entry once, keeps what was there, and writes nothing on a dry run", async () => {

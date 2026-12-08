@@ -12,7 +12,9 @@ import { identifiers, queryTerms, splitIdentifiers } from "./terms.ts";
 import { Database } from "bun:sqlite";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { normalize, PRUNE_DAYS, refreshVectors, vectorCoverage, vectorSearch, vectorStorePath, type Embedder } from "./vectors.ts";
+import { olderSgxNotice, RESTART_HINT } from "../v2/older.ts";
+import { refreshSearch } from "./index.ts";
+import { forgetVectorView, normalize, PRUNE_DAYS, refreshVectors, vectorCoverage, vectorSearch, vectorStorePath, type Embedder } from "./vectors.ts";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -115,6 +117,72 @@ describe("search index", () => {
     const [q] = await e.embed(["greet"], "query");
     const top = vectorSearch(graph, q!, 3).map((id) => graph.stmt<{ path: string }, [number]>("SELECT path FROM search_docs WHERE id = ?").get(id)!.path);
     expect(top.some((p) => p.includes("greeter"))).toBe(true);
+  });
+
+  test("the vector view, patched after edits, deletes and a revert, matches one built from scratch", async () => {
+    const { repo, graph } = await indexed();
+    const e = fakeEmbedder();
+    await refreshVectors(graph, e);
+    const [q] = await e.embed(["session store login"], "query");
+    const all = () => vectorSearch(graph, q!, 10_000);
+    expect(all().length).toBe(vectorCoverage(graph).docs);
+    const compare = () => {
+      const patched = all();
+      const coverage = vectorCoverage(graph);
+      forgetVectorView(graph);
+      // Without a view: coverage from the store's index, then a view built from scratch.
+      expect(vectorCoverage(graph)).toEqual(coverage);
+      const fresh = all();
+      expect([...patched].sort((a, b) => a - b)).toEqual([...fresh].sort((a, b) => a - b));
+      const ids = new Set(graph.stmt<{ id: number }, []>("SELECT id FROM search_docs").all().map((r) => r.id));
+      expect(patched.every((id) => ids.has(id))).toBe(true);
+      expect(coverage).toEqual({ vectors: ids.size, docs: ids.size });
+    };
+    const login = readFileSync(join(repo.root, "src/auth/login.ts"), "utf8");
+    await repo.write("src/auth/login.ts", `${login}\n/** Forget every session. */\nexport function wipeAll(): void {}\n`);
+    const { unlinkSync } = await import("node:fs");
+    unlinkSync(join(repo.root, "src/util/format.ts"));
+    await repo.write("src/extra.ts", "/** Token helpers. */\nexport function token(name: string) { return name; }\n");
+    await indexRepo(graph);
+    await refreshVectors(graph, e);
+    compare();
+    // Reverted: the old hash again, but new rows (and rowids) under it.
+    all();
+    await repo.write("src/auth/login.ts", login);
+    await indexRepo(graph);
+    await refreshVectors(graph, e);
+    compare();
+  });
+
+  test("rows an older sgx rewrites are patched into the view, stamped by the next pass, and bring the restart hint", async () => {
+    const { graph } = await indexed();
+    const e = fakeEmbedder();
+    await refreshVectors(graph, e);
+    const [q] = await e.embed(["session store login"], "query");
+    const all = () => vectorSearch(graph, q!, 10_000);
+    all();
+    expect(olderSgxNotice(graph)).toBe("");
+    // What 0.2.0's refreshSearch does for a changed file: new rows, search_files without rev, no search_rev bump.
+    const rev = graph.getMeta("search_rev");
+    graph.tx(() => {
+      const old = graph.stmt<{ key: string; kind: string; qualname: string; line: number; end_line: number; vtext: string; vtext_hash: string }, []>("SELECT key, kind, qualname, line, end_line, vtext, vtext_hash FROM search_docs WHERE path = 'src/auth/login.ts'").all();
+      graph.stmt("DELETE FROM search_docs WHERE path = 'src/auth/login.ts'").run();
+      for (const d of old) graph.stmt("INSERT INTO search_docs (path, key, kind, qualname, line, end_line, vtext, vtext_hash) VALUES ('src/auth/login.ts', ?, ?, ?, ?, ?, ?, ?)").run(d.key, d.kind, d.qualname, d.line, d.end_line, d.vtext, d.vtext_hash);
+      graph.stmt("INSERT OR REPLACE INTO search_files (path, hash) SELECT path, hash FROM search_files WHERE path = 'src/auth/login.ts'").run();
+    });
+    expect(graph.getMeta("search_rev")).toBe(rev);
+    const ids = () => new Set(graph.stmt<{ id: number }, []>("SELECT id FROM search_docs").all().map((r) => r.id));
+    expect(all().every((id) => ids().has(id))).toBe(true);
+    expect(all().length).toBe(ids().size);
+    expect(olderSgxNotice(graph)).toBe(RESTART_HINT);
+    // The next pass here stamps them and records the sighting.
+    refreshSearch(graph);
+    expect(graph.stmt<{ n: number }, []>("SELECT count(*) AS n FROM search_files WHERE rev = 0").get()!.n).toBe(0);
+    expect(olderSgxNotice(graph)).toBe(RESTART_HINT);
+    expect(olderSgxNotice(graph, Date.now() + 31 * 60_000)).toBe("");
+    const patched = all();
+    forgetVectorView(graph);
+    expect([...patched].sort((a, b) => a - b)).toEqual([...all()].sort((a, b) => a - b));
   });
 
   test("a linked worktree embeds only the texts it changed, and sees vectors another checkout stores", async () => {

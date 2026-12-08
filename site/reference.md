@@ -518,7 +518,9 @@ linked worktree's index is in its own git directory, but its vectors are in the 
 changed, and a vector no checkout used for 30 days is deleted. A checkout with no index starts
 from a copy of the most recently written sibling's (`VACUUM INTO`), so its first pass re-hashes
 files and parses only those that differ. The hook never builds an index: with none yet it starts a
-seeded `sgx index` in the background when a sibling exists (docs/v2/shared-vectors.md). The
+seeded `sgx index` in the background when a sibling exists (docs/v2/shared-vectors.md). `sgx mcp`
+and `sgx ui` run index passes on a worker thread, so a tool call is answered from the last
+committed pass while the next one runs (docs/v2/responsive-find.md). The
 index used to sit in `.sgx/`, where an agent renaming with `grep -rl name . | xargs sed -i` found it and sed failed on it; agents already leave `.git` out. An index in `.sgx/` is moved on
 the next run. Notes and saved reviews are Markdown in `.sgx/notes/` and
 `.sgx/reviews/`, which `init` re-includes in `.sgx/.gitignore` so they are committed. Sessions are read

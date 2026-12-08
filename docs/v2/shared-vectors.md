@@ -34,8 +34,11 @@ store one copy.
 - One embedder at a time per repository: `sgx/vectors.lock` beside the store, the same pid lock as
   `index.lock`. A checkout that waited re-reads the store and embeds only what is still missing.
   `find`'s small top-up doesn't wait; it answers from what is stored.
-- The vector matrix a process keeps for search is rebuilt when the epoch changes or when the store
-  gained a vector this checkout was missing (`PRAGMA data_version` tells it another process wrote).
+- The vectors a process keeps for search (int8, one scale per row) are patched, not rebuilt: after a
+  search pass, the rows of files whose `search_files.rev` moved are swapped, and the store is read
+  only for hashes the view has no vector for. Rows still missing a vector are re-read when another
+  process wrote to the store (`PRAGMA data_version`), at most once a minute when more than 5,000
+  are missing (docs/v2/responsive-find.md).
 - Prune: each row has `seen`, the day a checkout last used it, refreshed once a day per checkout.
   A row no checkout has used for 30 days is deleted, which covers removed worktrees and old models.
   Free pages are reused, so the file stays at its high-water mark.
@@ -89,8 +92,9 @@ index pass of 0.52 s that re-hashes every file (checkout gives them new mtimes) 
 - A source from before the shared store still holds its vectors in `search_vectors`. They are
   copied into the store before the snapshot, and the source is left as it is, so the copy embeds none.
 - The copy carries `seed_pending` until its first full pass. The MCP server and the UI run that pass
-  before answering from the index (a copy has the sibling's epoch, so "epoch 0" no longer says
-  "never indexed"). Passes before it write no change-feed rows: what differs from the sibling is not
+  on their index worker and answer from the copy meanwhile; each MCP answer ends with a line saying
+  the index is a sibling's copy still catching up (docs/v2/responsive-find.md). A copy has the
+  sibling's epoch, so "epoch 0" no longer says "never indexed". Passes before it write no change-feed rows: what differs from the sibling is not
   a change made here. Measured on a worktree 15 commits behind its source (1,536 files differ): `find`
   for a symbol only that worktree has answered at 1.8 s, at its own lines.
 - Placing it: `link` the temp file to `graph.db`, which fails if another process got there first,

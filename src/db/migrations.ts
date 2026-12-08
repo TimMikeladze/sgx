@@ -683,6 +683,19 @@ CREATE TABLE search_vectors (
 ) WITHOUT ROWID;
 `;
 
+/**
+ * Which search pass last rebuilt a file's rows, so an in-memory vector view (src/search/vectors.ts)
+ * patches exactly the files whose rows changed. A content hash can't say that: a file edited and
+ * reverted gets new rows under its old hash. Existing rows get rev 1, so a row at 0 afterwards was
+ * written by an sgx from before this migration still running on the checkout (src/v2/older.ts).
+ */
+const M22_SEARCH_REV = `
+ALTER TABLE search_files ADD COLUMN rev INTEGER NOT NULL DEFAULT 0;
+UPDATE search_files SET rev = 1;
+CREATE INDEX search_files_rev ON search_files(rev);
+INSERT OR IGNORE INTO meta (key, value) VALUES ('search_rev', '1');
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { id: 1, name: "init", sql: M1_INIT },
   { id: 2, name: "imports-exports", sql: M2_IMPORTS },
@@ -705,6 +718,21 @@ export const MIGRATIONS: readonly Migration[] = [
   { id: 19, name: "map", sql: MAP_SQL },
   { id: 20, name: "agent", sql: AGENT_MIGRATION },
   { id: 21, name: "search", sql: M21_SEARCH },
+  { id: 22, name: "search-rev", sql: M22_SEARCH_REV },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.id;
+
+/**
+ * Indexes for the lookups an incremental pass makes on every save. Without them each name a change
+ * touched walked all of `refs` through `refs_from`, a table seek per row, and every pass scanned
+ * `refs` and `symbols` for routes: minutes to hours per save on a monorepo's index. Not a migration:
+ * the build takes 17 s at 30 million refs, and `openGraph` runs before the MCP server answers
+ * initialize. `indexRepo` builds them under the index lock instead. The build still holds SQLite's
+ * write lock, so another process's `openGraph` can time out once while it runs.
+ */
+export const PASS_INDEXES = `
+CREATE INDEX IF NOT EXISTS refs_member ON refs(member_of);
+CREATE INDEX IF NOT EXISTS refs_routes ON refs(from_symbol_id) WHERE name GLOB '[A-Z]* /*';
+CREATE INDEX IF NOT EXISTS symbols_routes ON symbols(id) WHERE kind = 'route';
+`;
