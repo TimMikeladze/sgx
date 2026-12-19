@@ -3,7 +3,7 @@
 Each published version of the `sgx.sh` package. Changes to the `--json` output are listed under the
 version that made them; see docs/json.md for what counts as breaking.
 
-## Unreleased
+## 0.5.0
 
 - Managed MCP connections reload local updates and announce tool changes. The dashboard, session
   hook and `sgx doctor` warn about older connections and update failures.
