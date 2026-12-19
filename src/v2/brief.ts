@@ -140,6 +140,8 @@ const MAX_TOUCH = 3;
 /** Before a Read or an edit: notes anchored to that file the session has not seen yet. */
 export function touchBrief(graph: Graph, notes: Note[], path: string, unseen: (slug: string) => boolean): { text: string; slugs: string[] } {
   const refs = notesFor(notes, path)
+    // A draft covering a whole session can be unrelated to any one file. Keep it for topic searches.
+    .filter(n => !n.file.startsWith(".sgx/v2/learn/") || n.anchors.length === 1 || n.title.includes(path))
     .filter((n) => unseen(n.slug))
     .map((n) => noteRef(graph, n))
     .sort(byWeight)

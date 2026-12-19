@@ -100,11 +100,10 @@ milliseconds), and the top three hits are added as context, once per set of word
 It adds nothing for a single word, a pattern naming a symbol the index has, or a grep reading a pipe.
 The call itself is never denied, rewritten or delayed.
 
-**Overhead.** Every tool always-loaded with a one-line description, and only the tools that pay for
-themselves offered: `find` and `review`, plus `ask` and `note` when the repository keeps notes, and
-no `find` for Codex. Hosts without sgx hooks (opencode) are told to call `brief` and `graph`, so
-they get all six. The client is known at initialize; the server narrows its tools then. The instructions are one sentence naming `find` (and `ask` with notes). The
-session brief stays empty when there is nothing to say.
+**Current defaults.** The measurements above used the original tool set. Enabled hosts now get
+nine tools with always-load metadata. MCP and session instructions encourage one feature lookup or a
+batch of precise source reads. Configure a smaller set with `mcpTools` or `SGX_MCP_TOOLS`. See
+[reading](reading.md) for the limits and how repeated reads are detected.
 
 ## Codex hooks
 

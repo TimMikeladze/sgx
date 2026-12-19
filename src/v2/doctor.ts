@@ -13,7 +13,7 @@ import { SEARCH_VERSION } from "../search/index.ts";
 import { MODEL, MODEL_ID, modelDir, vectorsEnabled } from "../search/vectors.ts";
 import { coveringEntry, readEnabled } from "./enabled.ts";
 import { MCP_ID } from "./init.ts";
-import { MCP_TOOLS, offeredTools } from "./mcp.ts";
+import { MCP_TOOLS, offeredTools } from "./tools.ts";
 
 const EVENTS = ["SessionStart", "UserPromptSubmit", "PreToolUse"] as const;
 const expected = { schema: SCHEMA_VERSION, extractor: Number(EXTRACTOR_VERSION), search: Number(SEARCH_VERSION) };

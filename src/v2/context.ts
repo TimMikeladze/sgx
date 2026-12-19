@@ -90,7 +90,7 @@ function bodyLines(lines: string[], start: number, end: number, stems: string[],
 }
 
 /** How many of the request's words a search row holds. */
-function coverage(graph: Graph, key: string, terms: string[]): number {
+export function coverage(graph: Graph, key: string, terms: string[]): number {
   if (!terms.length) return 0;
   const text = graph.stmt<{ t: string }, [string]>("SELECT lower(f.name || ' ' || f.doc || ' ' || f.body) AS t FROM search_docs d JOIN search_fts f ON f.rowid = d.id WHERE d.key = ?").get(key)?.t ?? "";
   return terms.filter((t) => {
@@ -325,7 +325,7 @@ const TITLES: Record<string, string> = {
   rename: "Where the old name appears (git grep -w, tracked and untracked files)",
   history: "Commits that match",
 };
-const HEAD = "sgx looked this request up in the code index (line numbers are current). Answer from it where it covers the question; open a file to edit it or to read past what is shown.";
+const HEAD = "sgx code index. Use these locations where relevant. Verify source before editing.";
 
 /** Of `paths`, those whose size or mtime moved since the index read them. */
 export function staleFiles(graph: Graph, paths: string[]): string[] {
@@ -359,12 +359,22 @@ export async function promptContext(graph: Graph, prompt: string, opts: PackOpti
   let hits: FindHit[] = [];
   let strong = false;
   const subject = terms.filter((t) => !ACTION.has(t));
-  if (subject.length >= 2 && !renaming) {
+  // Tool-choice questions often match common words spread across unrelated source files.
+  const aboutTools = /\b(?:cat|grep|rg|bash|shell|mcp|tools?)\b/i.test(prompt) && /\bsgx\b/i.test(prompt)
+    && !graph.stmt("SELECT 1 FROM search_fts WHERE search_fts MATCH 'sgx' LIMIT 1").get();
+  if (subject.length >= 2 && !renaming && !aboutTools) {
     const embedder = typeof opts.embedder === "function" ? await opts.embedder() : opts.embedder;
     const r = await find(graph, prompt, { embedder, notes: opts.notes, limit: 10, lines: 6 });
     const cov = new Map(r.hits.map((h) => [h.key, Math.max(h.match?.terms.length ?? 0, coverage(graph, h.key, r.terms))]));
     // A hit that holds one word of the request is a guess; two or more, or its name, and it is shown.
     hits = r.hits.filter((h) => !keys.includes(h.key) && !shown(h.key) && (cov.get(h.key)! >= 2 || h.via.includes("name") || h.via.includes("feedback"))).slice(0, 7);
+    // "orders page" needs the orders entry point, not every page that links to it.
+    const topic = /\b([\w-]+)\s+(?:page|screen|feature|route|tab)\b/i.exec(prompt)?.[1]?.toLowerCase();
+    if (topic && subject.includes(topic)) {
+      const direct = (h: FindHit) => queryTerms(h.path + " " + h.qualname, 64).includes(topic);
+      if (hits.some(direct)) hits = hits.filter(h => direct(h) || h.via.includes("name") || h.via.includes("feedback") || cov.get(h.key)! >= 3)
+        .sort((a,b) => Number(direct(b)) - Number(direct(a)));
+    }
     // A request that names its code is about that code: other matches are pointers, not bodies.
     strong = !named.length && subject.length >= 3 && hits.slice(0, 3).some((h) => cov.get(h.key)! >= 3);
     if (named.length) hits = hits.slice(0, 3);

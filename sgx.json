@@ -11,6 +11,8 @@
     "tool-usage": "recording or reporting which sgx tools an agent called, what they cost and how they ended"
   },
   "mcpTools": [
+    "explore",
+    "read",
     "find",
     "ask",
     "graph",

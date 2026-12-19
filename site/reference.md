@@ -135,7 +135,8 @@ sgx notes for src/auth/login.ts:
   A retry once created two sessions for one login. Callers retry the whole login instead.
 ```
 
-`SessionStart` says how many notes the repository keeps and whether a question waits on a person.
+`SessionStart` recommends `explore` and `read` when offered. It reports project notes and open questions.
+A repeat request for unchanged source through `cat` or a full `Read` can trigger one reminder per session.
 Hooks never deny or rewrite a tool call.
 
 `UserPromptSubmit` adds the notes that match the prompt and what the index has for the request, so
@@ -148,7 +149,7 @@ question about who, when or which commit gets the commits that match. A prompt l
 
 ```text
 $ sgx context "Rename formatName to formatPerson everywhere it's used"   # in test/fixtures/mini
-sgx looked this request up in the code index (line numbers are current). Answer from it where it covers the question; open a file to edit it or to read past what is shown.
+sgx code index. Use these locations where relevant. Verify source before editing.
 ## Code the request names
 formatName: function at src/util/format.ts:2-4. Normalise a display name.
 ## Where the old name appears (git grep -w, tracked and untracked files)
@@ -193,7 +194,7 @@ shell, so its `PreToolUse` fires on `apply_patch`, before an edit; it runs proje
 repository is trusted and each hook is trusted in `/hooks`.
 Codex delivers `additionalContext` from `PreToolUse` and `PostToolUse` on `Bash` to the model, so the
 search hook works there too.
-On an enabled project, Claude Code, Codex and opencode get `find`, `ask`, `graph`, `brief`,
+On an enabled project, Claude Code, Codex and opencode get `explore`, `read`, `find`, `ask`, `graph`, `brief`,
 `trace`, `review` and `note` before the first note exists. For a smaller set, put
 `"mcpTools": ["ask", "brief", "review", "note"]` in `sgx.json` or set
 `SGX_MCP_TOOLS=ask,brief,review,note` in the host environment. Restart the MCP client after changes.
@@ -233,6 +234,19 @@ difference under a turn is noise, on Codex especially.
 comparison, and opencode.
 
 ## Find code by what it does
+
+### Explore a feature and read its source
+
+```sh
+sgx explore "How does login store sessions?"
+sgx read src/auth/login.ts#login src/auth/store.ts#SessionStore src/util/format.ts:1-8
+```
+
+Start with `explore` for an unfamiliar feature. It groups likely entry points, shared dependencies,
+tests and notes with source excerpts. For known files, go straight to `read`. Batch up to 24 paths,
+ranges, symbols or handles. Use the returned continuation to resume a long read.
+The MCP tools take `{ "query": "login" }` and `{ "targets": ["src/auth/login.ts#login", "src/auth/store.ts"] }`.
+See [source limits and examples](docs/v2/reading.md).
 
 `sgx find` (and the MCP tool `find`) takes a question or a name and returns the top five symbols, each
 with `path:line`, signature, doc comment, the body lines where the question's words are, how many

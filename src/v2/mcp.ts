@@ -1,10 +1,12 @@
 /** The local MCP server. Hosts share one tool set unless a project or user configured a subset. */
+import { MAX_BUDGET, MAX_TARGETS, readBatch, renderBatch } from "./read.ts";
+import { explore, renderFeature } from "./feature.ts";
 import { renderTrace, trace } from "./trace.ts";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { offeredTools } from "./tools.ts";
+export { configuredTools, MCP_TOOLS, offeredTools } from "./tools.ts";
 import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import pkg from "../../package.json" with { type: "json" };
@@ -31,6 +33,8 @@ import { relayPerson, startRelaySync } from "./relay.ts";
 /** One sentence of server instructions, naming only the tools offered. */
 export function instructions(tools: Set<string>): string {
   const parts = [
+    tools.has("explore") && "start feature investigations with explore before broad searches",
+    tools.has("read") && "batch exact files, ranges and symbols with read before separate shell reads",
     tools.has("ask") && "ask for project decisions, docs and past work",
     tools.has("find") && "find code by behavior",
     tools.has("brief") && "brief files before editing",
@@ -49,25 +53,6 @@ function clientAuthor(server: McpServer, env: Record<string, string | undefined>
   const agent = /claude/i.test(name) ? "claude" : /codex/i.test(name) ? "codex" : name;
   const session = env.CLAUDE_CODE_SESSION_ID ?? env.CODEX_THREAD_ID ?? "";
   return `${agent}${session ? ` ${session.slice(0, 8)}` : ""} ${day}`;
-}
-
-export const MCP_TOOLS = ["find", "ask", "graph", "brief", "trace", "review", "note"] as const;
-
-/** The tools `"mcpTools"` in sgx.json, or `SGX_MCP_TOOLS` (comma-separated), lists; null when neither does. */
-export function configuredTools(root: string, env: Record<string, string | undefined> = process.env): string[] | null {
-  const valid = (list: unknown): string[] | null => (Array.isArray(list) ? list.filter((t): t is string => (MCP_TOOLS as readonly string[]).includes(t)) : null);
-  if (env.SGX_MCP_TOOLS) return valid(env.SGX_MCP_TOOLS.split(",").map((t) => t.trim())) ?? [];
-  try {
-    return valid(JSON.parse(readFileSync(join(root, "sgx.json"), "utf8"))?.mcpTools);
-  } catch {
-    // no sgx.json, or not JSON: the default
-    return null;
-  }
-}
-
-/** Client name is retained for callers reporting per-host diagnostics. */
-export function offeredTools(root: string, env: Record<string, string | undefined> = process.env, _client = ""): string[] {
-  return configuredTools(root, env) ?? [...MCP_TOOLS];
 }
 
 /** Added to every answer while the index is a sibling's copy whose first pass here hasn't finished. */
@@ -99,6 +84,36 @@ export function createV2Server(graph: Graph, opts: { tools?: readonly string[]; 
 
   // Loaded with the tool list, so the agent can call them without a ToolSearch turn first.
   const always = { "anthropic/alwaysLoad": true };
+
+  const budget = z.number().int().min(500).max(MAX_BUDGET).optional();
+  if (offered.has("explore")) server.registerTool(
+    "explore",
+    {
+      description: "Start here for an unfamiliar feature. Get entry points, source, shared dependencies, tests and notes in one call. Budget in characters.",
+      inputSchema: { query: z.string().trim().min(1), budget },
+      _meta: always,
+      annotations: { readOnlyHint: true },
+    },
+    ({ query, budget }) => guard(async () => {
+      const v = await embedIndex(graph, { maxStale: 100, view: true }).catch(() => null);
+      return renderFeature(await explore(graph, query, { budget, notes: readNotes(root, graph), embedder: v?.embedder ?? null }));
+    }),
+  );
+
+  if (offered.has("read")) server.registerTool(
+    "read",
+    {
+      description: "Read exact indexed source and dependencies. Batch paths, path#symbol, path:start-end or @handles in targets. Follow Continue with to resume. Budget in characters.",
+      inputSchema: { targets: z.array(z.string().min(1)).min(1).max(MAX_TARGETS), budget },
+      _meta: always,
+      annotations: { readOnlyHint: true },
+    },
+    ({ targets, budget }) => guard(() => {
+      const result = readBatch(graph, targets, budget);
+      if (!result.readings.length) throw new Error(renderBatch(result));
+      return renderBatch(result);
+    }),
+  );
 
   if (offered.has("find")) server.registerTool(
     "find",

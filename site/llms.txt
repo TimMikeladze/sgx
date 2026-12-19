@@ -60,7 +60,7 @@ When you ask the agent for something, sgx looks it up in the index first and add
 
 ```text
 $ sgx context "Rename formatName to formatPerson everywhere it's used"   # in test/fixtures/mini
-sgx looked this request up in the code index (line numbers are current). Answer from it where it covers the question; open a file to edit it or to read past what is shown.
+sgx code index. Use these locations where relevant. Verify source before editing.
 ## Code the request names
 formatName: function at src/util/format.ts:2-4. Normalise a display name.
 ## Where the old name appears (git grep -w, tracked and untracked files)

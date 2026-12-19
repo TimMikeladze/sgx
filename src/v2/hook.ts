@@ -18,7 +18,9 @@ import { readNotes } from "./notes.ts";
 import { find, renderFind } from "./find.ts";
 import { identifiers, queryTerms } from "../search/terms.ts";
 import { hasVectors, loadEmbedder, vectorsEnabled } from "../search/vectors.ts";
-import { promptContext, staleFiles } from "./context.ts";
+import { repoPath as localPath } from "./paths.ts";
+import { offeredTools } from "./tools.ts";
+import { coverage, promptContext, staleFiles } from "./context.ts";
 import { readFileSync } from "node:fs";
 import { readSessions } from "./sessions.ts";
 import { learn, localDrafts } from "./learn.ts";
@@ -197,13 +199,15 @@ function pipeSegments(command: string): string[] {
  */
 export async function searchContext(graph: Graph, pattern: string, notes: ReturnType<typeof readNotes>, unseen: (key: string) => boolean = () => true): Promise<{ text: string; key: string } | null> {
   const terms = queryTerms(pattern);
-  if (terms.length < 2) return null;
+  const subjects = terms.filter(t => !/^(?:export|import|const|let|var|return|async|function|type|interface|public|private|default)$/.test(t));
+  if (subjects.length < 2) return null;
   // `\bopenGraph\b` or `touchBrief|TouchBrief`: the agent already names real code, and grep finds that.
   const named = graph.stmt<{ n: number }, [string]>("SELECT 1 AS n FROM symbols WHERE name = ? LIMIT 1");
   if (identifiers(pattern.replace(/\\[a-zA-Z]/g, " ")).some((id) => named.get(id))) return null;
   const r = await find(graph, pattern, { limit: 3, lines: 2, notes });
   // Symbols the prompt's context already showed this session aren't sent twice.
-  r.hits = r.hits.filter((h) => unseen(`sym:${h.key}`));
+  r.hits = r.hits.filter(h => unseen(`sym:${h.key}`) && (coverage(graph, h.key, subjects) >= 2
+    || (h.match?.terms.filter(t => subjects.includes(t)).length ?? 0) >= 2));
   if (!r.hits.length) return null;
   const shown = pattern.length > 60 ? `${pattern.slice(0, 59)}…` : pattern;
   return { key: `find:${[...terms].sort().join(" ")}`, text: `sgx index, best matches for "${shown}":\n${renderFind(r, { compact: true })}` };
@@ -229,6 +233,42 @@ function repoPath(root: string, raw: string): string {
   } catch {
     return plain;
   }
+}
+
+/** A pre-tool event is evidence of a request only. Never veto it or assume the prior call succeeded. */
+function repeatedRead(graph: Graph, input: HookInput, paths: string[], ledger: ShownLedger, now: number): string {
+  const session = input.session_id;
+  if (input.source === "opencode-notes" || !session || !paths.length || ledger.has(session, "sgx:repeat-read") || !offeredTools(graph.root).includes("read")) return "";
+  const args = input.tool_input;
+  if (input.tool_name === "Read") {
+    if (args?.offset != null || args?.limit != null || args?.pages != null) return "";
+  } else if (input.tool_name === "Bash") {
+    const command = String(args?.command ?? "").trim();
+    if (!/^(?:\/bin\/)?cat\s/.test(command) || /[|;&<>$`\n]/.test(command) || shellWords(command).slice(1).some(w => w.startsWith("-") && w !== "--")) return "";
+  } else return "";
+  const keys: string[] = [];
+  let repeated = false;
+  for (const raw of paths) {
+    try {
+      const path = localPath(graph.root, raw);
+      if (!path || !graph.stmt("SELECT 1 FROM files WHERE path=? AND source_id IS NULL").get(path)) continue;
+      const full = join(graph.root, path);
+      const stat = statSync(full);
+      if (!stat.isFile() || stat.size > 2_000_000) continue;
+      const key = "read:" + Bun.hash(path).toString(36) + ":" + Bun.hash(readFileSync(full)).toString(36);
+      repeated ||= ledger.has(session, key);
+      keys.push(key);
+    } catch {
+      // A disappearing file must not prevent notes for the rest of the batch.
+    }
+  }
+  if (repeated) keys.push("sgx:repeat-read");
+  try {
+    ledger.add(session, keys, now);
+  } catch {
+    return "";
+  }
+  return repeated ? "sgx: unchanged source requested again. Reuse it if already visible, or batch just the missing path#symbol or path:start-end targets with sgx read." : "";
 }
 
 function hookNotes(graph: Graph) {
@@ -264,7 +304,12 @@ export async function handleHook(graph: Graph, input: HookInput, opts: { now?: n
         // A read-only checkout must still get the session brief.
       }
     }
-    text = [startBrief(readNotes(root), sessions, session, now), drafts, relayStart(root, now)].filter(Boolean).join("\n");
+    const tools = offeredTools(root);
+    const guidance = [
+      tools.includes("explore") && "Start unfamiliar features with sgx explore before broad searches.",
+      tools.includes("read") && "Batch paths, path#symbol or path:start-end in sgx read for exact source and dependencies. Use shell reads for gaps.",
+    ].filter(Boolean).join(" ");
+    text = [guidance, startBrief(readNotes(root), sessions, session, now), drafts, relayStart(root, now)].filter(Boolean).join("\n");
   } else if (event === "UserPromptSubmit" && input.prompt) {
     const notes = hookNotes(graph);
     const r = promptBrief(graph, notes, readSessions(root, { now, ...home }), input.prompt, session, unseen);
@@ -301,6 +346,8 @@ export async function handleHook(graph: Graph, input: HookInput, opts: { now?: n
     }
     const notes = hookNotes(graph);
     const parts: string[] = [];
+    const reminder = repeatedRead(graph, input, paths, ledger, now);
+    if (reminder) parts.push(reminder);
     const searched = Object.keys(ledger.entries(session)).filter((k) => k.startsWith("find:")).length;
     for (const pattern of searched < SEARCHES_MAX ? patterns.slice(0, 1) : []) {
       const found = await searchContext(graph, pattern, notes, unseen).catch(() => null);

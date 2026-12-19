@@ -64,6 +64,8 @@ try {
   check("init --claude adds the MCP server", JSON.parse(readFileSync(join(repo, ".mcp.json"), "utf8")).mcpServers.sgx.command === "bunx");
   const indexed = JSON.parse(sgxRun("index", "--json"));
   check("index", indexed.symbols > 0);
+  check("read exact source", JSON.parse(sgxRun("read", "src/login.ts#login", "src/store.ts:1-2", "--json")).readings.length === 2);
+  check("explore dependencies", sgxRun("explore", "login").includes("src/store.ts"));
   check("doctor", JSON.parse(sgxRun("doctor", "--json")).index.status === "current");
   check("trace", JSON.parse(sgxRun("trace", "login", "--json")).steps.some((s: { to: { qualname: string } }) => s.to.qualname === "save"));
   check("impact", JSON.parse(sgxRun("impact", "save", "--json")).steps.some((s: { from: { qualname: string } }) => s.from.qualname === "login"));
@@ -124,7 +126,7 @@ try {
       text += new TextDecoder().decode(value);
     }
     const list = text.split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((m) => m.id === 2);
-    check("mcp lists its tools", list?.result?.tools?.some((t: { name: string }) => t.name === "find"), text.slice(0, 300));
+    check("mcp lists its tools", ["find", "read", "explore"].every(name => list?.result?.tools?.some((t: { name: string }) => t.name === name)), text.slice(0, 300));
   } finally {
     mcp.kill();
   }

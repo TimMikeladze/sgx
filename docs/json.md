@@ -217,7 +217,7 @@ sgx context "Rename formatName to formatPerson everywhere it's used" --json
 
 ```json
 {
-  "text": "sgx looked this request up in the code index (line numbers are current). Answer from it where it covers the question; open a file to edit it or to read past what is shown.\n## Code the request names\nformatName: function at src/util/format.ts:3-5. Normalise a display name.\n## Where the old name appears (git grep -w, tracked and untracked files)\nformatName: 5 lines in 3 files\n  src/auth/login.ts\n    5  import { formatName } from \"../util/format.ts\";\n    21  const token = `${formatName(user.name)}-${opts.remember ? \"long\" : \"short\"}`;\n  src/ui/Button.tsx\n    1  import { formatName } from \"../util/format.ts\";\n    9  return <button onClick={onClick}>{formatName(label)}</button>;\n  src/util/format.ts\n    3  export function formatName(name: string): string {\nformatPerson: appears nowhere yet",
+  "text": "sgx code index. Use these locations where relevant. Verify source before editing.\n## Code the request names\nformatName: function at src/util/format.ts:3-5. Normalise a display name.\n## Where the old name appears (git grep -w, tracked and untracked files)\nformatName: 5 lines in 3 files\n  src/auth/login.ts\n    5  import { formatName } from \"../util/format.ts\";\n    21  const token = `${formatName(user.name)}-${opts.remember ? \"long\" : \"short\"}`;\n  src/ui/Button.tsx\n    1  import { formatName } from \"../util/format.ts\";\n    9  return <button onClick={onClick}>{formatName(label)}</button>;\n  src/util/format.ts\n    3  export function formatName(name: string): string {\nformatPerson: appears nowhere yet",
   "paths": [
     "src/util/format.ts"
   ],
@@ -288,7 +288,7 @@ sgx brief src/auth/login.ts --json
     "sessions": [
       {
         "agent": "claude",
-        "ended": 1797710379249,
+        "ended": 1797711233935,
         "intent": "make logout clear only the caller's session"
       }
     ]
@@ -473,7 +473,7 @@ sgx graph src/auth/login.ts#login --json
       "kind": "session",
       "label": "make logout clear only the caller's session",
       "sub": "claude on main",
-      "ts": 1797710379249,
+      "ts": 1797711233935,
       "tone": "ok"
     }
   },
@@ -731,14 +731,14 @@ sgx sessions --json
     "cwd": "/work/app",
     "worktree": "",
     "branch": "main",
-    "started": 1797710329249,
-    "ended": 1797710379249,
+    "started": 1797711183935,
+    "ended": 1797711233935,
     "intent": "make logout clear only the caller's session",
     "prompts": 1,
     "edited": [
       {
         "path": "src/auth/login.ts",
-        "ts": 1797710349249,
+        "ts": 1797711203935,
         "count": 1
       }
     ],
@@ -751,7 +751,7 @@ sgx sessions --json
     ],
     "commands": [
       {
-        "ts": 1797710359249,
+        "ts": 1797711213935,
         "cmd": "bun test tests",
         "ok": true,
         "kind": "test",
@@ -786,8 +786,8 @@ sgx handoff c0ffee00 --json
     "branch": "main",
     "worktree": "",
     "state": "working",
-    "started": 1797710329249,
-    "ended": 1797710379249,
+    "started": 1797711183935,
+    "ended": 1797711233935,
     "intent": "make logout clear only the caller's session"
   },
   "asked": [
@@ -797,7 +797,7 @@ sgx handoff c0ffee00 --json
     {
       "path": "src/auth/login.ts",
       "count": 1,
-      "ts": 1797710349249
+      "ts": 1797711203935
     }
   ],
   "areas": [
@@ -812,7 +812,7 @@ sgx handoff c0ffee00 --json
       "cmd": "bun test tests",
       "kind": "test",
       "ok": true,
-      "ts": 1797710359249,
+      "ts": 1797711213935,
       "passed": 4,
       "failed": 0,
       "total": 4
@@ -859,7 +859,7 @@ sgx digest --days 3650 --json
 ```json
 {
   "days": 3650,
-  "since": 1482353929921,
+  "since": 1482354784583,
   "sessions": [
     {
       "agent": "claude",
@@ -966,7 +966,7 @@ sgx review --base HEAD --json
   "untested": [
     "logout src/auth/login.ts:27"
   ],
-  "lastEdit": 1797713929786.5415,
+  "lastEdit": 1797714784457.893,
   "governing": [],
   "proposed": [
     {
@@ -987,7 +987,7 @@ sgx review --base HEAD --json
       "edited": [
         "src/auth/login.ts"
       ],
-      "ended": 1797710379249,
+      "ended": 1797711233935,
       "state": "working"
     }
   ],
@@ -1066,6 +1066,108 @@ sgx enabled --json
 ```
 <!-- /json:enabled -->
 
+## read
+
+The requested source in order. Each reading has its original text and inclusive line numbers.
+A partial reading has a `next` selector. Check `pending` for deferred targets and `issues` for failures.
+
+<!-- json:read -->
+```sh
+sgx read src/auth/login.ts#login src/util/format.ts:1-3 --json
+```
+
+```json
+{
+  "budget": 40000,
+  "readings": [
+    {
+      "target": "src/auth/login.ts#login",
+      "path": "src/auth/login.ts",
+      "symbol": "login",
+      "start": 17,
+      "end": 25,
+      "text": "export function login(user: User, opts: LoginOpts = {}): Session {\n  if (!validate(user)) {\n    throw new Error(\"invalid user\");\n  }\n  const token = `${formatName(user.name)}-${opts.remember ? \"long\" : \"short\"}`;\n  const session: Session = { token, user };\n  store.set(session);\n  return session;\n}\n",
+      "related": [
+        "src/auth/types.ts#User",
+        "src/auth/types.ts#LoginOpts"
+      ]
+    },
+    {
+      "target": "src/util/format.ts:1-3",
+      "path": "src/util/format.ts",
+      "start": 1,
+      "end": 3,
+      "text": "// note\n/** Normalise a display name. */\nexport function formatName(name: string): string {\n",
+      "related": []
+    }
+  ],
+  "issues": [],
+  "pending": [],
+  "truncated": false
+}
+```
+<!-- /json:read -->
+
+## explore
+
+The feature map includes selectors and reasons, with an embedded source batch. `truncated` signals a budget limit.
+
+<!-- json:explore -->
+```sh
+sgx explore login --json
+```
+
+```json
+{
+  "query": "login",
+  "files": [
+    {
+      "path": "src/auth/login.ts",
+      "reason": "path match",
+      "selector": "src/auth/login.ts#login",
+      "notes": [
+        "accepted Sessions are stored once per login (.sgx/notes/sessions-are-stored-once-per-login.md)",
+        "proposed Should tokens expire? (.sgx/notes/should-tokens-expire.md)"
+      ]
+    },
+    {
+      "path": "src/auth/types.ts",
+      "reason": "search match",
+      "selector": "src/auth/types.ts#LoginOpts",
+      "notes": []
+    }
+  ],
+  "source": {
+    "budget": 11347,
+    "readings": [
+      {
+        "target": "src/auth/login.ts#login",
+        "path": "src/auth/login.ts",
+        "symbol": "login",
+        "start": 17,
+        "end": 25,
+        "text": "export function login(user: User, opts: LoginOpts = {}): Session {\n  if (!validate(user)) {\n    throw new Error(\"invalid user\");\n  }\n  const token = `${formatName(user.name)}-${opts.remember ? \"long\" : \"short\"}`;\n  const session: Session = { token, user };\n  store.set(session);\n  return session;\n}\n",
+        "related": []
+      },
+      {
+        "target": "src/auth/types.ts#LoginOpts",
+        "path": "src/auth/types.ts",
+        "symbol": "LoginOpts",
+        "start": 6,
+        "end": 8,
+        "text": "export interface LoginOpts {\n  remember?: boolean;\n}\n",
+        "related": []
+      }
+    ],
+    "issues": [],
+    "pending": [],
+    "truncated": false
+  },
+  "truncated": false
+}
+```
+<!-- /json:explore -->
+
 ## doctor
 
 The enabled list, configured host scopes, tools, index and cached model. Unavailable indexes have fewer fields.
@@ -1097,8 +1199,8 @@ sgx doctor --json
       ],
       "mcp": false,
       "tools": [
-        "find",
-        "ask"
+        "explore",
+        "read"
       ]
     },
     {
@@ -1117,8 +1219,8 @@ sgx doctor --json
       ],
       "mcp": false,
       "tools": [
-        "find",
-        "ask"
+        "explore",
+        "read"
       ]
     }
   ],
@@ -1133,7 +1235,7 @@ sgx doctor --json
     "extractor": 3,
     "search": 3,
     "epoch": 2,
-    "lastIndex": 1797713929314,
+    "lastIndex": 1797714784002,
     "pending": false,
     "expected": {
       "schema": 22,

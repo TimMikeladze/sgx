@@ -167,7 +167,7 @@ const paths = new Map();
 
 const notesFor = (sessionID, filePath, cwd) => {
   try {
-    const payload = JSON.stringify({ hook_event_name: "PreToolUse", session_id: sessionID, tool_name: "Read", tool_input: { file_path: filePath } });
+    const payload = JSON.stringify({ hook_event_name: "PreToolUse", source: "opencode-notes", session_id: sessionID, tool_name: "Read", tool_input: { file_path: filePath } });
     const p = spawnSync(SGX[0], [...SGX.slice(1), "hook"], { input: payload, cwd, encoding: "utf8", timeout: 10000 });
     const out = (p.stdout ?? "").trim();
     return out ? JSON.parse(out).hookSpecificOutput?.additionalContext ?? "" : "";
@@ -213,7 +213,7 @@ const PATCH_FILE = /\\*\\*\\* (?:Add|Update|Delete) File: ([^\\n]+)/g;
 
 const notesFor = (sessionID, filePath, cwd) => {
   try {
-    const payload = JSON.stringify({ hook_event_name: "PreToolUse", session_id: sessionID, tool_name: "Read", tool_input: { file_path: filePath } });
+    const payload = JSON.stringify({ hook_event_name: "PreToolUse", source: "opencode-notes", session_id: sessionID, tool_name: "Read", tool_input: { file_path: filePath } });
     const p = spawnSync(SGX[0], [...SGX.slice(1), "hook"], { input: payload, cwd, encoding: "utf8", timeout: 10000 });
     const out = (p.stdout ?? "").trim();
     return out ? JSON.parse(out).hookSpecificOutput?.additionalContext ?? "" : "";

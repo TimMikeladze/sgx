@@ -32,6 +32,8 @@ export const CONTRACT: { name: string; args: string[] }[] = [
   { name: "review", args: ["review", "--base", "HEAD"] },
   { name: "reanchor", args: ["reanchor", "--dry-run"] },
   { name: "init", args: ["init", "--claude", "--dry-run"] },
+  { name: "read", args: ["read", "src/auth/login.ts#login", "src/util/format.ts:1-3"] },
+  { name: "explore", args: ["explore", "login"] },
   { name: "doctor", args: ["doctor"] },
   { name: "learn", args: ["learn", "--dry-run"] },
   { name: "trace", args: ["trace", "login", "--depth", "2"] },

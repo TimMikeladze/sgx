@@ -60,6 +60,7 @@ test("covered documents keep their real path in the brief, search and one-time h
   for (const text of [brief, hits, (await open())?.hookSpecificOutput.additionalContext]) {
     expect(text).toContain("[docs/worker.md]");
   }
+  expect((await open())?.hookSpecificOutput.additionalContext).not.toContain("[docs/worker.md]");
   expect(await open()).toBeNull();
 });
 

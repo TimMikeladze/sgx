@@ -4,6 +4,8 @@
  */
 import { feedback, metrics, renderMetrics } from "./feedback.ts";
 import { learn, renderLearn } from "./learn.ts";
+import { readBatch, renderBatch } from "./read.ts";
+import { explore, renderFeature } from "./feature.ts";
 import { renderTrace, trace } from "./trace.ts";
 import { gitSync } from "../git/git.ts";
 import { graphPath, memoryGraph, openGraph, type Graph } from "../db/graph.ts";
@@ -49,6 +51,8 @@ Ask
   sgx ask "<question>" [--explain]
                                   how does X work, where is X, why: notes, areas, code, history,
                                   sessions; --explain has Claude write a cited answer from them
+  sgx explore "<feature>" [--budget chars]   related code, dependencies, notes and tests
+  sgx read <target>... [--budget chars]      paths, path#symbol, path:start-end or handles
   sgx find "<question or name>" [--limit n]
                                   matching symbols and passages with paths and line numbers
   sgx context "<request>" [--budget chars]   what the prompt hook adds for a request
@@ -106,6 +110,8 @@ const COMMAND_FLAGS: Record<string, string[]> = {
   learn: ["promote", "dismiss", "dry-run"],
   trace: ["depth"],
   impact: ["depth"],
+  read: ["budget"],
+  explore: ["budget"],
   find: ["limit"],
   context: ["budget"],
   graph: ["mermaid"],
@@ -120,7 +126,7 @@ const COMMAND_FLAGS: Record<string, string[]> = {
   relay: ["port", "token", "data", "host", "name"],
 };
 const COMMON_FLAGS = ["json", "no-refresh"];
-const COMMANDS = new Set(["across", "doctor", "learn", "trace", "impact", "feedback", "metrics", "accept", "answer", "areas", "ask", "brief", "digest", "disable", "distill", "eject", "enable", "enabled", "find", "context", "gaps", "github", "graph", "handoff", "help", "hook", "hooks", "import-v1", "index", "init", "mcp", "note", "notes", "reanchor", "relay", "retire", "review", "sessions", "symbols", "ui"]);
+const COMMANDS = new Set(["read", "explore", "across", "doctor", "learn", "trace", "impact", "feedback", "metrics", "accept", "answer", "areas", "ask", "brief", "digest", "disable", "distill", "eject", "enable", "enabled", "find", "context", "gaps", "github", "graph", "handoff", "help", "hook", "hooks", "import-v1", "index", "init", "mcp", "note", "notes", "reanchor", "relay", "retire", "review", "sessions", "symbols", "ui"]);
 
 function distance(a: string, b: string): number {
   let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
@@ -599,6 +605,23 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
         const line = vectors ? `; vectors ${vectors.current} of ${vectors.of} (${vectors.embedded} embedded in ${(vectors.ms / 1000).toFixed(1)}s)` : "; keyword search only";
         emit({ epoch: graph.epoch(), ...s, vectors }, `indexed ${root}: ${s.files} files, ${s.symbols} symbols, epoch ${graph.epoch()}${line}`);
         return 0;
+      }
+      case "read":
+      case "explore": {
+        const budget = p.flags.has("budget") ? Number(one(p, "budget")) : undefined;
+        try {
+          if (cmd === "read") {
+            const result = readBatch(graph, rest, budget);
+            emit(result, renderBatch(result));
+            return result.readings.length ? 0 : 1;
+          }
+          const v = await embedIndex(graph, { maxStale: 200 });
+          const result = await explore(graph, rest.join(" "), { budget, notes: readNotes(root, graph), embedder: v?.embedder ?? null });
+          emit(result, renderFeature(result));
+          return 0;
+        } catch (err) {
+          return usage((err as Error).message);
+        }
       }
       case "context": {
         const q = rest.join(" ").trim();

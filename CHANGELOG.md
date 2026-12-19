@@ -7,7 +7,10 @@ version that made them; see docs/json.md for what counts as breaking.
 
 - `ask` and `find` share ranking with prompt context. Markdown passages, nearby lines and later
   session messages can answer a lookup. Document references keep their original paths.
-- `doctor` checks agent setup. Enabled MCP hosts get seven tools by default, including `trace`.
+- `doctor` checks agent setup. Enabled MCP hosts get nine tools by default, including `trace`.
+- `explore` groups feature source, dependencies and tests. `read` returns exact files, symbols and
+  ranges in batches. Both are available through MCP, the CLI and JSON.
+- Hooks recommend these tools, flag repeated reads once and skip weak search matches.
 - `learn` extracts local drafts and flags possible duplicates, conflicts and outdated anchors.
   `feedback` and `metrics` track file suggestions locally. Agents shows both reports.
 - `across` searches explicit project scopes. `trace` and `impact` distinguish resolved and inferred links.

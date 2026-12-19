@@ -123,13 +123,17 @@ describe("hooks", () => {
     cleanups.push(repo.cleanup);
     const graph = await indexed(repo);
     const home = await emptyHome();
-    expect(await handleHook(graph, { hook_event_name: "SessionStart", session_id: "s1" }, { home })).toBeNull();
+    const start = await handleHook(graph, { hook_event_name: "SessionStart", session_id: "s1" }, { home });
+    expect(start?.hookSpecificOutput.additionalContext).toContain("sgx explore");
     writeNote(repo.root, graph, { kind: "gotcha", title: "Session tokens are not unique", body: "Two logins in one millisecond share a token.", anchors: ["src/auth/login.ts#login"] });
     const read = { hook_event_name: "PreToolUse", session_id: "s1", tool_name: "Read", tool_input: { file_path: join(repo.root, "src/auth/login.ts") } };
     const first = await handleHook(graph, read, { home });
     expect(first?.hookSpecificOutput.hookEventName).toBe("PreToolUse");
     expect(first?.hookSpecificOutput.additionalContext).toContain("Session tokens are not unique");
     expect(first?.hookSpecificOutput.additionalContext).toContain("Two logins in one millisecond");
+    const repeat = await handleHook(graph, read, { home });
+    expect(repeat?.hookSpecificOutput.additionalContext).toContain("sgx read");
+    expect(repeat?.hookSpecificOutput.additionalContext).not.toContain("Session tokens");
     expect(await handleHook(graph, read, { home })).toBeNull();
     expect(await handleHook(graph, { ...read, session_id: "s2" }, { home })).not.toBeNull();
     expect(await handleHook(graph, { ...read, tool_input: { file_path: join(repo.root, "src/util/format.ts") } }, { home })).toBeNull();
@@ -533,7 +537,16 @@ describe("agent integration", () => {
       const connected = await connect(name);
       expect(connected.tools).toEqual([...MCP_TOOLS]);
       expect(connected.instructions).toContain("trace execution");
+      expect(connected.instructions).toContain("start feature investigations with explore");
+      expect(connected.instructions).toContain("batch exact files");
     }
+    const batch = await client.callTool({ name: "read", arguments: { targets: ["src/auth/login.ts#login", "src/util/format.ts:2"] } });
+    expect(batch.isError).toBeFalsy();
+    expect(JSON.stringify(batch.content)).toContain("formatName");
+    expect(JSON.stringify(batch.content)).toContain("function login");
+    const feature = await client.callTool({ name: "explore", arguments: { query: "login" } });
+    expect(feature.isError).toBeFalsy();
+    expect(JSON.stringify(feature.content)).toContain("src/auth/login.ts");
     const traced = await client.callTool({ name: "trace", arguments: { query: "login", reverse: true } });
     expect(traced.isError).toBeFalsy();
     expect(JSON.stringify(traced.content)).toContain("login");

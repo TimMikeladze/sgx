@@ -228,13 +228,9 @@ sgx review                              # the packet for the current change
 sgx handoff <session>                   # a session as Markdown the next agent starts from
 ```
 
-An MCP server with six tools (`find`, `ask`, `graph`, `brief`, `review`, `note`) exists for hosts that
-use tools rather than a shell. Claude Code gets `find` and `review`, plus `ask` and `note` once the
-repository keeps notes; Codex the same without `find` (its grep hook carries the matches); a host
-without sgx hooks, such as opencode, all six. `"mcpTools"` in `sgx.json` overrides that. Every tool is marked
-always-loaded with a one-line description: Claude Code defers MCP tools otherwise, which costs about
-600 input tokens a turn and a `ToolSearch` turn before the first call. Measured on a first turn, Claude
-Code's default two tools add 334 tokens, four add 674 and all six 953 (docs/v2/agent-speed.md).
+Enabled hosts get the same nine MCP tools by default. Start with `explore` for a feature and
+`read` for exact source. Use `find`, `ask`, `graph`, `brief`, `trace`, `review` and `note` for focused
+tasks. `SGX_MCP_TOOLS` takes precedence over `mcpTools` in `sgx.json`. See [reading](reading.md).
 
 `sgx init --claude --codex` merges the hooks into `.claude/settings.json` and `.codex/config.toml` and
 the MCP server into `.mcp.json` and `[mcp_servers]`, adding only what is missing. `sgx eject` takes

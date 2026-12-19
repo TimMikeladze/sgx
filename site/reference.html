@@ -502,7 +502,8 @@ gotcha   proposed          store.clear drops every session  .sgx/notes/store-cle
 file&#39;s notes to its context, once per session:</p>
 <figure class="panel"><figcaption class="p-bar"><code>text</code></figcaption><pre class="p-body"><code>sgx notes for src/auth/login.ts:
 - decision: Don't retry store.set inside login (proposed) [.sgx/notes/dont-retry-store-set-inside-login.md]
-  A retry once created two sessions for one login. Callers retry the whole login instead.</code></pre></figure><p><code>SessionStart</code> says how many notes the repository keeps and whether a question waits on a person.
+  A retry once created two sessions for one login. Callers retry the whole login instead.</code></pre></figure><p><code>SessionStart</code> recommends <code>explore</code> and <code>read</code> when offered. It reports project notes and open questions.
+A repeat request for unchanged source through <code>cat</code> or a full <code>Read</code> can trigger one reminder per session.
 Hooks never deny or rewrite a tool call.</p>
 <p><code>UserPromptSubmit</code> adds the notes that match the prompt and what the index has for the request, so
 the agent can answer or start editing without searching first. Code the prompt names comes with its
@@ -511,7 +512,7 @@ line by line, docs and data files as counts) and whether the new name is already
 strong, as one line each when it is weaker; repository paths the prompt names get their symbols; a
 question about who, when or which commit gets the commits that match. A prompt like <code>continue</code> or
 <code>run the tests and commit</code> gets nothing. <code>sgx context &quot;&lt;prompt&gt;&quot;</code> prints what a prompt would get:</p>
-<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx context &quot;Rename formatName to formatPerson everywhere it's used&quot;   # in test/fixtures/mini</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>sgx looked this request up in the code index (line numbers are current). Answer from it where it covers the question; open a file to edit it or to read past what is shown.
+<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx context &quot;Rename formatName to formatPerson everywhere it's used&quot;   # in test/fixtures/mini</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>sgx code index. Use these locations where relevant. Verify source before editing.
 ## Code the request names
 formatName: function at src/util/format.ts:2-4. Normalise a display name.
 ## Where the old name appears (git grep -w, tracked and untracked files)
@@ -547,7 +548,7 @@ shell, so its <code>PreToolUse</code> fires on <code>apply_patch</code>, before 
 repository is trusted and each hook is trusted in <code>/hooks</code>.
 Codex delivers <code>additionalContext</code> from <code>PreToolUse</code> and <code>PostToolUse</code> on <code>Bash</code> to the model, so the
 search hook works there too.
-On an enabled project, Claude Code, Codex and opencode get <code>find</code>, <code>ask</code>, <code>graph</code>, <code>brief</code>,
+On an enabled project, Claude Code, Codex and opencode get <code>explore</code>, <code>read</code>, <code>find</code>, <code>ask</code>, <code>graph</code>, <code>brief</code>,
 <code>trace</code>, <code>review</code> and <code>note</code> before the first note exists. For a smaller set, put
 <code>&quot;mcpTools&quot;: [&quot;ask&quot;, &quot;brief&quot;, &quot;review&quot;, &quot;note&quot;]</code> in <code>sgx.json</code> or set
 <code>SGX_MCP_TOOLS=ask,brief,review,note</code> in the host environment. Restart the MCP client after changes.
@@ -573,7 +574,13 @@ difference under a turn is noise, on Codex especially.</p>
 <p><a href="docs/v2/agents.md">docs/v2/agents.md</a> has every run, token counts, the October runs, the CLAUDE.md
 comparison, and opencode.</p>
 </div></section>
-<section class="doc-section" id="find-code-by-what-it-does"><h2>Find code by what it does</h2><div class="prose"><p><code>sgx find</code> (and the MCP tool <code>find</code>) takes a question or a name and returns the top five symbols, each
+<section class="doc-section" id="find-code-by-what-it-does"><h2>Find code by what it does</h2><div class="prose"><h4 class="sub" id="explore-a-feature-and-read-its-source">Explore a feature and read its source</h4><figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>sgx explore &quot;How does login store sessions?&quot;
+sgx read src/auth/login.ts#login src/auth/store.ts#SessionStore src/util/format.ts:1-8</code></pre></figure><p>Start with <code>explore</code> for an unfamiliar feature. It groups likely entry points, shared dependencies,
+tests and notes with source excerpts. For known files, go straight to <code>read</code>. Batch up to 24 paths,
+ranges, symbols or handles. Use the returned continuation to resume a long read.
+The MCP tools take <code>{ &quot;query&quot;: &quot;login&quot; }</code> and <code>{ &quot;targets&quot;: [&quot;src/auth/login.ts#login&quot;, &quot;src/auth/store.ts&quot;] }</code>.
+See <a href="docs/v2/reading.md">source limits and examples</a>.</p>
+<p><code>sgx find</code> (and the MCP tool <code>find</code>) takes a question or a name and returns the top five symbols, each
 with <code>path:line</code>, signature, doc comment, the body lines where the question&#39;s words are, how many
 callers it has and the notes on it. An agent can usually answer from that without opening the file.</p>
 <figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx find &quot;which notes has a session already been shown&quot; --limit 1</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>src/v2/brief.ts:100-135  class ShownLedger  5 callers
