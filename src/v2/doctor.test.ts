@@ -76,5 +76,7 @@ test("doctor detects stale files and incompatible versions without migrating or 
   } finally {
     graph.close();
   }
+  const files = readdirSync(root, { recursive: true }).sort();
   expect(doctor(root, home).index.status).toBe("outdated");
+  expect(readdirSync(root, { recursive: true }).sort()).toEqual(files);
 });

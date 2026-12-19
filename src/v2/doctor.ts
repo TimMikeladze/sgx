@@ -1,5 +1,5 @@
 /** Inspect host settings and the existing index without starting an agent, migrating or fetching a model. */
-import { Database } from "bun:sqlite";
+import { constants, Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -26,7 +26,10 @@ function inspectIndex(root: string) {
     // Immutable mode avoids creating journal files on a closed index. A live writer's WAL must be read too.
     const live = existsSync(path + "-wal") && statSync(path + "-wal").size > 0;
     if (live && !existsSync(path + "-shm")) return { status: "unavailable" as const, expected };
-    db = new Database(live ? path : pathToFileURL(path).href + "?immutable=1", { readonly: true, strict: true });
+    // Linux SQLite builds can disable URI parsing by default. Otherwise the file: URL is a literal path.
+    db = live
+      ? new Database(path, { readonly: true })
+      : new Database(pathToFileURL(path).href + "?immutable=1", constants.SQLITE_OPEN_READONLY | constants.SQLITE_OPEN_URI);
     const get = db.query<{ value: string }, [string]>("SELECT value FROM meta WHERE key=?");
     const meta = (key: string) => get.get(key)?.value;
     const schema = Number(meta("schema_version") ?? 0);
