@@ -3,7 +3,7 @@
 Each published version of the `sgx.sh` package. Changes to the `--json` output are listed under the
 version that made them; see docs/json.md for what counts as breaking.
 
-## Unreleased
+## 0.4.0
 
 - `sgx toggle` switches the current Git checkout on or off. Pass a path to switch another checkout.
   A project can opt out when a parent directory or the default enables it.
