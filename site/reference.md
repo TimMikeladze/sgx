@@ -92,8 +92,9 @@ Use `/hooks` in Codex to check trust and session delivery.
 
 Managed MCP servers detect local installation changes, let active calls finish and check that
 the replacement can list its tools before switching. If loading fails, the existing server keeps
-answering while SGX retries. The dashboard and `sgx doctor` show warnings. The session hook
-also reports a new warning once. Older sessions need one reconnect to pick up this behavior.
+answering while SGX retries. The dashboard and `sgx doctor` show warnings for the whole checkout.
+The session hook reports connection problems only for the Claude Code or Codex process that
+ran the hook. Older sessions need one reconnect to pick up automatic updates.
 
 The MCP server and dashboard run an incremental index pass at startup and every five minutes
 while open. File watchers handle ordinary edits. See [runtime updates](docs/v2/runtime-updates.md)

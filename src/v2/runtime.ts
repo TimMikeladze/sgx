@@ -1,7 +1,7 @@
 /** Local installation identity, live MCP supervisors and pre-supervisor processes. */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { configDir, projectId } from "./projects.ts";
 
 const compiled = import.meta.url.includes("/$bunfs/");
@@ -74,20 +74,44 @@ function liveServers(root: string): Live[] {
   return active;
 }
 
-/** Old releases never registered. Only count this installation, checkout and exact MCP invocation. */
-function legacy(root: string, modified: number, managed: Set<number>): number[] {
-  if (process.platform !== "darwin" && process.platform !== "linux") return [];
-  const run = (command: string, args: string[]) => spawnSync(command, args, {
+function run(command: string, args: string[]) {
+  return spawnSync(command, args, {
     encoding: "utf8", timeout: 800, maxBuffer: 8_000_000, env: { ...process.env, LC_ALL: "C" },
   }).stdout ?? "";
-  const ids: number[] = [];
-  for (const row of run("ps", ["-axo", "pid=,ppid=,lstart=,args="]).split("\n")) {
+}
+
+// A checkout can have several Claude Code and Codex processes. Resolve both sides
+// from one snapshot so a new session never inherits another process's warning.
+function connections(modified: number, managed: Set<number>) {
+  const parents = new Map<number, number>();
+  const hosts = new Map<number, string>();
+  const candidates: number[] = [];
+  const supported = process.platform === "darwin" || process.platform === "linux";
+  const rows = supported ? run("ps", ["-axo", "pid=,ppid=,lstart=,args="]) : "";
+  for (const row of rows.split("\n")) {
     const m = /^\s*(\d+)\s+(\d+)\s+(.{24})\s+(.+)$/.exec(row);
-    if (!m || managed.has(+m[1]!) || managed.has(+m[2]!)) continue;
-    const command = m[4]!;
+    if (!m) continue;
+    const pid = +m[1]!, parent = +m[2]!, command = m[4]!;
+    parents.set(pid, parent);
+    const exe = basename(command.split(/\s+/, 1)[0]!);
+    if (exe === "claude" || exe === "claude-code") hosts.set(pid, "Claude Code");
+    if (exe === "codex") hosts.set(pid, "Codex");
+    if (managed.has(pid) || managed.has(parent)) continue;
     if (command !== entry + " mcp" && !command.endsWith(" " + entry + " mcp")) continue;
-    if (Date.parse(m[3]!) + 1000 < modified) ids.push(+m[1]!);
+    if (Date.parse(m[3]!) + 1000 < modified) candidates.push(pid);
   }
+  function owner(pid: number) {
+    for (let i = 0; pid > 1 && i < 8; i++) {
+      if (hosts.has(pid)) return pid;
+      pid = parents.get(pid) ?? 0;
+    }
+    return undefined;
+  }
+  return { owner, hosts, candidates };
+}
+
+/** Old releases never registered. Only count this installation, checkout and exact MCP invocation. */
+function inCheckout(root: string, ids: number[]): number[] {
   if (!ids.length) return [];
   const cwd = realpathSync(root);
   if (process.platform === "linux") return ids.filter(pid => {
@@ -97,14 +121,34 @@ function legacy(root: string, modified: number, managed: Set<number>): number[] 
     .split("\n").filter(line => /^p\d+$/.test(line)).map(line => Number(line.slice(1)));
 }
 
-export function runtimeStatus(root: string, disk = tryBuild()) {
+export function runtimeStatus(root: string, disk = tryBuild(), hookParent?: number) {
   const servers = liveServers(root);
+  const { owner, hosts, candidates } = connections(disk?.modified ?? 0, new Set(servers.map(s => s.pid)));
+  const host = hookParent === undefined ? undefined : owner(hookParent);
+  const visible = (pid: number) => hookParent === undefined || (host !== undefined && owner(pid) === host);
+  const warnings = new Set(servers.filter(s => visible(s.pid)).map(s => s.warning).filter(Boolean));
   let older: number[] = [];
   try {
-    if (disk) older = legacy(root, disk.modified, new Set(servers.map(s => s.pid)));
+    older = inCheckout(root, candidates.filter(visible));
   } catch {}
-  const warnings = new Set(servers.map(s => s.warning).filter(Boolean));
-  if (older.length) warnings.add(`${older.length} SGX MCP connection${older.length === 1 ? "" : "s"} started before an update. Reconnect SGX in Claude Code or restart affected Codex sessions to load new tools.`);
-  if (disk && servers.some(s => s.build !== disk.id && !s.warning)) warnings.add("An SGX update is waiting for the MCP server to reload.");
+  const counts = new Map<string, number>();
+  for (const pid of older) {
+    const name = hosts.get(owner(pid) ?? 0) ?? "MCP";
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  for (const [name, count] of counts) {
+    if (host !== undefined) {
+      const action = name === "Codex" ? "Restart this Codex session" : "Reconnect SGX in this Claude Code session";
+      warnings.add(`This session started SGX before an update. ${action} to load new tools.`);
+      continue;
+    }
+    const plural = count === 1 ? "" : "s";
+    const action = name === "Codex" ? "Restart the affected Codex session"
+      : name === "Claude Code" ? "Reconnect SGX in the affected Claude Code session"
+      : "Reconnect the affected MCP client";
+    warnings.add(`${count} ${name} connection${plural} started before an SGX update. ${action}${plural} to load new tools.`);
+  }
+  if (hookParent === undefined && disk && servers.some(s => s.build !== disk.id && !s.warning)) warnings.add("An SGX update is waiting for the MCP server to reload.");
+  // Any managed connection can refresh the shared index, regardless of which host launched it.
   return { build: disk?.id ?? null, managed: servers.length, older, warnings: [...warnings] };
 }

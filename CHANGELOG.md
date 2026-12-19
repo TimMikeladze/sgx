@@ -3,6 +3,11 @@
 Each published version of the `sgx.sh` package. Changes to the `--json` output are listed under the
 version that made them; see docs/json.md for what counts as breaking.
 
+## Unreleased
+
+- A fresh session no longer warns about older SGX connections in other Claude Code or Codex
+  processes. The dashboard and `sgx doctor` still show all connections for the checkout.
+
 ## 0.5.0
 
 - Managed MCP connections reload local updates and announce tool changes. The dashboard, session

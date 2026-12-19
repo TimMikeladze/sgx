@@ -4,7 +4,7 @@ import { startBackgroundIndex } from "../index/seed.ts";
 import { ShownLedger } from "./brief.ts";
 import { inspectIndex } from "./doctor.ts";
 import type { HookInput } from "./hook.ts";
-import { runtimeStatus } from "./runtime.ts";
+import { runtimeStatus, tryBuild } from "./runtime.ts";
 
 export function sessionWarning(graph: Graph, input: HookInput, now = Date.now()): string {
   try {
@@ -13,7 +13,7 @@ export function sessionWarning(graph: Graph, input: HookInput, now = Date.now())
     const ledger = new ShownLedger(graph.root);
     const checked = ledger.entries(session)["runtime:checked"];
     if (checked && now - checked < 60_000) return "";
-    const state = runtimeStatus(graph.root);
+    const state = runtimeStatus(graph.root, tryBuild(), process.ppid);
     const messages = [...state.warnings];
     if (!state.managed && (!checked || input.hook_event_name === "SessionStart")) {
       const index = inspectIndex(graph.root);

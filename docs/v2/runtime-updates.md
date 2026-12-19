@@ -8,6 +8,12 @@ warning with the action needed to reconnect.
 - [x] Keep the MCP connection open, finish in-flight work, validate the replacement, then announce tool changes. Preserve the working server if replacement fails.
 - [x] Reconcile the on-disk checkout with its index at startup and recover from missed file events. Verify upgrades, failure recovery, warnings and packaging.
 
+## Which session gets a warning
+
+- [x] Keep all checkout connections visible in doctor and the dashboard. Identify the host for older connections when possible.
+- [x] Send a connection warning through a hook only when the hook and MCP server share the same Claude Code or Codex process. Skip connections with unknown owners. Keep index refresh decisions checkout-wide.
+- [x] Verify a fresh Claude session stays quiet with older Codex connections, and test two separate Claude processes.
+
 ## What users see
 
 Run `sgx doctor` from the checkout to see older process IDs, the number of managed MCP connections
@@ -16,6 +22,11 @@ session hook sends a [Claude Code system message](https://code.claude.com/docs/e
 the same warning in agent context. Hosts decide which hook fields they display. The check runs at
 most once per minute per indexed session. The same message is suppressed while it remains in the
 session ledger. The dashboard keeps the warning visible until the issue clears.
+
+On macOS and Linux, SGX follows the parent processes of the hook and server to find the nearest
+Claude Code or Codex process. A single process may own several connections. If SGX cannot identify
+the owner, only the dashboard and doctor report the connection problem. They also show updates
+waiting for automatic reload. The hook stays quiet during that wait.
 
 | Warning | Action |
 | --- | --- |
