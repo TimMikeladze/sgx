@@ -153,7 +153,9 @@ sgx notes for src/auth/login.ts:
   A retry once created two sessions for one login. Callers retry the whole login instead.
 ```
 
-`SessionStart` recommends `explore` and `read` when offered. It reports project notes and open questions.
+`SessionStart` tells the agent to reach for sgx before grep, find or cat, and names the offered tools:
+`explore` for features, `ask` for a name or decision it can't place in the code, `find` and `read`.
+It reports project notes and open questions.
 A repeat request for unchanged source through `cat` or a full `Read` can trigger one reminder per session.
 Hooks never deny or rewrite a tool call.
 
@@ -162,7 +164,8 @@ the agent can answer or start editing without searching first. Code the prompt n
 body and every place it is used; a rename gets every line with the old name (`git grep -w`, code
 line by line, docs and data files as counts) and whether the new name is already taken; code that matches the request comes with its body when the match is
 strong, as one line each when it is weaker; repository paths the prompt names get their symbols; a
-question about who, when or which commit gets the commits that match. A prompt like `continue` or
+question about who, when or which commit gets the commits that match. A label like `v2` that no path
+or symbol holds gets a pointer to `sgx ask "v2"` instead of guessed matches. A prompt like `continue` or
 `run the tests and commit` gets nothing. `sgx context "<prompt>"` prints what a prompt would get:
 
 ```text
@@ -203,9 +206,11 @@ src/v2/brief.ts:100-134  class ShownLedger  5 callers
    104  this.path = join(root, ".sgx", "v2", "shown.json");
 ```
 
-A single word, a pattern naming a symbol the index has (`rg touchBrief`), or a grep that filters a
-pipe gets nothing. The search still runs as
-the agent wrote it. Run `init` again after upgrading sgx: it widens a `PreToolUse` matcher an older
+A pattern naming a symbol the index has (`rg touchBrief`) or a grep that filters a pipe gets nothing.
+A plain word or two that no symbol is named after and that match nothing (`grep -ri v2`) get one line,
+once per session, pointing at `sgx ask`: such words usually name a feature, a phase of the work or an
+earlier decision, which notes, commits and past sessions explain and code search doesn't. The search
+still runs as the agent wrote it. Run `init` again after upgrading sgx: it widens a `PreToolUse` matcher an older
 version wrote.
 `init --codex` writes the same three hooks into `.codex/config.toml`. Codex reads files through the
 shell, so its `PreToolUse` fires on `apply_patch`, before an edit; it runs project hooks only once the

@@ -214,6 +214,35 @@ export async function searchContext(graph: Graph, pattern: string, notes: Return
   return { key: `find:${[...terms].sort().join(" ")}`, text: `sgx index, best matches for "${shown}":\n${renderFind(r, { compact: true })}` };
 }
 
+/** What session start tells the agent about sgx, naming only the tools offered. */
+export function sessionGuidance(tools: string[]): string {
+  return [
+    tools.length && "Reach for sgx before grep, find or cat when you look through this repo.",
+    tools.includes("explore") && "Start unfamiliar features with sgx explore before broad searches.",
+    tools.includes("ask") && "When the request uses a name, feature or decision you can't place in the code (\"v2\", \"the new flow\"), run sgx ask first: it searches notes, commits and past agent sessions.",
+    tools.includes("find") && "sgx find looks up code by what it does.",
+    tools.includes("read") && "Batch paths, path#symbol or path:start-end in sgx read for exact source and dependencies. Use shell reads for gaps.",
+  ].filter(Boolean).join(" ");
+}
+
+/** `v2`, `new flow|redesign`: words a person would say, not code (`export const x`, `foo(`, `a.b`). */
+function plainWords(pattern: string): boolean {
+  return /^[\w\s|-]+$/.test(pattern) && !/\b(?:export|import|const|let|var|function|class|def|fn|return|type|interface)\b/.test(pattern);
+}
+
+/** Whether a grep pattern names code the index has: any word of it is a symbol's name. */
+function namesCode(graph: Graph, pattern: string): boolean {
+  // Exact names only, so the lookup stays on the name index; a hook answers in milliseconds.
+  const named = graph.stmt<{ n: number }, [string]>("SELECT 1 AS n FROM symbols WHERE name = ? LIMIT 1");
+  return pattern.replace(/\\[a-zA-Z]/g, " ").split(/[^A-Za-z0-9_$]+/).some((w) => w.length >= 3 && !!named.get(w));
+}
+
+/** Once per session, for a search the index has nothing for: the words may name work rather than code. */
+export function askHint(pattern: string): string {
+  const shown = pattern.length > 40 ? `${pattern.slice(0, 39)}…` : pattern;
+  return `sgx: no symbol in the index is named like "${shown}". If it names a feature, decision or earlier work, sgx ask "${shown}" searches notes, commits and past agent sessions; sgx explore maps a feature by its words.`;
+}
+
 /** Whether prompts get the index's context: on unless `SGX_PROMPT_CONTEXT=0` or sgx.json says `"promptContext": false`. */
 export function promptContextOn(root: string, env: Record<string, string | undefined> = process.env): boolean {
   if (env.SGX_PROMPT_CONTEXT === "0" || env.SGX_PROMPT_CONTEXT === "off") return false;
@@ -306,10 +335,7 @@ export async function handleHook(graph: Graph, input: HookInput, opts: { now?: n
       }
     }
     const tools = offeredTools(root);
-    const guidance = [
-      tools.includes("explore") && "Start unfamiliar features with sgx explore before broad searches.",
-      tools.includes("read") && "Batch paths, path#symbol or path:start-end in sgx read for exact source and dependencies. Use shell reads for gaps.",
-    ].filter(Boolean).join(" ");
+    const guidance = sessionGuidance(tools);
     text = [guidance, startBrief(readNotes(root), sessions, session, now), drafts, relayStart(root, now)].filter(Boolean).join("\n");
   } else if (event === "UserPromptSubmit" && input.prompt) {
     const notes = hookNotes(graph);
@@ -352,9 +378,13 @@ export async function handleHook(graph: Graph, input: HookInput, opts: { now?: n
     const searched = Object.keys(ledger.entries(session)).filter((k) => k.startsWith("find:")).length;
     for (const pattern of searched < SEARCHES_MAX ? patterns.slice(0, 1) : []) {
       const found = await searchContext(graph, pattern, notes, unseen).catch(() => null);
-      if (!found || !unseen(found.key)) continue;
-      ledger.add(session, [found.key], now);
-      parts.push(found.text);
+      if (found && unseen(found.key)) {
+        ledger.add(session, [found.key], now);
+        parts.push(found.text);
+      } else if (!found && unseen("sgx:ask-hint") && plainWords(pattern) && offeredTools(root).includes("ask") && !namesCode(graph, pattern)) {
+        ledger.add(session, ["sgx:ask-hint"], now);
+        parts.push(askHint(pattern));
+      }
     }
     for (const raw of paths) {
       const path = repoPath(root, raw);

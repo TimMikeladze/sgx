@@ -36,12 +36,12 @@ export function instructions(tools: Set<string>): string {
   const parts = [
     tools.has("explore") && "start feature investigations with explore before broad searches",
     tools.has("read") && "batch exact files, ranges and symbols with read before separate shell reads",
-    tools.has("ask") && "ask for project decisions, docs and past work",
+    tools.has("ask") && "ask for project decisions, docs, past agent sessions and any name or feature you can't place in the code",
     tools.has("find") && "find code by behavior",
     tools.has("brief") && "brief files before editing",
     tools.has("trace") && "trace execution or check impact",
   ].filter(Boolean);
-  return parts.length ? `sgx: ${parts.join("; ")}.` : "";
+  return parts.length ? `sgx: use these before grep, find or cat on this repo; ${parts.join("; ")}.` : "";
 }
 
 type Text = { content: { type: "text"; text: string }[]; isError?: boolean };

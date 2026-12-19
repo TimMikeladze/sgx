@@ -108,7 +108,9 @@ test("a repeat reminder needs unchanged content, an unrestricted tool list and a
   await repo.write("sgx.json", '{"mcpTools":["find"]}');
   expect(await hook("cat " + login, "off")).toBeNull();
   expect(await hook("cat " + login, "off")).toBeNull();
-  expect(await handleHook(g, { hook_event_name: "SessionStart", session_id: "off" }, { home: repo.root })).toBeNull();
+  const start = (await handleHook(g, { hook_event_name: "SessionStart", session_id: "off" }, { home: repo.root }))?.hookSpecificOutput.additionalContext;
+  expect(start).toContain("sgx find");
+  expect(start).not.toContain("sgx read");
 });
 
 test("multi-file local drafts stay out of an unrelated file read", () => {

@@ -30,7 +30,7 @@ export interface Pack {
   paths: string[];
   /** Handles of the symbols the text shows, for the session ledger. */
   keys: string[];
-  /** The sections the text has: `named`, `matches` (bodies), `pointers` (one line each), `files`, `history`. */
+  /** The sections the text has: `named`, `matches` (bodies), `pointers` (one line each), `files`, `history`, `unplaced`. */
   sections: string[];
 }
 
@@ -228,6 +228,24 @@ function renameSection(root: string, from: string, to: string): string[] | null 
   return out;
 }
 
+/** Short labels with a digit (`v2`, `s3`, `p0`): names people give a version, phase or stage of the work. */
+const LABEL = /\b[a-z]{1,3}\d{1,2}\b/gi;
+
+/**
+ * Labels the request uses that no file path segment or symbol name in the index holds. Such a label
+ * names work, not code (a redesign, a phase), and matches on the request's other words are guesses.
+ */
+export function unplacedLabels(graph: Graph, prompt: string): string[] {
+  const labels = [...new Set([...prompt.matchAll(LABEL)].map((m) => m[0].toLowerCase()))].slice(0, 3);
+  if (!labels.length) return [];
+  const paths = graph.stmt<{ path: string }, [string]>("SELECT path FROM files WHERE source_id IS NULL AND lower(path) LIKE '%' || ? || '%' LIMIT 200");
+  const sym = graph.stmt<{ n: number }, [string, string]>("SELECT 1 AS n FROM symbols WHERE name = ? OR name = ? LIMIT 1");
+  return labels.filter((l) => {
+    if (sym.get(l, l.toUpperCase())) return false;
+    return !paths.all(l).some((r) => r.path.toLowerCase().split(/[^a-z0-9]+/).includes(l));
+  });
+}
+
 const pointer = (h: FindHit): string =>
   h.kind === "file" ? `${h.path}  file${h.doc ? `; defines ${h.doc}` : ""}` : `${h.path}:${h.line}-${h.end}  ${h.kind} ${h.qualname}${h.callers ? `  ${h.callers} caller${h.callers === 1 ? "" : "s"}` : ""}${h.doc ? `. ${h.doc.slice(0, 160)}` : ""}`;
 
@@ -324,6 +342,7 @@ const TITLES: Record<string, string> = {
   files: "Files the request names",
   rename: "Where the old name appears (git grep -w, tracked and untracked files)",
   history: "Commits that match",
+  unplaced: "Names the code index doesn't have",
 };
 const HEAD = "sgx code index. Use these locations where relevant. Verify source before editing.";
 
@@ -379,6 +398,13 @@ export async function promptContext(graph: Graph, prompt: string, opts: PackOpti
     strong = !named.length && subject.length >= 3 && hits.slice(0, 3).some((h) => cov.get(h.key)! >= 3);
     if (named.length) hits = hits.slice(0, 3);
     keys.push(...hits.map((h) => h.key));
+  }
+  const unplaced = named.length ? [] : unplacedLabels(graph, prompt);
+  if (unplaced.length) {
+    // The other words matched code by chance (`delete everything that isn't v2` found every delete dialog).
+    hits = [];
+    keys.length = 0;
+    sections.push({ name: "unplaced", lines: unplaced.map((l) => `${l}: no file path or symbol name has it. If it names a feature, a version of the work or an earlier decision, run sgx ask "${l}" before searching: it reads notes, commits and past agent sessions.`) });
   }
   const files = filesSection(graph, prompt, history);
   if (files.length) sections.push({ name: "files", lines: files });

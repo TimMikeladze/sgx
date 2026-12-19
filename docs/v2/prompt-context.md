@@ -26,6 +26,14 @@ adds. Sections, in this order, each only when it has something:
   last commits when the prompt asks who, when or why.
 - **History.** When the prompt asks who, when, which commit or why: the commits whose message
   matches, with the files they added.
+- **Names the code index doesn't have.** A short label with a digit (`v2`, `s3`, `p0`) that no path
+  segment or symbol name holds names work rather than code. The matches on the prompt's other words
+  are dropped (for "delete everything that isn't v2" they were every delete dialog) and the section
+  says to run `sgx ask "<label>"`, which reads notes, commits and past sessions. See
+  [sgx-first.md](sgx-first.md).
+
+When an earlier session had the same request, the line about it shows that session's last answer
+rather than repeating the request.
 
 The pack has a character budget (5,000 by default, about 1,300 tokens). Over it, the matches lose
 their bodies, then go; what is still over is cut. A pack that has nothing confident is empty. Symbols the pack showed are recorded in the

@@ -168,7 +168,12 @@ export function promptBrief(graph: Graph, notes: Note[], sessions: SessionView[]
   if (hits.length) lines.push("sgx notes that match this request:", ...hits.map((n) => noteLine(n, true)));
   if (earlier) {
     slugs.push("session:" + earlier.id);
-    lines.push(`Past ${earlier.agent} session ${earlier.id.slice(0, 8)} (${ago(earlier.ended)}), unverified excerpt: ${JSON.stringify(earlier.excerpt || earlier.intent)}`);
+    // An excerpt that is the request again says nothing; how that session ended does.
+    const same = !earlier.excerpt || words(earlier.excerpt).join(" ") === q.join(" ");
+    const outcome = same ? sessions.find((s) => s.id === earlier.id)?.outcome.replace(/\s+/g, " ").slice(0, 400) : "";
+    lines.push(same
+      ? `Past ${earlier.agent} session ${earlier.id.slice(0, 8)} (${ago(earlier.ended)}) had this request.${outcome ? ` Its last answer, unverified: ${JSON.stringify(outcome)}` : ""} sgx ask shows what it read and edited.`
+      : `Past ${earlier.agent} session ${earlier.id.slice(0, 8)} (${ago(earlier.ended)}), unverified excerpt: ${JSON.stringify(earlier.excerpt)}`);
   }
   return { text: lines.join("\n"), slugs };
 }

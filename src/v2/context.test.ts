@@ -7,7 +7,9 @@ import { copyFixture, fixtureWithHistory, type TempRepo } from "../../test/helpe
 import { durationPhrases, expandQuery } from "../search/expand.ts";
 import { historySection, promptContext, staleFiles } from "./context.ts";
 import { find } from "./find.ts";
-import { handleHook } from "./hook.ts";
+import { askHint, handleHook, sessionGuidance } from "./hook.ts";
+import { promptBrief } from "./brief.ts";
+import type { SessionView } from "./sessions.ts";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -138,5 +140,38 @@ describe("prompt hook", () => {
     } finally {
       delete process.env.SGX_PROMPT_CONTEXT;
     }
+  });
+});
+
+describe("steering agents to sgx", () => {
+  test("a label no path or symbol holds drops the guessed matches and points at sgx ask", async () => {
+    const { repo, graph } = await indexed();
+    const p = await promptContext(graph, "can we delete everything in the login session code that isn't v2?");
+    expect(p.sections).toEqual(["unplaced"]);
+    expect(p.text).toContain('sgx ask "v2"');
+    expect(p.paths).toEqual([]);
+    // Once a path holds it, v2 is code and the usual matching runs.
+    await repo.write("src/v2/session.ts", "export function storeSession() { return 1; }\n");
+    await indexRepo(graph);
+    expect((await promptContext(graph, "can we delete everything that isn't v2?")).sections).not.toContain("unplaced");
+  });
+
+  test("a grep the index can't place gets the sgx ask hint once per session; a grep for a symbol doesn't", async () => {
+    const { graph } = await indexed();
+    const grep = (command: string, session_id = "g") => handleHook(graph, { hook_event_name: "PreToolUse", tool_name: "Bash", session_id, tool_input: { command } });
+    expect(await grep("rg -n formatName src")).toBeNull();
+    expect((await grep("grep -rni v2 src"))?.hookSpecificOutput.additionalContext).toBe(askHint("v2"));
+    expect(await grep("grep -rni v3 src")).toBeNull();
+    expect(sessionGuidance(["ask", "find"])).toContain("sgx ask");
+    expect(sessionGuidance([])).toBe("");
+  });
+
+  test("a past session with the same request shows how it ended, not the request again", () => {
+    const prompt = "can we delete everything that isn't v2? I think v2 covers everything now";
+    const past = { id: "0eec0602-aaaa", agent: "claude", ended: Date.now() - 8 * 60_000, intent: prompt, outcome: "I couldn't find a v2 in shoebox. Asked which surface v2 means.", events: [], edited: [] } as unknown as SessionView;
+    const { text } = promptBrief(null as never, [], [past], prompt, "now", () => true);
+    expect(text).toContain("session 0eec0602");
+    expect(text).toContain("Asked which surface v2 means");
+    expect(text).not.toContain("unverified excerpt");
   });
 });
