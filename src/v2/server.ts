@@ -485,7 +485,10 @@ export async function serveV2(root: string, port?: number): Promise<{ url: strin
     return c;
   };
   void checkUpdates();
-  await contextFor(home);
+  // Listen before the first index pass: in a big tree it runs for minutes, and a silent terminal reads
+  // as a hang. API requests wait on the context, as they do for any project opened on first use.
+  const started = Date.now();
+  const opening = contextFor(home)!;
   const projects = async (req: Request): Promise<Response> => {
     if (req.method === "POST") {
       const { path } = (await req.json().catch(() => ({}))) as { path?: string };
@@ -541,6 +544,18 @@ export async function serveV2(root: string, port?: number): Promise<{ url: strin
   }
   const url = `http://${HOST}:${server!.port}`;
   console.log(`sgx ui · ${root}\nlistening on ${url}`);
+  if (!existsSync(join(root, ".git"))) console.log(`${root} is not a git repository: indexing every file under it`);
+  const slow = setTimeout(() => console.log("indexing, the page loads when the first pass finishes"), 1000);
+  opening.then(
+    () => {
+      clearTimeout(slow);
+      if (Date.now() - started > 1000) console.log(`indexed in ${((Date.now() - started) / 1000).toFixed(1)}s`);
+    },
+    (e) => {
+      clearTimeout(slow);
+      console.error(`sgx ui: could not open ${root}: ${(e as Error).message}`);
+    },
+  );
   return {
     url,
     stop: () => {

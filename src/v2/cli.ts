@@ -375,8 +375,9 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
       return 0;
     }
     // Incremental: files whose hash is unchanged are skipped, so this costs a stat pass, and answers
-    // are about the code as it is now rather than as it was when something last indexed it.
-    if (!p.flags.has("no-refresh")) {
+    // are about the code as it is now rather than as it was when something last indexed it. The UI
+    // server runs its own pass after it starts listening (src/v2/server.ts).
+    if (!p.flags.has("no-refresh") && cmd !== "ui") {
       try {
         // `symbols` on files re-indexes just those files, so a caller polling a few anchors pays for those.
         const files = cmd === "symbols" ? symbolFiles(root, rest) : null;
