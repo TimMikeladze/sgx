@@ -3,7 +3,7 @@
 Each published version of the `sgx.sh` package. Changes to the `--json` output are listed under the
 version that made them; see docs/json.md for what counts as breaking.
 
-## Unreleased
+## 0.6.0
 
 - SGX checks npm or GitHub every 12 hours. Claude Code and Codex each receive reminders every
   12 hours while behind. Set `SGX_UPDATE_CHECK=0` or `SGX_OFFLINE=1` to turn them off.
