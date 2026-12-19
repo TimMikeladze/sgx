@@ -795,7 +795,10 @@ three proposed notes from a finished session. The fixture&#39;s whole history as
 
 Open questions for a person:
 - Should tokens expire?</code></pre></figure></div></section>
-<section class="doc-section" id="the-web-ui"><h2>The web UI</h2><div class="prose"><figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>sgx ui            # http://127.0.0.1:4827, or the next free port</code></pre></figure><p>Four sections, an Ask page and a palette on <code>⌘K</code>. The project name in the top bar is a menu of the
+<section class="doc-section" id="the-web-ui"><h2>The web UI</h2><div class="prose"><figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>sgx ui            # http://127.0.0.1:4827, or the next free port</code></pre></figure><p>The address prints as soon as the server listens. On a first run the page waits for the index pass,
+which takes a while in a big repository. Run it from inside a git repository: anywhere else sgx
+indexes every file under the current directory.</p>
+<p>Four sections, an Ask page and a palette on <code>⌘K</code>. The project name in the top bar is a menu of the
 repositories sgx has opened on this machine (kept in <code>~/.config/sgx/projects.json</code>), with a field to
 open another by path. One server holds them all; a project is <code>?p=&lt;id&gt;</code> in the address.</p>
 <ul>
