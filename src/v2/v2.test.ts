@@ -338,7 +338,7 @@ describe("atlas and ask", () => {
     expect(cli.rank).toBeLessThanOrEqual(authNode.rank);
 
     writeNote(repo.root, graph, { kind: "concept", title: "How login sessions work", body: "A session is a token plus the user, kept in the store.", anchors: ["src/auth/"] });
-    const answer = ask(graph, buildAtlas(graph, readNotes(repo.root), []), readNotes(repo.root), [], "how do login sessions work?");
+    const answer = await ask(graph, buildAtlas(graph, readNotes(repo.root), []), readNotes(repo.root), [], "how do login sessions work?");
     expect(answer.notes[0]?.title).toBe("How login sessions work");
     expect(answer.symbols.map((s) => s.qualname)).toContain("login");
   });
@@ -504,13 +504,12 @@ describe("knowledge graph", () => {
 });
 
 describe("agent integration", () => {
-  test("the MCP server offers find and review, adds ask and note once notes exist, loads them all up front, and attributes a note to the client", async () => {
+  test("MCP exposes retrieval before the first note, honors overrides and attributes new notes", async () => {
     const repo = await copyFixture();
     cleanups.push(repo.cleanup);
     const graph = await indexed(repo);
-    // Each tool costs input tokens on every turn: with no notes, only the two that pay for themselves.
-    expect(offeredTools(repo.root, {}, "claude-code")).toEqual(["find", "review"]);
-    expect(offeredTools(repo.root, {}, "codex-mcp-client")).toEqual(["review"]);
+    expect(offeredTools(repo.root, {}, "claude-code")).toEqual([...MCP_TOOLS]);
+    expect(offeredTools(repo.root, {}, "codex-mcp-client")).toEqual([...MCP_TOOLS]);
     // A host without sgx hooks (opencode) is told to call brief and graph: it gets every tool.
     expect(offeredTools(repo.root, {}, "opencode")).toEqual([...MCP_TOOLS]);
     expect(offeredTools(repo.root, { SGX_MCP_TOOLS: "find,graph,nonsense" }, "claude-code")).toEqual(["find", "graph"]);
@@ -520,10 +519,9 @@ describe("agent integration", () => {
     await Promise.all([server.connect(a), client.connect(b)]);
     cleanups.push(async () => void (await client.close()));
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["ask", "brief", "find", "graph", "note", "review"]);
+    expect(tools.map((t) => t.name).sort()).toEqual([...MCP_TOOLS].sort());
     // Deferred tools would cost a ToolSearch turn and ~600 tokens per turn in Claude Code.
     expect(tools.every((t) => (t._meta as Record<string, unknown> | undefined)?.["anthropic/alwaysLoad"] === true)).toBe(true);
-    // Without a list, the set follows the client: Codex gets no find, its grep hook brings the matches.
     const connect = async (name: string) => {
       const [sa, sb] = InMemoryTransport.createLinkedPair();
       const c = new Client({ name, version: "1" });
@@ -531,15 +529,20 @@ describe("agent integration", () => {
       cleanups.push(async () => void (await c.close()));
       return { tools: (await c.listTools()).tools.map((t) => t.name), instructions: c.getInstructions() };
     };
-    expect(await connect("claude-code")).toEqual({ tools: ["find", "review"], instructions: "sgx: use find instead of grep to locate code by what it does." });
-    expect(await connect("codex-mcp-client")).toEqual({ tools: ["review"], instructions: undefined });
-    expect((await connect("opencode")).tools).toHaveLength(6);
+    for (const name of ["claude-code", "codex-mcp-client", "opencode"]) {
+      const connected = await connect(name);
+      expect(connected.tools).toEqual([...MCP_TOOLS]);
+      expect(connected.instructions).toContain("trace execution");
+    }
+    const traced = await client.callTool({ name: "trace", arguments: { query: "login", reverse: true } });
+    expect(traced.isError).toBeFalsy();
+    expect(JSON.stringify(traced.content)).toContain("login");
     const found = (await client.callTool({ name: "find", arguments: { query: "where does login save the session" } })).content as { text: string }[];
     expect(found[0]!.text).toContain("src/auth/login.ts");
     const wrote = await client.callTool({ name: "note", arguments: { kind: "gotcha", title: "Tokens collide within a millisecond", anchors: ["src/auth/login.ts#login"] } });
     expect((wrote.content as { text: string }[])[0]!.text).toContain("wrote .sgx/notes/tokens-collide-within-a-millisecond.md");
     expect(readNotes(repo.root)[0]!.by).toStartWith("claude ");
-    expect(offeredTools(repo.root, {}, "claude-code")).toEqual(["find", "review", "ask", "note"]);
+    expect(offeredTools(repo.root, {}, "claude-code")).toEqual([...MCP_TOOLS]);
     const graphText = (await client.callTool({ name: "graph", arguments: { node: "src/auth/login.ts" } })).content as { text: string }[];
     expect(graphText[0]!.text).toContain("Tokens collide within a millisecond");
     const bad = await client.callTool({ name: "graph", arguments: { node: "nothing-like-this-anywhere" } });
@@ -803,7 +806,7 @@ describe("round three", () => {
     const graph = await indexed(repo);
     writeNote(repo.root, graph, { kind: "decision", title: "Sessions are stored once per login", anchors: ["src/auth/login.ts#login"], body: "A retry once created two sessions." });
     const notes = readNotes(repo.root, graph);
-    const a = ask(graph, buildAtlas(graph, notes, []), notes, [], "how does login store sessions");
+    const a = await ask(graph, buildAtlas(graph, notes, []), notes, [], "how does login store sessions");
     let prompt = "";
     const e = await explain(a, { model: "fake", complete: async (_s, p) => ((prompt = p), "Once per login [1].") });
     expect(prompt).toContain("[1] decision Sessions are stored once per login");

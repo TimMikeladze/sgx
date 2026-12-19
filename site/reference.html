@@ -428,6 +428,7 @@ footer.site { border-top: 1px solid var(--line); padding-block: 3rem 3.5rem; col
         <a href="#list-the-symbols-in-a-file">List the symbols in a file</a>
         <a href="#review-a-change">Review a change</a>
         <a href="#the-knowledge-graph">The knowledge graph</a>
+        <a href="#learn-from-finished-sessions">Learn from finished sessions</a>
         <a href="#agent-sessions-handoffs-and-digests">Agent sessions, handoffs and digests</a>
         <a href="#the-web-ui">The web UI</a>
         <a href="#teammates-agents">Teammates&#39; agents</a>
@@ -467,6 +468,11 @@ until it&#39;s fixed. <code>sgx init</code> adds its repository when a list exis
 repository that a parent entry still covers and names the entry. Other commands run anywhere.</p>
 <p>The hook reads the list on every call. The MCP server reads it when it starts, so restart Claude Code
 after changing the list. The list is per machine and isn&#39;t committed (docs/v2/enabled-projects.md).</p>
+<h4 class="sub" id="check-the-setup">Check the setup</h4><figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>sgx doctor
+sgx doctor --json</code></pre></figure><p>Check the enabled list, global and project Claude Code and Codex settings, offered tools, model cache
+and index versions without creating an index. The file check compares sizes and modification times of
+indexed files. Run <code>sgx index</code> to pick up new files. The report shows configuration on disk.
+Use <code>/hooks</code> in Codex to check trust and session delivery.</p>
 </div></section>
 <section class="doc-section" id="write-down-what-the-code-doesn-t-say"><h2>Write down what the code doesn&#39;t say</h2><div class="prose"><p>A note is a decision, a rule that must stay true, a gotcha, a concept, or a question for a person,
 anchored to the symbols or files it is about. Each one is a file in <code>.sgx/notes/</code>, committed with the
@@ -541,12 +547,11 @@ shell, so its <code>PreToolUse</code> fires on <code>apply_patch</code>, before 
 repository is trusted and each hook is trusted in <code>/hooks</code>.
 Codex delivers <code>additionalContext</code> from <code>PreToolUse</code> and <code>PostToolUse</code> on <code>Bash</code> to the model, so the
 search hook works there too.
-Claude Code gets <code>sgx mcp</code> with <code>find</code> and <code>review</code>, plus <code>ask</code> and <code>note</code> once the repository
-keeps notes. Each tool&#39;s schema is sent on every turn, so <code>graph</code> and <code>brief</code> stay commands;
-<code>&quot;mcpTools&quot;: [&quot;find&quot;, &quot;ask&quot;, &quot;graph&quot;, &quot;brief&quot;, &quot;review&quot;, &quot;note&quot;]</code> in <code>sgx.json</code> lists them yourself.
-Codex gets no <code>find</code> unless <code>mcpTools</code> names it: it checked every <code>find</code> answer with <code>rg</code> anyway, and
-the hook already adds the matches to that <code>rg</code> call. Hosts without sgx hooks, such as opencode, get
-all six tools.</p>
+On an enabled project, Claude Code, Codex and opencode get <code>find</code>, <code>ask</code>, <code>graph</code>, <code>brief</code>,
+<code>trace</code>, <code>review</code> and <code>note</code> before the first note exists. For a smaller set, put
+<code>&quot;mcpTools&quot;: [&quot;ask&quot;, &quot;brief&quot;, &quot;review&quot;, &quot;note&quot;]</code> in <code>sgx.json</code> or set
+<code>SGX_MCP_TOOLS=ask,brief,review,note</code> in the host environment. Restart the MCP client after changes.
+The benchmarks below used the earlier tool set.</p>
 <p><code>scripts/memory-ab.ts</code> runs Claude Code and Codex on tasks whose right answer is only in a note, with
 and without sgx, in copies of the test fixture. Three runs each on 2026-12-05 (Claude Code <code>sonnet</code>,
 Codex <code>gpt-6.2-sol</code> at <code>medium</code>):</p>
@@ -615,6 +620,25 @@ Code
   function createV2Server  src/v2/mcp.ts:39
 ...</code></pre></figure><p><code>--explain</code> hands what was found, numbered, to Claude through the <code>claude</code> CLI and prints a short
 answer citing those numbers. The Ask box in the UI (⌘K) has the same behind an Explain button.</p>
+<h4 class="sub" id="what-gets-searched">What gets searched</h4><p><code>find</code>, <code>ask</code>, task briefs and prompt context share code ranking. Exact identifiers come first.
+The search combines whole symbols with nearby matching lines, module comments and Markdown sections.
+A heading or a window of up to 36 lines identifies a passage. Plain Markdown needs no setup.
+With <code>covers:</code> front matter and a <code>description:</code>, opening a covered file also brings the description
+and the original document path into the agent&#39;s context.</p>
+<p><code>ask</code> and the prompt hook also match later prompts, assistant messages and outcomes from the
+local session cache. They skip commands and try to filter sensitive lines. Treat these excerpts
+as unverified. Inspect the source before acting on them.</p>
+<h4 class="sub" id="search-several-repositories">Search several repositories</h4><figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>sgx across &quot;how do we expire sessions&quot; --repo . --repo ../api
+sgx across &quot;retry policy&quot; --enabled --json</code></pre></figure><p>Each <code>--repo</code> names a Git checkout to index and search. <code>--enabled</code> uses only explicit checkout
+entries in the machine&#39;s enabled list. It refuses an absent or empty list and skips parent
+directories without walking them. Results include code, documentation, shared notes and history,
+grouped by checkout. Matching titles of current, accepted rules and decisions are listed together.
+Check the bodies for differences. Transcripts and local drafts stay out of cross-project searches.</p>
+<h4 class="sub" id="follow-a-call-or-check-its-impact">Follow a call or check its impact</h4><figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>sgx trace &quot;What happens when someone submits orders?&quot;
+sgx impact orders.ts#submit --depth 3
+sgx impact &quot;What breaks if we remove orderDate?&quot;</code></pre></figure><p><code>trace</code> follows execution forward. <code>impact</code> follows references backward. The MCP tool <code>trace</code> accepts
+<code>reverse: true</code> for impact. Read the source at each inferred link, especially at a job, event or
+database operation. <a href="docs/v2/trace.md">Trace limits and examples</a>.</p>
 </div></section>
 <section class="doc-section" id="brief-before-changing-a-file"><h2>Brief before changing a file</h2><div class="prose"><figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx brief src/auth/login.ts</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>src/auth/login.ts  (src/auth)
   - decision: Don't retry store.set inside login (proposed) [.sgx/notes/dont-retry-store-set-inside-login.md]
@@ -677,6 +701,20 @@ People who changed its file
   Test Author  (4 commits)</code></pre></figure><p>Commits are linked to the symbols their hunks touched. <code>--mermaid</code> prints the same neighbourhood as a
 flowchart for a doc or a PR description. <code>sgx github sync</code> (with <code>GITHUB_TOKEN</code>) adds pull requests,
 reviews and checks.</p>
+</div></section>
+<section class="doc-section" id="learn-from-finished-sessions"><h2>Learn from finished sessions</h2><div class="prose"><figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>sgx learn --dry-run
+sgx learn
+sgx learn --promote &lt;draft-id&gt;
+sgx learn --dismiss &lt;draft-id&gt;</code></pre></figure><p>At session start, an indexed checkout scans finished work offline. Review draft decisions, rules,
+fixes and possible conflicts under Agents or run <code>sgx learn</code>. Drafts stay in <code>.sgx/v2/learn/</code> until
+you promote one to a proposed note. Review it for private text before promotion. Set <code>SGX_LEARN=0</code>
+to skip automatic scans and draft suggestions. <a href="docs/v2/learning.md">Evidence and review</a>.</p>
+<h4 class="sub" id="measure-file-suggestions">Measure file suggestions</h4><figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>sgx metrics
+sgx feedback helpful src/auth/login.ts &quot;where is a session saved&quot;
+sgx feedback irrelevant src/ui/Button.tsx &quot;where is a session saved&quot;</code></pre></figure><p>Agents shows how often a suggested file was the target of an edit attempt. Attempts and explicit
+ratings affect similar lookups with the same normalized terms. The checkout keeps up to 500 lookups
+and 250 ratings locally. Set <code>SGX_FEEDBACK=0</code> to turn off automatic recording and ranking changes.
+The counts cannot establish answer quality or token savings. <a href="docs/v2/feedback.md">Feedback and storage</a>.</p>
 </div></section>
 <section class="doc-section" id="agent-sessions-handoffs-and-digests"><h2>Agent sessions, handoffs and digests</h2><div class="prose"><p><code>sgx sessions</code> lists every Claude Code and Codex session for the repository, read from
 <code>~/.claude/projects</code> and <code>~/.codex/sessions</code>: what was asked, files edited, tests run with their
@@ -742,9 +780,9 @@ one opens after each decision. All notes is the library, grouped by area. A note
 is anchored to and the text agents receive.</li>
 <li>Ask (<code>#/ask?q=</code>) answers a question from notes, areas, code, history and sessions, next to the text
 an agent gets from <code>sgx ask</code> for the same question. Explain has Claude write a cited answer.</li>
-<li>Agents lists every session and shows one in full. With none selected it shows which hosts are
-wired and runs what an agent would receive from each hook and from <code>ask</code>, <code>brief</code>, <code>graph</code> and
-<code>review</code>, as the same text.</li>
+<li>Agents shows the host configuration, whether this checkout is enabled and how often an agent
+tried to edit a suggested file. Scan sessions, review local drafts and propose or dismiss each
+one. Open a session to read it or preview the context that hooks and tools return.</li>
 <li>Review is the packet for the current change.</li>
 </ul>
 <p>It keeps the index current while it runs and refreshes the page when the code, the notes or a
@@ -792,13 +830,9 @@ one download of the embedding model.</p>
 <section class="doc-section" id="limitations"><h2>Limitations</h2><div class="prose"><ul>
 <li>The opencode 2 plugin is written against the published <code>@opencode/plugin</code> 2.2 types and tested
 with a stand-in context, not yet in an opencode session.</li>
-<li><code>ask</code> is lexical: symbol names, docs and lines where two or more of the question&#39;s words meet.
-<code>find</code> adds embeddings. The search hook uses keywords only; the prompt hook embeds the prompt.</li>
-<li>The prompt&#39;s context carries the answer for about four requests in five: 16 of 20 on a set
-written after the ranking was frozen, 20 of 26 on the set it was tuned on
-(<code>scripts/context-eval.ts</code>). Keyword search alone also got 16 of 20 on the fresh set; the
-embeddings mostly reorder what keywords found. A larger code model (<code>jina-embeddings-v2-base-code</code>,
-162 MB) got the same 16 of 20, so sgx keeps the 23 MB one.</li>
+<li>The search hook uses keywords only. The prompt hook and <code>ask</code> use vectors when available.
+A matching file may still omit the line needed to answer the question.</li>
+<li>Inferred traces and extracted drafts can be wrong. No runtime observation validates a trace.</li>
 <li>Edits made through shell commands (<code>sed</code>, heredocs) aren&#39;t recorded as an agent&#39;s edits.</li>
 <li>Review analyses the first 1000 changed symbols and shows no reach for deleted ones.</li>
 <li>The relay keeps 24 hours in memory (or in <code>--data &lt;file&gt;</code>) and has one shared token, no accounts.</li>

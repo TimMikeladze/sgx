@@ -31,10 +31,11 @@ With the hooks wired you get the same notes when you read the file; `brief` adds
 - `ask`: how does X work, where is X, why is X like this; answers from notes, code, history and sessions.
 - `brief`: notes, owners, callers and tests for the paths you are about to change.
 - `graph`: everything connected to a file, symbol, commit, person, note or session.
+- `trace` follows calls, jobs, events and table access. Use `reverse: true` for impact. Verify inferred links.
 - `review`: the current change's reach, the tests not run since the last edit, and the notes it touches.
 - `note`: record a decision, rule, gotcha or concept the next agent needs; it starts proposed.
 
-Claude Code gets `find` and `review` as MCP tools, plus `ask` and `note` once the repository keeps notes. The others are `sgx <command>` in the shell; `"mcpTools"` in `sgx.json` sets the list.
+All seven tools are available in enabled projects by default. Run `sgx doctor` to check host settings and the effective tool list. Set `mcpTools` in `sgx.json` to restrict it.
 
 ## What to get right
 

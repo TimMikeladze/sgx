@@ -50,6 +50,10 @@ test("a new worktree's index starts from a sibling's, without its per-checkout r
   // The first full pass: what differs from the sibling is not a change made here, so no feed rows.
   await indexRepo(wt);
   expect(needsFullPass(wt)).toBe(false);
+  wt.setMeta("search_version", "old");
+  expect(needsFullPass(wt)).toBe(true);
+  await indexRepo(wt);
+  expect(needsFullPass(wt)).toBe(false);
   expect(wt.stmt<{ n: number }, []>("SELECT count(*) AS n FROM changes").get()!.n).toBe(0);
   expect(wt.stmt<{ is_head: number }, [string]>("SELECT is_head FROM branches WHERE name = ?").get("wt")?.is_head).toBe(1);
   await Bun.write(join(wtRoot, "src/util/format.ts"), `${readFileSync(join(wtRoot, "src/util/format.ts"), "utf8")}\nexport const extra = 1;\n`);
@@ -98,11 +102,15 @@ test("the hook in a checkout with no index creates none itself, and starts a see
   expect(await runHook(wtRoot)).toBe(0);
   for (let i = 0; i < 100 && !existsSync(graphPath(wtRoot)); i++) await Bun.sleep(100);
   for (let i = 0; i < 100; i++) {
-    const g = new Database(graphPath(wtRoot));
-    const pending = g.query<{ value: string }, []>("SELECT value FROM meta WHERE key = 'seed_pending'").get();
-    const from = g.query<{ value: string }, []>("SELECT value FROM meta WHERE key = 'seeded_from'").get();
-    g.close();
-    if (from && !pending) return;
+    const g = new Database(graphPath(wtRoot), { readonly: true });
+    try {
+      // The background writer can still be switching the new database into WAL mode.
+      g.run("PRAGMA busy_timeout = 2000");
+      const ready = g.query("SELECT 1 FROM meta WHERE key = 'seeded_from' AND NOT EXISTS (SELECT 1 FROM meta WHERE key = 'seed_pending')").get();
+      if (ready) return;
+    } finally {
+      g.close();
+    }
     await Bun.sleep(100);
   }
   throw new Error("no seeded, fully indexed graph.db appeared");

@@ -35,7 +35,7 @@ export function AgentsPage({ route }: { route: Route }) {
           </p>
           <a href={href.session()} aria-current={!route.id ? "page" : undefined} className={cn("mt-3 block rounded-md border border-line px-3 py-2 hover:bg-raise", !route.id ? "bg-raise" : "bg-pane")}>
             <span className="block text-[13px] font-medium text-tx">What sgx gives agents</span>
-            <span className="block text-[12px] text-mut">Which hosts are wired, and the text each hook and tool returns</span>
+            <span className="block text-[12px] text-mut">Host setup, file suggestions and hook output</span>
           </a>
           <div className="mt-3 flex flex-col gap-2">
             <Toggle label="Agent" value={agent} options={[{ id: "all", label: "All agents" }, ...agents.map((a) => ({ id: a, label: agentName(a) }))]} onChange={setAgent} />
@@ -99,6 +99,8 @@ const TOOLS: Mode[] = [
   { id: "ask", label: "ask", when: "The agent calls sgx ask, or the MCP tool: notes first, then areas, code, history and earlier sessions.", input: "A question", example: "how does a request get authenticated" },
   { id: "brief", label: "brief", when: "The agent calls sgx brief before changing files: notes, owners, callers outside the file, tests that reach it, recent sessions.", input: "One or more paths", example: "path" },
   { id: "graph", label: "graph", when: "The agent calls sgx graph: everything connected to one file, symbol, commit, person, note or session.", input: "A path, path#symbol, sha, area, note slug or words", example: "path" },
+  { id: "trace", label: "trace", when: "Follow calls, jobs and events. Check inferred links at their source lines.", input: "Question or symbol", example: "path" },
+  { id: "impact", label: "impact", when: "Find code that depends on a field, symbol or file.", input: "Field, symbol or file", example: "path" },
   { id: "review", label: "review", when: "The agent calls sgx review before it says it is done: the current change against its base.", input: "A base ref (optional)" },
 ];
 
@@ -163,52 +165,133 @@ function Console() {
   );
 }
 
+function Retrieval() {
+  const q = useQuery({ queryKey: ["metrics"], queryFn: api.metrics, refetchInterval: 30_000 });
+  const m = q.data;
+  return (
+    <Block title="File suggestions" aside={<Mono>sgx metrics</Mono>}>
+      {q.isPending && <p className="text-[12.5px] text-mut">Reading local lookups…</p>}
+      {q.error && <p className="text-[12.5px] text-bad">{q.error.message}</p>}
+      {m && (
+        <div className="space-y-2 text-[12.5px] text-mut">
+          {m.lookups === 0 ? (
+            <p>No prompt lookups recorded here. Send a prompt in a session with sgx hooks enabled.</p>
+          ) : (
+            <>
+              <dl className="grid grid-cols-4 gap-3 rounded-md border border-line bg-bg px-3 py-2.5 max-[1120px]:grid-cols-2">
+                {[
+                  ["Prompt lookups", m.lookups],
+                  ["Attempted edit targets suggested", m.edited ? `${m.hits} / ${m.edited}` : "No attempts"],
+                  ["Prompts with a match", m.tasksWithEdits ? `${m.tasksWithHits} / ${m.tasksWithEdits}` : "No attempts"],
+                  ["Median to first edit attempt", m.medianFirstEditMs === null ? "No attempts" : `${Math.round(m.medianFirstEditMs / 1000)}s`],
+                ].map(([label, value]) => (
+                  <div key={label}>
+                    <dt>{label}</dt>
+                    <dd className="mt-0.5 text-[15px] font-medium tabular-nums text-tx">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p>
+                Of {m.lookups} lookups, {m.repeated} repeated a search and {m.empty} suggested no files.
+                Each prompt counts once if an agent tried to edit a suggested file within 30 minutes, before the next prompt. Only prompts with edit attempts enter the match rate.
+              </p>
+              <p>
+                sgx sent {m.matchedChars.toLocaleString()} characters for prompts with a match, {m.missedChars.toLocaleString()} for prompts with only misses and {m.unassessedChars.toLocaleString()} for prompts without edit attempts.
+                These counts measure file overlap. They can’t establish answer correctness.
+              </p>
+              {m.mostMissed.length > 0 && (
+                <details>
+                  <summary className="cursor-pointer hover:text-tx">Missed {plural(m.misses, "edit target")}</summary>
+                  <ul className="mt-1 space-y-1">
+                    {m.mostMissed.map(({ path, count }) => (
+                      <li key={path} className="flex gap-2">
+                        <a className="truncate font-mono text-tx hover:underline" href={href.file(path)}>{path}</a>
+                        <span>{count}×</span>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </>
+          )}
+          <p>You rated {m.helpful} files helpful and {m.irrelevant} irrelevant. Rate a search with <Mono>sgx feedback helpful &lt;path&gt; "&lt;query&gt;"</Mono> or replace <Mono>helpful</Mono> with <Mono>irrelevant</Mono>.</p>
+        </div>
+      )}
+    </Block>
+  );
+}
+
+function LocalDrafts() {
+  const client = useQueryClient();
+  const list = useQuery({ queryKey: ["learning"], queryFn: api.learning });
+  const mutation = useMutation({
+    mutationFn: ({ action, slug }: { action: "scan" | "promote" | "dismiss"; slug?: string }) => api.learn(action, slug),
+    onSuccess: report => {
+      client.setQueryData(["learning"], report);
+      if (report.promoted) void client.invalidateQueries({ queryKey: ["notes"] });
+    },
+  });
+  return (
+    <Block title="Local drafts" aside={<Button disabled={mutation.isPending} onClick={() => mutation.mutate({ action: "scan" })}>Scan sessions</Button>}>
+      <p className="text-[12.5px] text-mut">Scan finished sessions offline. Review each draft before adding a proposed note to the repository.</p>
+      {(list.error || mutation.error) && <p className="text-bad">{(list.error || mutation.error)?.message}</p>}
+      {mutation.data && <p role="status" className="mt-2 text-[12.5px]">{mutation.data.promoted ? "Proposed " + mutation.data.promoted.file : mutation.data.dismissed ? "Draft dismissed" : plural(mutation.data.added, "new draft", "new drafts")}</p>}
+      {list.data && !!(list.data.drafts.length + list.data.findings.length) && (
+        <details className="mt-2 text-[12.5px]">
+          <summary className="cursor-pointer">{plural(list.data.drafts.length, "draft", "drafts")} · {plural(list.data.findings.length, "possible issue", "possible issues")}</summary>
+          {list.data.drafts.map(n => (
+            <div key={n.slug} className="mt-2 space-y-1.5 break-words rounded-md border border-line p-3">
+              <p className="font-medium">{n.title}</p>
+              <p className="whitespace-pre-wrap text-mut">{n.body}</p>
+              <p className="font-mono text-[11px] text-mut">{n.anchors.map(a => a.path).join(", ")} · {n.slug}</p>
+              <div className="flex gap-2">
+                <Button disabled={mutation.isPending} onClick={() => mutation.mutate({ action: "promote", slug: n.slug })}>Propose note</Button>
+                <Button disabled={mutation.isPending} onClick={() => mutation.mutate({ action: "dismiss", slug: n.slug })}>Dismiss</Button>
+              </div>
+            </div>
+          ))}
+          {list.data.findings.map((f, i) => <p key={i} className="mt-2 break-words text-mut">{f.kind} · {f.notes.join(", ")} · {f.reason}</p>)}
+        </details>
+      )}
+    </Block>
+  );
+}
+
 function Tooling() {
-  const wiring = useQuery({ queryKey: ["wiring"], queryFn: api.wiring });
+  const setup = useQuery({ queryKey: ["wiring"], queryFn: api.wiring });
+  const opencode = setup.data?.find(h => h.host === "opencode");
+  const status = useQuery({ queryKey: ["doctor"], queryFn: api.doctor });
   const path = useExamplePath();
   return (
     <div className="flex flex-col gap-6 px-5 py-4 max-[760px]:px-4">
       <header className="max-w-[72ch]">
         <h1 className="text-[14px] font-semibold leading-[1.3]">What sgx gives agents</h1>
         <p className="mt-2 text-[14px] leading-[1.5] text-tx">
-          An agent gets a note in its context when it opens the code the note is anchored to, through the host's hooks. It can also look things up with four commands and record what it learned with a fifth. Everything below is the same text the agent receives.
+          Hooks add relevant code and notes to prompts. When an agent opens a file, it sees notes anchored to that file. Run a hook or tool below to preview its output.
         </p>
       </header>
 
-      <Block title="Hosts">
-        {wiring.isPending && <p className="text-[12.5px] text-mut">Checking the hook and MCP configuration…</p>}
-        {wiring.error && <p className="text-[12.5px] text-bad">{wiring.error.message}</p>}
-        {wiring.data && (
-          <div className="overflow-x-auto rounded-md border border-line">
-            <table className="w-full min-w-[560px] text-left text-[12.5px]">
-              <tbody>
-                {wiring.data.map((h) => (
-                  <tr key={h.host} className="border-b border-line2 align-top last:border-b-0">
-                    <td className="w-[130px] px-3 py-2 font-medium text-tx">{h.host}</td>
-                    <td className={cn("w-[110px] px-3 py-2 font-medium", h.wired ? "text-agent" : "text-mut")}>{h.wired ? "Wired" : "Not wired"}</td>
-                    <td className="px-3 py-2 text-mut">
-                      {h.wired ? (
-                        <>
-                          Nothing to add in <span className="font-mono text-[12px]">{h.files.map((f) => f.file).join(", ")}</span>.
-                        </>
-                      ) : (
-                        <>
-                          <span className="font-mono text-[12px] text-tx">sgx init {h.flag}</span> would{" "}
-                          {h.files
-                            .filter((f) => f.missing.length)
-                            .map((f) => `${f.missing.join(", ")}${f.file ? ` in ${f.file}` : ""}`)
-                            .join("; ")}
-                          .
-                        </>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      <Block title="Hosts" aside={<Mono>sgx doctor</Mono>}>
+        {status.isPending && <p className="text-[12.5px] text-mut">Checking the hook and MCP configuration…</p>}
+        {status.error && <p className="text-[12.5px] text-bad">{status.error.message}</p>}
+        {status.data && (
+          <div className="space-y-2 text-[12.5px]">
+            <p className="text-tx">{status.data.enabled ? "Enabled" : "Disabled"} for this checkout · Index {status.data.index.status} · Model {status.data.model.status}</p>
+            {status.data.hosts.map(h => (
+              <div key={h.client} className="rounded-md border border-line px-3 py-2">
+                <p className="font-medium">{h.client === "claude" ? "Claude Code" : "Codex"}</p>
+                <p className="text-mut">MCP {[h.global.mcp && "global", h.project.mcp && "project"].filter(Boolean).join(" + ") || "missing"} · {h.missing.length ? "Missing " + h.missing.join(", ") : "All three hooks configured"}</p>
+                <p className="text-mut">Tools offered by sgx mcp · {h.tools.join(", ") || "none"}</p>
+              </div>
+            ))}
+            {opencode && <p className="text-mut">opencode · {opencode.wired ? "Project configured" : "Check project setup with sgx init --opencode --dry-run"}</p>}
+            {status.data.recommendations.map(t => <p key={t} className="text-mut">{t}</p>)}
           </div>
         )}
       </Block>
+
+      <LocalDrafts />
+      <Retrieval />
 
       <Block title="What an agent receives">
         <Console />

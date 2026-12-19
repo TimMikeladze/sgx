@@ -173,7 +173,7 @@ function Found({ a }: { a: Answer }) {
   const code = a.symbols.length > 0 && (
     <Group title="From the code">
       {a.symbols.map((s) => (
-        <Row key={`${s.path}#${s.qualname}`} onClick={() => nav(s.via === "text" && s.excerptLine ? href.file(s.path, s.excerptLine) : s.kind === "file" ? href.file(s.path) : href.symbol(s.path, s.qualname))}>
+        <Row key={`${s.path}#${s.qualname}:${s.line}`} onClick={() => nav(s.via === "text" && s.excerptLine ? href.file(s.path, s.excerptLine) : s.kind === "file" ? href.file(s.path) : href.symbol(s.path, s.qualname))}>
           <div className="flex items-baseline gap-2">
             <Mono className="text-tx">{s.qualname}</Mono>
             <span className="text-[11.5px] text-dim">{s.kind}</span>
@@ -192,7 +192,7 @@ function Found({ a }: { a: Answer }) {
       {a.notes.length > 0 && (
         <Group title="From notes">
           {a.notes.map((n) => (
-            <Row key={n.slug} onClick={() => nav(href.note(n.slug))}>
+            <Row key={n.slug} onClick={() => nav(n.source === "doc" ? href.file(n.file) : href.note(n.slug))}>
               <div className="flex flex-wrap items-baseline gap-x-2">
                 <NoteKind kind={n.kind} />
                 <span className=" text-[13px] text-tx">{n.title}</span>
@@ -224,7 +224,7 @@ function Found({ a }: { a: Answer }) {
               <p className="text-[12px] text-mut">
                 {agentName(s.agent)} {ago(s.ended)}
               </p>
-              <p className="line-clamp-2 text-[12.5px] text-tx">{s.intent}</p>
+              <p className="line-clamp-2 text-[12.5px] text-tx">{s.excerpt || s.intent}</p>
             </Row>
           ))}
         </Group>

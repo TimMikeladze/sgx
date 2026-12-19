@@ -3,6 +3,16 @@
 Each published version of the `sgx.sh` package. Changes to the `--json` output are listed under the
 version that made them; see docs/json.md for what counts as breaking.
 
+## Unreleased
+
+- `ask` and `find` share ranking with prompt context. Markdown passages, nearby lines and later
+  session messages can answer a lookup. Document references keep their original paths.
+- `doctor` checks agent setup. Enabled MCP hosts get seven tools by default, including `trace`.
+- `learn` extracts local drafts and flags possible duplicates, conflicts and outdated anchors.
+  `feedback` and `metrics` track file suggestions locally. Agents shows both reports.
+- `across` searches explicit project scopes. `trace` and `impact` distinguish resolved and inferred links.
+- JSON adds note file paths, optional matching excerpts and a separate group for possible top-level references.
+
 ## 0.3.0
 
 - An index pass after a save no longer walks every ref. For each symbol name the change added,

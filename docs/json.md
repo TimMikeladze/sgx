@@ -61,6 +61,7 @@ sgx ask "how does login store sessions" --json
   ],
   "notes": [
     {
+      "file": ".sgx/notes/sessions-are-stored-once-per-login.md",
       "slug": "sessions-are-stored-once-per-login",
       "kind": "decision",
       "title": "Sessions are stored once per login",
@@ -74,22 +75,8 @@ sgx ask "how does login store sessions" --json
   "areas": [],
   "symbols": [
     {
-      "qualname": "index.ts",
-      "kind": "file",
-      "path": "src/index.ts",
-      "line": 3,
-      "signature": "",
-      "via": "text",
-      "matched": [
-        "login",
-        "stor"
-      ],
-      "excerpt": "export type { User, Session, LoginOpts } from \"./auth/types.ts\";",
-      "excerptLine": 3
-    },
-    {
-      "qualname": "login",
       "kind": "function",
+      "qualname": "login",
       "path": "src/auth/login.ts",
       "line": 17,
       "signature": "login(user: User, opts: LoginOpts = {}): Session",
@@ -100,6 +87,20 @@ sgx ask "how does login store sessions" --json
       ],
       "excerpt": "export function login(user: User, opts: LoginOpts = {}): Session {",
       "excerptLine": 17
+    },
+    {
+      "kind": "method",
+      "qualname": "SessionStore.set",
+      "path": "src/auth/store.ts",
+      "line": 14,
+      "signature": "set(session: Session): void",
+      "via": "text",
+      "matched": [
+        "login",
+        "store"
+      ],
+      "excerpt": "set(session: Session): void {",
+      "excerptLine": 14
     }
   ],
   "history": [],
@@ -149,16 +150,26 @@ sgx find "where is the session saved after login" --limit 2 --json
       "callers": 2,
       "notes": [
         {
+          "file": ".sgx/notes/sessions-are-stored-once-per-login.md",
           "slug": "sessions-are-stored-once-per-login",
           "kind": "decision",
           "title": "Sessions are stored once per login"
         },
         {
+          "file": ".sgx/notes/should-tokens-expire.md",
           "slug": "should-tokens-expire",
           "kind": "question",
           "title": "Should tokens expire?"
         }
       ],
+      "match": {
+        "line": 17,
+        "text": "export function login(user: User, opts: LoginOpts = {}): Session {",
+        "terms": [
+          "session",
+          "login"
+        ]
+      },
       "via": [
         "words"
       ]
@@ -239,6 +250,7 @@ sgx brief src/auth/login.ts --json
     "area": "src/auth",
     "notes": [
       {
+        "file": ".sgx/notes/sessions-are-stored-once-per-login.md",
         "slug": "sessions-are-stored-once-per-login",
         "kind": "decision",
         "title": "Sessions are stored once per login",
@@ -247,6 +259,7 @@ sgx brief src/auth/login.ts --json
         "freshness": "current"
       },
       {
+        "file": ".sgx/notes/should-tokens-expire.md",
         "slug": "should-tokens-expire",
         "kind": "question",
         "title": "Should tokens expire?",
@@ -275,7 +288,7 @@ sgx brief src/auth/login.ts --json
     "sessions": [
       {
         "agent": "claude",
-        "ended": 1796524911185,
+        "ended": 1797710379249,
         "intent": "make logout clear only the caller's session"
       }
     ]
@@ -460,7 +473,7 @@ sgx graph src/auth/login.ts#login --json
       "kind": "session",
       "label": "make logout clear only the caller's session",
       "sub": "claude on main",
-      "ts": 1796524911185,
+      "ts": 1797710379249,
       "tone": "ok"
     }
   },
@@ -639,8 +652,8 @@ sgx notes --json
         "hash": "1ak66d7n"
       }
     ],
-    "by": "2026-12-06",
-    "created": "2026-12-06",
+    "by": "2026-12-19",
+    "created": "2026-12-19",
     "body": "A retry once created two sessions for one login.",
     "source": "note",
     "freshness": "current"
@@ -658,8 +671,8 @@ sgx notes --json
         "hash": "1ak66d7n"
       }
     ],
-    "by": "2026-12-06",
-    "created": "2026-12-06",
+    "by": "2026-12-19",
+    "created": "2026-12-19",
     "body": "",
     "source": "note",
     "freshness": "current"
@@ -688,8 +701,8 @@ sgx note gotcha "store.clear drops every session" --on src/auth/store.ts --body 
         "path": "src/auth/store.ts"
       }
     ],
-    "by": "2026-12-06",
-    "created": "2026-12-06",
+    "by": "2026-12-19",
+    "created": "2026-12-19",
     "body": "logout clears all sessions, not one.",
     "slug": "store-clear-drops-every-session",
     "file": ".sgx/notes/store-clear-drops-every-session.md",
@@ -718,14 +731,14 @@ sgx sessions --json
     "cwd": "/work/app",
     "worktree": "",
     "branch": "main",
-    "started": 1796524861185,
-    "ended": 1796524911185,
+    "started": 1797710329249,
+    "ended": 1797710379249,
     "intent": "make logout clear only the caller's session",
     "prompts": 1,
     "edited": [
       {
         "path": "src/auth/login.ts",
-        "ts": 1796524881185,
+        "ts": 1797710349249,
         "count": 1
       }
     ],
@@ -738,7 +751,7 @@ sgx sessions --json
     ],
     "commands": [
       {
-        "ts": 1796524891185,
+        "ts": 1797710359249,
         "cmd": "bun test tests",
         "ok": true,
         "kind": "test",
@@ -773,8 +786,8 @@ sgx handoff c0ffee00 --json
     "branch": "main",
     "worktree": "",
     "state": "working",
-    "started": 1796524861185,
-    "ended": 1796524911185,
+    "started": 1797710329249,
+    "ended": 1797710379249,
     "intent": "make logout clear only the caller's session"
   },
   "asked": [
@@ -784,7 +797,7 @@ sgx handoff c0ffee00 --json
     {
       "path": "src/auth/login.ts",
       "count": 1,
-      "ts": 1796524881185
+      "ts": 1797710349249
     }
   ],
   "areas": [
@@ -799,7 +812,7 @@ sgx handoff c0ffee00 --json
       "cmd": "bun test tests",
       "kind": "test",
       "ok": true,
-      "ts": 1796524891185,
+      "ts": 1797710359249,
       "passed": 4,
       "failed": 0,
       "total": 4
@@ -846,7 +859,7 @@ sgx digest --days 3650 --json
 ```json
 {
   "days": 3650,
-  "since": 1481168461835,
+  "since": 1482353929921,
   "sessions": [
     {
       "agent": "claude",
@@ -912,8 +925,8 @@ sgx review --base HEAD --json
 ```json
 {
   "base": {
-    "ref": "b9cdc677b279923a023cf7bf83c824cf0d5840d2",
-    "label": "HEAD (merge-base b9cdc67)",
+    "ref": "c1e21bbb9b940b1a87542ce66eeef79a29563a3b",
+    "label": "HEAD (merge-base c1e21bb)",
     "branch": "main"
   },
   "files": [
@@ -953,7 +966,7 @@ sgx review --base HEAD --json
   "untested": [
     "logout src/auth/login.ts:27"
   ],
-  "lastEdit": 1796528461707.791,
+  "lastEdit": 1797713929786.5415,
   "governing": [],
   "proposed": [
     {
@@ -974,7 +987,7 @@ sgx review --base HEAD --json
       "edited": [
         "src/auth/login.ts"
       ],
-      "ended": 1796524911185,
+      "ended": 1797710379249,
       "state": "working"
     }
   ],
@@ -1052,3 +1065,381 @@ sgx enabled --json
 }
 ```
 <!-- /json:enabled -->
+
+## doctor
+
+The enabled list, configured host scopes, tools, index and cached model. Unavailable indexes have fewer fields.
+
+<!-- json:doctor -->
+```sh
+sgx doctor --json
+```
+
+```json
+{
+  "version": "0.3.0",
+  "enabled": true,
+  "enabledMode": "all",
+  "hosts": [
+    {
+      "client": "claude",
+      "global": {
+        "mcp": false,
+        "hooks": []
+      },
+      "project": {
+        "mcp": false,
+        "hooks": []
+      },
+      "missing": [
+        "SessionStart",
+        "UserPromptSubmit"
+      ],
+      "mcp": false,
+      "tools": [
+        "find",
+        "ask"
+      ]
+    },
+    {
+      "client": "codex",
+      "global": {
+        "mcp": false,
+        "hooks": []
+      },
+      "project": {
+        "mcp": false,
+        "hooks": []
+      },
+      "missing": [
+        "SessionStart",
+        "UserPromptSubmit"
+      ],
+      "mcp": false,
+      "tools": [
+        "find",
+        "ask"
+      ]
+    }
+  ],
+  "errors": [],
+  "model": {
+    "id": "Snowflake/snowflake-arctic-embed-xs@d8c8652",
+    "enabled": false,
+    "status": "disabled"
+  },
+  "index": {
+    "schema": 22,
+    "extractor": 3,
+    "search": 3,
+    "epoch": 2,
+    "lastIndex": 1797713929314,
+    "pending": false,
+    "expected": {
+      "schema": 22,
+      "extractor": 3,
+      "search": 3
+    },
+    "files": 23,
+    "changed": 0,
+    "status": "current"
+  },
+  "recommendations": [
+    "For claude, review sgx init --claude --dry-run (missing MCP, SessionStart, UserPromptSubmit, PreToolUse).",
+    "For codex, review sgx init --codex --dry-run (missing MCP, SessionStart, UserPromptSubmit, PreToolUse)."
+  ]
+}
+```
+<!-- /json:doctor -->
+
+## learn
+
+Local draft candidates and possible conflicts. A dry run does not write proposals.
+
+<!-- json:learn -->
+```sh
+sgx learn --dry-run --json
+```
+
+```json
+{
+  "drafts": [],
+  "added": 0,
+  "findings": [],
+  "dryRun": true
+}
+```
+<!-- /json:learn -->
+
+## trace
+
+Forward paths from a symbol, with evidence locations and an inference flag.
+
+<!-- json:trace -->
+```sh
+sgx trace login --depth 2 --json
+```
+
+```json
+{
+  "query": "login",
+  "reverse": false,
+  "depth": 2,
+  "targets": [
+    {
+      "handle": "@twtp1",
+      "qualname": "login",
+      "kind": "function",
+      "path": "src/auth/login.ts",
+      "line": 17
+    }
+  ],
+  "steps": [
+    {
+      "from": {
+        "handle": "@twtp1",
+        "qualname": "login",
+        "kind": "function",
+        "path": "src/auth/login.ts",
+        "line": 17
+      },
+      "to": {
+        "handle": "@b0q5q",
+        "qualname": "formatName",
+        "kind": "function",
+        "path": "src/util/format.ts",
+        "line": 3
+      },
+      "kind": "calls",
+      "confidence": 1,
+      "path": "src/auth/login.ts",
+      "line": 21,
+      "inferred": false,
+      "depth": 1
+    },
+    {
+      "from": {
+        "handle": "@twtp1",
+        "qualname": "login",
+        "kind": "function",
+        "path": "src/auth/login.ts",
+        "line": 17
+      },
+      "to": {
+        "handle": "@f0daw",
+        "qualname": "validate",
+        "kind": "function",
+        "path": "src/auth/login.ts",
+        "line": 9
+      },
+      "kind": "calls",
+      "confidence": 0.9,
+      "path": "src/auth/login.ts",
+      "line": 18,
+      "inferred": false,
+      "depth": 1
+    }
+  ],
+  "truncated": false,
+  "match": "exact"
+}
+```
+<!-- /json:trace -->
+
+## impact
+
+Reverse paths to affected code. The links retain their forward direction.
+
+<!-- json:impact -->
+```sh
+sgx impact src/auth/login.ts#login --depth 2 --json
+```
+
+```json
+{
+  "query": "src/auth/login.ts#login",
+  "reverse": true,
+  "depth": 2,
+  "targets": [
+    {
+      "handle": "@twtp1",
+      "qualname": "login",
+      "kind": "function",
+      "path": "src/auth/login.ts",
+      "line": 17
+    }
+  ],
+  "steps": [
+    {
+      "from": {
+        "handle": "@jwcqd",
+        "qualname": "testLogin",
+        "kind": "function",
+        "path": "tests/login.ts",
+        "line": 3
+      },
+      "to": {
+        "handle": "@twtp1",
+        "qualname": "login",
+        "kind": "function",
+        "path": "src/auth/login.ts",
+        "line": 17
+      },
+      "kind": "calls",
+      "confidence": 1,
+      "path": "tests/login.ts",
+      "line": 4,
+      "inferred": false,
+      "depth": 1
+    },
+    {
+      "from": {
+        "handle": "@eqdyv",
+        "qualname": "main",
+        "kind": "function",
+        "path": "src/cli.ts",
+        "line": 3
+      },
+      "to": {
+        "handle": "@twtp1",
+        "qualname": "login",
+        "kind": "function",
+        "path": "src/auth/login.ts",
+        "line": 17
+      },
+      "kind": "calls",
+      "confidence": 1,
+      "path": "src/cli.ts",
+      "line": 5,
+      "inferred": false,
+      "depth": 1
+    }
+  ],
+  "truncated": false,
+  "match": "exact"
+}
+```
+<!-- /json:impact -->
+
+## across
+
+Results by explicit checkout. The command skips transcript search.
+
+<!-- json:across -->
+```sh
+sgx across login --repo . --json
+```
+
+```json
+{
+  "question": "login",
+  "projects": [
+    {
+      "root": "/work/app",
+      "answer": {
+        "question": "login",
+        "words": [
+          "login"
+        ],
+        "notes": [
+          {
+            "file": ".sgx/notes/sessions-are-stored-once-per-login.md",
+            "slug": "sessions-are-stored-once-per-login",
+            "kind": "decision",
+            "title": "Sessions are stored once per login",
+            "status": "accepted",
+            "source": "note",
+            "excerpt": "A retry once created two sessions for one login.",
+            "freshness": "current",
+            "score": 1
+          }
+        ],
+        "areas": [],
+        "symbols": [
+          {
+            "kind": "function",
+            "qualname": "login",
+            "path": "src/auth/login.ts",
+            "line": 17,
+            "signature": "login(user: User, opts: LoginOpts = {}): Session",
+            "via": "text",
+            "matched": [
+              "login"
+            ],
+            "excerpt": "export function login(user: User, opts: LoginOpts = {}): Session {",
+            "excerptLine": 17
+          },
+          {
+            "kind": "interface",
+            "qualname": "LoginOpts",
+            "path": "src/auth/types.ts",
+            "line": 6,
+            "signature": "interface LoginOpts",
+            "via": "text",
+            "matched": [
+              "login"
+            ],
+            "excerpt": "export interface LoginOpts {",
+            "excerptLine": 6
+          }
+        ],
+        "history": [],
+        "historyFirst": false,
+        "sessions": []
+      }
+    }
+  ],
+  "skipped": [],
+  "conventions": []
+}
+```
+<!-- /json:across -->
+
+## feedback
+
+An explicit rating for a file and query.
+
+<!-- json:feedback -->
+```sh
+sgx feedback helpful src/auth/login.ts "where are sessions saved" --json
+```
+
+```json
+{
+  "rating": "helpful",
+  "file": "src/auth/login.ts"
+}
+```
+<!-- /json:feedback -->
+
+## metrics
+
+File overlap with subsequent edit attempts, prompt volume, delays and ratings in this checkout.
+
+<!-- json:metrics -->
+```sh
+sgx metrics --json
+```
+
+```json
+{
+  "lookups": 0,
+  "repeated": 0,
+  "empty": 0,
+  "tasksWithEdits": 0,
+  "tasksWithHits": 0,
+  "suggestions": 0,
+  "edited": 0,
+  "hits": 0,
+  "misses": 0,
+  "chars": 0,
+  "matchedChars": 0,
+  "missedChars": 0,
+  "unassessedChars": 0,
+  "medianFirstEditMs": null,
+  "helpful": 1,
+  "irrelevant": 0,
+  "mostMissed": []
+}
+```
+<!-- /json:metrics -->

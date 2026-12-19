@@ -236,7 +236,19 @@ function matchSection(graph: Graph, hits: FindHit[], stems: string[], bodies: nu
   const out: string[] = [];
   hits.forEach((h, i) => {
     out.push(pointer(h));
-    if (i >= bodies) return;
+    if (i >= bodies) {
+      if (h.match) out.push(`  ${h.match.line}  ${h.match.text}`);
+      if (h.kind === "section") {
+        const best = h.excerpt.find(e => stems.some(t => e.text.toLowerCase().includes(t)));
+        if (best) out.push(`  ${best.line}  ${best.text}`);
+      }
+      if (h.consts.length) out.push(`  ${h.consts.join("; ")}`);
+      return;
+    }
+    if (h.kind === "file" && h.match) {
+      for (const line of h.excerpt) out.push(`  ${line.line}  ${line.text}`);
+      return;
+    }
     if (h.kind === "file") {
       const head = graph.stmt<{ doc: string }, [string]>("SELECT f.doc FROM search_docs d JOIN search_fts f ON f.rowid = d.id WHERE d.key = ?").get(h.key)?.doc ?? "";
       if (head) out.push(`  ${head.slice(0, 600)}`);
@@ -349,10 +361,10 @@ export async function promptContext(graph: Graph, prompt: string, opts: PackOpti
   const subject = terms.filter((t) => !ACTION.has(t));
   if (subject.length >= 2 && !renaming) {
     const embedder = typeof opts.embedder === "function" ? await opts.embedder() : opts.embedder;
-    const r = await find(graph, prompt, { embedder, notes: opts.notes, limit: 6, lines: 6 });
-    const cov = new Map(r.hits.map((h) => [h.key, coverage(graph, h.key, r.terms)]));
+    const r = await find(graph, prompt, { embedder, notes: opts.notes, limit: 10, lines: 6 });
+    const cov = new Map(r.hits.map((h) => [h.key, Math.max(h.match?.terms.length ?? 0, coverage(graph, h.key, r.terms))]));
     // A hit that holds one word of the request is a guess; two or more, or its name, and it is shown.
-    hits = r.hits.filter((h) => !keys.includes(h.key) && !shown(h.key) && (cov.get(h.key)! >= 2 || h.via.includes("name"))).slice(0, 5);
+    hits = r.hits.filter((h) => !keys.includes(h.key) && !shown(h.key) && (cov.get(h.key)! >= 2 || h.via.includes("name") || h.via.includes("feedback"))).slice(0, 7);
     // A request that names its code is about that code: other matches are pointers, not bodies.
     strong = !named.length && subject.length >= 3 && hits.slice(0, 3).some((h) => cov.get(h.key)! >= 3);
     if (named.length) hits = hits.slice(0, 3);
@@ -369,7 +381,13 @@ export async function promptContext(graph: Graph, prompt: string, opts: PackOpti
   // The matches go after named code; over budget they lose their bodies, then go.
   const tries: ({ name: string; lines: string[] } | null)[] = [];
   if (hits.length && strong) tries.push({ name: "matches", lines: matchSection(graph, hits, stems, 2) });
-  if (hits.length) tries.push({ name: "pointers", lines: hits.map(pointer) });
+  if (hits.length) {
+    const compact = hits.map(h => {
+      const line = h.match ?? (h.kind === "section" ? h.excerpt.find(e => stems.some(t => e.text.toLowerCase().includes(t))) : undefined);
+      return [pointer(h), line && `  ${line.line}  ${line.text.slice(0, 240)}`, ...h.consts].filter(Boolean).join("\n");
+    });
+    tries.push({ name: "pointers", lines: compact }, { name: "pointers", lines: hits.map(pointer) });
+  }
   tries.push(null);
   for (const extra of tries) {
     if (!sections.length && !extra) break;

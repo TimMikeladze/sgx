@@ -64,6 +64,13 @@ try {
   check("init --claude adds the MCP server", JSON.parse(readFileSync(join(repo, ".mcp.json"), "utf8")).mcpServers.sgx.command === "bunx");
   const indexed = JSON.parse(sgxRun("index", "--json"));
   check("index", indexed.symbols > 0);
+  check("doctor", JSON.parse(sgxRun("doctor", "--json")).index.status === "current");
+  check("trace", JSON.parse(sgxRun("trace", "login", "--json")).steps.some((s: { to: { qualname: string } }) => s.to.qualname === "save"));
+  check("impact", JSON.parse(sgxRun("impact", "save", "--json")).steps.some((s: { from: { qualname: string } }) => s.from.qualname === "login"));
+  check("across", JSON.parse(sgxRun("across", "login", "--repo", ".", "--json")).projects.length === 1);
+  check("learn", JSON.parse(sgxRun("learn", "--dry-run", "--json")).dryRun);
+  check("feedback", JSON.parse(sgxRun("feedback", "helpful", "src/login.ts", "sign in", "--json")).rating === "helpful");
+  check("metrics", JSON.parse(sgxRun("metrics", "--json")).helpful === 1);
   // onnxruntime-node and the tokenizer come in as optional dependencies of the package.
   check("index embeds with the optional runtime", indexed.vectors?.current > 0, JSON.stringify(indexed));
   check("find", JSON.parse(sgxRun("find", "where is a session saved", "--json")).hits.some((h: { qualname: string }) => h.qualname));

@@ -1,6 +1,9 @@
 /** The typed client for /api: one function per route, with the response shapes the screens read. */
 import type { Area, AreaEdge, Atlas } from "../areas.ts";
 import type { Answer } from "../ask.ts";
+import type { doctor } from "../doctor.ts";
+import type { LearnResult } from "../learn.ts";
+import type { Metrics } from "../feedback.ts";
 import type { FileBrief } from "../brief.ts";
 import type { AnchorState, Freshness, Note } from "../notes.ts";
 import type { ReviewPacket } from "../review.ts";
@@ -55,7 +58,7 @@ export interface SessionDetail {
   shown: { slug: string; kind: Note["kind"]; title: string; ts: number }[];
 }
 
-export type ToolName = "start" | "prompt" | "open" | "ask" | "brief" | "graph" | "review";
+export type ToolName = "start" | "prompt" | "open" | "ask" | "brief" | "graph" | "trace" | "impact" | "review";
 
 /** The project this page shows: `?p=<id>` (docs/v2/project-switcher.md); empty is the one the server started in. */
 export const PROJECT = new URLSearchParams(location.search).get("p") ?? "";
@@ -116,6 +119,10 @@ export const api = {
   answer: (slug: string, choice: string) => post<Note>("note/answer", { slug, choice }),
   tree: () => get<TreeFile[]>("tree"),
   source: (path: string) => get<Source>(`source?path=${enc(path)}`),
+  doctor: () => get<ReturnType<typeof doctor>>("doctor"),
+  learning: () => get<LearnResult>("learning"),
+  learn: (action: "scan" | "promote" | "dismiss", slug?: string) => post<LearnResult>("learning", { action, slug }),
+  metrics: () => get<Metrics>("metrics"),
   wiring: () => get<HostWiring[]>("wiring"),
   tool: (name: ToolName, input: string) => get<{ name: string; text: string }>(`tool?name=${name}&input=${enc(input)}`),
   projects: async () => {

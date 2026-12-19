@@ -21,6 +21,8 @@ import { hasVectors, loadEmbedder, vectorsEnabled } from "../search/vectors.ts";
 import { promptContext, staleFiles } from "./context.ts";
 import { readFileSync } from "node:fs";
 import { readSessions } from "./sessions.ts";
+import { learn, localDrafts } from "./learn.ts";
+import { recordLookup, recordEdit } from "./feedback.ts";
 import { olderSgxNotice } from "./older.ts";
 
 export interface HookInput {
@@ -229,6 +231,18 @@ function repoPath(root: string, raw: string): string {
   }
 }
 
+function hookNotes(graph: Graph) {
+  const notes = readNotes(graph.root, graph);
+  if (process.env.SGX_LEARN !== "0") {
+    try {
+      notes.push(...localDrafts(graph.root));
+    } catch {
+      // Unreadable local drafts should never hide shared notes.
+    }
+  }
+  return notes;
+}
+
 /** The answer for one hook event, or null when there is nothing worth the agent's context. */
 export async function handleHook(graph: Graph, input: HookInput, opts: { now?: number; home?: string } = {}): Promise<HookOutput | null> {
   const now = opts.now ?? Date.now();
@@ -240,9 +254,19 @@ export async function handleHook(graph: Graph, input: HookInput, opts: { now?: n
   const unseen = (slug: string): boolean => !ledger.has(session, slug);
   let text = "";
   if (event === "SessionStart") {
-    text = [startBrief(readNotes(root), readSessions(root, { now, ...home }), session, now), relayStart(root, now)].filter(Boolean).join("\n");
+    const sessions = readSessions(root, { now, ...home });
+    let drafts = "";
+    if (graph.epoch() && process.env.SGX_LEARN !== "0") {
+      try {
+        const report = learn(graph, sessions.filter(s => s.id !== session));
+        if (report.added) drafts = `sgx learned ${report.added} local draft${report.added === 1 ? "" : "s"}. Review with sgx learn.`;
+      } catch {
+        // A read-only checkout must still get the session brief.
+      }
+    }
+    text = [startBrief(readNotes(root), sessions, session, now), drafts, relayStart(root, now)].filter(Boolean).join("\n");
   } else if (event === "UserPromptSubmit" && input.prompt) {
-    const notes = readNotes(root);
+    const notes = hookNotes(graph);
     const r = promptBrief(graph, notes, readSessions(root, { now, ...home }), input.prompt, session, unseen);
     ledger.add(session, r.slugs, now);
     let text2 = "";
@@ -254,6 +278,9 @@ export async function handleHook(graph: Graph, input: HookInput, opts: { now?: n
       // A file edited since the last index pass is re-read and the pack made again, so its line numbers are the file's own.
       const stale = p ? staleFiles(graph, p.paths) : [];
       if (stale.length && (await indexRepo(graph, { files: stale, skipGit: true, lockWaitMs: 0 }).then(() => true, () => false))) p = await pack();
+      if (process.env.SGX_FEEDBACK !== "0" && graph.epoch()) {
+        recordLookup(root, session, input.prompt, p?.paths ?? [], p?.text.length ?? 0, now);
+      }
       if (p?.text) {
         ledger.add(session, p.keys.map((k) => `sym:${k}`), now);
         text2 = p.text;
@@ -269,7 +296,10 @@ export async function handleHook(graph: Graph, input: HookInput, opts: { now?: n
     const paths = input.tool_name === "Bash" ? shellPaths(command, input.cwd ?? root, root) : input.tool_name === "Grep" ? [] : touchedPaths(input.tool_input);
     // Most shell commands name no file and search nothing: answer before reading any notes.
     if (paths.length === 0 && patterns.length === 0) return null;
-    const notes = readNotes(root);
+    if (process.env.SGX_FEEDBACK !== "0" && /^(Edit|Write|MultiEdit|NotebookEdit|apply_patch)$/.test(input.tool_name ?? "")) {
+      recordEdit(root, session, paths, now);
+    }
+    const notes = hookNotes(graph);
     const parts: string[] = [];
     const searched = Object.keys(ledger.entries(session)).filter((k) => k.startsWith("find:")).length;
     for (const pattern of searched < SEARCHES_MAX ? patterns.slice(0, 1) : []) {

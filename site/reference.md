@@ -70,6 +70,18 @@ repository that a parent entry still covers and names the entry. Other commands 
 The hook reads the list on every call. The MCP server reads it when it starts, so restart Claude Code
 after changing the list. The list is per machine and isn't committed (docs/v2/enabled-projects.md).
 
+### Check the setup
+
+```sh
+sgx doctor
+sgx doctor --json
+```
+
+Check the enabled list, global and project Claude Code and Codex settings, offered tools, model cache
+and index versions without creating an index. The file check compares sizes and modification times of
+indexed files. Run `sgx index` to pick up new files. The report shows configuration on disk.
+Use `/hooks` in Codex to check trust and session delivery.
+
 ## Write down what the code doesn't say
 
 A note is a decision, a rule that must stay true, a gotcha, a concept, or a question for a person,
@@ -181,12 +193,11 @@ shell, so its `PreToolUse` fires on `apply_patch`, before an edit; it runs proje
 repository is trusted and each hook is trusted in `/hooks`.
 Codex delivers `additionalContext` from `PreToolUse` and `PostToolUse` on `Bash` to the model, so the
 search hook works there too.
-Claude Code gets `sgx mcp` with `find` and `review`, plus `ask` and `note` once the repository
-keeps notes. Each tool's schema is sent on every turn, so `graph` and `brief` stay commands;
-`"mcpTools": ["find", "ask", "graph", "brief", "review", "note"]` in `sgx.json` lists them yourself.
-Codex gets no `find` unless `mcpTools` names it: it checked every `find` answer with `rg` anyway, and
-the hook already adds the matches to that `rg` call. Hosts without sgx hooks, such as opencode, get
-all six tools.
+On an enabled project, Claude Code, Codex and opencode get `find`, `ask`, `graph`, `brief`,
+`trace`, `review` and `note` before the first note exists. For a smaller set, put
+`"mcpTools": ["ask", "brief", "review", "note"]` in `sgx.json` or set
+`SGX_MCP_TOOLS=ask,brief,review,note` in the host environment. Restart the MCP client after changes.
+The benchmarks below used the earlier tool set.
 
 `scripts/memory-ab.ts` runs Claude Code and Codex on tasks whose right answer is only in a note, with
 and without sgx, in copies of the test fixture. Three runs each on 2026-12-05 (Claude Code `sonnet`,
@@ -292,6 +303,43 @@ Code
 `--explain` hands what was found, numbered, to Claude through the `claude` CLI and prints a short
 answer citing those numbers. The Ask box in the UI (⌘K) has the same behind an Explain button.
 
+### What gets searched
+
+`find`, `ask`, task briefs and prompt context share code ranking. Exact identifiers come first.
+The search combines whole symbols with nearby matching lines, module comments and Markdown sections.
+A heading or a window of up to 36 lines identifies a passage. Plain Markdown needs no setup.
+With `covers:` front matter and a `description:`, opening a covered file also brings the description
+and the original document path into the agent's context.
+
+`ask` and the prompt hook also match later prompts, assistant messages and outcomes from the
+local session cache. They skip commands and try to filter sensitive lines. Treat these excerpts
+as unverified. Inspect the source before acting on them.
+
+### Search several repositories
+
+```sh
+sgx across "how do we expire sessions" --repo . --repo ../api
+sgx across "retry policy" --enabled --json
+```
+
+Each `--repo` names a Git checkout to index and search. `--enabled` uses only explicit checkout
+entries in the machine's enabled list. It refuses an absent or empty list and skips parent
+directories without walking them. Results include code, documentation, shared notes and history,
+grouped by checkout. Matching titles of current, accepted rules and decisions are listed together.
+Check the bodies for differences. Transcripts and local drafts stay out of cross-project searches.
+
+### Follow a call or check its impact
+
+```sh
+sgx trace "What happens when someone submits orders?"
+sgx impact orders.ts#submit --depth 3
+sgx impact "What breaks if we remove orderDate?"
+```
+
+`trace` follows execution forward. `impact` follows references backward. The MCP tool `trace` accepts
+`reverse: true` for impact. Read the source at each inferred link, especially at a job, event or
+database operation. [Trace limits and examples](docs/v2/trace.md).
+
 ## Brief before changing a file
 
 ```text
@@ -385,6 +433,33 @@ Commits are linked to the symbols their hunks touched. `--mermaid` prints the sa
 flowchart for a doc or a PR description. `sgx github sync` (with `GITHUB_TOKEN`) adds pull requests,
 reviews and checks.
 
+## Learn from finished sessions
+
+```sh
+sgx learn --dry-run
+sgx learn
+sgx learn --promote <draft-id>
+sgx learn --dismiss <draft-id>
+```
+
+At session start, an indexed checkout scans finished work offline. Review draft decisions, rules,
+fixes and possible conflicts under Agents or run `sgx learn`. Drafts stay in `.sgx/v2/learn/` until
+you promote one to a proposed note. Review it for private text before promotion. Set `SGX_LEARN=0`
+to skip automatic scans and draft suggestions. [Evidence and review](docs/v2/learning.md).
+
+### Measure file suggestions
+
+```sh
+sgx metrics
+sgx feedback helpful src/auth/login.ts "where is a session saved"
+sgx feedback irrelevant src/ui/Button.tsx "where is a session saved"
+```
+
+Agents shows how often a suggested file was the target of an edit attempt. Attempts and explicit
+ratings affect similar lookups with the same normalized terms. The checkout keeps up to 500 lookups
+and 250 ratings locally. Set `SGX_FEEDBACK=0` to turn off automatic recording and ranking changes.
+The counts cannot establish answer quality or token savings. [Feedback and storage](docs/v2/feedback.md).
+
 ## Agent sessions, handoffs and digests
 
 `sgx sessions` lists every Claude Code and Codex session for the repository, read from
@@ -468,9 +543,9 @@ open another by path. One server holds them all; a project is `?p=<id>` in the a
   is anchored to and the text agents receive.
 - Ask (`#/ask?q=`) answers a question from notes, areas, code, history and sessions, next to the text
   an agent gets from `sgx ask` for the same question. Explain has Claude write a cited answer.
-- Agents lists every session and shows one in full. With none selected it shows which hosts are
-  wired and runs what an agent would receive from each hook and from `ask`, `brief`, `graph` and
-  `review`, as the same text.
+- Agents shows the host configuration, whether this checkout is enabled and how often an agent
+  tried to edit a suggested file. Scan sessions, review local drafts and propose or dismiss each
+  one. Open a session to read it or preview the context that hooks and tools return.
 - Review is the packet for the current change.
 
 It keeps the index current while it runs and refreshes the page when the code, the notes or a
@@ -535,13 +610,9 @@ one download of the embedding model.
 
 - The opencode 2 plugin is written against the published `@opencode/plugin` 2.2 types and tested
   with a stand-in context, not yet in an opencode session.
-- `ask` is lexical: symbol names, docs and lines where two or more of the question's words meet.
-  `find` adds embeddings. The search hook uses keywords only; the prompt hook embeds the prompt.
-- The prompt's context carries the answer for about four requests in five: 16 of 20 on a set
-  written after the ranking was frozen, 20 of 26 on the set it was tuned on
-  (`scripts/context-eval.ts`). Keyword search alone also got 16 of 20 on the fresh set; the
-  embeddings mostly reorder what keywords found. A larger code model (`jina-embeddings-v2-base-code`,
-  162 MB) got the same 16 of 20, so sgx keeps the 23 MB one.
+- The search hook uses keywords only. The prompt hook and `ask` use vectors when available.
+  A matching file may still omit the line needed to answer the question.
+- Inferred traces and extracted drafts can be wrong. No runtime observation validates a trace.
 - Edits made through shell commands (`sed`, heredocs) aren't recorded as an agent's edits.
 - Review analyses the first 1000 changed symbols and shows no reach for deleted ones.
 - The relay keeps 24 hours in memory (or in `--data <file>`) and has one shared token, no accounts.

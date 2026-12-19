@@ -1,15 +1,11 @@
-/**
- * The v2 MCP server (docs/v2/design.md, "Agent contract"; docs/v2/agent-speed.md): up to six tools,
- * each marked always-loaded with a one-line description. Claude Code defers MCP tools behind
- * ToolSearch otherwise, which costs about 600 input tokens on every turn and a turn before the first
- * sgx call; Claude Code's default two tools cost 334. The hooks, not these tools, carry the briefs.
- */
+/** The local MCP server. Hosts share one tool set unless a project or user configured a subset. */
+import { renderTrace, trace } from "./trace.ts";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { InitializeRequestSchema, ListToolsRequestSchema, type InitializeResult } from "@modelcontextprotocol/sdk/types.js";
+import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import pkg from "../../package.json" with { type: "json" };
 import { openGraph, type Graph } from "../db/graph.ts";
@@ -34,8 +30,12 @@ import { relayPerson, startRelaySync } from "./relay.ts";
 
 /** One sentence of server instructions, naming only the tools offered. */
 export function instructions(tools: Set<string>): string {
-  // Naming review here made agents call it after every edit, a turn each, with nothing to show for it on routine work.
-  const parts = [tools.has("find") && "use find instead of grep to locate code by what it does", tools.has("ask") && "ask for why"].filter(Boolean);
+  const parts = [
+    tools.has("ask") && "ask for project decisions, docs and past work",
+    tools.has("find") && "find code by behavior",
+    tools.has("brief") && "brief files before editing",
+    tools.has("trace") && "trace execution or check impact",
+  ].filter(Boolean);
   return parts.length ? `sgx: ${parts.join("; ")}.` : "";
 }
 
@@ -51,7 +51,7 @@ function clientAuthor(server: McpServer, env: Record<string, string | undefined>
   return `${agent}${session ? ` ${session.slice(0, 8)}` : ""} ${day}`;
 }
 
-export const MCP_TOOLS = ["find", "ask", "graph", "brief", "review", "note"] as const;
+export const MCP_TOOLS = ["find", "ask", "graph", "brief", "trace", "review", "note"] as const;
 
 /** The tools `"mcpTools"` in sgx.json, or `SGX_MCP_TOOLS` (comma-separated), lists; null when neither does. */
 export function configuredTools(root: string, env: Record<string, string | undefined> = process.env): string[] | null {
@@ -65,20 +65,9 @@ export function configuredTools(root: string, env: Record<string, string | undef
   }
 }
 
-/**
- * The tools `sgx mcp` offers a client. Each costs 110 to 230 input tokens on every turn of every
- * session (docs/v2/agent-speed.md), so Claude Code gets what pays for itself: `find` and `review`,
- * plus `ask` and `note` once the repository keeps notes. Codex gets the same without `find`: it
- * checked every `find` answer with rg and sed, and its PreToolUse hook on Bash already brings the
- * matches to that rg call. Any other host has no sgx hooks and its instructions name `brief` and
- * `graph`, so it gets every tool. {@link configuredTools} overrides all of this.
- */
-export function offeredTools(root: string, env: Record<string, string | undefined> = process.env, client = ""): string[] {
-  const configured = configuredTools(root, env);
-  if (configured) return configured;
-  if (!/claude|codex/i.test(client)) return [...MCP_TOOLS];
-  const notes = readNotes(root).some((n) => n.source === "note" && n.status !== "retired");
-  return [...(/codex/i.test(client) ? [] : ["find"]), "review", ...(notes ? ["ask", "note"] : [])];
+/** Client name is retained for callers reporting per-host diagnostics. */
+export function offeredTools(root: string, env: Record<string, string | undefined> = process.env, _client = ""): string[] {
+  return configuredTools(root, env) ?? [...MCP_TOOLS];
 }
 
 /** Added to every answer while the index is a sibling's copy whose first pass here hasn't finished. */
@@ -89,9 +78,7 @@ export const CATCHING_UP = "note: this checkout's index is still a copy of a sib
  * `notice`: a line added to every answer while it returns one.
  */
 export function createV2Server(graph: Graph, opts: { tools?: readonly string[]; ready?: Promise<unknown>; notice?: () => string } = {}): McpServer {
-  // Every tool is registered; initialize narrows them to the client's set (offeredTools).
-  const offered = new Set<string>(opts.tools ?? configuredTools(graph.root) ?? MCP_TOOLS);
-  const registered = new Map<string, { remove(): void }>();
+  const offered = new Set<string>(opts.tools ?? offeredTools(graph.root));
   const root = graph.root;
   const server = new McpServer({ name: "sgx", version: pkg.version }, { instructions: instructions(offered) });
   const ctx = () => {
@@ -113,7 +100,7 @@ export function createV2Server(graph: Graph, opts: { tools?: readonly string[]; 
   // Loaded with the tool list, so the agent can call them without a ToolSearch turn first.
   const always = { "anthropic/alwaysLoad": true };
 
-  if (offered.has("find")) registered.set("find", server.registerTool(
+  if (offered.has("find")) server.registerTool(
     "find",
     {
       description: "Where is the code that does X, when you don't know its name: top symbols with path:line, signature, the matching body lines, callers and notes. Use instead of guessing grep patterns.",
@@ -126,9 +113,9 @@ export function createV2Server(graph: Graph, opts: { tools?: readonly string[]; 
         const v = await embedIndex(graph, { maxStale: 100, view: true }).catch(() => null);
         return renderFind(await find(graph, query, { notes: readNotes(root, graph), embedder: v?.embedder ?? null }));
       }),
-  ));
+  );
 
-  if (offered.has("ask")) registered.set("ask", server.registerTool(
+  if (offered.has("ask")) server.registerTool(
     "ask",
     {
       description: "Why or how questions: notes, commits, reviews and past agent sessions, each with its source.",
@@ -136,13 +123,13 @@ export function createV2Server(graph: Graph, opts: { tools?: readonly string[]; 
       _meta: always,
     },
     ({ question }) =>
-      guard(() => {
+      guard(async () => {
         const c = ctx();
-        return renderAnswer(ask(graph, c.atlas, c.notes, c.sessions, question, c.reviews));
+        return renderAnswer(await ask(graph, c.atlas, c.notes, c.sessions, question, c.reviews));
       }),
-  ));
+  );
 
-  if (offered.has("graph")) registered.set("graph", server.registerTool(
+  if (offered.has("graph")) server.registerTool(
     "graph",
     {
       description: "Everything linked to a path, path#symbol, commit sha, area or person: callers, imports, tests, commits, notes.",
@@ -158,9 +145,9 @@ export function createV2Server(graph: Graph, opts: { tools?: readonly string[]; 
         if (!hood) throw new Error(`nothing in the graph matches "${node}"`);
         return renderNeighbourhood(hood);
       }),
-  ));
+  );
 
-  if (offered.has("brief")) registered.set("brief", server.registerTool(
+  if (offered.has("brief")) server.registerTool(
     "brief",
     {
       description: "Before editing files: their notes, owners, callers outside them and tests that reach them.",
@@ -174,9 +161,19 @@ export function createV2Server(graph: Graph, opts: { tools?: readonly string[]; 
         if (outside.length) throw new Error(`outside the repository: ${outside.join(", ")}`);
         return renderBrief(briefPaths(graph, c.notes, c.sessions, paths.map((p) => repoPath(root, p)!)));
       }),
-  ));
+  );
 
-  if (offered.has("review")) registered.set("review", server.registerTool(
+  if (offered.has("trace")) server.registerTool(
+    "trace",
+    {
+      description: "Follow calls, jobs, events and database links from a symbol or question. Set reverse for impact. Verify inferred steps.",
+      inputSchema: { query: z.string().min(1), reverse: z.boolean().optional(), depth: z.number().int().min(1).max(10).optional() },
+      _meta: always,
+    },
+    ({ query, reverse, depth }) => guard(async () => renderTrace(await trace(graph, query, { reverse, depth }))),
+  );
+
+  if (offered.has("review")) server.registerTool(
     "review",
     {
       description: "What the uncommitted change reaches: callers outside it, tests not run since the last edit, notes it touches.",
@@ -188,9 +185,9 @@ export function createV2Server(graph: Graph, opts: { tools?: readonly string[]; 
         const c = ctx();
         return renderReview(await buildReview(graph, c.notes, c.sessions, base ? { base } : {}));
       }),
-  ));
+  );
 
-  if (offered.has("note")) registered.set("note", server.registerTool(
+  if (offered.has("note")) server.registerTool(
     "note",
     {
       description: `Record what the code doesn't show. kind: ${KINDS.join(", ")}. anchors: path or path#symbol.`,
@@ -208,26 +205,7 @@ export function createV2Server(graph: Graph, opts: { tools?: readonly string[]; 
         const { note, unknown } = writeNote(root, graph, { kind: kind as NoteKind, title, body, anchors, by: clientAuthor(server) });
         return `wrote ${note.file} (${note.kind}, proposed)${unknown.length ? `\nnot in the index, kept unpinned: ${unknown.join(", ")}` : ""}`;
       }),
-  ));
-  // The client is known only at initialize, and the instructions go out in that answer, so this wraps
-  // the SDK's own handler; v2.test.ts fails if the SDK stops reading these fields.
-  const sdk = server.server as unknown as { _instructions?: string; _oninitialize(request: unknown): Promise<InitializeResult> };
-  server.server.setRequestHandler(InitializeRequestSchema, async (request) => {
-    if (!opts.tools) {
-      const want = new Set(offeredTools(root, process.env, request.params.clientInfo?.name ?? ""));
-      // No tools/list_changed before the client has its initialize answer.
-      const notify = server.sendToolListChanged;
-      server.sendToolListChanged = () => {};
-      for (const [name, tool] of registered) {
-        if (want.has(name)) continue;
-        tool.remove();
-        offered.delete(name);
-      }
-      server.sendToolListChanged = notify;
-      sdk._instructions = instructions(offered) || undefined;
-    }
-    return sdk._oninitialize(request);
-  });
+  );
   return server;
 }
 

@@ -74,7 +74,7 @@ export function leadingComment(source: string): string {
 }
 
 /** Bumped when the rows built for a file change shape; every file is rebuilt once after an upgrade. */
-export const SEARCH_VERSION = "2";
+export const SEARCH_VERSION = "3";
 /** Search rows for one file: one per symbol worth finding, one for the file itself. */
 export function searchDocsFor(path: string, source: string, symbols: SymRow[]): SearchDoc[] {
   const lines = source.split("\n");
@@ -89,9 +89,37 @@ export function searchDocsFor(path: string, source: string, symbols: SymRow[]): 
     end: Math.max(1, lines.length),
     name: `${pathWords} ${path}`,
     doc: header,
-    body: "",
+    // Top-level comments often explain a constraint no symbol owns.
+    body: splitIdentifiers(lines.filter(l => /^\s*(?:\/\/|\*|# )/.test(l)).join("\n").slice(0, 24000)),
     vtext: `file ${pathWords}\n${header}`.slice(0, VECTOR_CHARS),
   });
+  if (/\.mdx?$/i.test(path) && !path.startsWith(".sgx/")) {
+    let title = path;
+    let start = 0;
+    let fence = "";
+    const flush = (end: number) => {
+      const body = lines.slice(start, end).join("\n").trim();
+      if (!body) return;
+      docs.push({
+        key: `section:${start + 1}:${path}`, kind: "section", qualname: title, line: start + 1, end,
+        name: splitIdentifiers(title), doc: pathWords, body: splitIdentifiers(body),
+        // Only keyword search ranks prose. Reuse the file vector.
+        vtext: docs[0]!.vtext,
+      });
+    };
+    for (const [i, line] of lines.entries()) {
+      const marker = line.match(/^\s*(```|~~~)/)?.[1];
+      if (marker) fence = marker === fence ? "" : fence || marker;
+      const h = !fence && line.match(/^#{1,6}\s+(.+)/);
+      if (h || i - start >= 36) {
+        flush(i);
+        start = i;
+        if (h) title = h[1]!.trim();
+      }
+    }
+    flush(lines.length);
+    return docs;
+  }
   for (const s of symbols) {
     if (SKIP_KINDS.has(s.kind)) continue;
     const bodyLines = lines.slice(s.start_line, Math.min(s.end_line, s.start_line + BODY_LINES)).map((l) => l.trim()).filter(Boolean);

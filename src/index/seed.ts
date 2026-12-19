@@ -8,6 +8,7 @@ import { spawn } from "node:child_process";
 import { existsSync, linkSync, mkdirSync, readdirSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { DB_FILE, sharedDir, type Graph } from "../db/graph.ts";
+import { SEARCH_VERSION } from "../search/index.ts";
 import { storeVectorsFrom } from "../search/vectors.ts";
 import { MIGRATIONS } from "../db/migrations.ts";
 import { EXTRACTOR_VERSION } from "./indexer.ts";
@@ -18,9 +19,9 @@ const PER_CHECKOUT = ["ledger", "ledger_resets", "tool_calls", "tool_sessions", 
 /** Set on a copy until its first full index pass: the copy is the sibling's code, not this checkout's. */
 export const SEED_PENDING = "seed_pending";
 
-/** The index holds nothing of this checkout's yet: never indexed, or a copy no full pass has run on. */
+/** Refresh a new checkout, a seeded copy or an older search format on startup. */
 export function needsFullPass(graph: Graph): boolean {
-  return graph.epoch() === 0 || graph.getMeta(SEED_PENDING) === "1";
+  return graph.epoch() === 0 || graph.getMeta(SEED_PENDING) === "1" || graph.getMeta("search_version") !== SEARCH_VERSION;
 }
 
 /** Every sibling index of `root`'s repository: the main checkout's, then each linked worktree's. */

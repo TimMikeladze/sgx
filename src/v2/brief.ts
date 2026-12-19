@@ -11,11 +11,12 @@ import { impact } from "../analysis/impact.ts";
 import { confidentTests } from "./review.ts";
 import { symbolsOfFiles } from "../analysis/diff.ts";
 import { areaOf } from "./areas.ts";
-import { words } from "./ask.ts";
+import { words, overlap, sessionMatches } from "./ask.ts";
 import { anchorStates, freshness, notesFor, type Freshness, type Note } from "./notes.ts";
 import type { SessionView } from "./sessions.ts";
 
 export interface NoteRef {
+  file: string;
   slug: string;
   kind: Note["kind"];
   title: string;
@@ -35,7 +36,7 @@ export interface FileBrief {
 }
 
 export function noteRef(graph: Graph, n: Note): NoteRef {
-  return { slug: n.slug, kind: n.kind, title: n.title, status: n.status, body: n.body, freshness: n.source === "note" ? freshness(anchorStates(graph, n)) : "current" };
+  return { file: n.file, slug: n.slug, kind: n.kind, title: n.title, status: n.status, body: n.body, freshness: n.source === "note" ? freshness(anchorStates(graph, n)) : "current" };
 }
 
 const KIND_ORDER: Record<Note["kind"], number> = { rule: 0, gotcha: 1, decision: 2, question: 3, concept: 4 };
@@ -76,8 +77,8 @@ const ago = (ts: number, now = Date.now()): string => {
 
 /** A note as one entry of the text an agent receives. */
 export function noteLine(n: NoteRef, withBody: boolean): string {
-  const tags = [n.status === "proposed" ? "proposed" : "", n.freshness !== "current" ? "code changed since written, may be out of date" : ""].filter(Boolean).join("; ");
-  const head = `${n.kind}: ${n.title}${tags ? ` (${tags})` : ""} [.sgx/notes/${n.slug}.md]`;
+  const tags = [n.file.startsWith(".sgx/v2/learn/") ? "unverified local draft" : n.status === "proposed" ? "proposed" : "", n.freshness !== "current" ? "code changed since written, may be out of date" : ""].filter(Boolean).join("; ");
+  const head = `${n.kind}: ${n.title}${tags ? ` (${tags})` : ""} [${n.file}]`;
   if (!withBody || !n.body) return `- ${head}`;
   const first = n.body.split(/\n\s*\n/)[0]!.replace(/\s+/g, " ");
   return `- ${head}\n  ${first.length > 400 ? `${first.slice(0, 397)}…` : first}`;
@@ -139,7 +140,7 @@ const MAX_TOUCH = 3;
 /** Before a Read or an edit: notes anchored to that file the session has not seen yet. */
 export function touchBrief(graph: Graph, notes: Note[], path: string, unseen: (slug: string) => boolean): { text: string; slugs: string[] } {
   const refs = notesFor(notes, path)
-    .filter((n) => n.source === "note" && unseen(n.slug))
+    .filter((n) => unseen(n.slug))
     .map((n) => noteRef(graph, n))
     .sort(byWeight)
     .slice(0, MAX_TOUCH);
@@ -152,35 +153,22 @@ export function touchBrief(graph: Graph, notes: Note[], path: string, unseen: (s
 export function promptBrief(graph: Graph, notes: Note[], sessions: SessionView[], prompt: string, current: string, unseen: (slug: string) => boolean): { text: string; slugs: string[] } {
   const q = words(prompt);
   if (q.length < 2) return { text: "", slugs: [] };
-  const score = (title: string, body: string): number => {
-    const t = new Set(words(title));
-    const b = new Set(words(body));
-    return q.reduce((s, w) => s + (t.has(w) ? 1 : b.has(w) ? 0.4 : 0), 0) / q.length;
-  };
   const hits = notes
-    .filter((n) => n.source === "note" && n.status !== "retired" && unseen(n.slug))
-    .map((n) => ({ n, s: score(n.title, n.body) }))
+    .filter((n) => n.status !== "retired" && unseen(n.slug))
+    .map((n) => ({ n, s: overlap(q, n.title, n.body) }))
     .filter((x) => x.s >= 0.5)
     .sort((a, b) => b.s - a.s)
     .slice(0, 2)
     .map((x) => noteRef(graph, x.n));
-  const qs = new Set(q);
-  const earlier = sessions
-    .filter((s) => s.id !== current && s.intent)
-    .map((s) => {
-      const w = words(s.intent);
-      const shared = w.filter((x) => qs.has(x)).length;
-      return { s, j: shared / Math.max(1, new Set([...w, ...q]).size) };
-    })
-    .filter((x) => x.j >= 0.6)
-    .sort((a, b) => b.j - a.j)[0]?.s;
+  const earlier = sessionMatches(sessions, q, current).find(s => s.score >= 0.75 && unseen("session:" + s.id));
+  const slugs = hits.map(n => n.slug);
   const lines: string[] = [];
   if (hits.length) lines.push("sgx notes that match this request:", ...hits.map((n) => noteLine(n, true)));
   if (earlier) {
-    const edited = earlier.edited.slice(0, 4).map((e) => e.path);
-    lines.push(`An earlier ${earlier.agent} session (${ago(earlier.ended)}) worked on the same request${edited.length ? `; it edited ${edited.join(", ")}` : ""}.${earlier.outcome ? ` It ended with: ${earlier.outcome.replace(/\s+/g, " ").slice(0, 240)}` : ""}`);
+    slugs.push("session:" + earlier.id);
+    lines.push(`Past ${earlier.agent} session ${earlier.id.slice(0, 8)} (${ago(earlier.ended)}), unverified excerpt: ${JSON.stringify(earlier.excerpt || earlier.intent)}`);
   }
-  return { text: lines.join("\n"), slugs: hits.map((n) => n.slug) };
+  return { text: lines.join("\n"), slugs };
 }
 
 /** Session start: other agents working here now, questions answered recently, and the `sgx note` hint. */
@@ -192,9 +180,9 @@ export function startBrief(notes: Note[], sessions: SessionView[], current: stri
     lines.push(`Also working here: ${s.agent}${s.branch ? ` on ${s.branch}` : ""}${s.worktree ? ` in ${s.worktree}` : ""}, ${ago(s.ended, now)}: "${s.intent.replace(/\s+/g, " ").slice(0, 120)}"${areas.length ? `, editing ${areas.join(", ")}` : ""}.`);
   }
   // A retired note is never shown to an agent, so it is not one the repo "keeps".
-  const own = notes.filter((n) => n.source === "note" && n.status !== "retired");
+  const own = notes.filter((n) => n.status !== "retired");
   const answered = own.filter((n) => n.kind === "decision" && n.status === "accepted" && n.created && Date.parse(n.created) >= now - 7 * 86_400_000);
-  for (const n of answered.slice(0, 3)) lines.push(`Decided recently: ${n.title} [.sgx/notes/${n.slug}.md]`);
+  for (const n of answered.slice(0, 3)) lines.push(`Decided recently: ${n.title} [${n.file}]`);
   const open = own.filter((n) => n.kind === "question" && n.status !== "retired").length;
   if (open) lines.push(`${open === 1 ? "1 open question waits" : `${open} open questions wait`} on a person; don't decide ${open === 1 ? "it" : "them"} yourself.`);
   if (own.length) lines.push(`This repo keeps ${own.length} note${own.length === 1 ? "" : "s"}; sgx shows the ones for a file when you open it. Record a decision, rule or gotcha the next agent needs with \`sgx note <kind> "<title>" --on <path#symbol> --body "<why>"\`.`);

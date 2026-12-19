@@ -3,7 +3,11 @@
  * with its location, signature, the body lines around the words that matched, how many places call
  * it and the notes on it. Sized so an agent can answer from it without opening the file.
  */
-import { readFileSync } from "node:fs";
+import { boosts } from "./feedback.ts";
+import { codeHits } from "./passages.ts";
+import { words } from "./text.ts";
+import { repoPath } from "./paths.ts";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Graph } from "../db/graph.ts";
 import { lexicalSearch, phraseSearch } from "../search/index.ts";
@@ -28,9 +32,10 @@ export interface FindHit {
   /** Module constants the excerpt names, with their values: `MAX_TOUCH = 3`. */
   consts: string[];
   callers: number;
-  notes: { slug: string; kind: string; title: string }[];
+  match?: { line: number; text: string; terms: string[] };
+  notes: { file: string; slug: string; kind: string; title: string }[];
   /** `name`: the query names it; `words`: keyword match; `meaning`: vector match. */
-  via: ("name" | "words" | "meaning")[];
+  via: ("name" | "words" | "meaning" | "feedback" | "concept")[];
   /** The window of a long body that matched, when it ranked above the symbol's opening lines. */
   focus?: { line: number; end: number };
 }
@@ -152,27 +157,31 @@ export async function rankDocs(
   for (const [id, s] of score) {
     const r = rows.get(id);
     if (!r) continue;
-    const factor = TEST_PATH.test(r.path) ? 0.5 : DOC_PATH.test(r.path) ? 0.7 : r.kind === "file" ? 0.85 : 1;
+    const example = /^(scripts|site|public)\//.test(r.path) && !terms.includes(r.path.split("/")[0]!);
+    const factor = TEST_PATH.test(r.path) ? 0.5 : example ? 0.65 : DOC_PATH.test(r.path) ? 0.65 : r.kind === "file" ? 0.8 : 1;
     score.set(id, s * factor);
   }
   const order = [...exact, ...ordered(score).filter((id) => !exact.includes(id))];
   return { rows: order.slice(0, opts.limit ?? 50).map((id) => rows.get(id)!).filter(Boolean), terms, vectors: dense.length > 0, via, focus };
 }
 
-const sourceCache = new Map<string, string[]>();
+const sourceCache = new Map<string, { stamp: string; lines: string[] }>();
 export function sourceLines(root: string, path: string): string[] {
   const key = `${root}\0${path}`;
-  let lines = sourceCache.get(key);
-  if (!lines) {
-    try {
-      lines = readFileSync(join(root, path), "utf8").split("\n");
-    } catch {
-      lines = [];
-    }
+  try {
+    if (repoPath(root, path) === null) return [];
+    const file = join(root, path);
+    const st = statSync(file);
+    const stamp = [st.size, st.mtimeMs, st.ctimeMs].join(":");
+    const cached = sourceCache.get(key);
+    if (cached?.stamp === stamp) return cached.lines;
+    const lines = readFileSync(file, "utf8").split("\n");
     if (sourceCache.size > 200) sourceCache.clear();
-    sourceCache.set(key, lines);
+    sourceCache.set(key, { stamp, lines });
+    return lines;
+  } catch {
+    return [];
   }
-  return lines;
 }
 
 const clip = (t: string, n = 160): string => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
@@ -220,7 +229,7 @@ function constValues(lines: string[], excerpt: { text: string }[]): string[] {
 /** The symbols that answer `query`, best first. */
 export async function find(graph: Graph, query: string, opts: FindOptions = {}): Promise<FindResult> {
   const limit = opts.limit ?? 5;
-  const ranked = await rankDocs(graph, query, { embedder: opts.embedder, limit: limit * 3 });
+  const ranked = await rankDocs(graph, query, { embedder: opts.embedder, limit: Math.max(limit * 3, 150) });
   const sym = graph.stmt<{ id: number; signature: string; doc: string }, [string]>("SELECT id, signature, doc FROM symbols WHERE handle = ?");
   const callers = graph.stmt<{ n: number }, [number]>("SELECT count(DISTINCT src) AS n FROM edges WHERE dst = ? AND kind IN ('calls', 'references') AND confidence >= 0.5");
   const fileSyms = graph.stmt<{ qualname: string }, [string]>(
@@ -228,9 +237,68 @@ export async function find(graph: Graph, query: string, opts: FindOptions = {}):
      WHERE f.path = ? AND s.kind NOT IN ('module','key','section','element','selector','property') AND (p.id IS NULL OR p.kind = 'module')
      ORDER BY s.start_line LIMIT 8`,
   );
+  // Interleave nearby line matches with whole-symbol results. A module-level
+  // explanation can be the only place two terms meet. Preserve exact names.
+  const q = words(query).slice(0, 16);
+  const extra = q.length < 2 ? [] : codeHits(graph, query, q, ranked.rows.map(r => r.path));
+  const matches = new Map<string, NonNullable<FindHit["match"]>>();
+  const byPlace = graph.stmt<DocRow, [string, string, number]>(
+    "SELECT id, path, key, kind, qualname, line, end_line FROM search_docs WHERE path = ? AND kind = ? AND line = ? LIMIT 1",
+  );
+  const preferred: DocRow[] = [];
+  for (const h of extra) {
+    if (h.via === "concept") {
+      const r = byPlace.get(h.path, h.kind, h.line);
+      if (r) {
+        ranked.via.set(r.id, new Set([...(ranked.via.get(r.id) ?? []), "concept"]));
+        preferred.push(r);
+      }
+      continue;
+    }
+    if (!h.excerpt || !h.excerptLine || h.matched.length < 2) continue;
+    const place = byPlace.get(h.path, h.kind, h.kind === "file" ? 1 : h.line);
+    if (!place || matches.has(place.key)) continue;
+    matches.set(place.key, { line: h.excerptLine, text: h.excerpt, terms: h.matched });
+    if (!TEST_PATH.test(h.path) && !/^(scripts|site|public)\//.test(h.path) && !preferred.some(r => r.path === h.path)) preferred.push(place);
+  }
+  const exact = ranked.rows.filter(r => ranked.via.get(r.id)?.has("name"));
+  const others = ranked.rows.filter(r => !exact.includes(r));
+  const doc = others.find(r => r.kind === "section" && ranked.via.get(r.id)?.has("words"));
+  // Deduplicate before applying rank weights. Otherwise a hit found twice
+  // would also push all later hits down two places.
+  // Preserve the most confident symbol matches. A question about rationale
+  // or documentation gets an earlier passage than an implementation lookup.
+  const prose = doc ? [doc] : [];
+  const explain = /\b(why|docs?|documentation|guide|decision)\b/i.test(query);
+  const merged = [
+    ...exact, ...others.slice(0, 2), ...(explain ? prose : []), ...others.slice(2, 3),
+    ...preferred.slice(0, 2), ...others.slice(3, 5), ...prose, ...preferred.slice(2, 4), ...others.slice(5),
+  ];
+  const order = [...new Map(merged.map(r => [r.id, r])).values()];
+  const learned = boosts(graph.root, query);
+  if (learned.size) {
+    // A previous miss can refer to a file that never made the shortlist.
+    for (const [path, weight] of learned) {
+      if (weight <= 0) continue;
+      const i = order.findIndex(r => r.path === path);
+      const file = i >= 0 ? order[i] : byPlace.get(path, "file", 1);
+      if (!file) continue;
+      if (i < 0 || i > exact.length + 2) {
+        if (i >= 0) order.splice(i, 1);
+        order.splice(exact.length + 2, 0, file);
+      }
+      ranked.via.set(file.id, new Set([...(ranked.via.get(file.id) ?? []), "feedback"]));
+    }
+    // Keep exact identifiers first. Rerank the merged result, including nearby lines.
+    const rank = new Map<number, number>();
+    for (const [i, r] of order.entries()) {
+      rank.set(r.id, exact.includes(r) ? 10 - i / order.length : (1 + (learned.get(r.path) ?? 0)) / (10 + i));
+    }
+    order.sort((a, b) => rank.get(b.id)! - rank.get(a.id)!);
+  }
   const hits: FindHit[] = [];
   const seen = new Set<string>();
-  for (const r of ranked.rows) {
+  for (const r of order) {
     if (hits.length >= limit) break;
     // A method under a class already listed adds little; skip duplicates of the same place.
     const at = `${r.path}:${r.line}`;
@@ -238,11 +306,12 @@ export async function find(graph: Graph, query: string, opts: FindOptions = {}):
     seen.add(at);
     const lines = sourceLines(graph.root, r.path);
     const s = r.kind === "file" ? null : sym.get(r.key);
-    const excerpt = r.kind === "file" ? [] : pickExcerpt(lines, r.line, r.end_line, ranked.terms, opts.lines ?? 5, ranked.focus.get(r.id));
+    const match = matches.get(r.key);
+    const excerpt = r.kind === "file" ? (match ? pickExcerpt(lines, match.line, Math.min(match.line + 3, lines.length), ranked.terms, 3) : []) : pickExcerpt(lines, r.line, r.end_line, ranked.terms, opts.lines ?? 5, ranked.focus.get(r.id));
     const notes = (opts.notes ? notesFor(opts.notes, r.path) : [])
-      .filter((n) => n.anchors.some((a) => a.path === r.path && (!a.qualname || a.qualname === r.qualname || r.kind === "file")))
+      .filter((n) => n.anchors.some((a) => (!a.qualname || a.qualname === r.qualname || r.kind === "file")))
       .slice(0, 3)
-      .map((n) => ({ slug: n.slug, kind: n.kind, title: n.title }));
+      .map((n) => ({ file: n.file, slug: n.slug, kind: n.kind, title: n.title }));
     hits.push({
       key: r.key,
       kind: r.kind,
@@ -256,7 +325,8 @@ export async function find(graph: Graph, query: string, opts: FindOptions = {}):
       consts: excerpt.length ? constValues(lines, excerpt) : [],
       callers: s ? callers.get(s.id)!.n : 0,
       notes,
-      via: [...(ranked.via.get(r.id) ?? [])],
+      ...(match ? { match } : {}),
+      via: [...(ranked.via.get(r.id) ?? ["words" as const])],
       ...(ranked.focus.has(r.id) ? { focus: ranked.focus.get(r.id) } : {}),
     });
   }
@@ -273,7 +343,7 @@ export function renderFind(r: FindResult, opts: { compact?: boolean } = {}): str
     const excerpt = opts.compact ? h.excerpt.slice(0, 3) : h.excerpt;
     for (const e of excerpt) out.push(`  ${String(e.line).padStart(4)}  ${e.text.trim()}`);
     for (const c of h.consts) out.push(`  ${c}`);
-    for (const n of h.notes) out.push(`  note ${n.kind}: ${n.title} [.sgx/notes/${n.slug}.md]`);
+    for (const n of h.notes) out.push(`  note ${n.kind}: ${n.title} [${n.file}]`);
   }
   return out.join("\n");
 }

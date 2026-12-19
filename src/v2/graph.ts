@@ -453,6 +453,14 @@ export class GraphView {
     const callers = this.db<SymRow>(`SELECT DISTINCT ${SYM_COLS} FROM edges e JOIN symbols s ON s.id = e.src JOIN files f ON f.id = s.file_id WHERE e.dst = ? AND e.kind IN ('calls','references') AND e.confidence >= ${MIN_CONFIDENCE} AND s.kind != 'module'`, s.id);
     const callees = this.db<SymRow>(`SELECT DISTINCT ${SYM_COLS} FROM edges e JOIN symbols s ON s.id = e.dst JOIN files f ON f.id = s.file_id WHERE e.src = ? AND e.kind = 'calls' AND e.confidence >= ${MIN_CONFIDENCE}`, s.id);
     b.group("callers", "Called by", callers.map((c) => ({ node: this.symbol(c), label: c.path === s.path ? "same file" : areaOf(c.path) })), { cap: 10 });
+    // Top-level scripts have no enclosing function. Keep tentative name matches
+    // separate from resolved callers, especially for overloaded names.
+    const refs = this.db<{ path: string; line: number }>(
+      `SELECT f.path, min(r.line) AS line FROM refs r JOIN files f ON f.id = r.file_id
+       LEFT JOIN symbols parent ON parent.id = r.from_symbol_id
+       WHERE r.name = (SELECT name FROM symbols WHERE id = ?) AND r.kind IN ('call','reference')
+       AND (parent.id IS NULL OR parent.kind = 'module') GROUP BY f.path ORDER BY f.path`, s.id);
+    b.group("topLevel", "Possible top-level references", refs.map(r => ({ node: this.file(r.path), label: "line " + r.line })), { inferred: true });
     b.group("callees", "Calls", callees.map((c) => ({ node: this.symbol(c) })), { cap: 8 });
     const tests = this.db<{ path: string }>(`SELECT DISTINCT f.path FROM edges e JOIN symbols t ON t.id = e.src JOIN files f ON f.id = t.file_id WHERE e.kind = 'tests' AND e.dst = ? AND e.confidence >= ${MIN_CONFIDENCE}`, s.id);
     b.group("tests", "Tests that reach it", tests.map((t) => ({ node: this.file(t.path) })), { cap: 6 });

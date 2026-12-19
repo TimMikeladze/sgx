@@ -2,6 +2,9 @@
  * `sgx …`: the redesign's commands (docs/v2/design.md), beside the v1 CLI until v1 is removed.
  * Every command takes `--json`; read commands refresh the index for what they touch, not the repo.
  */
+import { feedback, metrics, renderMetrics } from "./feedback.ts";
+import { learn, renderLearn } from "./learn.ts";
+import { renderTrace, trace } from "./trace.ts";
 import { gitSync } from "../git/git.ts";
 import { graphPath, memoryGraph, openGraph, type Graph } from "../db/graph.ts";
 import { indexRepo } from "../index/indexer.ts";
@@ -29,6 +32,7 @@ const SELF_PREFIX = "";
 export const V2_HELP = `sgx: project memory for people and agents (docs/v2/design.md)
 
 Set up
+  sgx doctor                      check the index, enabled list, host hooks and MCP tools
   sgx init [--claude] [--codex] [--opencode] [--dry-run]
                                   wire the hooks and the MCP server into this repository
   sgx eject [--dry-run]           remove sgx's hooks, MCP entries and AGENTS.md block, nothing else
@@ -38,13 +42,16 @@ Set up
   sgx enabled                     the enabled list and whether this repository is on it
 
 Ask
+  sgx across "<question>" --repo <path> [--repo <path>...] | --enabled
+                                  search selected repositories for code, docs and shared decisions
+  sgx trace "<question|symbol>" [--depth 1..10]   follow calls and inferred connections
+  sgx impact "<question|field>" [--depth 1..10]  follow references back to affected code
   sgx ask "<question>" [--explain]
                                   how does X work, where is X, why: notes, areas, code, history,
                                   sessions; --explain has Claude write a cited answer from them
   sgx find "<question or name>" [--limit n]
+                                  matching symbols and passages with paths and line numbers
   sgx context "<request>" [--budget chars]   what the prompt hook adds for a request
-                                  the symbols that answer it: path:line, signature, the body
-                                  lines that matched, callers, notes; keywords plus local vectors
   sgx brief <path>... | "<task>"  notes, owners, callers, tests and recent sessions for paths
   sgx symbols <path>...           symbols in files or directories: qualname, kind, lines, body hash
   sgx graph <id|path|path#symbol|sha|text> [--mermaid]
@@ -64,6 +71,10 @@ Write down what the code doesn't say
   sgx reanchor [--dry-run]        follow symbols that moved or were renamed
 
 Agent work
+  sgx learn [--dry-run] [--promote <id> | --dismiss <id>]
+                                  extract local drafts from finished sessions and flag conflicts
+  sgx metrics                     show local context coverage and misses
+  sgx feedback helpful|irrelevant <file> "<question>"   rate a search result
   sgx sessions [--limit n]        agent sessions in this repo, from their transcripts
   sgx review [--base <ref>] [--pr]
                                   the change against its base: reach, checks, notes
@@ -81,7 +92,7 @@ Team
 Plumbing
   sgx index                       index or refresh this repository (the UI and MCP server keep it current)
   sgx import-v1 [--dry-run]       v1's notes and map decisions and risks, as notes
-  sgx mcp                         MCP server on stdio: ask, graph, brief, review, note
+  sgx mcp                         MCP server on stdio: find, ask, graph, brief, trace, review, note
   sgx hook                        hook entry point (JSON on stdin); \`sgx hooks\` prints the settings
   sgx --version`;
 
@@ -91,6 +102,10 @@ const COMMAND_FLAGS: Record<string, string[]> = {
   eject: ["dry-run"],
   ui: ["port"],
   ask: ["explain", "model"],
+  across: ["repo", "enabled"],
+  learn: ["promote", "dismiss", "dry-run"],
+  trace: ["depth"],
+  impact: ["depth"],
   find: ["limit"],
   context: ["budget"],
   graph: ["mermaid"],
@@ -105,7 +120,7 @@ const COMMAND_FLAGS: Record<string, string[]> = {
   relay: ["port", "token", "data", "host", "name"],
 };
 const COMMON_FLAGS = ["json", "no-refresh"];
-const COMMANDS = new Set(["accept", "answer", "areas", "ask", "brief", "digest", "disable", "distill", "eject", "enable", "enabled", "find", "context", "gaps", "github", "graph", "handoff", "help", "hook", "hooks", "import-v1", "index", "init", "mcp", "note", "notes", "reanchor", "relay", "retire", "review", "sessions", "symbols", "ui"]);
+const COMMANDS = new Set(["across", "doctor", "learn", "trace", "impact", "feedback", "metrics", "accept", "answer", "areas", "ask", "brief", "digest", "disable", "distill", "eject", "enable", "enabled", "find", "context", "gaps", "github", "graph", "handoff", "help", "hook", "hooks", "import-v1", "index", "init", "mcp", "note", "notes", "reanchor", "relay", "retire", "review", "sessions", "symbols", "ui"]);
 
 function distance(a: string, b: string): number {
   let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
@@ -122,8 +137,8 @@ interface Parsed {
   flags: Map<string, string[]>;
 }
 
-const VALUED = new Set(["on", "body", "status", "by", "kind", "base", "limit", "port", "supersedes", "verdict", "comment", "model", "days", "token", "name", "data", "host"]);
-const BOOLEAN = new Set(["pr", "changed", "json", "save", "claude", "codex", "opencode", "dry-run", "explain", "mermaid", "no-refresh"]);
+const VALUED = new Set(["depth", "budget", "repo", "promote", "dismiss", "on", "body", "status", "by", "kind", "base", "limit", "port", "supersedes", "verdict", "comment", "model", "days", "token", "name", "data", "host"]);
+const BOOLEAN = new Set(["enabled", "pr", "changed", "json", "save", "claude", "codex", "opencode", "dry-run", "explain", "mermaid", "no-refresh"]);
 
 export function parseArgs(args: string[]): Parsed {
   const pos: string[] = [];
@@ -189,6 +204,40 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
     if (extra) {
       console.error(`sgx: ${cmd} doesn't take --${extra}${COMMAND_FLAGS[cmd] ? ` (it takes ${COMMAND_FLAGS[cmd]!.map((f) => `--${f}`).join(", ")})` : ""}`);
       return 2;
+    }
+  }
+  if (cmd === "doctor") {
+    const { doctor, renderDoctor } = await import("./doctor.ts");
+    const report = await doctor(root);
+    emit(report, renderDoctor(report));
+    return 0;
+  }
+  if (cmd === "metrics") {
+    const report = metrics(root);
+    emit(report, renderMetrics(report));
+    return 0;
+  }
+  if (cmd === "feedback") {
+    const [rating, file, ...query] = rest;
+    if ((rating !== "helpful" && rating !== "irrelevant") || !file || !query.join(" ").trim() || !repoPath(root, file)) {
+      return usage("feedback needs helpful|irrelevant, a repository file and the original query");
+    }
+    try {
+      feedback(root, query.join(" "), file, rating === "helpful");
+    } catch (err) {
+      return usage((err as Error).message);
+    }
+    emit({ rating, file }, `Recorded ${rating} for ${file}`);
+    return 0;
+  }
+  if (cmd === "across") {
+    const { across, renderAcross } = await import("./across.ts");
+    try {
+      const result = await across(root, rest.join(" "), p.flags.get("repo") ?? [], p.flags.has("enabled"));
+      emit(result, renderAcross(result));
+      return result.projects.length ? 0 : 2;
+    } catch (err) {
+      return usage((err as Error).message);
     }
   }
   if (cmd === "relay" && rest[0] === "serve") {
@@ -303,12 +352,33 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
       }
     }
     switch (cmd) {
+      case "learn": {
+        const promote = one(p, "promote");
+        const dismiss = one(p, "dismiss");
+        if (rest.length || (promote && dismiss)) return usage("learn takes --promote <id> or --dismiss <id>");
+        try {
+          const report = learn(graph, promote || dismiss ? [] : readSessions(root), { promote, dismiss, dryRun: p.flags.has("dry-run") });
+          emit(report, renderLearn(report));
+        } catch (err) {
+          return usage((err as Error).message);
+        }
+        return 0;
+      }
+      case "impact":
+      case "trace": {
+        const depth = Number(one(p, "depth") ?? 8);
+        const query = rest.join(" ").trim();
+        if (!query || !Number.isInteger(depth) || depth < 1 || depth > 10) return usage(`${cmd} needs a query and an optional --depth from 1 to 10`);
+        const result = await trace(graph, query, { reverse: cmd === "impact", depth });
+        emit(result, renderTrace(result));
+        return 0;
+      }
       case "ask": {
         const q = rest.join(" ").trim();
         if (!q) return usage("ask needs a question");
         const notes = readNotes(root, graph);
         const sessions = readSessions(root);
-        const a = ask(graph, buildAtlas(graph, notes, sessions), notes, sessions, q, readReviews(root));
+        const a = await ask(graph, buildAtlas(graph, notes, sessions), notes, sessions, q, readReviews(root));
         if (p.flags.has("explain")) {
           const { explain } = await import("./ask.ts");
           const { ClaudeCli } = await import("./distill.ts");
@@ -328,7 +398,7 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
         const asPaths = rest.filter((r) => looksLikePath(r) || existsSync(join(root, repoPath(root, r) ?? r)));
         let paths = asPaths.length === rest.length || asPaths.some((r) => existsSync(join(root, repoPath(root, r)!))) ? asPaths.map((r) => repoPath(root, r)!) : [];
         if (!paths.length) {
-          const a = ask(graph, buildAtlas(graph, notes, sessions), notes, sessions, rest.join(" "));
+          const a = await ask(graph, buildAtlas(graph, notes, sessions), notes, sessions, rest.join(" "));
           paths = [...new Set(a.symbols.map((s) => s.path))].slice(0, 3);
           if (!paths.length) {
             emit(a, renderAnswer(a));
@@ -534,7 +604,9 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
         const q = rest.join(" ").trim();
         if (!q) return usage("context needs a request");
         const v = await embedIndex(graph, { maxStale: 200 });
-        const pack = await promptContext(graph, q, { notes: readNotes(root, graph), embedder: v?.embedder ?? null, budget: Number(one(p, "budget") ?? 5000) });
+        const budget = Number(one(p, "budget") ?? 5000);
+        if (!Number.isInteger(budget) || budget <= 0) return usage("--budget must be a positive integer");
+        const pack = await promptContext(graph, q, { notes: readNotes(root, graph), embedder: v?.embedder ?? null, budget });
         emit(pack, pack.text || "nothing in the index is worth adding for this request");
         return 0;
       }

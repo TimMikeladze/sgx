@@ -14,6 +14,8 @@ export interface Command {
   ts: number;
   cmd: string;
   ok: boolean;
+  /** No corresponding result was recorded. A default ok value is not evidence of a pass. */
+  unconfirmed?: boolean;
   kind: CommandKind;
   /** Paths a test command named; empty means it ran the whole suite. */
   scope: string[];
@@ -58,7 +60,7 @@ export interface SessionView extends Session {
   state: "working" | "ended";
 }
 
-const CACHE_VERSION = 11;
+const CACHE_VERSION = 12;
 const MAX_EVENTS = 400;
 const MAX_FILES = 80;
 const MAX_BYTES = 64 * 1024 * 1024;
@@ -249,10 +251,14 @@ class Builder {
   }
   private goalText = "";
 
+  private messages: SessionEvent[] = [];
   message(text: string, ts: number): void {
     if (!text.trim()) return;
     this.at(ts);
     this.s.outcome = text.trim().slice(0, 2000);
+    // Preserve recent replies without displacing prompts or edits from the event budget.
+    this.messages.push({ ts, kind: "message", text: this.s.outcome.slice(0, 600) });
+    if (this.messages.length > 24) this.messages.shift();
   }
 
   edit(path: string, ts: number): void {
@@ -276,7 +282,7 @@ class Builder {
     if (!text) return;
     this.at(ts);
     const kind = classify(text);
-    const c: Command = { ts, cmd: text.slice(0, 300), ok: true, kind, scope: kind === "test" ? testScope(text) : [] };
+    const c: Command = { ts, cmd: text.slice(0, 300), ok: true, unconfirmed: true, kind, scope: kind === "test" ? testScope(text) : [] };
     this.s.commands.push(c);
     const event: SessionEvent = { ts, kind: "command", text: c.cmd, ok: true };
     this.push(event);
@@ -297,7 +303,10 @@ class Builder {
       ok = t.ok ?? ok;
       if (t.total !== undefined) Object.assign(p.cmd, { passed: t.passed, failed: t.failed, total: t.total });
     }
-    if (p.cmd) p.cmd.ok = ok;
+    if (p.cmd) {
+      p.cmd.ok = ok;
+      delete p.cmd.unconfirmed;
+    }
     p.event.ok = ok;
     this.pending.delete(id);
   }
@@ -309,7 +318,8 @@ class Builder {
       .map(([path, count]) => ({ path, count }))
       .sort((a, b) => b.count - a.count)
       .slice(0, 80);
-    if (this.s.outcome) this.s.events.push({ ts: this.s.ended, kind: "message", text: this.s.outcome.slice(0, 600) });
+    this.s.events.push(...this.messages);
+    this.s.events.sort((a, b) => a.ts - b.ts);
     return this.s;
   }
 }

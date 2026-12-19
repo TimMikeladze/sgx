@@ -11,6 +11,11 @@ import { needsFullPass, seedIndex } from "../index/seed.ts";
 import { startIndexWorker } from "../index/worker-host.ts";
 import { startWatcher } from "../watch/watcher.ts";
 import { linkCommits } from "./commit-links.ts";
+import { promptContext } from "./context.ts";
+import { doctor } from "./doctor.ts";
+import { renderTrace, trace } from "./trace.ts";
+import { learn } from "./learn.ts";
+import { metrics } from "./feedback.ts";
 import { areaOf, buildAtlas } from "./areas.ts";
 import { ask, renderAnswer } from "./ask.ts";
 import { briefPaths, noteLine, noteRef, promptBrief, renderBrief, startBrief, touchBrief } from "./brief.ts";
@@ -128,7 +133,7 @@ function fingerprint(graph: Graph, root: string): string {
   return `${graph.epoch()}|${notes}|${t}`;
 }
 
-export const TOOLS = ["start", "prompt", "open", "ask", "brief", "graph", "review"] as const;
+export const TOOLS = ["start", "prompt", "open", "ask", "brief", "graph", "trace", "impact", "review"] as const;
 
 const json = (value: unknown, status = 200): Response => Response.json(value, { status, headers: { "cache-control": "no-store" } });
 const bad = (message: string, status = 400): Response => json({ error: message }, status);
@@ -170,6 +175,9 @@ async function openProject(root: string): Promise<ProjectContext> {
     const q = (k: string) => url.searchParams.get(k) ?? "";
     if (req.method === "GET") {
       switch (path) {
+        case "metrics": return json(metrics(root));
+        case "doctor": return json(doctor(root));
+        case "learning": return json(learn(graph, [], { dryRun: true }));
         case "overview": {
           const { notes, sessions } = load();
           const atlas = buildAtlas(graph, notes, sessions);
@@ -272,7 +280,7 @@ async function openProject(root: string): Promise<ProjectContext> {
           const question = q("q").trim();
           if (!question) return bad("ask needs ?q=");
           const { notes, sessions } = load();
-          return json(ask(graph, buildAtlas(graph, notes, sessions), notes, sessions, question, readReviews(root)));
+          return json(await ask(graph, buildAtlas(graph, notes, sessions), notes, sessions, question, readReviews(root)));
         }
       }
     }
@@ -286,6 +294,12 @@ async function openProject(root: string): Promise<ProjectContext> {
       const slug = String(body.slug ?? "");
       try {
         switch (path) {
+          case "learning": {
+            if (req.headers.get("origin") && req.headers.get("origin") !== url.origin) return bad("local requests only", 403);
+            if (body.action === "scan") return json(learn(graph, readSessions(root)));
+            if (!slug || (body.action !== "promote" && body.action !== "dismiss")) return bad("choose a draft and action");
+            return json(learn(graph, [], { [body.action]: slug }));
+          }
           case "note/status": {
             const status = String(body.status) as NoteStatus;
             if (!STATUSES.includes(status)) return bad(`status must be one of ${STATUSES.join(", ")}`);
@@ -315,7 +329,7 @@ async function openProject(root: string): Promise<ProjectContext> {
             const { notes, sessions } = load();
             const { explain } = await import("./ask.ts");
             const { ClaudeCli } = await import("./distill.ts");
-            return json(await explain(ask(graph, buildAtlas(graph, notes, sessions), notes, sessions, question, readReviews(root)), new ClaudeCli(String(body.model ?? "sonnet"))));
+            return json(await explain(await ask(graph, buildAtlas(graph, notes, sessions), notes, sessions, question, readReviews(root)), new ClaudeCli(String(body.model ?? "sonnet"))));
           }
           case "session/distill": {
             const { notes, sessions } = load();
@@ -363,16 +377,20 @@ async function openProject(root: string): Promise<ProjectContext> {
         return startBrief(notes, sessions, "");
       case "prompt":
         need("a prompt");
-        return promptBrief(graph, notes, sessions, input, "", () => true).text;
+        return [promptBrief(graph, notes, sessions, input, "", () => true).text, (await promptContext(graph, input, { notes })).text].filter(Boolean).join("\n\n");
       case "open":
         need("a path");
         return touchBrief(graph, notes, inRepo(input), () => true).text;
       case "ask":
         need("a question");
-        return renderAnswer(ask(graph, buildAtlas(graph, notes, sessions), notes, sessions, input, readReviews(root)));
+        return renderAnswer(await ask(graph, buildAtlas(graph, notes, sessions), notes, sessions, input, readReviews(root)));
       case "brief":
         need("one or more paths");
         return renderBrief(briefPaths(graph, notes, sessions, input.split(/[\s,]+/).filter(Boolean).map(inRepo)));
+      case "trace":
+      case "impact":
+        need("a question, symbol or path");
+        return renderTrace(await trace(graph, input, { reverse: name === "impact" }));
       case "graph": {
         need("a path, path#symbol, sha, area, note slug or words");
         const view = new GraphView({ graph, notes, reviews: readReviews(root), sessions, atlas: buildAtlas(graph, notes, sessions) });

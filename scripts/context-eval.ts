@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { openGraph } from "../src/db/graph.ts";
 import { embedIndex } from "../src/search/vectors.ts";
 import { promptContext } from "../src/v2/context.ts";
-import { rankDocs } from "../src/v2/find.ts";
+import { find } from "../src/v2/find.ts";
 
 const argv = process.argv.slice(2);
 const flag = (name: string, fallback: string): string => {
@@ -96,8 +96,8 @@ for (const [prompt, gold, must, held] of requests) {
   const t = performance.now();
   const pack = await promptContext(graph, prompt, { embedder });
   const ms = performance.now() - t;
-  const r = await rankDocs(graph, prompt, { embedder, limit: 20 });
-  const i = r.rows.findIndex((x) => gold.includes(x.qualname) || gold.includes(x.qualname.split(".").pop()!) || gold.some((g) => x.path.includes(g)));
+  const r = await find(graph, prompt, { embedder, limit: 20 });
+  const i = r.hits.findIndex((x) => gold.includes(x.qualname) || gold.includes(x.qualname.split(".").pop()!) || gold.some((g) => x.path.includes(g)));
   ranks.push(i < 0 ? 99 : i + 1);
   const missing = must.filter((m) => !pack.text.includes(m));
   if (!missing.length) found++;
