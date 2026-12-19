@@ -5,6 +5,9 @@ version that made them; see docs/json.md for what counts as breaking.
 
 ## Unreleased
 
+- `sgx toggle` switches the current Git checkout on or off. Pass a path to switch another checkout.
+  A project can opt out when a parent directory or the default enables it.
+
 - `ask` and `find` share ranking with prompt context. Markdown passages, nearby lines and later
   session messages can answer a lookup. Document references keep their original paths.
 - `doctor` checks agent setup. Enabled MCP hosts get nine tools by default, including `trace`.

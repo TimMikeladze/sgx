@@ -14,6 +14,8 @@ export interface EnabledList {
   file: string;
   /** `null`: no list, sgx runs everywhere. */
   list: string[] | null;
+  /** Exact checkout exceptions when a parent or the default enables a project. */
+  disabledProjects: string[];
   /** Why the file was unreadable; sgx then runs nowhere. */
   error?: string;
 }
@@ -33,8 +35,9 @@ function readConfig(): { raw: Record<string, unknown>; error?: string } {
   let text: string;
   try {
     text = readFileSync(configFile(), "utf8");
-  } catch {
-    return { raw: {} };
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return { raw: {} };
+    return { raw: {}, error: `Cannot read ${configFile()}` };
   }
   try {
     const raw = JSON.parse(text) as unknown;
@@ -45,14 +48,20 @@ function readConfig(): { raw: Record<string, unknown>; error?: string } {
   }
 }
 
-export function readEnabled(): EnabledList {
+function scopeOf({ raw, error }: ReturnType<typeof readConfig>): EnabledList {
   const file = configFile();
-  const { raw, error } = readConfig();
-  if (error) return { file, list: [], error };
-  const v = raw.enabled;
-  if (v === undefined) return { file, list: null };
-  if (!Array.isArray(v) || v.some((e) => typeof e !== "string")) return { file, list: [], error: `"enabled" in ${file} must be an array of paths` };
-  return { file, list: v as string[] };
+  for (const key of ["enabled", "disabledProjects"]) {
+    const paths = raw[key];
+    if (paths !== undefined && (!Array.isArray(paths) || paths.some(p => typeof p !== "string" || !p.trim()))) {
+      error = `"${key}" in ${file} must be an array of nonempty paths`;
+    }
+  }
+  if (error) return { file, list: [], disabledProjects: [], error };
+  return { file, list: (raw.enabled as string[] | undefined) ?? null, disabledProjects: (raw.disabledProjects as string[] | undefined) ?? [] };
+}
+
+export function readEnabled(): EnabledList {
+  return scopeOf(readConfig());
 }
 
 /** The entry that covers `root`, or null. */
@@ -65,9 +74,10 @@ export function coveringEntry(root: string, list: string[]): string | null {
 }
 
 /** Whether sgx's hook and MCP server run for the repository at `root`. Never throws. */
-export function enabledFor(root: string): boolean {
-  const { list } = readEnabled();
-  return list === null || coveringEntry(root, list) !== null;
+export function enabledFor(root: string, scope = readEnabled()): boolean {
+  const r = real(root);
+  if (scope.error || scope.disabledProjects.some(p => real(expand(p)) === r)) return false;
+  return scope.list === null || coveringEntry(r, scope.list) !== null;
 }
 
 /** A path someone typed, as what the list stores: its git top level, else the directory itself. */
@@ -78,25 +88,42 @@ export function enabledTarget(path: string, cwd = process.cwd()): string {
   return real(top.code === 0 && top.stdout.trim() ? top.stdout.trim() : abs);
 }
 
-/** Add or remove `dir` (a value from {@link enabledTarget}). Other keys in the file are kept. */
-export function setEnabled(dir: string, on: boolean): { list: string[]; changed: boolean } {
-  const { raw, error } = readConfig();
-  if (error) throw new Error(`${error}; fix or delete it first`);
-  if (raw.enabled !== undefined && (!Array.isArray(raw.enabled) || raw.enabled.some((e) => typeof e !== "string"))) {
-    throw new Error(`"enabled" in ${configFile()} must be an array of paths; fix or delete it first`);
+/** Toggle the effective state, preserving the rest of the machine's configuration. */
+export function setEnabled(dir: string, action: boolean | "toggle") {
+  const config = readConfig();
+  const scope = scopeOf(config);
+  if (scope.error) throw new Error(scope.error);
+  const { raw } = config;
+  const same = (p: string) => real(expand(p)) === dir;
+  const on = action === "toggle" ? !enabledFor(dir, scope) : action;
+  let list = scope.list;
+  let disabled = scope.disabledProjects;
+  const excepted = disabled.some(same);
+  if (on) {
+    if (excepted) disabled = disabled.filter(p => !same(p));
+    // An explicit first enable starts an allowlist. Restoring an exception keeps the old default.
+    if (list === null && !excepted) list = [dir];
+    else if (list && !list.some(same) && (!excepted || !coveringEntry(dir, list))) list = [...list, dir];
+  } else if (!excepted) {
+    const remaining = list?.filter(p => !same(p)) ?? null;
+    const parent = remaining && coveringEntry(dir, remaining);
+    if (action === "toggle" && (!remaining || parent)) {
+      disabled = [...disabled, dir];
+    } else {
+      if (!remaining) throw new Error(`sgx runs everywhere. Use sgx toggle to turn it off for this checkout.`);
+      if (parent) throw new Error(`${dir} is enabled through ${parent}. Use sgx toggle to turn it off for this checkout.`);
+      if (list?.length !== remaining.length) list = remaining;
+    }
   }
-  if (!on && raw.enabled === undefined) throw new Error(`there is no enabled list in ${configFile()}, so sgx runs in every repository; \`sgx enable <path>\` starts one`);
-  const cur = (raw.enabled as string[] | undefined) ?? [];
-  const same = (e: string): boolean => real(expand(e)) === dir;
-  const next = on ? (cur.some(same) ? cur : [...cur, dir]) : cur.filter((e) => !same(e));
-  const via = on ? null : coveringEntry(dir, next);
-  if (via) throw new Error(`${dir} is enabled through ${via}; remove that entry to turn it off`);
-  const changed = next.length !== cur.length || raw.enabled === undefined;
+  const changed = list !== scope.list || disabled !== scope.disabledProjects;
   if (changed) {
+    if (list !== null) raw.enabled = list;
+    if (disabled.length) raw.disabledProjects = disabled;
+    else delete raw.disabledProjects;
     mkdirSync(configDir(), { recursive: true });
     const tmp = `${configFile()}.${process.pid}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify({ ...raw, enabled: next }, null, 2)}\n`);
+    writeFileSync(tmp, JSON.stringify(raw, null, 2) + "\n", { mode: 0o600 });
     renameSync(tmp, configFile());
   }
-  return { list: next, changed };
+  return { list, changed, on };
 }

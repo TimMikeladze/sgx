@@ -459,15 +459,19 @@ in your user settings and add the MCP server at user scope:</p>
 <figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>sgx hooks                               # prints a &quot;hooks&quot; block: merge it into ~/.claude/settings.json
 claude mcp add -s user sgx -- sgx mcp</code></pre></figure><p>Wired that way, sgx indexes every repository Claude opens. The enabled list in
 <code>~/.config/sgx/config.json</code> limits the hook and the MCP server to the repositories on it:</p>
-<figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>sgx enable                     # this repository
+<figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>sgx toggle                     # switch this checkout on or off, even from a subdirectory
+sgx toggle ../another-project   # switch another checkout
+sgx enable                     # this repository
 sgx enable ~/clients           # a directory outside git: every repository under it
 sgx disable ~/workspace/old
-sgx enabled                    # the list, and whether this repository is on it</code></pre></figure><figure class="panel"><figcaption class="p-bar"><code>json</code></figcaption><pre class="p-body"><code>{ &quot;enabled&quot;: [&quot;~/workspace/sgx&quot;, &quot;~/clients&quot;] }</code></pre></figure><p>No file, or no <code>enabled</code> key, means every repository. Outside the list the hook prints nothing and
-creates no <code>.sgx/</code>, and <code>sgx mcp</code> serves no tools. A file that isn&#39;t valid JSON turns both off
+sgx enabled                    # the list, and whether this repository is on it</code></pre></figure><figure class="panel"><figcaption class="p-bar"><code>json</code></figcaption><pre class="p-body"><code>{ &quot;enabled&quot;: [&quot;~/workspace/sgx&quot;, &quot;~/clients&quot;] }</code></pre></figure><p>With no <code>enabled</code> key, sgx runs everywhere by default. When the default or a parent directory
+enables a checkout, <code>sgx toggle</code> records an exact exception in <code>disabledProjects</code>. Run it again
+to restore access. Use <code>sgx enabled</code> to see the list and exceptions.</p>
+<p>In a disabled checkout, the hook stays silent and creates no <code>.sgx/</code>. The MCP server offers no tools. A file that isn&#39;t valid JSON turns both off
 until it&#39;s fixed. <code>sgx init</code> adds its repository when a list exists. <code>sgx disable</code> refuses a
 repository that a parent entry still covers and names the entry. Other commands run anywhere.</p>
 <p>The hook reads the list on every call. The MCP server reads it when it starts, so restart Claude Code
-after changing the list. The list is per machine and isn&#39;t committed (docs/v2/enabled-projects.md).</p>
+or Codex after changing the list. The list is per machine and isn&#39;t committed (docs/v2/enabled-projects.md).</p>
 <h4 class="sub" id="check-the-setup">Check the setup</h4><figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>sgx doctor
 sgx doctor --json</code></pre></figure><p>Check the enabled list, global and project Claude Code and Codex settings, offered tools, model cache
 and index versions without creating an index. The file check compares sizes and modification times of

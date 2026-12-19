@@ -26,7 +26,8 @@ import { readSessions } from "./sessions.ts";
 import { linkCommits } from "./commit-links.ts";
 import { looksLikePath, repoPath } from "./paths.ts";
 import { existsSync, statSync } from "node:fs";
-import { configFile, coveringEntry, enabledFor, enabledTarget, readEnabled, setEnabled } from "./enabled.ts";
+import { projectRoot } from "./projects.ts";
+import { configFile, enabledFor, enabledTarget, readEnabled, setEnabled } from "./enabled.ts";
 import { isAbsolute, join } from "node:path";
 
 const SELF_PREFIX = "";
@@ -41,6 +42,7 @@ Set up
   sgx ui [--port n]               the web UI on 127.0.0.1:4827, or the next free port
   sgx enable|disable [path]       add or remove a repository (default: this one) from the enabled
                                   list; with a list, the hook and MCP server run only there
+  sgx toggle [path]               switch sgx on or off for this Git checkout or another one
   sgx enabled                     the enabled list and whether this repository is on it
 
 Ask
@@ -126,7 +128,7 @@ const COMMAND_FLAGS: Record<string, string[]> = {
   relay: ["port", "token", "data", "host", "name"],
 };
 const COMMON_FLAGS = ["json", "no-refresh"];
-const COMMANDS = new Set(["read", "explore", "across", "doctor", "learn", "trace", "impact", "feedback", "metrics", "accept", "answer", "areas", "ask", "brief", "digest", "disable", "distill", "eject", "enable", "enabled", "find", "context", "gaps", "github", "graph", "handoff", "help", "hook", "hooks", "import-v1", "index", "init", "mcp", "note", "notes", "reanchor", "relay", "retire", "review", "sessions", "symbols", "ui"]);
+const COMMANDS = new Set(["toggle", "read", "explore", "across", "doctor", "learn", "trace", "impact", "feedback", "metrics", "accept", "answer", "areas", "ask", "brief", "digest", "disable", "distill", "eject", "enable", "enabled", "find", "context", "gaps", "github", "graph", "handoff", "help", "hook", "hooks", "import-v1", "index", "init", "mcp", "note", "notes", "reanchor", "relay", "retire", "review", "sessions", "symbols", "ui"]);
 
 function distance(a: string, b: string): number {
   let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
@@ -267,8 +269,8 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
     const opencode = p.flags.has("opencode");
     const results = await initV2(root, { claude: p.flags.has("claude") || (!codex && !opencode), codex, opencode, dryRun: p.flags.has("dry-run") });
     // With an enabled list, a repository left off it would get hooks that stay quiet.
-    const { list, error } = readEnabled();
-    if (list && !error && !coveringEntry(root, list)) {
+    const scope = readEnabled();
+    if (!scope.error && !enabledFor(root, scope)) {
       const dir = enabledTarget(root);
       if (!p.flags.has("dry-run")) setEnabled(dir, true);
       results.push({ file: configFile(), changes: [`add ${dir} to enabled`] });
@@ -283,6 +285,18 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
     emit(results, results.map((r) => `${r.file}: ${r.changes.length ? `${p.flags.has("dry-run") ? "would remove" : "removed"} ${r.changes.join("; ")}` : "nothing of sgx's"}`).join("\n") || "no sgx wiring found");
     return 0;
   }
+  if (cmd === "toggle") {
+    try {
+      if (rest.length > 1) throw new Error("toggle takes at most one project path");
+      const dir = projectRoot(rest[0] ?? root);
+      const { on } = setEnabled(dir, "toggle");
+      emit({ file: configFile(), dir, enabled: on }, `sgx ${on ? "on" : "off"} · ${dir}\nHooks update on the next call. Restart existing MCP connections to refresh tools.`);
+      return 0;
+    } catch (err) {
+      console.error(`sgx: ${(err as Error).message}. Use sgx toggle [project-path].`);
+      return 2;
+    }
+  }
   if (cmd === "enable" || cmd === "disable") {
     let dir: string;
     try {
@@ -296,10 +310,12 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
     }
   }
   if (cmd === "enabled") {
-    const { file, list, error } = readEnabled();
-    const here = enabledFor(root);
-    const lines = error ? [`${error}`, "sgx's hook and MCP server run nowhere until it is fixed or deleted"] : list === null ? [`no enabled list in ${file}: sgx's hook and MCP server run in every repository`] : [file, ...(list.length ? list.map((e) => `  ${e}`) : ["  (empty: sgx's hook and MCP server run nowhere)"])];
-    emit({ file, enabled: list, error: error ?? null, root, here }, [...lines, `${root}: ${here ? "on" : "off"}`].join("\n"));
+    const scope = readEnabled();
+    const { file, list, error, disabledProjects } = scope;
+    const here = enabledFor(root, scope);
+    const lines = error ? [`${error}`, "sgx's hook and MCP server run nowhere until it is fixed or deleted"] : list === null ? [`no enabled list in ${file}: sgx is on by default`] : [file, ...(list.length ? list.map((e) => `  ${e}`) : ["  (empty: sgx's hook and MCP server run nowhere)"])];
+    if (disabledProjects.length) lines.push("Off for these checkouts", ...disabledProjects.map(p => "  " + p));
+    emit({ file, enabled: list, disabledProjects, error: error ?? null, root, here }, [...lines, `${root}: ${here ? "on" : "off"}`].join("\n"));
     return 0;
   }
   if (cmd === "mcp") {

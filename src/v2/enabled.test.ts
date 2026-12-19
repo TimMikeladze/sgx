@@ -159,3 +159,73 @@ test("enable and disable edit the list; init adds its repository once a list exi
   expect(await runV2(a, ["disable"], out)).toBe(2);
   expect(JSON.parse(await readFile(join(dir, "config.json"), "utf8"))).toEqual({ other: 1, enabled: [parent, a] });
 }, 60_000);
+
+test("toggle without a path uses the current checkout from any subdirectory, and a path selects another", async () => {
+  const config = await freshConfig();
+  const a = await repo();
+  const b = await repo();
+  const cwd = join(a, "src", "auth");
+  writeFileSync(configFile(), JSON.stringify({ enabled: [a, b], other: 42 }));
+  const toggle = async (...paths: string[]) => {
+    const proc = Bun.spawn([process.execPath, CLI, "toggle", ...paths, "--json"], {
+      cwd, env: { ...process.env, SGX_CONFIG_DIR: config }, stdout: "pipe", stderr: "pipe",
+    });
+    const text = await new Response(proc.stdout).text();
+    expect(await proc.exited).toBe(0);
+    return JSON.parse(text);
+  };
+  expect(await toggle()).toMatchObject({ dir: a, enabled: false });
+  expect(readEnabled().list).toEqual([b]);
+  expect(await toggle()).toMatchObject({ dir: a, enabled: true });
+  expect(await toggle(join(b, "src"))).toMatchObject({ dir: b, enabled: false });
+  expect(JSON.parse(await readFile(configFile(), "utf8"))).toEqual({ enabled: [a], other: 42 });
+  expect(await runV2(config, ["toggle"], () => {})).toBe(2);
+  expect(await runV2(a, ["toggle", a, b], () => {})).toBe(2);
+  expect(readEnabled().list).toEqual([a]);
+});
+
+test("toggle changes only the selected checkout under a parent or the default", async () => {
+  await freshConfig();
+  const a = await repo();
+  const b = await repo();
+  const parent = realpathSync(join(a, ".."));
+  const out: string[] = [];
+  const say = (s: string) => void out.push(s);
+  for (const list of [null, [parent], [parent, a]]) {
+    if (list) setList(list);
+    expect(await runV2(a, ["toggle"], say)).toBe(0);
+    expect(out.at(-1)).toContain("sgx off");
+    expect(readEnabled().list).toEqual(list);
+    expect(enabledFor(a)).toBe(false);
+    expect(enabledFor(b)).toBe(true);
+    expect(await runV2(a, ["doctor", "--json"], say)).toBe(0);
+    expect(JSON.parse(out.at(-1)!)).toMatchObject({ enabled: false });
+    expect(await runV2(a, ["enabled", "--json"], say)).toBe(0);
+    expect(JSON.parse(out.at(-1)!)).toMatchObject({ disabledProjects: [a], here: false });
+    expect(await runV2(a, ["toggle"], say)).toBe(0);
+    expect(out.at(-1)).toContain("sgx on");
+    expect(readEnabled().list).toEqual(list);
+    expect(readEnabled().disabledProjects).toEqual([]);
+    expect(enabledFor(a)).toBe(true);
+  }
+  setList([parent, a, b]);
+  await runV2(a, ["toggle"], say);
+  expect(await mcpTools(a)).toEqual([]);
+  expect(await hook(a, "where are sessions kept")).toBe("");
+  expect(await runV2(b, ["across", "login", "--enabled", "--json"], say)).toBe(0);
+  expect(JSON.parse(out.at(-1)!).projects.map((p: { root: string }) => p.root)).toEqual([b]);
+  expect(await runV2(a, ["enable"], say)).toBe(0);
+  expect(enabledFor(a)).toBe(true);
+  expect(await mcpTools(a)).toContain("explore");
+}, 30_000);
+
+test("toggle leaves malformed settings intact", async () => {
+  await freshConfig();
+  const a = await repo();
+  for (const value of ["{", '{"disabledProjects":false}', '{"enabled":[null]}']) {
+    writeFileSync(configFile(), value);
+    expect(await runV2(a, ["toggle"], () => {})).toBe(2);
+    expect(await readFile(configFile(), "utf8")).toBe(value);
+    expect(enabledFor(a)).toBe(false);
+  }
+});

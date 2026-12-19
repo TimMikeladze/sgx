@@ -6,7 +6,7 @@ import { openGraph } from "../db/graph.ts";
 import { indexRepo } from "../index/indexer.ts";
 import { buildAtlas } from "./areas.ts";
 import { ask, type Answer } from "./ask.ts";
-import { readEnabled } from "./enabled.ts";
+import { enabledFor, readEnabled } from "./enabled.ts";
 import { readNotes } from "./notes.ts";
 import { readReviews } from "./reviews.ts";
 import { words } from "./text.ts";
@@ -24,8 +24,8 @@ interface AcrossResult {
 
 export async function across(cwd: string, question: string, paths: string[], enabled: boolean): Promise<AcrossResult> {
   if (!question.trim() || (enabled === Boolean(paths.length))) throw new Error("across needs a question and either --repo <path> (repeatable) or --enabled");
-  if (enabled) {
-    const scope = readEnabled();
+  const scope = enabled ? readEnabled() : null;
+  if (scope) {
     if (scope.error) throw new Error(scope.error);
     if (!scope.list?.length) throw new Error("--enabled requires explicit entries in sgx enabled");
     paths = scope.list;
@@ -38,7 +38,7 @@ export async function across(cwd: string, question: string, paths: string[], ena
     try {
       if (!path.trim() || !existsSync(join(root, ".git"))) throw new Error("expected a git checkout, directories are not searched recursively");
       root = realpathSync(root);
-      if (seen.has(root)) continue;
+      if (seen.has(root) || (scope && !enabledFor(root, scope))) continue;
       seen.add(root);
       const graph = openGraph(root);
       try {

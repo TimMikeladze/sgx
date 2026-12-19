@@ -1059,12 +1059,31 @@ sgx enabled --json
 {
   "file": "/home/dev/.config/sgx/config.json",
   "enabled": null,
+  "disabledProjects": [],
   "error": null,
   "root": "/work/app",
   "here": true
 }
 ```
 <!-- /json:enabled -->
+
+## toggle
+
+The checkout directory, config file and new state after one toggle. Use `sgx enabled --json` to inspect the state without changing it.
+
+<!-- json:toggle -->
+```sh
+sgx toggle --json
+```
+
+```json
+{
+  "file": "/home/dev/.config/sgx/config.json",
+  "dir": "/work/app",
+  "enabled": false
+}
+```
+<!-- /json:toggle -->
 
 ## read
 

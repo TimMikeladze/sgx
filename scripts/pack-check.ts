@@ -55,7 +55,7 @@ try {
   mkdirSync(bin);
   symlinkSync(process.execPath, join(bin, "bun"));
   // The embedding model is shared with this machine's cache, so only the first pack check downloads it.
-  const env = { ...GIT, HOME: home, PATH: [bin, "/usr/bin", "/bin"].join(":"), SGX_MODEL_DIR: modelDir() };
+  const env = { ...GIT, HOME: home, SGX_CONFIG_DIR: join(home, ".config", "sgx"), PATH: [bin, "/usr/bin", "/bin"].join(":"), SGX_MODEL_DIR: modelDir() };
   const sgxRun = (...args: string[]) => run([sgx, ...args], repo, env);
 
   sgxRun("init", "--claude");
@@ -66,6 +66,8 @@ try {
   check("index", indexed.symbols > 0);
   check("read exact source", JSON.parse(sgxRun("read", "src/login.ts#login", "src/store.ts:1-2", "--json")).readings.length === 2);
   check("explore dependencies", sgxRun("explore", "login").includes("src/store.ts"));
+  check("toggle off from a subdirectory", JSON.parse(run([sgx, "toggle", "--json"], join(repo, "src"), env)).enabled === false);
+  check("toggle on", JSON.parse(sgxRun("toggle", "--json")).enabled === true);
   check("doctor", JSON.parse(sgxRun("doctor", "--json")).index.status === "current");
   check("trace", JSON.parse(sgxRun("trace", "login", "--json")).steps.some((s: { to: { qualname: string } }) => s.to.qualname === "save"));
   check("impact", JSON.parse(sgxRun("impact", "save", "--json")).steps.some((s: { from: { qualname: string } }) => s.from.qualname === "login"));

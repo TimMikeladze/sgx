@@ -52,6 +52,8 @@ Wired that way, sgx indexes every repository Claude opens. The enabled list in
 `~/.config/sgx/config.json` limits the hook and the MCP server to the repositories on it:
 
 ```sh
+sgx toggle                     # switch this checkout on or off, even from a subdirectory
+sgx toggle ../another-project   # switch another checkout
 sgx enable                     # this repository
 sgx enable ~/clients           # a directory outside git: every repository under it
 sgx disable ~/workspace/old
@@ -62,13 +64,16 @@ sgx enabled                    # the list, and whether this repository is on it
 { "enabled": ["~/workspace/sgx", "~/clients"] }
 ```
 
-No file, or no `enabled` key, means every repository. Outside the list the hook prints nothing and
-creates no `.sgx/`, and `sgx mcp` serves no tools. A file that isn't valid JSON turns both off
+With no `enabled` key, sgx runs everywhere by default. When the default or a parent directory
+enables a checkout, `sgx toggle` records an exact exception in `disabledProjects`. Run it again
+to restore access. Use `sgx enabled` to see the list and exceptions.
+
+In a disabled checkout, the hook stays silent and creates no `.sgx/`. The MCP server offers no tools. A file that isn't valid JSON turns both off
 until it's fixed. `sgx init` adds its repository when a list exists. `sgx disable` refuses a
 repository that a parent entry still covers and names the entry. Other commands run anywhere.
 
 The hook reads the list on every call. The MCP server reads it when it starts, so restart Claude Code
-after changing the list. The list is per machine and isn't committed (docs/v2/enabled-projects.md).
+or Codex after changing the list. The list is per machine and isn't committed (docs/v2/enabled-projects.md).
 
 ### Check the setup
 

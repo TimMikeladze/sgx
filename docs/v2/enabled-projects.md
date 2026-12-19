@@ -13,14 +13,14 @@ enabled list limits them to the repositories named in it.
 { "enabled": ["~/workspace/sgx", "~/workspace/devbar", "~/clients"] }
 ```
 
-- No file, or no `enabled` key: sgx runs in every repository, as before. A teammate's clone with
+- Without an `enabled` key, sgx runs in every repository except those in `disabledProjects`. A teammate's clone with
   committed `init` wiring keeps working without any config.
 - A list: `sgx hook` and `sgx mcp` run only in a repository whose root is an entry or sits under
   one. `~/clients` covers every repository below it; a worktree under an enabled repository is
   covered by that repository. Matching compares real paths on a path-separator boundary, so
   `~/a/foo` doesn't cover `~/a/foobar`.
 - An empty list: sgx runs nowhere.
-- A file that isn't valid JSON, or an `enabled` that isn't an array of strings: sgx runs nowhere,
+- A file that isn't valid JSON, or an invalid `enabled` or `disabledProjects` array: sgx runs nowhere,
   and `sgx enabled` prints why. A typo in the file shouldn't switch sgx on in every repository.
 
 The list applies to every `sgx hook` and `sgx mcp` on the machine, wired per repository or for the
@@ -49,6 +49,20 @@ user. Every other command (`ask`, `ui`, `index`, …) runs anywhere: running one
 - The list is per machine. It isn't shared with teammates or committed.
 - The hook reads the list on every call, so `enable` and `disable` apply on the next prompt. The MCP
   server reads it once at start: a session that was outside the list keeps an empty server until
-  Claude Code restarts it.
+  Claude Code or Codex restarts it.
 - A repository wired by `init` and wired for the user runs the hook twice. The list doesn't change
   that.
+
+## Project toggle
+
+Run `sgx toggle` anywhere inside a Git checkout to turn its hooks and MCP tools on or off.
+Run `sgx toggle ../another-project` to switch a different checkout. Both forms resolve the
+Git top level, report the new state and leave the index alone. Outside Git, supply a checkout
+path. Use `sgx enabled` to inspect the current state without changing it.
+
+With a list, toggling adds or removes a direct entry. Entries cover nested checkouts.
+When a parent entry or the default enables the checkout, toggling off instead adds its exact
+root to `disabledProjects`. That exception applies only to the named checkout. Toggling
+back on, enabling it explicitly or running `sgx init` there clears the exception.
+`sgx across --enabled` excludes disabled checkouts. Restart any connected MCP clients
+to refresh their tool lists.

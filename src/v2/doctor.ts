@@ -11,7 +11,7 @@ import { SCHEMA_VERSION } from "../db/migrations.ts";
 import { EXTRACTOR_VERSION } from "../index/indexer.ts";
 import { SEARCH_VERSION } from "../search/index.ts";
 import { MODEL, MODEL_ID, modelDir, vectorsEnabled } from "../search/vectors.ts";
-import { coveringEntry, readEnabled } from "./enabled.ts";
+import { enabledFor, readEnabled } from "./enabled.ts";
 import { MCP_ID } from "./init.ts";
 import { MCP_TOOLS, offeredTools } from "./tools.ts";
 
@@ -125,9 +125,10 @@ export function doctor(root: string, home = homedir()) {
   const validTool = (tool: unknown) => (MCP_TOOLS as readonly unknown[]).includes(tool);
   if (local.mcpTools !== undefined && (!Array.isArray(local.mcpTools) || !local.mcpTools.every(validTool))) errors.push("sgx.json (mcpTools)");
   if (process.env.SGX_MCP_TOOLS && !process.env.SGX_MCP_TOOLS.split(",").every((tool) => validTool(tool.trim()))) errors.push("SGX_MCP_TOOLS");
-  const { list, error } = readEnabled();
+  const scope = readEnabled();
+  const { list, error } = scope;
   if (error) errors.push("sgx config.json");
-  const enabled = !error && (list === null || coveringEntry(root, list) !== null);
+  const enabled = enabledFor(root, scope);
   const enabledMode = error ? "invalid" : list === null ? "all" : "list";
   function host(client: "claude" | "codex", globalConfigs: Config[], projectConfigs: Config[]) {
     const global = wiring(globalConfigs, client === "codex");
