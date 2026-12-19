@@ -11,6 +11,7 @@ import { SCHEMA_VERSION } from "../db/migrations.ts";
 import { EXTRACTOR_VERSION } from "../index/indexer.ts";
 import { SEARCH_VERSION } from "../search/index.ts";
 import { MODEL, MODEL_ID, modelDir, vectorsEnabled } from "../search/vectors.ts";
+import { availableUpdate } from "./updates.ts";
 import { runtimeStatus } from "./runtime.ts";
 import { enabledFor, readEnabled } from "./enabled.ts";
 import { MCP_ID } from "./init.ts";
@@ -170,6 +171,8 @@ export function doctor(root: string, home = homedir()) {
   else if (index.status !== "current" || model.status === "missing") recommendations.push("Run sgx index to refresh the index. With vectors enabled it may download the model.");
   if (model.status === "unreadable" || model.status === "invalid") recommendations.push("Check your model cache or set SGX_MODEL_DIR to a valid model directory.");
   const runtime = runtimeStatus(root);
+  const update = availableUpdate();
+  if (update) runtime.warnings.push(update);
   return { version: pkg.version, enabled, enabledMode, hosts, errors, model, index, runtime, recommendations };
 }
 

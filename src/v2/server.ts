@@ -12,6 +12,7 @@ import { startIndexWorker } from "../index/worker-host.ts";
 import { startWatcher } from "../watch/watcher.ts";
 import { linkCommits } from "./commit-links.ts";
 import { promptContext } from "./context.ts";
+import { availableUpdate, checkUpdates } from "./updates.ts";
 import { runtimeStatus, tryBuild } from "./runtime.ts";
 import { doctor, inspectIndex } from "./doctor.ts";
 import { renderTrace, trace } from "./trace.ts";
@@ -186,8 +187,11 @@ async function openProject(root: string): Promise<ProjectContext> {
         case "metrics": return json(metrics(root));
         case "doctor": return json(doctor(root));
         case "health": {
+          void checkUpdates();
           const disk = tryBuild();
           const { warnings } = runtimeStatus(root, disk);
+          const update = availableUpdate();
+          if (update) warnings.push(update);
           if (disk && loadedBuild && loadedBuild.id !== disk.id) warnings.push("SGX changed on disk. Restart sgx ui to load the latest dashboard.");
           const index = inspectIndex(root);
           if (failed) warnings.push("Index refresh failed. Run sgx doctor to check this checkout.");
@@ -480,6 +484,7 @@ export async function serveV2(root: string, port?: number): Promise<{ url: strin
     open.set(id, c);
     return c;
   };
+  void checkUpdates();
   await contextFor(home);
   const projects = async (req: Request): Promise<Response> => {
     if (req.method === "POST") {

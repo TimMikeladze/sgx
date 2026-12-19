@@ -1,6 +1,6 @@
 # Keeping a live checkout current
 
-Detect changes to the local SGX installation without querying a registry. New MCP sessions should
+Detect changes to the local SGX installation from files on disk. New MCP sessions should
 survive upgrades. Older sessions cannot run a monitor they never loaded. Give their users a visible
 warning with the action needed to reconnect.
 
@@ -36,13 +36,39 @@ waiting for automatic reload. The hook stays quiet during that wait.
 | Stale index | Allow the incremental refresh to finish or run `sgx index` to refresh now. |
 | Dashboard changed on disk | Restart `sgx ui` to load the updated dashboard. |
 
+## Available updates
+
+- [x] Check the npm `latest` tag for `sgx.sh` or GitHub's public `main` tip for an SGX source
+  checkout. Share one check per source every 12 hours across projects. Send no project or session data.
+- [x] Run checks outside the hook response path. Skip network access in offline mode. Limit request
+  time and ignore failures. Never install a package, fetch into a repository or modify a checkout.
+- [x] Show an available update in the dashboard and doctor until installed. Remind Claude Code
+  and Codex once each every 12 hours while behind, even if the version hasn't changed. Verify
+  concurrent checks, repeat notifications, recovery and installation changes.
+
+An enabled MCP server checks in the background. Dashboard startup, health polling and
+`sgx doctor` also check when due. Only the CLI doctor waits for the response (up to 2.5 seconds).
+Session start and prompt hooks can launch a detached check and show cached results immediately.
+A cold first check may therefore surface on the next prompt. Nothing runs on a sleeping machine.
+
+Checks use a fixed public metadata URL for npm or GitHub. The Git reminder applies to the
+official SGX checkout on `main`. SGX compares the upstream commit with local history. If the new
+commit is absent locally, it checks that the local branch hasn't advanced beyond the tracking
+branch before suggesting a fast-forward. It never sends the local commit ID to GitHub.
+
+The SGX config directory holds `updates.db` with the last check time and latest known version or
+commit per source and the last reminder time per host and source. Concurrent starts share the
+same interval. Failed requests leave the last known result intact and retry after 12 hours.
+Set `SGX_UPDATE_CHECK=0` or `SGX_OFFLINE=1` to turn off checks and reminders. Automated tests
+and CI skip live requests. Local MCP reloads and index checks continue independently.
+
 ## How reload works
 
 The process connected to the host owns the stdio connection. It serves tools in-process through a
 local MCP client until an update requires a fresh implementation. It checks the local installation
 and tool settings every ten seconds and when the client requests a fresh tool list. A source install
 uses package and source file metadata. A compiled install uses the executable. This covers local edits
-without a version bump. SGX never contacts a package registry or installs updates.
+without a version bump. Local reload works even when remote checks are disabled.
 
 Two observations of a changed build allow a multi-file update to settle. Once calls finish, SGX
 launches the same entry point in a subprocess, initializes it and checks its tool list. It switches

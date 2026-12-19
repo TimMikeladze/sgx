@@ -8,6 +8,7 @@ import { CallToolRequestSchema, CallToolResultSchema, ListToolsRequestSchema, ty
 import pkg from "../../package.json" with { type: "json" };
 import { enabledFor } from "./enabled.ts";
 import { instructions, serveV2Mcp } from "./mcp.ts";
+import { checkUpdates } from "./updates.ts";
 import { mcpArgs, publishRuntime, tryBuild } from "./runtime.ts";
 import { configuredTools, offeredTools } from "./tools.ts";
 
@@ -62,6 +63,7 @@ export async function supervise(root: string) {
   let retryAt = 0;
   let announced = false;
   let lastSeen = build;
+  let nextUpdateCheck = 0;
   const refresh = async () => {
     if (busy || stopping) return;
     const enabled = enabledFor(root);
@@ -74,6 +76,10 @@ export async function supervise(root: string) {
         await previous.close();
       }
       return;
+    }
+    if (Date.now() >= nextUpdateCheck) {
+      nextUpdateCheck = Date.now() + 60_000;
+      void checkUpdates();
     }
     const disk = tryBuild();
     const settings = JSON.stringify(configuredTools(root));

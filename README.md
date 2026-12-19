@@ -90,6 +90,15 @@ Use `/hooks` in Codex to check trust and session delivery.
 
 ### When SGX changes
 
+While SGX is in use, it checks for updates every 12 hours across all projects. Package installs
+check the `sgx.sh` latest tag on npm. A source checkout checks the public `main` branch on GitHub.
+No project data goes with the request. SGX never installs updates for you.
+
+Claude Code and Codex each get a reminder at most every 12 hours while an update is available.
+A hook uses cached results, so a new update can first appear on the next prompt. The dashboard
+and `sgx doctor` keep showing it until you update. Set `SGX_UPDATE_CHECK=0` or `SGX_OFFLINE=1`
+to disable update requests and reminders.
+
 Managed MCP servers detect local installation changes, let active calls finish and check that
 the replacement can list its tools before switching. If loading fails, the existing server keeps
 answering while SGX retries. The dashboard and `sgx doctor` show warnings for the whole checkout.
@@ -315,7 +324,7 @@ afterwards updates only what changed; the MCP server keeps it current in the bac
 The model is `Snowflake/snowflake-arctic-embed-xs` (23 MB, int8), run by `onnxruntime-node` with
 `@huggingface/tokenizers`. The first `sgx index` downloads it from Hugging Face at a pinned revision,
 checks its sha256 and keeps it in `~/.cache/sgx/models` (`$XDG_CACHE_HOME` or `SGX_MODEL_DIR`
-move it); after that nothing goes over the network. Embedding this repository (1,700 symbols) takes
+move it). After that, embedding and search run locally. Embedding this repository (1,700 symbols) takes
 about 9 seconds, Vite (6,000) about 15. Both packages are optional dependencies, and the compiled binary
 has neither. Without them, or with `SGX_VECTORS=0` or `"vectors": false` in `sgx.json`, `find` uses
 keywords only and `sgx index` says so.

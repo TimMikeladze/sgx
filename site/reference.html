@@ -478,7 +478,14 @@ sgx doctor --json</code></pre></figure><p>Check the enabled list, global and pro
 and index versions without creating an index. The file check compares sizes and modification times of
 indexed files. Run <code>sgx index</code> to pick up new files. The report shows configuration on disk.
 Use <code>/hooks</code> in Codex to check trust and session delivery.</p>
-<h4 class="sub" id="when-sgx-changes">When SGX changes</h4><p>Managed MCP servers detect local installation changes, let active calls finish and check that
+<h4 class="sub" id="when-sgx-changes">When SGX changes</h4><p>While SGX is in use, it checks for updates every 12 hours across all projects. Package installs
+check the <code>sgx.sh</code> latest tag on npm. A source checkout checks the public <code>main</code> branch on GitHub.
+No project data goes with the request. SGX never installs updates for you.</p>
+<p>Claude Code and Codex each get a reminder at most every 12 hours while an update is available.
+A hook uses cached results, so a new update can first appear on the next prompt. The dashboard
+and <code>sgx doctor</code> keep showing it until you update. Set <code>SGX_UPDATE_CHECK=0</code> or <code>SGX_OFFLINE=1</code>
+to disable update requests and reminders.</p>
+<p>Managed MCP servers detect local installation changes, let active calls finish and check that
 the replacement can list its tools before switching. If loading fails, the existing server keeps
 answering while SGX retries. The dashboard and <code>sgx doctor</code> show warnings for the whole checkout.
 The session hook reports connection problems only for the Claude Code or Codex process that
@@ -515,7 +522,9 @@ gotcha   proposed          store.clear drops every session  .sgx/notes/store-cle
 file&#39;s notes to its context, once per session:</p>
 <figure class="panel"><figcaption class="p-bar"><code>text</code></figcaption><pre class="p-body"><code>sgx notes for src/auth/login.ts:
 - decision: Don't retry store.set inside login (proposed) [.sgx/notes/dont-retry-store-set-inside-login.md]
-  A retry once created two sessions for one login. Callers retry the whole login instead.</code></pre></figure><p><code>SessionStart</code> recommends <code>explore</code> and <code>read</code> when offered. It reports project notes and open questions.
+  A retry once created two sessions for one login. Callers retry the whole login instead.</code></pre></figure><p><code>SessionStart</code> tells the agent to reach for sgx before grep, find or cat, and names the offered tools:
+<code>explore</code> for features, <code>ask</code> for a name or decision it can&#39;t place in the code, <code>find</code> and <code>read</code>.
+It reports project notes and open questions.
 A repeat request for unchanged source through <code>cat</code> or a full <code>Read</code> can trigger one reminder per session.
 Hooks never deny or rewrite a tool call.</p>
 <p><code>UserPromptSubmit</code> adds the notes that match the prompt and what the index has for the request, so
@@ -523,7 +532,8 @@ the agent can answer or start editing without searching first. Code the prompt n
 body and every place it is used; a rename gets every line with the old name (<code>git grep -w</code>, code
 line by line, docs and data files as counts) and whether the new name is already taken; code that matches the request comes with its body when the match is
 strong, as one line each when it is weaker; repository paths the prompt names get their symbols; a
-question about who, when or which commit gets the commits that match. A prompt like <code>continue</code> or
+question about who, when or which commit gets the commits that match. A label like <code>v2</code> that no path
+or symbol holds gets a pointer to <code>sgx ask &quot;v2&quot;</code> instead of guessed matches. A prompt like <code>continue</code> or
 <code>run the tests and commit</code> gets nothing. <code>sgx context &quot;&lt;prompt&gt;&quot;</code> prints what a prompt would get:</p>
 <figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx context &quot;Rename formatName to formatPerson everywhere it's used&quot;   # in test/fixtures/mini</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>sgx code index. Use these locations where relevant. Verify source before editing.
 ## Code the request names
@@ -552,9 +562,11 @@ searches a session and each set of words once:</p>
 src/v2/brief.ts:100-134  class ShownLedger  5 callers
   Which notes each session has already been shown, so a note reaches an agent once per session.
    100  export class ShownLedger {
-   104  this.path = join(root, &quot;.sgx&quot;, &quot;v2&quot;, &quot;shown.json&quot;);</code></pre></figure><p>A single word, a pattern naming a symbol the index has (<code>rg touchBrief</code>), or a grep that filters a
-pipe gets nothing. The search still runs as
-the agent wrote it. Run <code>init</code> again after upgrading sgx: it widens a <code>PreToolUse</code> matcher an older
+   104  this.path = join(root, &quot;.sgx&quot;, &quot;v2&quot;, &quot;shown.json&quot;);</code></pre></figure><p>A pattern naming a symbol the index has (<code>rg touchBrief</code>) or a grep that filters a pipe gets nothing.
+A plain word or two that no symbol is named after and that match nothing (<code>grep -ri v2</code>) get one line,
+once per session, pointing at <code>sgx ask</code>: such words usually name a feature, a phase of the work or an
+earlier decision, which notes, commits and past sessions explain and code search doesn&#39;t. The search
+still runs as the agent wrote it. Run <code>init</code> again after upgrading sgx: it widens a <code>PreToolUse</code> matcher an older
 version wrote.
 <code>init --codex</code> writes the same three hooks into <code>.codex/config.toml</code>. Codex reads files through the
 shell, so its <code>PreToolUse</code> fires on <code>apply_patch</code>, before an edit; it runs project hooks only once the
@@ -624,7 +636,7 @@ afterwards updates only what changed; the MCP server keeps it current in the bac
 <p>The model is <code>Snowflake/snowflake-arctic-embed-xs</code> (23 MB, int8), run by <code>onnxruntime-node</code> with
 <code>@huggingface/tokenizers</code>. The first <code>sgx index</code> downloads it from Hugging Face at a pinned revision,
 checks its sha256 and keeps it in <code>~/.cache/sgx/models</code> (<code>$XDG_CACHE_HOME</code> or <code>SGX_MODEL_DIR</code>
-move it); after that nothing goes over the network. Embedding this repository (1,700 symbols) takes
+move it). After that, embedding and search run locally. Embedding this repository (1,700 symbols) takes
 about 9 seconds, Vite (6,000) about 15. Both packages are optional dependencies, and the compiled binary
 has neither. Without them, or with <code>SGX_VECTORS=0</code> or <code>&quot;vectors&quot;: false</code> in <code>sgx.json</code>, <code>find</code> uses
 keywords only and <code>sgx index</code> says so.</p>

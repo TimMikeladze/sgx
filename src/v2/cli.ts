@@ -216,7 +216,9 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
   }
   if (cmd === "doctor") {
     const { doctor, renderDoctor } = await import("./doctor.ts");
-    const report = await doctor(root);
+    const { checkUpdates } = await import("./updates.ts");
+    await checkUpdates();
+    const report = doctor(root);
     emit(report, renderDoctor(report));
     return 0;
   }
@@ -360,7 +362,9 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
       const res = await handleHook(graph, input);
       if (input.hook_event_name === "SessionStart" || input.hook_event_name === "UserPromptSubmit") {
         const { sessionWarning } = await import("./session-health.ts");
-        const warning = sessionWarning(graph, input);
+        const { startUpdateCheck, updateReminder } = await import("./updates.ts");
+        startUpdateCheck();
+        const warning = [sessionWarning(graph, input), updateReminder()].filter(Boolean).join("\n");
         if (warning) {
           const additionalContext = [res?.hookSpecificOutput.additionalContext, warning].filter(Boolean).join("\n\n");
           out(JSON.stringify({ systemMessage: warning, hookSpecificOutput: { hookEventName: input.hook_event_name, additionalContext } }));

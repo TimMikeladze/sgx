@@ -55,7 +55,7 @@ try {
   mkdirSync(bin);
   symlinkSync(process.execPath, join(bin, "bun"));
   // The embedding model is shared with this machine's cache, so only the first pack check downloads it.
-  const env = { ...GIT, HOME: home, SGX_CONFIG_DIR: join(home, ".config", "sgx"), PATH: [bin, "/usr/bin", "/bin"].join(":"), SGX_MODEL_DIR: modelDir() };
+  const env = { ...GIT, SGX_UPDATE_CHECK: "0", HOME: home, SGX_CONFIG_DIR: join(home, ".config", "sgx"), PATH: [bin, "/usr/bin", "/bin"].join(":"), SGX_MODEL_DIR: modelDir() };
   const sgxRun = (...args: string[]) => run([sgx, ...args], repo, env);
 
   sgxRun("init", "--claude");

@@ -30,4 +30,11 @@ export async function main(argv: string[], out: (text: string) => void = (t) => 
   return runV2(findRoot(root ? resolve(root) : process.cwd()), rest, out);
 }
 
-if (import.meta.main) await exitProcess(await main(process.argv.slice(2)));
+if (import.meta.main) {
+  if (process.argv[2] === "--check-updates") {
+    const { checkUpdates } = await import("./v2/updates.ts");
+    await checkUpdates();
+  } else {
+    await exitProcess(await main(process.argv.slice(2)));
+  }
+}

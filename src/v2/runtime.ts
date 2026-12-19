@@ -110,6 +110,16 @@ function connections(modified: number, managed: Set<number>) {
   return { owner, hosts, candidates };
 }
 
+/** Hosts may start several processes or sessions. Group release reminders by application. */
+export function hookHost(): string {
+  const { owner, hosts } = connections(0, new Set());
+  const name = hosts.get(owner(process.ppid) ?? 0);
+  if (name) return name;
+  if (process.env.CLAUDECODE || process.env.CLAUDE_CODE_SESSION_ID) return "Claude Code";
+  if (process.env.CODEX_THREAD_ID || process.env.CODEX_SESSION_ID) return "Codex";
+  return "agent";
+}
+
 /** Old releases never registered. Only count this installation, checkout and exact MCP invocation. */
 function inCheckout(root: string, ids: number[]): number[] {
   if (!ids.length) return [];
