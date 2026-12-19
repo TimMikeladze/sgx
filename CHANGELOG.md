@@ -3,6 +3,12 @@
 Each published version of the `sgx.sh` package. Changes to the `--json` output are listed under the
 version that made them; see docs/json.md for what counts as breaking.
 
+## Unreleased
+
+- Managed MCP connections reload local updates and announce tool changes. The dashboard, session
+  hook and `sgx doctor` warn about older connections and update failures.
+- MCP and dashboard watchers refresh the index on startup and check for missed edits every five minutes.
+
 ## 0.4.0
 
 - `sgx toggle` switches the current Git checkout on or off. Pass a path to switch another checkout.

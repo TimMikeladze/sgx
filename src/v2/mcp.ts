@@ -4,6 +4,7 @@ import { explore, renderFeature } from "./feature.ts";
 import { renderTrace, trace } from "./trace.ts";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { offeredTools } from "./tools.ts";
 export { configuredTools, MCP_TOOLS, offeredTools } from "./tools.ts";
@@ -12,7 +13,7 @@ import { z } from "zod";
 import pkg from "../../package.json" with { type: "json" };
 import { openGraph, type Graph } from "../db/graph.ts";
 import { indexRepo } from "../index/indexer.ts";
-import { needsFullPass, SEED_PENDING, seedIndex } from "../index/seed.ts";
+import { SEED_PENDING, seedIndex } from "../index/seed.ts";
 import { startIndexWorker } from "../index/worker-host.ts";
 import { olderSgxNotice } from "./older.ts";
 import { startWatcher } from "../watch/watcher.ts";
@@ -236,7 +237,7 @@ export async function serveIdleMcp(): Promise<void> {
   });
 }
 
-export async function serveV2Mcp(root: string): Promise<void> {
+export async function serveV2Mcp(root: string, transport: Transport = new StdioServerTransport(), until?: Promise<void>): Promise<void> {
   // A new worktree's index starts as a copy of a sibling's; the first pass then parses what differs.
   const graph = openGraph(root, { seed: seedIndex });
   // Index passes run on a worker, so tool calls are answered while one runs (docs/v2/responsive-find.md).
@@ -245,17 +246,20 @@ export async function serveV2Mcp(root: string): Promise<void> {
   // startup timeout. Tool calls wait for it only when there is nothing to answer from yet; a seeded
   // copy answers at once and says so.
   const seeded = graph.epoch() > 0;
-  const ready = new Promise((r) => setImmediate(r)).then(() => (needsFullPass(graph) ? indexRepo(graph) : null)).catch(() => null);
+  let refreshError = "";
+  const ready = new Promise((r) => setImmediate(r)).then(() => indexRepo(graph)).catch(() => {
+    refreshError = "SGX could not refresh the index. Run sgx doctor before relying on these results.";
+  });
   const server = createV2Server(graph, {
     ready: seeded ? undefined : ready,
-    notice: () => [graph.getMeta(SEED_PENDING) === "1" ? CATCHING_UP : "", olderSgxNotice(graph)].filter(Boolean).join("\n"),
+    notice: () => [refreshError, graph.getMeta(SEED_PENDING) === "1" ? CATCHING_UP : "", olderSgxNotice(graph)].filter(Boolean).join("\n"),
   });
-  await server.connect(new StdioServerTransport());
-  const closed = new Promise<void>((resolve) => {
+  await server.connect(transport);
+  const closed = until ?? new Promise<void>((resolve) => {
     process.stdin.on("close", resolve);
     process.stdin.on("end", resolve);
   });
-  await ready;
+  // Start watching before the first pass completes, so edits during startup are observed.
   // A commit lands as a full index pass (the watcher follows HEAD); link its hunks to symbols then.
   // Vectors follow the index in the background; the first start fetches the model. A `find` call embeds
   // at most 100 changed symbols itself, so an edit made since the last pass is still found by meaning.
@@ -265,11 +269,14 @@ export async function serveV2Mcp(root: string): Promise<void> {
   };
   const watcher = startWatcher(graph, {
     debounceMs: 300,
+    reconcileMs: 300_000,
+    onReconciled: () => { refreshError = ""; },
     onIndexed: () => {
       void linkCommits(graph).catch(() => {});
       embed();
     },
   });
+  await ready;
   void linkCommits(graph).catch(() => {});
   embed();
   writeNotesIndex(root);

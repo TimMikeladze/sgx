@@ -260,7 +260,7 @@ function LocalDrafts() {
 function Tooling() {
   const setup = useQuery({ queryKey: ["wiring"], queryFn: api.wiring });
   const opencode = setup.data?.find(h => h.host === "opencode");
-  const status = useQuery({ queryKey: ["doctor"], queryFn: api.doctor });
+  const status = useQuery({ queryKey: ["doctor"], queryFn: api.doctor, refetchInterval: 30_000 });
   const path = useExamplePath();
   return (
     <div className="flex flex-col gap-6 px-5 py-4 max-[760px]:px-4">
@@ -285,6 +285,7 @@ function Tooling() {
               </div>
             ))}
             {opencode && <p className="text-mut">opencode · {opencode.wired ? "Project configured" : "Check project setup with sgx init --opencode --dry-run"}</p>}
+            {status.data.runtime.older.length > 0 && <p className="text-warn">Older MCP processes · {status.data.runtime.older.join(", ")}</p>}
             {status.data.recommendations.map(t => <p key={t} className="text-mut">{t}</p>)}
           </div>
         )}

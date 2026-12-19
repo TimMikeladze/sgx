@@ -126,6 +126,11 @@ export function seedIndex(root: string, dbPath: string): string | null {
  */
 export function startBackgroundSeed(root: string, dbPath: string): boolean {
   if (existsSync(dbPath) || !siblingIndexes(root, dbPath).some(usable)) return false;
+  return startBackgroundIndex(root);
+}
+
+/** Offline, throttled refresh for a checkout with no active managed writer. */
+export function startBackgroundIndex(root: string): boolean {
   const mark = join(root, ".sgx", "seeding");
   try {
     if (Date.now() - statSync(mark).mtimeMs < 60_000) return false;

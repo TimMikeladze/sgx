@@ -72,8 +72,9 @@ In a disabled checkout, the hook stays silent and creates no `.sgx/`. The MCP se
 until it's fixed. `sgx init` adds its repository when a list exists. `sgx disable` refuses a
 repository that a parent entry still covers and names the entry. Other commands run anywhere.
 
-The hook reads the list on every call. The MCP server reads it when it starts, so restart Claude Code
-or Codex after changing the list. The list is per machine and isn't committed (docs/v2/enabled-projects.md).
+The hook checks every call. Managed MCP servers check for changes every ten seconds and announce
+tool changes. Reconnect if the host still shows its previous tool list. The list is local to this
+machine. See [enabled projects](docs/v2/enabled-projects.md).
 
 ### Check the setup
 
@@ -86,6 +87,17 @@ Check the enabled list, global and project Claude Code and Codex settings, offer
 and index versions without creating an index. The file check compares sizes and modification times of
 indexed files. Run `sgx index` to pick up new files. The report shows configuration on disk.
 Use `/hooks` in Codex to check trust and session delivery.
+
+### When SGX changes
+
+Managed MCP servers detect local installation changes, let active calls finish and check that
+the replacement can list its tools before switching. If loading fails, the existing server keeps
+answering while SGX retries. The dashboard and `sgx doctor` show warnings. The session hook
+also reports a new warning once. Older sessions need one reconnect to pick up this behavior.
+
+The MCP server and dashboard run an incremental index pass at startup and every five minutes
+while open. File watchers handle ordinary edits. See [runtime updates](docs/v2/runtime-updates.md)
+for what can refresh automatically and when to restart.
 
 ## Write down what the code doesn't say
 
@@ -202,7 +214,7 @@ search hook works there too.
 On an enabled project, Claude Code, Codex and opencode get `explore`, `read`, `find`, `ask`, `graph`, `brief`,
 `trace`, `review` and `note` before the first note exists. For a smaller set, put
 `"mcpTools": ["ask", "brief", "review", "note"]` in `sgx.json` or set
-`SGX_MCP_TOOLS=ask,brief,review,note` in the host environment. Restart the MCP client after changes.
+`SGX_MCP_TOOLS=ask,brief,review,note` in the host environment. Reconnect if your client still shows the old tools.
 The benchmarks below used the earlier tool set.
 
 `scripts/memory-ab.ts` runs Claude Code and Codex on tasks whose right answer is only in a note, with

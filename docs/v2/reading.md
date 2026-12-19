@@ -38,7 +38,7 @@ Only local indexed UTF-8 text files up to 2 MB are eligible. Paths that resolve 
 
 ## Agent behavior
 
-The MCP instructions and session hook recommend available tools. Explicit `mcpTools` and `SGX_MCP_TOOLS` lists still apply. Add `explore` and `read` to a restricted list to opt in. Restart the MCP client after changing its tool list.
+The MCP instructions and session hook recommend available tools. Explicit `mcpTools` and `SGX_MCP_TOOLS` lists still apply. Add `explore` and `read` to a restricted list to opt in. Reconnect if the host still shows the previous list after SGX announces a change.
 
 The pre-tool hook compares path and content hashes for plain `cat` and unrestricted `Read` requests using the local session ledger. It gives at most one reminder per session. A prior request may have failed. The hook never blocks the read. Partial reads, pipelines and the opencode note plugin skip that reminder. Grep suggestions need evidence for at least two subject terms. A local draft covering several files stays out of automatic file notes unless the title names that path. Topic lookup can still retrieve it.
 

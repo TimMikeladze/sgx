@@ -319,8 +319,13 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
     return 0;
   }
   if (cmd === "mcp") {
-    const { serveIdleMcp, serveV2Mcp } = await import("./mcp.ts");
-    await (enabledFor(root) ? serveV2Mcp(root) : serveIdleMcp());
+    if (process.env.SGX_MCP_BACKEND === "1") {
+      const { serveIdleMcp, serveV2Mcp } = await import("./mcp.ts");
+      await (enabledFor(root) ? serveV2Mcp(root) : serveIdleMcp());
+    } else {
+      const { supervise } = await import("./supervisor.ts");
+      await supervise(root);
+    }
     return 0;
   }
   // Outside the enabled list the hook answers nothing, before the index is opened (or created).
@@ -353,6 +358,15 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
         return 0;
       }
       const res = await handleHook(graph, input);
+      if (input.hook_event_name === "SessionStart" || input.hook_event_name === "UserPromptSubmit") {
+        const { sessionWarning } = await import("./session-health.ts");
+        const warning = sessionWarning(graph, input);
+        if (warning) {
+          const additionalContext = [res?.hookSpecificOutput.additionalContext, warning].filter(Boolean).join("\n\n");
+          out(JSON.stringify({ systemMessage: warning, hookSpecificOutput: { hookEventName: input.hook_event_name, additionalContext } }));
+          return 0;
+        }
+      }
       if (res) out(JSON.stringify(res));
       return 0;
     }

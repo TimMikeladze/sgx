@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { copyFixture } from "../../test/helpers/repo.ts";
 import { projectId, projectRoot, readProjects, rememberProject } from "./projects.ts";
+import { publishRuntime } from "./runtime.ts";
 import { serveV2 } from "./server.ts";
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -59,6 +60,11 @@ test("one server answers for several projects, chosen by ?p=", async () => {
 
   const list = (await (await fetch(`${ui.url}/api/projects`)).json()) as { home: string; projects: { id: string; root: string; open: boolean }[] };
   expect(list.home).toBe(projectId(rootA));
+  publishRuntime(rootA, { build: "previous", warning: "SGX replacement failed" });
+  const health = async () => await (await fetch(`${ui.url}/api/health`)).json() as { warnings: string[] };
+  expect((await health()).warnings).toContain("SGX replacement failed");
+  publishRuntime(rootA, null);
+  expect((await health()).warnings).not.toContain("SGX replacement failed");
   expect(list.projects.map((p) => [p.root, p.open])).toEqual([[rootA, true]]);
 
   const added = await fetch(`${ui.url}/api/projects`, { method: "POST", body: JSON.stringify({ path: join(b.root, "src") }) });

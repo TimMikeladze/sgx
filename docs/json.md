@@ -1189,7 +1189,7 @@ sgx explore login --json
 
 ## doctor
 
-The enabled list, configured host scopes, tools, index and cached model. Unavailable indexes have fewer fields.
+The enabled list, configured host scopes, tools, index and cached model. Unavailable indexes have fewer fields. `runtime` reports a local build fingerprint, managed connection count, older process IDs and warnings.
 
 <!-- json:doctor -->
 ```sh
@@ -1198,7 +1198,7 @@ sgx doctor --json
 
 ```json
 {
-  "version": "0.3.0",
+  "version": "0.4.0",
   "enabled": true,
   "enabledMode": "all",
   "hosts": [
@@ -1264,6 +1264,12 @@ sgx doctor --json
     "files": 23,
     "changed": 0,
     "status": "current"
+  },
+  "runtime": {
+    "build": "2l6uam7mfrkmx",
+    "managed": 0,
+    "older": [],
+    "warnings": []
   },
   "recommendations": [
     "For claude, review sgx init --claude --dry-run (missing MCP, SessionStart, UserPromptSubmit, PreToolUse).",

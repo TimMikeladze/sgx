@@ -151,3 +151,17 @@ test("watch retains an edit across more than three transient batch failures", as
   expect(attempts).toBe(4);
 });
 
+
+test("periodic reconciliation repairs a change made before the watcher started", async () => {
+  const { repo, graph } = await open(await copyFixture());
+  let reconciled = false;
+  await repo.write("src/missed.ts", "export const missed = true;");
+  const watcher = startWatcher(graph, { debounceMs: 5, reconcileMs: 100, headPollMs: 60_000, onReconciled: () => { reconciled = true; } });
+  try {
+    for (let i = 0; i < 100 && !reconciled; i++) await Bun.sleep(30);
+    expect(reconciled).toBe(true);
+    expect(graph.stmt("SELECT 1 FROM files WHERE path='src/missed.ts'").get()).toBeTruthy();
+  } finally {
+    await watcher.stop();
+  }
+});

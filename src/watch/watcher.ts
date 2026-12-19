@@ -27,6 +27,9 @@ export interface WatchOptions {
   onError?: (err: unknown) => void;
   /** How often HEAD is read for new commits. Default `HEAD_POLL_MS`. */
   headPollMs?: number;
+  /** Backstop for missed filesystem events, using the same queue as ordinary edits. */
+  reconcileMs?: number;
+  onReconciled?: () => void;
 }
 
 export interface Watcher {
@@ -107,6 +110,7 @@ export function startWatcher(graph: Graph, opts: WatchOptions = {}): Watcher {
         }
         const result = await indexRepo(graph, { ...(files ? { files } : {}), ...(opts.pool ? { pool: opts.pool } : {}) });
         failures = 0;
+        if (full) opts.onReconciled?.();
         if (!result.changed) continue;
         opts.onIndexed?.(result);
         const batch = changeBatch(graph, result.epoch - 1);
@@ -139,6 +143,13 @@ export function startWatcher(graph: Graph, opts: WatchOptions = {}): Watcher {
       }, opts.headPollMs ?? HEAD_POLL_MS)
     : undefined;
   headTimer?.unref?.();
+  const reconcile = opts.reconcileMs ? setInterval(() => {
+    if (!stopped) {
+      rescan = true;
+      schedule();
+    }
+  }, opts.reconcileMs) : undefined;
+  reconcile?.unref?.();
 
   const fsw = watch(root, { recursive: true }, (_event, name) => {
     if (!name || stopped) return;
@@ -172,6 +183,7 @@ export function startWatcher(graph: Graph, opts: WatchOptions = {}): Watcher {
       stopped = true;
       clearTimeout(timer);
       if (headTimer) clearInterval(headTimer);
+      if (reconcile) clearInterval(reconcile);
       fsw.close();
       await running;
     },

@@ -5,6 +5,8 @@ import { dirname, join } from "node:path";
 import { openGraph } from "../db/graph.ts";
 import { EXTRACTOR_VERSION } from "../index/indexer.ts";
 import { SEARCH_VERSION } from "../search/index.ts";
+import { installedBuild, publishRuntime, runtimeStatus } from "./runtime.ts";
+import { sessionWarning } from "./session-health.ts";
 import { doctor, renderDoctor } from "./doctor.ts";
 import { mergeClaudeSettings, mergeCodexToml, mergeMcpJson } from "./init.ts";
 
@@ -79,4 +81,28 @@ test("doctor detects stale files and incompatible versions without migrating or 
   const files = readdirSync(root, { recursive: true }).sort();
   expect(doctor(root, home).index.status).toBe("outdated");
   expect(readdirSync(root, { recursive: true }).sort()).toEqual(files);
+});
+
+test("runtime warnings reach doctor and the hook once per session and clear on recovery", () => {
+  const root = checkout();
+  const graph = openGraph(root);
+  graph.setMeta("epoch", "1");
+  const event = { session_id: "abc", hook_event_name: "SessionStart" };
+  const warning = "SGX could not load new tools.";
+  try {
+    const build = installedBuild().id;
+    publishRuntime(root, { build: "old", warning: "" });
+    expect(runtimeStatus(root).warnings.join(" ")).toContain("waiting");
+    publishRuntime(root, { build: "old", warning });
+    expect(renderDoctor(doctor(root, home))).toContain(warning);
+    expect(sessionWarning(graph, event)).toContain(warning);
+    expect(sessionWarning(graph, event, Date.now() + 70_000)).toBe("");
+    expect(sessionWarning(graph, { ...event, session_id: "other" })).toContain(warning);
+    publishRuntime(root, { build, warning: "" });
+    expect(runtimeStatus(root).warnings).toEqual([]);
+    publishRuntime(root, null);
+    expect(runtimeStatus(root).managed).toBe(0);
+  } finally {
+    graph.close();
+  }
 });

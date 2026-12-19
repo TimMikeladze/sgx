@@ -47,9 +47,8 @@ user. Every other command (`ask`, `ui`, `index`, …) runs anywhere: running one
 ## Limits
 
 - The list is per machine. It isn't shared with teammates or committed.
-- The hook reads the list on every call, so `enable` and `disable` apply on the next prompt. The MCP
-  server reads it once at start: a session that was outside the list keeps an empty server until
-  Claude Code or Codex restarts it.
+- The hook reads the list on every call. A managed MCP connection checks before serving a tool and
+  polls every ten seconds. If a host caches the previous tool list, reconnect SGX.
 - A repository wired by `init` and wired for the user runs the hook twice. The list doesn't change
   that.
 
@@ -64,5 +63,5 @@ With a list, toggling adds or removes a direct entry. Entries cover nested check
 When a parent entry or the default enables the checkout, toggling off instead adds its exact
 root to `disabledProjects`. That exception applies only to the named checkout. Toggling
 back on, enabling it explicitly or running `sgx init` there clears the exception.
-`sgx across --enabled` excludes disabled checkouts. Restart any connected MCP clients
-to refresh their tool lists.
+`sgx across --enabled` excludes disabled checkouts. See [runtime updates](runtime-updates.md)
+for how connected clients refresh their tool lists.

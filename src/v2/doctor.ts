@@ -11,6 +11,7 @@ import { SCHEMA_VERSION } from "../db/migrations.ts";
 import { EXTRACTOR_VERSION } from "../index/indexer.ts";
 import { SEARCH_VERSION } from "../search/index.ts";
 import { MODEL, MODEL_ID, modelDir, vectorsEnabled } from "../search/vectors.ts";
+import { runtimeStatus } from "./runtime.ts";
 import { enabledFor, readEnabled } from "./enabled.ts";
 import { MCP_ID } from "./init.ts";
 import { MCP_TOOLS, offeredTools } from "./tools.ts";
@@ -18,7 +19,7 @@ import { MCP_TOOLS, offeredTools } from "./tools.ts";
 const EVENTS = ["SessionStart", "UserPromptSubmit", "PreToolUse"] as const;
 const expected = { schema: SCHEMA_VERSION, extractor: Number(EXTRACTOR_VERSION), search: Number(SEARCH_VERSION) };
 
-function inspectIndex(root: string) {
+export function inspectIndex(root: string) {
   const path = graphPath(root);
   if (!existsSync(path)) return { status: "missing" as const, expected };
   let db: Database | undefined;
@@ -168,7 +169,8 @@ export function doctor(root: string, home = homedir()) {
   else if (index.status === "unavailable") recommendations.push("Check index permissions and retry when the writer is idle.");
   else if (index.status !== "current" || model.status === "missing") recommendations.push("Run sgx index to refresh the index. With vectors enabled it may download the model.");
   if (model.status === "unreadable" || model.status === "invalid") recommendations.push("Check your model cache or set SGX_MODEL_DIR to a valid model directory.");
-  return { version: pkg.version, enabled, enabledMode, hosts, errors, model, index, recommendations };
+  const runtime = runtimeStatus(root);
+  return { version: pkg.version, enabled, enabledMode, hosts, errors, model, index, runtime, recommendations };
 }
 
 export function renderDoctor(d: ReturnType<typeof doctor>): string {
@@ -176,6 +178,8 @@ export function renderDoctor(d: ReturnType<typeof doctor>): string {
   const scope = (s: ReturnType<typeof wiring>) => `MCP ${s.mcp ? "present" : "missing"}, hooks ${s.hooks.join(", ") || "none"}`;
   return [
     `sgx ${d.version} · ${d.enabled ? "enabled" : "disabled"} (${d.enabledMode})`,
+    ...d.runtime.warnings.map(warning => "Warning · " + warning),
+    `MCP · ${d.runtime.managed} managed · ${d.runtime.older.length} older${d.runtime.older.length ? " (PIDs " + d.runtime.older.join(", ") + ")" : ""}`,
     ...d.hosts.flatMap((h) => [
       `${h.client === "claude" ? "Claude Code" : "Codex"} · tools offered by sgx mcp: ${h.tools.join(", ") || "none"}`,
       `  global   ${scope(h.global)}`,

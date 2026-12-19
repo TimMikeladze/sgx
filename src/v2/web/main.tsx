@@ -47,6 +47,7 @@ function Shell() {
   const live = useLive();
   const [palette, setPalette] = useState(false);
   const [theme, setTheme] = useTheme();
+  const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 30_000 });
   const overview = useQuery({ queryKey: ["overview"], queryFn: api.overview });
   const close = useCallback(() => setPalette(false), []);
   useEffect(() => {
@@ -68,7 +69,7 @@ function Shell() {
   }, [project]);
 
   return (
-    <div className="grid h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)]">
+    <div className="grid h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)]">
       <header className="flex h-[44px] items-stretch gap-2 border-b border-line bg-pane px-3 max-[760px]:h-auto max-[760px]:flex-wrap max-[760px]:gap-y-0">
         <div className="flex min-w-0 flex-none items-center gap-1 pr-1">
           <a href={href.home()} className="flex flex-none items-center" title={project} aria-label="sgx home">
@@ -116,6 +117,15 @@ function Shell() {
           <ThemeSwitch theme={theme} setTheme={setTheme} />
         </div>
       </header>
+      <div role="status" aria-live="polite">
+        {!!health.data?.warnings.length && (
+          <div className="flex items-center gap-3 border-b border-warn/40 bg-warn/10 px-4 py-2 text-[13px]">
+            <span className="font-medium text-warn">SGX warning</span>
+            <div className="min-w-0 flex-1">{health.data.warnings.map(w => <p key={w}>{w}</p>)}</div>
+            <a className="shrink-0 text-tx underline underline-offset-2" href={href.session()}>Agent setup</a>
+          </div>
+        )}
+      </div>
       <main className="min-h-0 min-w-0">
         <Boundary page={`${route.section}/${route.id}`}>
           {route.section === "explore" && <ExplorePage route={route} />}

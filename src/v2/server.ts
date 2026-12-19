@@ -7,12 +7,13 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { openGraph, type Graph } from "../db/graph.ts";
 import { indexRepo } from "../index/indexer.ts";
-import { needsFullPass, seedIndex } from "../index/seed.ts";
+import { seedIndex } from "../index/seed.ts";
 import { startIndexWorker } from "../index/worker-host.ts";
 import { startWatcher } from "../watch/watcher.ts";
 import { linkCommits } from "./commit-links.ts";
 import { promptContext } from "./context.ts";
-import { doctor } from "./doctor.ts";
+import { runtimeStatus, tryBuild } from "./runtime.ts";
+import { doctor, inspectIndex } from "./doctor.ts";
 import { renderTrace, trace } from "./trace.ts";
 import { learn } from "./learn.ts";
 import { metrics } from "./feedback.ts";
@@ -34,6 +35,7 @@ import { repoPath } from "./paths.ts";
 import { uiRoutes } from "./web-routes.ts";
 import { projectId, projectRoot, readProjects, rememberProject } from "./projects.ts";
 
+const loadedBuild = tryBuild();
 const HOST = "127.0.0.1";
 export const V2_PORT = 4827;
 const POLL_MS = 1500;
@@ -151,10 +153,16 @@ async function openProject(root: string): Promise<ProjectContext> {
   // Passes run on a worker (docs/v2/responsive-find.md). A seeded copy serves while its first pass
   // runs; an empty index has nothing to serve, so the page waits for it.
   const worker = startIndexWorker(graph);
-  const first = needsFullPass(graph) ? indexRepo(graph).catch(() => null) : null;
+  let failed = false;
+  let refreshing = true;
+  const first = indexRepo(graph).catch(() => { failed = true; }).finally(() => { refreshing = false; });
   if (graph.epoch() === 0) await first;
   // A commit lands as a full index pass (the watcher follows HEAD); link its hunks to symbols then.
-  const watcher = startWatcher(graph, { debounceMs: 300, onIndexed: () => void linkCommits(graph).catch(() => {}) });
+  const watcher = startWatcher(graph, {
+    debounceMs: 300, reconcileMs: 300_000,
+    onReconciled: () => { failed = false; },
+    onIndexed: () => void linkCommits(graph).catch(() => {}),
+  });
   void linkCommits(graph).catch(() => {});
   // Whoever clicks in the page is a person, even when an agent started the server: attribute to git's user.
   const person = (): string => author(root, {});
@@ -177,6 +185,19 @@ async function openProject(root: string): Promise<ProjectContext> {
       switch (path) {
         case "metrics": return json(metrics(root));
         case "doctor": return json(doctor(root));
+        case "health": {
+          const disk = tryBuild();
+          const { warnings } = runtimeStatus(root, disk);
+          if (disk && loadedBuild && loadedBuild.id !== disk.id) warnings.push("SGX changed on disk. Restart sgx ui to load the latest dashboard.");
+          const index = inspectIndex(root);
+          if (failed) warnings.push("Index refresh failed. Run sgx doctor to check this checkout.");
+          else if (index.status !== "current") {
+            if (refreshing) warnings.push("Refreshing the index. Search results may be incomplete.");
+            else if (index.status === "stale") warnings.push("The index is stale. SGX will retry automatically. Run sgx index to refresh now.");
+            else warnings.push(`Index ${index.status}. Run sgx doctor to check this checkout.`);
+          }
+          return json({ warnings });
+        }
         case "learning": return json(learn(graph, [], { dryRun: true }));
         case "overview": {
           const { notes, sessions } = load();

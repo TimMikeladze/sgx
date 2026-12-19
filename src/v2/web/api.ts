@@ -94,6 +94,7 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 const enc = encodeURIComponent;
 
 export const api = {
+  health: () => get<{ warnings: string[] }>("health"),
   overview: () => get<Overview>("overview"),
   area: (key: string) => get<AreaDetail>(`area?key=${enc(key)}`),
   session: (id: string) => get<SessionDetail>(`session?id=${enc(id)}`),

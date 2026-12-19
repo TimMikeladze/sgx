@@ -470,13 +470,21 @@ to restore access. Use <code>sgx enabled</code> to see the list and exceptions.<
 <p>In a disabled checkout, the hook stays silent and creates no <code>.sgx/</code>. The MCP server offers no tools. A file that isn&#39;t valid JSON turns both off
 until it&#39;s fixed. <code>sgx init</code> adds its repository when a list exists. <code>sgx disable</code> refuses a
 repository that a parent entry still covers and names the entry. Other commands run anywhere.</p>
-<p>The hook reads the list on every call. The MCP server reads it when it starts, so restart Claude Code
-or Codex after changing the list. The list is per machine and isn&#39;t committed (docs/v2/enabled-projects.md).</p>
+<p>The hook checks every call. Managed MCP servers check for changes every ten seconds and announce
+tool changes. Reconnect if the host still shows its previous tool list. The list is local to this
+machine. See <a href="docs/v2/enabled-projects.md">enabled projects</a>.</p>
 <h4 class="sub" id="check-the-setup">Check the setup</h4><figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>sgx doctor
 sgx doctor --json</code></pre></figure><p>Check the enabled list, global and project Claude Code and Codex settings, offered tools, model cache
 and index versions without creating an index. The file check compares sizes and modification times of
 indexed files. Run <code>sgx index</code> to pick up new files. The report shows configuration on disk.
 Use <code>/hooks</code> in Codex to check trust and session delivery.</p>
+<h4 class="sub" id="when-sgx-changes">When SGX changes</h4><p>Managed MCP servers detect local installation changes, let active calls finish and check that
+the replacement can list its tools before switching. If loading fails, the existing server keeps
+answering while SGX retries. The dashboard and <code>sgx doctor</code> show warnings. The session hook
+also reports a new warning once. Older sessions need one reconnect to pick up this behavior.</p>
+<p>The MCP server and dashboard run an incremental index pass at startup and every five minutes
+while open. File watchers handle ordinary edits. See <a href="docs/v2/runtime-updates.md">runtime updates</a>
+for what can refresh automatically and when to restart.</p>
 </div></section>
 <section class="doc-section" id="write-down-what-the-code-doesn-t-say"><h2>Write down what the code doesn&#39;t say</h2><div class="prose"><p>A note is a decision, a rule that must stay true, a gotcha, a concept, or a question for a person,
 anchored to the symbols or files it is about. Each one is a file in <code>.sgx/notes/</code>, committed with the
@@ -555,7 +563,7 @@ search hook works there too.
 On an enabled project, Claude Code, Codex and opencode get <code>explore</code>, <code>read</code>, <code>find</code>, <code>ask</code>, <code>graph</code>, <code>brief</code>,
 <code>trace</code>, <code>review</code> and <code>note</code> before the first note exists. For a smaller set, put
 <code>&quot;mcpTools&quot;: [&quot;ask&quot;, &quot;brief&quot;, &quot;review&quot;, &quot;note&quot;]</code> in <code>sgx.json</code> or set
-<code>SGX_MCP_TOOLS=ask,brief,review,note</code> in the host environment. Restart the MCP client after changes.
+<code>SGX_MCP_TOOLS=ask,brief,review,note</code> in the host environment. Reconnect if your client still shows the old tools.
 The benchmarks below used the earlier tool set.</p>
 <p><code>scripts/memory-ab.ts</code> runs Claude Code and Codex on tasks whose right answer is only in a note, with
 and without sgx, in copies of the test fixture. Three runs each on 2026-12-05 (Claude Code <code>sonnet</code>,
