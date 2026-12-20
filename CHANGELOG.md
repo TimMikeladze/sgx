@@ -3,7 +3,7 @@
 Each published version of the `sgx.sh` package. Changes to the `--json` output are listed under the
 version that made them; see docs/json.md for what counts as breaking.
 
-## Unreleased
+## 0.7.0
 
 - `sgx ui` prints its address and starts listening before the first index pass. It used to index
   the whole directory first and print nothing, so a large or non-git directory looked like a hang.
