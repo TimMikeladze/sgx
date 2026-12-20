@@ -89,17 +89,12 @@ try {
   check("sessions", Array.isArray(JSON.parse(sgxRun("sessions", "--json"))));
   check("hook", run(["sh", "-c", `echo '{"hook_event_name":"SessionStart","session_id":"x"}' | ${sgx} hook`], repo, env) !== undefined);
 
-  // The UI builds in-process; a page without Tailwind's utilities means the build lost the plugin.
-  const ui = Bun.spawn([sgx, "ui", "--port", "4899"], { cwd: repo, env: { ...process.env, ...env }, stdout: "pipe", stderr: "pipe" });
+  // The UI builds in-process in the daemon `sgx ui` starts; a page without Tailwind's utilities
+  // means the build lost the plugin. The MCP check below goes through the same daemon.
   try {
-    let url = "";
-    const reader = ui.stdout.getReader();
-    for (let text = ""; !url; ) {
-      const { value, done } = await reader.read();
-      if (done) throw new Error("sgx ui exited before listening");
-      text += new TextDecoder().decode(value);
-      url = /listening on (http\S+)/.exec(text)?.[1] ?? "";
-    }
+    const printed = run([sgx, "ui", "--port", "4899"], repo, env);
+    const url = /(http:\/\/127\.0\.0\.1:\d+)/.exec(printed)?.[1];
+    if (!url) throw new Error(`sgx ui printed no address: ${printed}`);
     const html = await (await fetch(url)).text();
     const css = /href="([^"]+\.css)"/.exec(html)?.[1];
     const js = /src="([^"]+\.js)"/.exec(html)?.[1];
@@ -107,8 +102,9 @@ try {
     check("ui CSS has Tailwind utilities", (await (await fetch(new URL(css!, url))).text()).includes(".flex{display:flex}"));
     check("ui serves the script", (await fetch(new URL(js!, url))).ok);
     check("ui API answers", (await fetch(new URL("/api/notes", url))).ok);
-  } finally {
-    ui.kill();
+  } catch (e) {
+    run([sgx, "serve", "stop"], repo, env);
+    throw e;
   }
 
   // MCP over stdio: initialize, then list the tools.
@@ -131,6 +127,7 @@ try {
     check("mcp lists its tools", ["find", "read", "explore"].every(name => list?.result?.tools?.some((t: { name: string }) => t.name === name)), text.slice(0, 300));
   } finally {
     mcp.kill();
+    run([sgx, "serve", "stop"], repo, env);
   }
 
   // bunx straight from the tarball, in a directory with no install.
