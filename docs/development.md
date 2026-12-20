@@ -84,9 +84,11 @@ npm publish --dry-run         # check the file list
 npm publish                   # prepublishOnly runs typecheck, tests and the pack check first
 ```
 
-`release` is [bumpp](https://github.com/antfu-collective/bumpp). After the bump it runs
-`scripts/release-prep.ts`, which renames `## Unreleased` to `## <version>` and rebuilds the site
-(the page prints the version). It stops before committing if the changelog has neither section.
+`release` is [bumpp](https://github.com/antfu-collective/bumpp). Before the prompt,
+`scripts/release-prep.ts --check` stops it if CHANGELOG.md has no `## Unreleased` section (or a
+section for a newer version), so a refused release leaves package.json alone. After the bump the
+same script renames `## Unreleased` to `## <version>` and rebuilds the site (the page prints the
+version).
 `bun run release -- --release patch -y` skips the prompt.
 
 ## Layout

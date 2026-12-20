@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { stampChangelog } from "./release-prep.ts";
+import { checkChangelog, stampChangelog } from "./release-prep.ts";
 
 test("stamps the Unreleased section with the version", () => {
   expect(stampChangelog("# Changelog\n\n## Unreleased\n\n- a\n\n## 0.1.0\n", "0.2.0"))
@@ -13,4 +13,13 @@ test("leaves a changelog that already has the version", () => {
 
 test("refuses a release with nothing written for it", () => {
   expect(() => stampChangelog("## 0.1.0\n\n- a\n", "0.2.0")).toThrow("Unreleased");
+});
+
+test("check passes with an Unreleased section or a section written ahead", () => {
+  expect(() => checkChangelog("## Unreleased\n\n- a\n\n## 0.1.0\n", "0.1.0")).not.toThrow();
+  expect(() => checkChangelog("## 0.2.0\n\n- a\n\n## 0.1.0\n", "0.1.0")).not.toThrow();
+});
+
+test("check fails when the newest section is the current version", () => {
+  expect(() => checkChangelog("# Changelog\n\n## 0.1.0\n\n- a\n", "0.1.0")).toThrow("Unreleased");
 });

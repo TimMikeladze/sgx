@@ -3,6 +3,14 @@
 Each published version of the `sgx.sh` package. Changes to the `--json` output are listed under the
 version that made them; see docs/json.md for what counts as breaking.
 
+## Unreleased
+
+- The project menu leaves out temp checkouts and linked worktrees. They stay in `projects.json`, so
+  `?p=` still opens them, and the menu shows one while it is the current project or open in this
+  server.
+
+- The map labels its ends "Entry points" and "Foundations".
+
 ## 0.9.0
 
 - One sgx daemon serves MCP and the web UI for every project on the machine. `sgx mcp` is now a

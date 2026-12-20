@@ -51,7 +51,7 @@
     "memory-ab": "bun run scripts/memory-ab.ts",
     "json-doc": "bun run scripts/json-doc.ts",
     "pack-check": "bun run scripts/pack-check.ts",
-    "release": "bumpp --all --execute \"bun scripts/release-prep.ts\" --commit \"release v%s\" --tag --push",
+    "release": "bun scripts/release-prep.ts --check && bumpp --all --execute \"bun scripts/release-prep.ts\" --commit \"release v%s\" --tag --push",
     "prepublishOnly": "bun run typecheck && bun test && bun run pack-check",
     "prepack": "bun run build-ui"
   },
