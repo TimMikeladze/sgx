@@ -309,13 +309,18 @@ describe("atlas and ask", () => {
     expect(areaOf("README.md")).toBe("(root)");
     expect(headerSummary("/**\n * Index the repository. Then more.\n */\nexport {}")).toBe("Index the repository.");
     expect(headerSummary("// eslint-disable\nx")).toBe("");
+    expect(headerSummary("// https://docs.expo.dev/guides/using-eslint/\nx")).toBe("");
 
     const repo = await copyFixture();
     cleanups.push(repo.cleanup);
+    writeFileSync(join(repo.root, "src/util/index.ts"), "/** Small string helpers shared by the CLI and auth. */\nexport * from \"./format.ts\";\n");
     const graph = await indexed(repo);
     const atlas = buildAtlas(graph, [], []);
+    // src/auth has no entry file: its files' comments describe those files, not the area.
     const auth = atlas.areas.find((a) => a.key === "src/auth")!;
-    expect(auth.purpose.length).toBeGreaterThan(0);
+    expect(auth).toMatchObject({ purpose: "", purposeFrom: "none" });
+    expect(auth.tour.length).toBeGreaterThan(0);
+    expect(atlas.areas.find((a) => a.key === "src/util")).toMatchObject({ purpose: "Small string helpers shared by the CLI and auth.", purposeFrom: "header" });
     expect(atlas.edges).toContainEqual(expect.objectContaining({ from: "src", to: "src/auth" }));
     // tests/login.ts imports src/auth, but a test's imports aren't how the code is built.
     expect(atlas.edges.some((e) => e.from === "tests")).toBe(false);

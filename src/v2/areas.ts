@@ -89,7 +89,7 @@ export function headerSummary(text: string): string {
     if (doc) body = doc[1]!;
   }
   body = body.replace(/\s+/g, " ").replace(/\{@link ([^}]+)\}/g, "$1").trim();
-  if (!body || /^(eslint|@ts-|biome|prettier)/.test(body)) return "";
+  if (!body || /^(eslint|@ts-|biome|prettier)/.test(body) || /^(?:see )?<?https?:\/\/\S+>?$/i.test(body)) return "";
   const end = body.search(/(?<=[.!?])\s+(?=[A-Z`(])/);
   const first = end > 0 ? body.slice(0, end) : body;
   return first.length > 260 ? `${first.slice(0, 257).replace(/\s+\S*$/, "")}…` : first;
@@ -220,13 +220,24 @@ export function buildAtlas(graph: Graph, notes: Note[], sessions: SessionView[],
       const summary = headerSummary(text) || symbolDoc(f.id);
       if (summary.length >= 20) tour.push({ path: f.path, summary, importers: n });
     }
+    const headerOf = (path: string): string => {
+      try {
+        const summary = headerSummary(readFileSync(join(root, path), "utf8").slice(0, 4000));
+        return summary.length >= 20 ? summary : "";
+      } catch {
+        return "";
+      }
+    };
     const concepts = notes.filter((n) => n.kind === "concept" && n.status !== "retired");
     // The area's directory first; a top-level area like `src` can't be anchored by directory without
     // covering everything under it, so a concept anchored to one of its own files counts too.
     const concept =
       concepts.find((n) => n.anchors.some((a) => !a.qualname && a.path.replace(/\/+$/, "") === key)) ??
       concepts.find((n) => n.anchors.some((a) => !a.qualname && !a.path.endsWith("/") && areaOf(a.path) === key));
-    const purpose = concept ? firstParagraph(concept.body) || concept.title : tour[0]?.summary ?? "";
+    // Without a concept note, only the area's own entry file (its header, else its main export's doc)
+    // speaks for the area. The most imported file's comment describes that file ("One pool per function instance…" for all of `server`).
+    const main = ranked.find((r) => r.main < NOT_MAIN);
+    const purpose = concept ? firstParagraph(concept.body) || concept.title : main ? headerOf(main.f.path) || symbolDoc(main.f.id) : "";
     const owners = new Map<string, number>();
     for (const o of ownerRows) if (inArea(o.path)) owners.set(o.email, (owners.get(o.email) ?? 0) + o.commits);
     const shas = new Set<string>();
@@ -294,15 +305,17 @@ export function buildAtlas(graph: Graph, notes: Note[], sessions: SessionView[],
 }
 
 /** The file a person would open first: named after the area, then the conventional entry names. */
+/** Above every entry name's rank: `app` is 9th in the list, and used to tie with "not an entry file". */
+const NOT_MAIN = 99;
 function mainRank(key: string, path: string): number {
   const rest = key === "(root)" ? path : path.slice(key.length + 1);
-  if (rest.includes("/")) return 9;
+  if (rest.includes("/")) return NOT_MAIN;
   const stem = rest.replace(/\.[^.]+$/, "");
   const area = basename(key);
   if (stem === area || stem === `${area.replace(/s$/, "")}er` || stem === area.replace(/s$/, "")) return 0;
   const order = ["index", "main", "mod", "__init__", "lib", "core", "server", "cli", "app"];
   const i = order.indexOf(stem);
-  return i < 0 ? 9 : 1 + i;
+  return i < 0 ? NOT_MAIN : 1 + i;
 }
 
 function firstParagraph(text: string): string {
