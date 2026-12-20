@@ -172,8 +172,10 @@ stored for it. [graph.md](graph.md) has the node and edge types, the query, and 
 An area is a directory that holds code, chosen the way a person would draw the project on a
 whiteboard: `src/index`, `src/ui`, `mod`. Each area shows:
 
-- Purpose: the area's `concept` note if there is one; otherwise the header comment of its most
-  imported file; otherwise "no description yet" with a button to write the concept note.
+- Purpose: the area's `concept` note if there is one; otherwise the header comment (or main export's
+  doc) of the area's entry file, such as `index.ts`, `app.ts` or a file named after the directory;
+  otherwise "no description yet" with a button to write the concept note. The most imported file's
+  comment describes that file, not the area, so it only appears in the tour.
 - Rules, decisions and gotchas anchored inside it.
 - Owners from git, by recent commit share.
 - Activity: commits in the last 90 days and sessions in the last 14.
@@ -187,7 +189,8 @@ optional and never required to make the page useful.
 The benchmark evidence sets the rules:
 
 - Add nothing to a turn unless there is something the agent cannot get from the prompt or the code.
-  With no notes in a repository, sgx costs zero tokens per session.
+  With no notes, a session pays for the tool guidance at start and the prompt pack
+  ([prompt-context.md](prompt-context.md)), which is empty for a request with nothing to find.
 - Never deny, rewrite or delay a tool call.
 - Name shell commands, not MCP schemas. Agents call `sgx note` from Bash like any other command; there
   is no schema in every turn.
@@ -197,15 +200,16 @@ The benchmark evidence sets the rules:
 
 | Event | What sgx does | Output to the model |
 |---|---|---|
-| `SessionStart` | records the session; builds a brief | only non-empty parts, at most ~250 tok: other agents working in this repo and what they are touching, questions answered since the last session, a one-line `sgx note` hint when the repo has notes |
+| `SessionStart` | records the session; runs `sgx learn`; builds a brief | which sgx commands to reach for (one sentence per offered MCP tool, about 120 tok), then only non-empty parts: other agents working in this repo and what they are touching, questions answered since the last session, a one-line `sgx note` hint when the repo has notes, new local drafts |
 | `UserPromptSubmit` | matches the prompt against note titles and bodies and past session intents, then looks the request up in the index (docs/v2/prompt-context.md) | up to two notes, "a codex session on 10-18 worked on this; it wrote docs/redesign/" when an earlier session had nearly the same intent, and the code the request names or matches with bodies and uses, under 5,000 characters |
 | `PreToolUse` on `Read`, `Edit`, `Write`, `MultiEdit`, and `Bash` commands that name a repository file | finds notes anchored to that file or its symbols | up to three notes not yet shown this session, accepted first; a changed anchor says "may be out of date" |
-| `PostToolUse` on `Edit`, `Write`, `Bash` | records the edit or command; recognizes test runs and their exit codes | nothing |
-| `Stop`, `SubagentStop` | records the outcome from `last_assistant_message` | nothing |
 
-`handoff: "ask"` in `sgx.json` makes `Stop` block once per session when files were edited and no note
-was written, asking for anything the next agent should know. It costs a turn, so it is off by default
-and only turned on after the memory benchmark below shows it pays.
+`sgx init` wires only these three. Edits, commands, test exit codes and the outcome come from the
+transcripts Claude Code and Codex already write, read when `sgx sessions`, `sgx learn` or the UI asks,
+so there is no `PostToolUse` or `Stop` hook. A `Stop` hook that blocks once per session to ask for a
+note (`handoff: "ask"` in earlier drafts of this doc) was never built: it costs a turn per session and
+the memory benchmark hasn't shown it pays. `SessionStart` runs `sgx learn` instead, which keeps local
+drafts from finished sessions for a person to promote or dismiss.
 
 Hooks are short CLI calls. When `sgx ui` is running, Claude Code can use `http` hooks that POST to it
 instead and skip the process start.
