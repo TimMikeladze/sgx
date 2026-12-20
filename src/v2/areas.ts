@@ -179,6 +179,14 @@ export function buildAtlas(graph: Graph, notes: Note[], sessions: SessionView[],
     entryCount.set(r.dst, e);
   }
   const pathById = new Map(all.map((f) => [f.id, f.path]));
+  // A concept anchored to a directory (`scripts`, `src/app`) names that area; only file anchors fall back to their area.
+  const filePaths = new Set(all.map((f) => f.path));
+  /** The area a file or directory anchor sits in: `scripts` is the scripts area, not a file at the root. */
+  const anchorArea = (path: string): string => {
+    const p = path.replace(/\/+$/, "");
+    const file = filePaths.has(p) || (!byArea.has(p) && /\.\w+$/.test(p));
+    return areaOf(file ? p : `${p}/_`);
+  };
 
   // A main file without a header comment usually documents its main export instead.
   const docRows = graph
@@ -233,7 +241,7 @@ export function buildAtlas(graph: Graph, notes: Note[], sessions: SessionView[],
     // covering everything under it, so a concept anchored to one of its own files counts too.
     const concept =
       concepts.find((n) => n.anchors.some((a) => !a.qualname && a.path.replace(/\/+$/, "") === key)) ??
-      concepts.find((n) => n.anchors.some((a) => !a.qualname && !a.path.endsWith("/") && areaOf(a.path) === key));
+      concepts.find((n) => n.anchors.some((a) => !a.qualname && filePaths.has(a.path) && areaOf(a.path) === key));
     // Without a concept note, only the area's own entry file (its header, else its main export's doc)
     // speaks for the area. The most imported file's comment describes that file ("One pool per function instance…" for all of `server`).
     const main = ranked.find((r) => r.main < NOT_MAIN);
@@ -249,7 +257,7 @@ export function buildAtlas(graph: Graph, notes: Note[], sessions: SessionView[],
       if (ts > last) last = ts;
     }
     const touched = sessions.filter((s) => s.ended >= now - 14 * DAY && s.edited.some((e) => inArea(e.path)));
-    const anchored = notes.filter((n) => n.status !== "retired" && n.source === "note" && n.anchors.some((a) => inArea(a.path.replace(/\/+$/, "")) || a.path.replace(/\/+$/, "") === key));
+    const anchored = notes.filter((n) => n.status !== "retired" && n.source === "note" && n.anchors.some((a) => anchorArea(a.path) === key));
     const counts: Partial<Record<NoteKind, number>> = {};
     let changed = 0;
     for (const n of anchored) {

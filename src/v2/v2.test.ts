@@ -314,6 +314,7 @@ describe("atlas and ask", () => {
     const repo = await copyFixture();
     cleanups.push(repo.cleanup);
     writeFileSync(join(repo.root, "src/util/index.ts"), "/** Small string helpers shared by the CLI and auth. */\nexport * from \"./format.ts\";\n");
+    writeFileSync(join(repo.root, "build.ts"), "export const target = \"bun\";\n");
     const graph = await indexed(repo);
     const atlas = buildAtlas(graph, [], []);
     // src/auth has no entry file: its files' comments describe those files, not the area.
@@ -328,6 +329,14 @@ describe("atlas and ask", () => {
     // on `src` would cover everything under it.
     writeNote(repo.root, graph, { kind: "concept", title: "What src is for", body: "The entry point.", anchors: ["src/cli.ts"] });
     expect(buildAtlas(graph, readNotes(repo.root), []).areas.find((a) => a.key === "src")).toMatchObject({ purpose: "The entry point.", purposeFrom: "note" });
+    // A directory anchor without a slash names that area, not a file in its parent.
+    writeNote(repo.root, graph, { kind: "concept", title: "What tests is", body: "Integration tests.", anchors: ["tests"] });
+    writeNote(repo.root, graph, { kind: "rule", title: "Keep logins pure", body: "No I/O.", anchors: ["tests"] });
+    const after = buildAtlas(graph, readNotes(repo.root), []).areas;
+    expect(after.find((a) => a.key === "tests")).toMatchObject({ purpose: "Integration tests.", notes: { concept: 1, rule: 1 } });
+    const top = after.find((a) => a.key === "(root)")!;
+    expect(top.purpose).not.toBe("Integration tests.");
+    expect(top.notes.rule ?? 0).toBe(0);
 
     const keys = atlas.areas.map((a) => a.key);
     const wide = layered(keys, atlas.edges, columnsFor(keys.length, 1400, 500));
