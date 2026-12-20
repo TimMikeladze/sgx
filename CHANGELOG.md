@@ -3,7 +3,7 @@
 Each published version of the `sgx.sh` package. Changes to the `--json` output are listed under the
 version that made them; see docs/json.md for what counts as breaking.
 
-## Unreleased
+## 0.8.0
 
 - `/sgx` in Claude Code lists sgx's commands and says whether sgx is on in this checkout, and why.
   It runs the new `sgx status`. `sgx init --claude` writes it to `.claude/commands/sgx.md`, and
