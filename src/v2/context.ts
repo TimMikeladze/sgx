@@ -431,13 +431,17 @@ export async function promptContext(graph: Graph, prompt: string, opts: PackOpti
   let hits: FindHit[] = [];
   let strong = false;
   const subject = terms.filter((t) => !ACTION.has(t));
-  // Tool-choice questions often match common words spread across unrelated source files.
-  const aboutTools = /\b(?:cat|grep|rg|bash|shell|mcp|tools?)\b/i.test(prompt) && /\bsgx\b/i.test(prompt)
-    && !graph.stmt("SELECT 1 FROM search_fts WHERE search_fts MATCH 'sgx' LIMIT 1").get();
-  if (subject.length >= 2 && !renaming && !aboutTools) {
+  // A question about sgx itself ("how does sgx learn") is answered by sgx, not by this repository's
+  // code: its other words matched unrelated files ("flesh it out" found a prompt-suggestion helper).
+  // Code, not prose or config: a repository with sgx.json and a doc about its setup has no sgx code to show.
+  const aboutSgx = /\bsgx\b/i.test(prompt)
+    && !graph.stmt("SELECT 1 FROM symbols WHERE name LIKE '%sgx%' AND kind IN ('function','class','method','const','interface','type','enum') LIMIT 1").get();
+  if (subject.length >= 2 && !renaming && !aboutSgx) {
     const embedder = typeof opts.embedder === "function" ? await opts.embedder() : opts.embedder;
     const r = await find(graph, query, { embedder, notes: opts.notes, limit: 10, lines: 6 });
-    const cov = new Map(r.hits.map((h) => [h.key, Math.max(h.match?.terms.length ?? 0, coverage(graph, h.key, r.terms))]));
+    // Session words (`push`, `main` in "push to main") don't make a hit about the request.
+    const own = (ts: string[]) => ts.filter((t) => !ACTION.has(t));
+    const cov = new Map(r.hits.map((h) => [h.key, Math.max(own(h.match?.terms ?? []).length, coverage(graph, h.key, own(r.terms)))]));
     // A hit that holds one word of the request is a guess; two or more, or its name, and it is shown.
     hits = r.hits.filter((h) => !keys.includes(h.key) && !shown(h.key) && (cov.get(h.key)! >= 2 || h.via.includes("name") || h.via.includes("feedback"))).slice(0, 7);
     // "orders page" needs the orders entry point, not every page that links to it.

@@ -88,7 +88,10 @@ model stays.
 
 A pack is empty unless the request has two words besides the ones that say what to do in the session
 (`run`, `tests`, `commit`, `fix`, `undo`, `thanks` and so on). A hit is shown when it holds two
-of the request's words or the request names it. Bodies are shown when the request has three such
+of the request's words or the request names it; session words don't count toward the two, so "swap
+db to fly and push to main" doesn't match a doc that says "deployment or push occurred". A request that
+says `sgx` in a repository with no sgx code ("how does sgx learn") is about the tool and gets no code:
+its other words only matched by chance. Bodies are shown when the request has three such
 words and one of the top three hits holds three, and the request names no code; otherwise one line
 per hit, at most three beside named code. A rename skips the search. On the eval the 8
 prompts with nothing to find get 0 characters, and the packs average 2,000 to 3,000 characters

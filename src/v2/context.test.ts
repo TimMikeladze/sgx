@@ -108,6 +108,13 @@ describe("prompt context", () => {
     for (const none of ["continue", "run the tests and commit", "thanks, that looks good", "fix the lint errors"]) expect((await promptContext(graph, none)).text).toBe("");
   });
 
+  test("a question about sgx itself gets no code in a repository with no sgx code", async () => {
+    // The fixture has an sgx.json, which is config, not sgx code.
+    const { graph } = await indexed();
+    expect((await promptContext(graph, "where is the user session stored after a successful login")).text).toContain("src/auth/");
+    expect((await promptContext(graph, "how does sgx learn which user session stored a login")).text).toBe("");
+  });
+
   test("symbols the session was shown aren't sent again, and the budget is kept", async () => {
     const { graph } = await indexed();
     const first = await promptContext(graph, "Rename formatName to formatPerson");
