@@ -9,18 +9,22 @@ version that made them; see docs/json.md for what counts as breaking.
   It runs the new `sgx status`. `sgx init --claude` writes it to `.claude/commands/sgx.md`, and
   `eject` removes it if sgx wrote it.
 
+- `$sgx` in Codex does the same, as a skill in `.agents/skills/sgx` that runs only when asked for.
+  `sgx init --codex` writes it; `eject` removes it.
+
 - `sgx init --global [--codex]` wires sgx once for your user: hooks in `~/.claude/settings.json`,
   `/sgx` in `~/.claude/commands/`, the MCP server through `claude mcp add -s user`, and with
-  `--codex` the same in `~/.codex/config.toml`. `sgx eject --global` removes it. This replaces
-  merging `sgx hooks` output by hand.
+  `--codex` the MCP server and hooks in `~/.codex/config.toml` plus `$sgx` in `~/.agents/skills`.
+  Hooks already in a Codex `hooks.json` aren't added again. `sgx eject --global` removes all of it.
+  This replaces merging `sgx hooks` output by hand.
 
 - `sgx enabled --prune` drops enabled-list entries whose directory is gone. `sgx doctor` reports
-  whether `/sgx` is installed.
+  whether `/sgx` and `$sgx` are installed.
 
 - `bun run memory-ab` keeps its own sgx config, so eval checkouts no longer pile up in the
   machine's enabled list.
 
-- `--json`: new `sgx status --json` (`root`, `on`, `why`, `tools`); `doctor` gains `command`.
+- `--json`: new `sgx status --json` (`root`, `on`, `why`, `tools`); each `doctor` host gains `command`.
 
 ## 0.7.0
 

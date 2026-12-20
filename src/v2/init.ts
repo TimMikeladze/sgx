@@ -3,7 +3,7 @@
  * Existing entries are kept, sgx's own are added only when missing, so a second run changes
  * nothing. The one exception: a PreToolUse matcher an older sgx wrote is widened to the current one. Without `--global` nothing outside the repository is touched, and `--dry-run` writes nothing at all.
  */
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { assertWithinRepo, selfCommand, shellQuote } from "./self.ts";
@@ -94,8 +94,12 @@ export function mergeMcpJson(mcp: Json, self: Self = selfCommand()): { mcp: Json
 
 const tomlString = (s: string): string => `"${s.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
 
-/** Append the blocks Codex's `.codex/config.toml` is missing. TOML is appended to, never rewritten. */
-export function mergeCodexToml(toml: string, self: Self = selfCommand()): { toml: string; changes: string[] } {
+/**
+ * Append the blocks Codex's `.codex/config.toml` is missing. TOML is appended to, never rewritten.
+ * `wiredElsewhere` names events whose sgx hook already sits in the matching `hooks.json`, which
+ * Codex also reads, so the hook isn't added twice.
+ */
+export function mergeCodexToml(toml: string, self: Self = selfCommand(), wiredElsewhere: readonly string[] = []): { toml: string; changes: string[] } {
   const blocks: string[] = [];
   const changes: string[] = [];
   if (!new RegExp(`^\\s*\\[mcp_servers\\.${MCP_ID.replace("-", "\\-")}\\]`, "m").test(toml)) {
@@ -106,7 +110,7 @@ export function mergeCodexToml(toml: string, self: Self = selfCommand()): { toml
   const cmd = tomlString(hookLine(self));
   const events: [string, string | null][] = [["SessionStart", "startup|resume"], ["UserPromptSubmit", null], ["PreToolUse", TOUCH_MATCHER]];
   for (const [event, matcher] of events) {
-    if (codexHasHook(toml, event)) continue;
+    if (codexHasHook(toml, event) || wiredElsewhere.includes(event)) continue;
     blocks.push([`[[hooks.${event}]]`, ...(matcher ? [`matcher = ${tomlString(matcher)}`] : []), "", `[[hooks.${event}.hooks]]`, 'type = "command"', `command = ${cmd}`].join("\n"));
     changes.push(`add hooks.${event}${matcher && event === "PreToolUse" ? ` (${matcher})` : ""}`);
   }
@@ -275,20 +279,69 @@ Show the output above to the user exactly as printed, in a code block. Run nothi
 `;
 }
 
-/** Write or refresh the command file; a file of the same name that isn't sgx's is left alone. */
-function writeCommand(path: string, label: string, self: Self, write: (path: string, text: string) => void): InitResult {
-  const want = sgxCommand(self);
+/** Where `init --codex` puts the `$sgx` skill, under the repository or the user's home. */
+export const CODEX_SKILL_DIR = join(".agents", "skills", "sgx");
+
+/**
+ * Codex's `$sgx`, its counterpart to `/sgx`. Codex has no custom slash commands (custom prompts are
+ * deprecated in favour of skills) and a skill can't inject a command's output, so the skill tells
+ * Codex to run `sgx status` and show what it printed.
+ */
+export function codexSkill(self: Self = selfCommand()): string {
+  const line = [self.command, ...self.args, "status"].map(shellQuote).join(" ");
+  return `---
+${COMMAND_MARK}
+name: sgx
+description: Show sgx's commands and whether sgx is on in this project. Use when the user types $sgx.
+---
+Run \`${line}\` in the current working directory, then show its output to the user exactly as printed, in a code block. Run nothing else and add no summary.
+`;
+}
+
+/** Explicit only, like Claude Code's command: Codex doesn't pick the skill up from the prompt. */
+export const CODEX_SKILL_POLICY = `${COMMAND_MARK}\npolicy:\n  allow_implicit_invocation: false\n`;
+
+/** Write or refresh one of sgx's files; a file of the same name that isn't sgx's is left alone. */
+function writeOwned(path: string, label: string, want: string, what: string, write: (path: string, text: string) => void): InitResult {
   const current = existsSync(path) ? readFileSync(path, "utf8") : null;
   if (current !== null && !current.includes(COMMAND_MARK)) return { file: label, changes: [], note: `${label}: not sgx's, left alone` };
   if (current === want) return { file: label, changes: [] };
   write(path, want);
-  return { file: label, changes: [current === null ? "add /sgx" : "update /sgx"] };
+  return { file: label, changes: [`${current === null ? "add" : "update"} ${what}`] };
 }
 
-function removeCommand(path: string, label: string, dryRun?: boolean): InitResult[] {
+function removeOwned(path: string, label: string, what: string, dryRun?: boolean): InitResult[] {
   if (!existsSync(path) || !readFileSync(path, "utf8").includes(COMMAND_MARK)) return [];
   if (!dryRun) unlinkSync(path);
-  return [{ file: label, changes: ["/sgx"] }];
+  return [{ file: label, changes: [what] }];
+}
+
+const writeCommand = (path: string, label: string, self: Self, write: (path: string, text: string) => void): InitResult => writeOwned(path, label, sgxCommand(self), "/sgx", write);
+const removeCommand = (path: string, label: string, dryRun?: boolean): InitResult[] => removeOwned(path, label, "/sgx", dryRun);
+
+/** `$sgx`'s SKILL.md and agents/openai.yaml under `base` (a repository or the user's home). */
+function writeCodexSkill(base: string, label: (rel: string) => string, self: Self, write: (path: string, text: string) => void): InitResult[] {
+  const skill = join(CODEX_SKILL_DIR, "SKILL.md");
+  const policy = join(CODEX_SKILL_DIR, "agents", "openai.yaml");
+  return [writeOwned(join(base, skill), label(skill), codexSkill(self), "$sgx", write), writeOwned(join(base, policy), label(policy), CODEX_SKILL_POLICY, "$sgx policy", write)];
+}
+
+function removeCodexSkill(base: string, label: (rel: string) => string, dryRun?: boolean): InitResult[] {
+  const skill = join(CODEX_SKILL_DIR, "SKILL.md");
+  const policy = join(CODEX_SKILL_DIR, "agents", "openai.yaml");
+  const results = [...removeOwned(join(base, skill), label(skill), "$sgx", dryRun), ...removeOwned(join(base, policy), label(policy), "$sgx policy", dryRun)];
+  // The directories go too when nothing else is left in them.
+  if (!dryRun) for (const dir of [join(base, CODEX_SKILL_DIR, "agents"), join(base, CODEX_SKILL_DIR)]) if (existsSync(dir) && !readdirSync(dir).length) rmdirSync(dir);
+  return results;
+}
+
+/** Events whose sgx hook sits in a Codex `hooks.json`. */
+function codexJsonHooks(path: string): string[] {
+  const hooks = readJson(path).hooks;
+  if (!hooks || typeof hooks !== "object") return [];
+  return Object.entries(hooks as Record<string, Json[]>)
+    .filter(([, list]) => Array.isArray(list) && list.some((entry) => Array.isArray(entry?.hooks) && entry.hooks.some(isSgxHook)))
+    .map(([event]) => event);
 }
 
 export function mergeAgentsMd(text: string, notes: Note[] = []): { text: string; changes: string[] } {
@@ -339,8 +392,10 @@ export async function initV2(root: string, opts: { claude?: boolean; codex?: boo
   if (opts.codex) {
     const path = join(root, ".codex", "config.toml");
     await assertWithinRepo(root, [dirname(path), path]);
-    const c = mergeCodexToml(existsSync(path) ? readFileSync(path, "utf8") : "", self);
+    const c = mergeCodexToml(existsSync(path) ? readFileSync(path, "utf8") : "", self, codexJsonHooks(join(root, ".codex", "hooks.json")));
     if (c.changes.length) write(path, c.toml);
+    await assertWithinRepo(root, [join(root, ".agents"), join(root, ".agents", "skills"), join(root, CODEX_SKILL_DIR), join(root, CODEX_SKILL_DIR, "agents")]);
+    results.push(...writeCodexSkill(root, (rel) => rel, self, write));
     // Codex ignores a project's .codex/config.toml until the project is trusted.
     results.push({ file: ".codex/config.toml", changes: c.changes, ...(c.changes.length ? { note: `${opts.dryRun ? "would " : ""}${c.changes.join("; ")}. Codex reads it only once this repository is trusted (open it in Codex once and trust it, or add it under [projects] in ~/.codex/config.toml), and runs a new or changed hook only after you trust it in /hooks` } : {}) });
   }
@@ -427,6 +482,8 @@ export interface UserDirs {
   claudeJson: string;
   /** `~/.codex`, or `$CODEX_HOME`. */
   codex: string;
+  /** Home, where Codex reads user skills from `.agents/skills`. */
+  home: string;
 }
 
 export function userDirs(home = homedir(), env: Record<string, string | undefined> = process.env): UserDirs {
@@ -434,6 +491,7 @@ export function userDirs(home = homedir(), env: Record<string, string | undefine
     claude: env.CLAUDE_CONFIG_DIR || join(home, ".claude"),
     claudeJson: env.CLAUDE_CONFIG_DIR ? join(env.CLAUDE_CONFIG_DIR, ".claude.json") : join(home, ".claude.json"),
     codex: env.CODEX_HOME || join(home, ".codex"),
+    home,
   };
 }
 
@@ -449,8 +507,9 @@ const globalSelf = (): Self => (Bun.which("sgx") ? { command: "sgx", args: [] } 
 
 /**
  * `sgx init --global`: hooks and `/sgx` in the user's Claude Code settings, the MCP server at user
- * scope through `claude mcp add` (Claude Code owns `~/.claude.json`), and with `codex` the same in
- * `~/.codex/config.toml`. The enabled list then decides which repositories sgx runs in.
+ * scope through `claude mcp add` (Claude Code owns `~/.claude.json`), and with `codex` the MCP
+ * server and hooks in `~/.codex/config.toml` (hooks already in `~/.codex/hooks.json` count) and
+ * `$sgx` in `~/.agents/skills`. The enabled list then decides which repositories sgx runs in.
  */
 export async function initGlobal(opts: { codex?: boolean; dryRun?: boolean; self?: Self; dirs?: UserDirs; claude?: ClaudeCli } = {}): Promise<InitResult[]> {
   const self = opts.self ?? globalSelf();
@@ -477,9 +536,10 @@ export async function initGlobal(opts: { codex?: boolean; dryRun?: boolean; self
   }
   if (opts.codex) {
     const path = join(dirs.codex, "config.toml");
-    const c = mergeCodexToml(existsSync(path) ? readFileSync(path, "utf8") : "", self);
+    const c = mergeCodexToml(existsSync(path) ? readFileSync(path, "utf8") : "", self, codexJsonHooks(join(dirs.codex, "hooks.json")));
     if (c.changes.length) write(path, c.toml);
     results.push({ file: path, changes: c.changes });
+    results.push(...writeCodexSkill(dirs.home, (rel) => join(dirs.home, rel), self, write));
   }
   return results;
 }
@@ -508,6 +568,9 @@ export async function ejectGlobal(opts: { dryRun?: boolean; dirs?: UserDirs; cla
     if (after.removed) write(tomlPath, after.toml);
     results.push({ file: tomlPath, changes: after.removed ? [`${after.removed} sgx blocks`] : [] });
   }
+  const hooksPath = join(dirs.codex, "hooks.json");
+  if (existsSync(hooksPath)) results.push(ejectClaudeHooks(hooksPath, hooksPath, write));
+  results.push(...removeCodexSkill(dirs.home, (rel) => join(dirs.home, rel), opts.dryRun));
   return results;
 }
 
@@ -544,6 +607,7 @@ export async function ejectV2(root: string, opts: { dryRun?: boolean } = {}): Pr
     results.push({ file: ".codex/config.toml", changes: removed ? [`${removed} sgx blocks`] : [] });
   }
   results.push(...removeCommand(join(root, COMMAND_FILE), COMMAND_FILE, opts.dryRun));
+  results.push(...removeCodexSkill(root, (rel) => rel, opts.dryRun));
   for (const file of [PLUGIN_FILE, LEGACY_PLUGIN_FILE]) {
     const pluginPath = join(root, file);
     if (!existsSync(pluginPath) || !OPENCODE_MARKED.test(readFileSync(pluginPath, "utf8"))) continue;

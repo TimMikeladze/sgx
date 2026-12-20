@@ -288,7 +288,7 @@ sgx brief src/auth/login.ts --json
     "sessions": [
       {
         "agent": "claude",
-        "ended": 1797727283888,
+        "ended": 1797727885382,
         "intent": "make logout clear only the caller's session"
       }
     ]
@@ -473,7 +473,7 @@ sgx graph src/auth/login.ts#login --json
       "kind": "session",
       "label": "make logout clear only the caller's session",
       "sub": "claude on main",
-      "ts": 1797727283888,
+      "ts": 1797727885382,
       "tone": "ok"
     }
   },
@@ -731,14 +731,14 @@ sgx sessions --json
     "cwd": "/work/app",
     "worktree": "",
     "branch": "main",
-    "started": 1797727233888,
-    "ended": 1797727283888,
+    "started": 1797727835382,
+    "ended": 1797727885382,
     "intent": "make logout clear only the caller's session",
     "prompts": 1,
     "edited": [
       {
         "path": "src/auth/login.ts",
-        "ts": 1797727253888,
+        "ts": 1797727855382,
         "count": 1
       }
     ],
@@ -751,7 +751,7 @@ sgx sessions --json
     ],
     "commands": [
       {
-        "ts": 1797727263888,
+        "ts": 1797727865382,
         "cmd": "bun test tests",
         "ok": true,
         "kind": "test",
@@ -786,8 +786,8 @@ sgx handoff c0ffee00 --json
     "branch": "main",
     "worktree": "",
     "state": "working",
-    "started": 1797727233888,
-    "ended": 1797727283888,
+    "started": 1797727835382,
+    "ended": 1797727885382,
     "intent": "make logout clear only the caller's session"
   },
   "asked": [
@@ -797,7 +797,7 @@ sgx handoff c0ffee00 --json
     {
       "path": "src/auth/login.ts",
       "count": 1,
-      "ts": 1797727253888
+      "ts": 1797727855382
     }
   ],
   "areas": [
@@ -812,7 +812,7 @@ sgx handoff c0ffee00 --json
       "cmd": "bun test tests",
       "kind": "test",
       "ok": true,
-      "ts": 1797727263888,
+      "ts": 1797727865382,
       "passed": 4,
       "failed": 0,
       "total": 4
@@ -859,7 +859,7 @@ sgx digest --days 3650 --json
 ```json
 {
   "days": 3650,
-  "since": 1482370834573,
+  "since": 1482371436058,
   "sessions": [
     {
       "agent": "claude",
@@ -966,7 +966,7 @@ sgx review --base HEAD --json
   "untested": [
     "logout src/auth/login.ts:27"
   ],
-  "lastEdit": 1797730834441.6965,
+  "lastEdit": 1797731435926.6873,
   "governing": [],
   "proposed": [
     {
@@ -987,7 +987,7 @@ sgx review --base HEAD --json
       "edited": [
         "src/auth/login.ts"
       ],
-      "ended": 1797727283888,
+      "ended": 1797727885382,
       "state": "working"
     }
   ],
@@ -1211,7 +1211,7 @@ sgx explore login --json
 
 ## doctor
 
-The enabled list, configured host scopes, tools, index and cached model. Unavailable indexes have fewer fields. `runtime` reports a local build fingerprint, managed connection count, older process IDs and warnings. `command` is whether Claude Code has `/sgx`, from `sgx init --claude` in this repository or `sgx init --global`.
+The enabled list, configured host scopes, tools, index and cached model. Unavailable indexes have fewer fields. `runtime` reports a local build fingerprint, managed connection count, older process IDs and warnings. Each host's `command` is whether it has `/sgx` (Claude Code) or `$sgx` (Codex), from `sgx init` in this repository or `sgx init --global`.
 
 <!-- json:doctor -->
 ```sh
@@ -1223,7 +1223,6 @@ sgx doctor --json
   "version": "0.7.0",
   "enabled": true,
   "enabledMode": "all",
-  "command": false,
   "hosts": [
     {
       "client": "claude",
@@ -1243,7 +1242,8 @@ sgx doctor --json
       "tools": [
         "explore",
         "read"
-      ]
+      ],
+      "command": false
     },
     {
       "client": "codex",
@@ -1263,7 +1263,8 @@ sgx doctor --json
       "tools": [
         "explore",
         "read"
-      ]
+      ],
+      "command": false
     }
   ],
   "errors": [],
@@ -1277,7 +1278,7 @@ sgx doctor --json
     "extractor": 3,
     "search": 3,
     "epoch": 2,
-    "lastIndex": 1797730833959,
+    "lastIndex": 1797731435450,
     "pending": false,
     "expected": {
       "schema": 22,
@@ -1289,14 +1290,14 @@ sgx doctor --json
     "status": "current"
   },
   "runtime": {
-    "build": "2gopyzuqxuqpa",
+    "build": "2w6h0fhad8y7i",
     "managed": 0,
     "older": [],
     "warnings": []
   },
   "recommendations": [
     "For claude, review sgx init --claude --dry-run (missing MCP, SessionStart, UserPromptSubmit, PreToolUse).",
-    "For codex, review sgx init --codex --dry-run (missing MCP, SessionStart, UserPromptSubmit, PreToolUse)."
+    "Run sgx init --global (or sgx init --claude here) to add /sgx to Claude Code."
   ]
 }
 ```

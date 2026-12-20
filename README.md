@@ -13,7 +13,7 @@ Requires Bun 1.4+ and git. The npm package is `sgx.sh`; the command it installs 
 
 ```sh
 bunx sgx.sh init --claude      # hooks and the MCP server for Claude Code, in this repository
-bunx sgx.sh init --codex       # the same for Codex (.codex/config.toml)
+bunx sgx.sh init --codex       # the same for Codex (.codex/config.toml), plus the $sgx skill
 bunx sgx.sh init --opencode    # opencode: the MCP server, a notes plugin and a notes index in AGENTS.md
 bunx sgx.sh ui                 # the web UI on 127.0.0.1:4827, or the next free port
 ```
@@ -45,7 +45,7 @@ Every command indexes the repository first if it has to (incrementally: unchange
 
 ```sh
 sgx init --global               # hooks in ~/.claude/settings.json, /sgx, and the MCP server at user scope
-sgx init --global --codex       # the same, plus ~/.codex/config.toml
+sgx init --global --codex       # the same, plus ~/.codex/config.toml and $sgx in ~/.agents/skills
 sgx init --global --dry-run     # print what it would change
 ```
 
@@ -90,10 +90,12 @@ sgx doctor
 sgx doctor --json
 ```
 
-`/sgx` in Claude Code runs `sgx status` and shows what it printed, so it works in a repository
-where sgx is off. `sgx init --claude` adds it for the repository and `sgx init --global` for every
-repository. Codex has no command that runs a shell line, so there's no `/sgx` there; run
-`sgx status` instead.
+`/sgx` in Claude Code and `$sgx` in Codex run `sgx status` and show what it printed, so they work
+in a repository where sgx is off. `sgx init --claude` and `sgx init --codex` add them for the
+repository, `sgx init --global [--codex]` for every repository. Codex has no custom slash commands,
+so its version is a skill (`.agents/skills/sgx`), set to run only when you type `$sgx` or pick it
+from `/skills`. Hooks already in `~/.codex/hooks.json` count, so `--codex` doesn't add them to
+`config.toml` a second time.
 
 Check the enabled list, global and project Claude Code and Codex settings, offered tools, model cache
 and index versions without creating an index. The file check compares sizes and modification times of

@@ -44,10 +44,12 @@ test("doctor combines global and project scopes without writing an index or expo
   expect(d.index.status).toBe("missing");
   expect(JSON.stringify(d) + renderDoctor(d)).not.toContain("never-print-me");
   expect(readdirSync(home, { recursive: true })).toEqual(before);
-  expect(d.command).toBe(false);
+  expect(d.hosts.map((h) => h.command)).toEqual([false, false]);
   expect(renderDoctor(d)).toContain("/sgx missing");
+  expect(renderDoctor(d)).toContain("$sgx missing");
   write(join(home, ".claude/commands/sgx.md"), "x");
-  expect(doctor(root, home).command).toBe(true);
+  write(join(root, ".agents/skills/sgx/SKILL.md"), "x");
+  expect(doctor(root, home).hosts.map((h) => h.command)).toEqual([true, true]);
 });
 
 test("disabled projects report no tools even with host settings, malformed lists stay private", () => {

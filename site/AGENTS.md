@@ -6,7 +6,7 @@ sgx gives Claude Code and Codex your project's memory: the decisions, rules and 
 
 ```sh
 bunx sgx.sh init --claude      # hooks and the MCP server for Claude Code, in this repository
-bunx sgx.sh init --codex       # the same for Codex (.codex/config.toml)
+bunx sgx.sh init --codex       # the same for Codex (.codex/config.toml), plus the $sgx skill
 bunx sgx.sh init --opencode    # opencode: the MCP server, a notes plugin and a notes index in AGENTS.md
 bunx sgx.sh ui                 # the web UI on 127.0.0.1:4827, or the next free port
 ```

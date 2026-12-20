@@ -14,7 +14,7 @@ import { MODEL, MODEL_ID, modelDir, vectorsEnabled } from "../search/vectors.ts"
 import { availableUpdate } from "./updates.ts";
 import { runtimeStatus } from "./runtime.ts";
 import { enabledFor, readEnabled } from "./enabled.ts";
-import { COMMAND_FILE, MCP_ID } from "./init.ts";
+import { CODEX_SKILL_DIR, COMMAND_FILE, MCP_ID } from "./init.ts";
 import { MCP_TOOLS, offeredTools } from "./tools.ts";
 
 const EVENTS = ["SessionStart", "UserPromptSubmit", "PreToolUse"] as const;
@@ -132,6 +132,11 @@ export function doctor(root: string, home = homedir()) {
   if (error) errors.push("sgx config.json");
   const enabled = enabledFor(root, scope);
   const enabledMode = error ? "invalid" : list === null ? "all" : "list";
+  // /sgx in Claude Code, $sgx in Codex: sgx init writes it for the repository, sgx init --global for the user.
+  const commandFiles = {
+    claude: [join(claudeDir, "commands", "sgx.md"), join(root, COMMAND_FILE)],
+    codex: [join(home, CODEX_SKILL_DIR, "SKILL.md"), join(root, CODEX_SKILL_DIR, "SKILL.md")],
+  };
   function host(client: "claude" | "codex", globalConfigs: Config[], projectConfigs: Config[]) {
     const global = wiring(globalConfigs, client === "codex");
     const project = wiring(projectConfigs, client === "codex");
@@ -149,7 +154,9 @@ export function doctor(root: string, home = homedir()) {
     if ((global.mcp && project.mcp) || global.hooks.some((event) => project.hooks.includes(event))) recommendations.push(`Check for duplicate ${client} entries across global and project settings.`);
     const tools = enabled ? offeredTools(root, process.env, client) : [];
     if (enabled && !tools.length) recommendations.push(`Check SGX_MCP_TOOLS and sgx.json if you expect tools for ${client}.`);
-    return { client, global, project, missing, mcp, tools };
+    const command = commandFiles[client].some((f) => existsSync(f));
+    if (!command) recommendations.push(`Run sgx init --global${client === "codex" ? " --codex" : ""} (or sgx init --${client} here) to add ${client === "codex" ? "$sgx to Codex" : "/sgx to Claude Code"}.`);
+    return { client, global, project, missing, mcp, tools, command };
   }
   const hosts = [
     host("claude", [claude, config(join(claudeDir, "settings.json"), "~/.claude/settings.json")], [
@@ -161,9 +168,6 @@ export function doctor(root: string, home = homedir()) {
       config(join(root, ".codex/hooks.json"), ".codex/hooks.json"),
     ]),
   ];
-  // Claude Code's /sgx: sgx init writes it for the repository, sgx init --global for the user.
-  const command = [join(claudeDir, "commands", "sgx.md"), join(root, COMMAND_FILE)].some((f) => existsSync(f));
-  if (!command) recommendations.push("Run sgx init --global (or sgx init --claude here) to add /sgx to Claude Code.");
   if (hosts[1]!.project.mcp || hosts[1]!.project.hooks.length) recommendations.push("Verify project trust in Codex and hook approval in /hooks.");
   if (errors.length) recommendations.unshift(`Check unreadable or invalid settings in ${errors.join(", ")}.`);
   if (!enabled && !error) recommendations.unshift("Run sgx enable . to allow hooks and MCP for this project.");
@@ -176,18 +180,18 @@ export function doctor(root: string, home = homedir()) {
   const runtime = runtimeStatus(root);
   const update = availableUpdate();
   if (update) runtime.warnings.push(update);
-  return { version: pkg.version, enabled, enabledMode, command, hosts, errors, model, index, runtime, recommendations };
+  return { version: pkg.version, enabled, enabledMode, hosts, errors, model, index, runtime, recommendations };
 }
 
 export function renderDoctor(d: ReturnType<typeof doctor>): string {
   const i = d.index;
   const scope = (s: ReturnType<typeof wiring>) => `MCP ${s.mcp ? "present" : "missing"}, hooks ${s.hooks.join(", ") || "none"}`;
   return [
-    `sgx ${d.version} · ${d.enabled ? "enabled" : "disabled"} (${d.enabledMode}) · /sgx ${d.command ? "installed" : "missing"}`,
+    `sgx ${d.version} · ${d.enabled ? "enabled" : "disabled"} (${d.enabledMode})`,
     ...d.runtime.warnings.map(warning => "Warning · " + warning),
     `MCP · ${d.runtime.managed} managed · ${d.runtime.older.length} older${d.runtime.older.length ? " (PIDs " + d.runtime.older.join(", ") + ")" : ""}`,
     ...d.hosts.flatMap((h) => [
-      `${h.client === "claude" ? "Claude Code" : "Codex"} · tools offered by sgx mcp: ${h.tools.join(", ") || "none"}`,
+      `${h.client === "claude" ? "Claude Code" : "Codex"} · tools offered by sgx mcp: ${h.tools.join(", ") || "none"} · ${h.client === "claude" ? "/sgx" : "$sgx"} ${h.command ? "installed" : "missing"}`,
       `  global   ${scope(h.global)}`,
       `  project  ${scope(h.project)}`,
     ]),

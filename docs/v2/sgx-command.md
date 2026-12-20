@@ -29,7 +29,9 @@ the enabled list also gave no sign of why the tools were missing.
 
 ## Not doing
 
-- Codex has no command that runs a shell line and shows its output, so there is no `/sgx` there.
+- A Codex slash command. Codex has none for users (custom prompts are deprecated in favour of
+  skills), and a skill can't inject a command's output, so `$sgx` is a skill that tells Codex to run
+  `sgx status` and show it. `agents/openai.yaml` sets `allow_implicit_invocation: false`.
 - No plugin or marketplace: `init` already owns the wiring, and one more install path is one more
   thing to drift.
 
@@ -43,3 +45,5 @@ the enabled list also gave no sign of why the tools were missing.
 - [x] doctor line
 - [x] eval config isolation
 - [x] tests, README, enabled-projects.md, json.md, CHANGELOG
+- [x] Codex: `$sgx` skill from `init --codex` and `init --global --codex`, hooks.json counted,
+  doctor per host

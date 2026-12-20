@@ -588,6 +588,7 @@ describe("agent integration", () => {
     expect(command).toContain("!`/usr/local/bin/sgx status`");
     expect(command).toContain("allowed-tools: Bash(/usr/local/bin/sgx status:*)");
     expect(readFileSync(join(repo.root, ".codex/config.toml"), "utf8")).toContain("[mcp_servers.sgx]");
+    expect(readFileSync(join(repo.root, ".agents/skills/sgx/SKILL.md"), "utf8")).toContain("Run `/usr/local/bin/sgx status`");
     expect((await initV2(repo.root, { self, codex: true })).flatMap((r) => r.changes)).toEqual([]);
     expect(mergeClaudeSettings(settings, self).changes).toEqual([]);
     // A matcher an older init wrote is widened in place; the user's own Bash entry is left alone.
@@ -621,9 +622,11 @@ describe("agent integration", () => {
   test("init --global wires the user's settings, /sgx and the user MCP server once; eject --global takes them out", async () => {
     const home = await mkdtemp(join(tmpdir(), "sgx-global-"));
     cleanups.push(() => rm(home, { recursive: true, force: true }));
-    const dirs = { claude: join(home, ".claude"), claudeJson: join(home, ".claude.json"), codex: join(home, ".codex") };
+    const dirs = { claude: join(home, ".claude"), claudeJson: join(home, ".claude.json"), codex: join(home, ".codex"), home };
     await mkdir(dirs.claude, { recursive: true });
     await Bun.write(join(dirs.claude, "settings.json"), JSON.stringify({ model: "opus", hooks: { Stop: [{ hooks: [{ type: "command", command: "say done" }] }] } }));
+    await mkdir(dirs.codex, { recursive: true });
+    await Bun.write(join(dirs.codex, "hooks.json"), JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: "command", command: "other" }] }, { matcher: "startup|resume", hooks: [{ type: "command", command: "/usr/local/bin/sgx hook" }] }] } }));
     const calls: string[][] = [];
     // Stands in for `claude mcp add|remove`, writing what Claude Code would.
     const claude = (args: string[]) => {
@@ -644,7 +647,13 @@ describe("agent integration", () => {
     expect(settings.hooks.SessionStart[0].hooks[0].command).toBe("sgx hook");
     expect(readFileSync(join(dirs.claude, "commands/sgx.md"), "utf8")).toContain("!`sgx status`");
     expect(calls).toEqual([["mcp", "add", "-s", "user", "sgx", "--", "sgx", "mcp"]]);
-    expect(readFileSync(join(dirs.codex, "config.toml"), "utf8")).toContain("[mcp_servers.sgx]");
+    const toml = readFileSync(join(dirs.codex, "config.toml"), "utf8");
+    expect(toml).toContain("[mcp_servers.sgx]");
+    // SessionStart's sgx hook was already in hooks.json, which Codex also reads, so it isn't added twice.
+    expect(toml).not.toContain("hooks.SessionStart");
+    expect(toml).toContain("[[hooks.UserPromptSubmit]]");
+    expect(readFileSync(join(home, ".agents/skills/sgx/SKILL.md"), "utf8")).toContain("Run `sgx status`");
+    expect(readFileSync(join(home, ".agents/skills/sgx/agents/openai.yaml"), "utf8")).toContain("allow_implicit_invocation: false");
     expect((await initGlobal({ self, dirs, claude, codex: true })).flatMap((r) => r.changes)).toEqual([]);
     // Without claude on PATH, init says what to run instead.
     await Bun.write(dirs.claudeJson, "{}");
@@ -656,6 +665,8 @@ describe("agent integration", () => {
     expect(existsSync(join(dirs.claude, "commands/sgx.md"))).toBe(false);
     expect(JSON.parse(readFileSync(dirs.claudeJson, "utf8")).mcpServers.sgx).toBeUndefined();
     expect(readFileSync(join(dirs.codex, "config.toml"), "utf8")).not.toContain("sgx");
+    expect(JSON.parse(readFileSync(join(dirs.codex, "hooks.json"), "utf8"))).toEqual({ hooks: { SessionStart: [{ hooks: [{ type: "command", command: "other" }] }] } });
+    expect(existsSync(join(home, ".agents/skills/sgx"))).toBe(false);
   });
 
   test("an installed package wires `sgx` or `bunx sgx.sh`, never a path into node_modules, and a re-run sees it", async () => {
@@ -750,6 +761,7 @@ describe("agent integration", () => {
     expect(readFileSync(join(repo.root, "AGENTS.md"), "utf8")).toBe("# Our rules\n\nUse pnpm.\n");
     expect(JSON.parse(readFileSync(join(repo.root, "opencode.json"), "utf8"))).toEqual({ mcp: {} });
     expect(existsSync(join(repo.root, ".opencode/plugins/sgx-notes.js"))).toBe(false);
+    expect(existsSync(join(repo.root, ".agents/skills/sgx"))).toBe(false);
   });
 
   test("init replaces v1's hooks and the side-by-side sgx-v2 entry, and leaves other hooks alone", async () => {
