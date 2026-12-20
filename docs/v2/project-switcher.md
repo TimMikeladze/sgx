@@ -21,6 +21,14 @@ page on that project, in the same server and on the same port, so the theme and 
 - **API.** `GET /api/projects` returns the registry with ids, and which one the server started in.
   `POST /api/projects` with `{ path }` resolves the path to its git top level (`~` expands),
   records it and returns its id. A path that is not a directory or not in a git repository is a 400.
+  `GET /api/folders?path=` lists the subdirectories for a half-typed path (`~/work/` lists that
+  folder, `~/work/sg` the ones starting with `sg`, first 100), each marked `repo` when it has a
+  `.git`. `POST /api/pick-folder` (JSON only, loopback origin) opens the machine's folder dialog and
+  returns `{ path }`, null on cancel: `osascript` on macOS, `zenity` or `kdialog` on Linux. The
+  `picker` flag on `GET /api/projects` says whether there is one; elsewhere it is a 501.
+- **Path field.** Typing shows the matching folders below it. Arrows move, Tab completes, Enter or
+  a click opens a repository and enters any other folder. "Choose a folder…" opens the dialog and
+  opens what was picked.
 - **Client.** The page reads `p` from `location.search` once; every `/api` URL and the
   `EventSource` carry it. Switching is `location.assign("/?p=<id>#/")`, a full reload, so no query
   from the old project survives in the cache.

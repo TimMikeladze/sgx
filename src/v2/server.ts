@@ -40,6 +40,7 @@ import { repoPath } from "./paths.ts";
 import { uiRoutes } from "./web-routes.ts";
 import { projectDir, projectId, projectRoot, readProjects, rememberProject } from "./projects.ts";
 import { offeredTools } from "./tools.ts";
+import { folderPicker, listFolders, pickFolder } from "./folders.ts";
 import { findRoot } from "../root.ts";
 import pkg from "../../package.json" with { type: "json" };
 
@@ -575,7 +576,26 @@ export async function serveV2(root: string, options: number | ServeOptions = {})
     }
     const list = readProjects();
     if (!list.some((p) => p.root === root)) list.unshift({ root, name: basename(root), opened: Date.now() });
-    return json({ home, projects: list.map((p) => ({ id: projectId(p.root), name: p.name, root: p.root, opened: p.opened, open: open.has(projectId(p.root)) })) });
+    return json({ home, picker: !!folderPicker(), projects: list.map((p) => ({ id: projectId(p.root), name: p.name, root: p.root, opened: p.opened, open: open.has(projectId(p.root)) })) });
+  };
+  // One folder dialog at a time: a second click while one is up would stack another behind it.
+  let picking = false;
+  const pick = async (req: Request): Promise<Response> => {
+    // JSON only, so a page on another origin can't open a dialog without a preflight it won't pass.
+    if (req.method !== "POST" || !(req.headers.get("content-type") ?? "").includes("application/json")) return bad("POST JSON", 405);
+    const origin = req.headers.get("origin");
+    if (origin && !LOOPBACK.test(origin.replace(/^https?:\/\//, ""))) return bad("forbidden origin", 403);
+    const picker = folderPicker();
+    if (!picker) return bad("no folder dialog on this machine; type the path", 501);
+    if (picking) return bad("a folder dialog is already open", 409);
+    picking = true;
+    try {
+      return json({ path: await pickFolder(picker) });
+    } catch (e) {
+      return bad((e as Error).message, 500);
+    } finally {
+      picking = false;
+    }
   };
 
   // `x-sgx-root` is resolved with git once per distinct value.
@@ -654,6 +674,8 @@ export async function serveV2(root: string, options: number | ServeOptions = {})
             return json({ sgx: true, pid: process.pid, port: server?.port, build: loadedBuild?.id ?? "", version: pkg.version, root, projects: [...open.values()].map((o) => o.root) });
           }
           if (url.pathname === "/api/projects") return projects(req);
+          if (url.pathname === "/api/folders") return json(listFolders(url.searchParams.get("path") ?? ""));
+          if (url.pathname === "/api/pick-folder") return pick(req);
           if (url.pathname.startsWith("/api/")) {
             const id = url.searchParams.get("p") || home;
             const o = contextFor(id);

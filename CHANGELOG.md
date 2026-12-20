@@ -21,6 +21,9 @@ version that made them; see docs/json.md for what counts as breaking.
 - Claude Code can connect to the daemon directly over HTTP (`/mcp`, project in the `X-Sgx-Root`
   header). See "One server for every session" in the README.
 
+- The project menu's path field suggests folders as you type and Tab completes them. "Choose a
+  folder…" opens the system folder dialog (macOS, or Linux with zenity or kdialog).
+
 - `--json`: `doctor` gains `daemon`.
 
 ## 0.8.0

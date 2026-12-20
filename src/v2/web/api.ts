@@ -129,7 +129,19 @@ export const api = {
   projects: async () => {
     const res = await fetch("/api/projects");
     if (!res.ok) throw new Error(`${res.status} on /api/projects`);
-    return (await res.json()) as { home: string; projects: ProjectRow[] };
+    return (await res.json()) as { home: string; picker: boolean; projects: ProjectRow[] };
+  },
+  folders: async (path: string) => {
+    const res = await fetch(`/api/folders?path=${encodeURIComponent(path)}`);
+    if (!res.ok) throw new Error(`${res.status} on /api/folders`);
+    return (await res.json()) as { dir: string; entries: { name: string; path: string; repo: boolean }[]; more: boolean };
+  },
+  /** Opens the machine's folder dialog; null when it was cancelled. */
+  pickFolder: async () => {
+    const res = await fetch("/api/pick-folder", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    const data = (await res.json().catch(() => ({}))) as { path?: string | null; error?: string };
+    if (!res.ok) throw new Error(data.error ?? `${res.status} on /api/pick-folder`);
+    return data.path ?? null;
   },
   addProject: async (path: string) => {
     const res = await fetch("/api/projects", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path }) });

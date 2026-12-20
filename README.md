@@ -592,7 +592,9 @@ from inside a git repository: anywhere else sgx indexes every file under the cur
 
 Four sections, an Ask page and a palette on `⌘K`. The project name in the top bar is a menu of the
 repositories sgx has opened on this machine (kept in `~/.config/sgx/projects.json`), with a field to
-open another by path. One server holds them all; a project is `?p=<id>` in the address.
+open another by path. The field suggests folders as you type (Tab completes, git repositories are
+marked), and "Choose a folder…" opens the system folder dialog on macOS and on Linux with zenity
+or kdialog. One server holds them all; a project is `?p=<id>` in the address.
 
 - Explore opens on the project: the README's first paragraph, a field to ask a question, what is
   written down and whether it reached agents, the map of areas with the notes in each, what needs
