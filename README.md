@@ -171,15 +171,15 @@ Hooks never deny or rewrite a tool call.
 `UserPromptSubmit` adds the notes that match the prompt and what the index has for the request, so
 the agent can answer or start editing without searching first. Code the prompt names comes with its
 body and every place it is used; a rename gets every line with the old name (`git grep -w`, code
-line by line, docs and data files as counts) and whether the new name is already taken; code that matches the request comes with its body when the match is
-strong, as one line each when it is weaker; repository paths the prompt names get their symbols; a
+line by line, docs and data files as counts) whether the new name is already taken, and a `perl` command that renames the listed code lines; quoted strings and file names the index doesn't have are example values and are left out of the search; code that matches the request comes with its body when the match is
+strong (a change request gets one body, cut to the lines around its words), as one line each when it is weaker; repository paths the prompt names get their symbols; a
 question about who, when or which commit gets the commits that match. A label like `v2` that no path
 or symbol holds gets a pointer to `sgx ask "v2"` instead of guessed matches. A prompt like `continue` or
 `run the tests and commit` gets nothing. `sgx context "<prompt>"` prints what a prompt would get:
 
 ```text
 $ sgx context "Rename formatName to formatPerson everywhere it's used"   # in test/fixtures/mini
-sgx code index. Use these locations where relevant. Verify source before editing.
+sgx code index for this request. Lines are as the files are now.
 ## Code the request names
 formatName: function at src/util/format.ts:2-4. Normalise a display name.
 ## Where the old name appears (git grep -w, tracked and untracked files)
@@ -193,6 +193,7 @@ formatName: 5 lines in 3 files
   src/util/format.ts
     2  export function formatName(name: string): string {
 formatPerson: appears nowhere yet
+This is every line. To rename them in the code files listed: perl -pi -e 's/\bformatName\b/formatPerson/g' src/auth/login.ts src/ui/Button.tsx src/util/format.ts
 ```
 
 The pack is at most 5,000 characters (`--budget` changes it for the command), and a symbol it showed

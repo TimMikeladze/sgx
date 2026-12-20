@@ -38,7 +38,6 @@ export function instructions(tools: Set<string>): string {
     tools.has("read") && "batch exact files, ranges and symbols with read before separate shell reads",
     tools.has("ask") && "ask for project decisions, docs, past agent sessions and any name or feature you can't place in the code",
     tools.has("find") && "find code by behavior",
-    tools.has("brief") && "brief files before editing",
     tools.has("trace") && "trace execution or check impact",
   ].filter(Boolean);
   return parts.length ? `sgx: use these before grep, find or cat on this repo; ${parts.join("; ")}.` : "";
@@ -166,7 +165,7 @@ export function createV2Server(graph: Graph, opts: { tools?: readonly string[]; 
   if (offered.has("brief")) server.registerTool(
     "brief",
     {
-      description: "Before editing files: their notes, owners, callers outside them and tests that reach them.",
+      description: "Files' notes, owners, callers outside them and tests that reach them. An edit already gets the file's notes from the hook.",
       inputSchema: { paths: z.array(z.string()).min(1) },
       _meta: always,
     },

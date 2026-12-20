@@ -5,7 +5,7 @@ import { openGraph, type Graph } from "../db/graph.ts";
 import { indexRepo } from "../index/indexer.ts";
 import { copyFixture, fixtureWithHistory, type TempRepo } from "../../test/helpers/repo.ts";
 import { durationPhrases, expandQuery } from "../search/expand.ts";
-import { historySection, promptContext, staleFiles } from "./context.ts";
+import { editing, historySection, promptContext, searchable, staleFiles } from "./context.ts";
 import { find } from "./find.ts";
 import { askHint, handleHook, sessionGuidance } from "./hook.ts";
 import { promptBrief } from "./brief.ts";
@@ -79,9 +79,25 @@ describe("prompt context", () => {
     expect(p.text).toContain("formatName: function at src/util/format.ts:2");
     expect(p.text).toMatch(/src\/auth\/login\.ts\n {4}\d+ {2}import/);
     expect(p.text).toContain("formatPerson: appears nowhere yet");
+    expect(p.text).toMatch(/perl -pi -e 's\/\\bformatName\\b\/formatPerson\/g' src\/auth\/login\.ts /);
     expect((await promptContext(graph, "Rename formatName to login")).text).toMatch(/login: already appears in .*src\/auth\/login\.ts/);
     // A plain word is code when the request renames it.
     expect((await promptContext(graph, "rename login to signIn everywhere")).sections).toEqual(["named", "rename"]);
+  });
+
+  test("a change request is told apart from a question", () => {
+    expect(editing("Make it remember for seven days instead. The existing tests must still pass.")).toBe(true);
+    expect(editing("Fix it and make sure the tests pass")).toBe(true);
+    expect(editing("Where does sgx keep track of shown notes? Name the file.")).toBe(false);
+    expect(editing("how does review pick a base")).toBe(false);
+  });
+
+  test("quoted values and file names the index doesn't have are left out of the search", async () => {
+    const { graph } = await indexed();
+    const q = searchable(graph, '`sgx note "Don\'t retry store.set"` writes notes/don-t-retry.md, not src/auth/login.ts. Where is "invalid user" thrown?');
+    expect(q).not.toContain("retry");
+    expect(q).toContain("src/auth/login.ts");
+    expect(q).toContain('"invalid user"');
   });
 
   test("a request about the session gets the code that matches; one with nothing to find gets nothing", async () => {

@@ -217,7 +217,7 @@ sgx context "Rename formatName to formatPerson everywhere it's used" --json
 
 ```json
 {
-  "text": "sgx code index. Use these locations where relevant. Verify source before editing.\n## Code the request names\nformatName: function at src/util/format.ts:3-5. Normalise a display name.\n## Where the old name appears (git grep -w, tracked and untracked files)\nformatName: 5 lines in 3 files\n  src/auth/login.ts\n    5  import { formatName } from \"../util/format.ts\";\n    21  const token = `${formatName(user.name)}-${opts.remember ? \"long\" : \"short\"}`;\n  src/ui/Button.tsx\n    1  import { formatName } from \"../util/format.ts\";\n    9  return <button onClick={onClick}>{formatName(label)}</button>;\n  src/util/format.ts\n    3  export function formatName(name: string): string {\nformatPerson: appears nowhere yet",
+  "text": "sgx code index for this request. Lines are as the files are now.\n## Code the request names\nformatName: function at src/util/format.ts:3-5. Normalise a display name.\n## Where the old name appears (git grep -w, tracked and untracked files)\nformatName: 5 lines in 3 files\n  src/auth/login.ts\n    5  import { formatName } from \"../util/format.ts\";\n    21  const token = `${formatName(user.name)}-${opts.remember ? \"long\" : \"short\"}`;\n  src/ui/Button.tsx\n    1  import { formatName } from \"../util/format.ts\";\n    9  return <button onClick={onClick}>{formatName(label)}</button>;\n  src/util/format.ts\n    3  export function formatName(name: string): string {\nformatPerson: appears nowhere yet\nThis is every line. To rename them in the code files listed: perl -pi -e 's/\\bformatName\\b/formatPerson/g' src/auth/login.ts src/ui/Button.tsx src/util/format.ts",
   "paths": [
     "src/util/format.ts"
   ],

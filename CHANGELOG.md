@@ -9,6 +9,16 @@ version that made them; see docs/json.md for what counts as breaking.
   the whole directory first and print nothing, so a large or non-git directory looked like a hang.
   The page waits for the pass to finish, and the terminal says so after a second.
 
+- Edits cost less with the prompt pack. Quoted strings and file names the index doesn't have are
+  left out of its search, a change request gets one body cut to the lines around its words, and a
+  rename's list ends with a `perl -pi -e` command for the code files it lists. The pack's header no
+  longer says to verify source, and the MCP instructions no longer say to brief files before editing:
+  the edit hook already sends a file's notes. `explore` needs two words of a long query in a path
+  before it seeds from that path. Measured in docs/v2/edit-cost.md.
+
+- The prompt-context text in `--json` (`sgx context --json`) has the new header line, and a rename
+  ends with the `perl` line.
+
 ## 0.6.0
 
 - SGX checks npm or GitHub every 12 hours. Claude Code and Codex each receive reminders every

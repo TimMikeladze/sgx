@@ -530,12 +530,12 @@ Hooks never deny or rewrite a tool call.</p>
 <p><code>UserPromptSubmit</code> adds the notes that match the prompt and what the index has for the request, so
 the agent can answer or start editing without searching first. Code the prompt names comes with its
 body and every place it is used; a rename gets every line with the old name (<code>git grep -w</code>, code
-line by line, docs and data files as counts) and whether the new name is already taken; code that matches the request comes with its body when the match is
-strong, as one line each when it is weaker; repository paths the prompt names get their symbols; a
+line by line, docs and data files as counts) whether the new name is already taken, and a <code>perl</code> command that renames the listed code lines; quoted strings and file names the index doesn&#39;t have are example values and are left out of the search; code that matches the request comes with its body when the match is
+strong (a change request gets one body, cut to the lines around its words), as one line each when it is weaker; repository paths the prompt names get their symbols; a
 question about who, when or which commit gets the commits that match. A label like <code>v2</code> that no path
 or symbol holds gets a pointer to <code>sgx ask &quot;v2&quot;</code> instead of guessed matches. A prompt like <code>continue</code> or
 <code>run the tests and commit</code> gets nothing. <code>sgx context &quot;&lt;prompt&gt;&quot;</code> prints what a prompt would get:</p>
-<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx context &quot;Rename formatName to formatPerson everywhere it's used&quot;   # in test/fixtures/mini</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>sgx code index. Use these locations where relevant. Verify source before editing.
+<figure class="panel"><figcaption class="p-bar"><span class="p-dollar" aria-hidden="true">$</span><code>sgx context &quot;Rename formatName to formatPerson everywhere it's used&quot;   # in test/fixtures/mini</code><span class="p-tag">captured output</span></figcaption><pre class="p-body"><code>sgx code index for this request. Lines are as the files are now.
 ## Code the request names
 formatName: function at src/util/format.ts:2-4. Normalise a display name.
 ## Where the old name appears (git grep -w, tracked and untracked files)
@@ -548,7 +548,8 @@ formatName: 5 lines in 3 files
     9  return &lt;button onClick={onClick}&gt;{formatName(label)}&lt;/button&gt;;
   src/util/format.ts
     2  export function formatName(name: string): string {
-formatPerson: appears nowhere yet</code></pre></figure><p>The pack is at most 5,000 characters (<code>--budget</code> changes it for the command), and a symbol it showed
+formatPerson: appears nowhere yet
+This is every line. To rename them in the code files listed: perl -pi -e 's/\bformatName\b/formatPerson/g' src/auth/login.ts src/ui/Button.tsx src/util/format.ts</code></pre></figure><p>The pack is at most 5,000 characters (<code>--budget</code> changes it for the command), and a symbol it showed
 isn&#39;t shown again in the same session, by this hook or the search hook. A file edited since the last
 index pass is re-indexed before its lines are quoted. The hook takes about 0.23 s on this repository
 and 0.29 s on Vite (3,000 files) with the embedding model, which it loads only when it is already on

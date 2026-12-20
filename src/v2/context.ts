@@ -9,6 +9,7 @@ import { statSync } from "node:fs";
 import { join } from "node:path";
 import type { Graph } from "../db/graph.ts";
 import { gitSync } from "../git/git.ts";
+import { durationPhrases } from "../search/expand.ts";
 import { identifiers, lineStems, queryTerms } from "../search/terms.ts";
 import type { Embedder } from "../search/vectors.ts";
 import { find, sourceLines, type FindHit } from "./find.ts";
@@ -71,14 +72,18 @@ function numbered(lines: string[], from: number, to: number): string[] {
 }
 
 /** The whole body when short; else its first lines and a window around the line with most request words. */
-function bodyLines(lines: string[], start: number, end: number, stems: string[], window = 12, focus?: { line: number; end: number }): string[] {
-  if (end - start + 1 <= WHOLE_BODY) return numbered(lines, start, end);
+function bodyLines(lines: string[], start: number, end: number, stems: string[], window = 12, focus?: { line: number; end: number }, whole = WHOLE_BODY, exact: string[] = []): string[] {
+  if (end - start + 1 <= whole) return numbered(lines, start, end);
   let best = -1;
   let bestScore = 0;
-  const [from0, to0] = focus ? [focus.line, focus.end] : [start + 1, end];
+  // `86_400_000` and `86400000` are the same number to the request.
+  const digits = (l: string) => l.replace(/(\d)_(?=\d)/g, "$1");
+  const spelled = exact.length && lines.slice(start, end).some((l) => exact.some((t) => digits(l).includes(t)));
+  const [from0, to0] = focus && !spelled ? [focus.line, focus.end] : [start + 1, end];
   for (let n = from0; n <= Math.min(to0, lines.length); n++) {
     const l = (lines[n - 1] ?? "").toLowerCase();
-    const s = stems.filter((t) => l.includes(t)).length;
+    // A value the request spells out (`two days` as `86_400_000`) marks the line over any word count.
+    const s = stems.filter((t) => l.includes(t)).length + 10 * exact.filter((t) => digits(l).includes(t)).length;
     if (s > bestScore) (best = n), (bestScore = s);
   }
   if (best < 0 && focus) best = focus.line + Math.floor(window / 2);
@@ -225,6 +230,47 @@ function renameSection(root: string, from: string, to: string): string[] | null 
   }
   const takenFiles = [...new Set(taken.map((m) => m.path))];
   out.push(takenFiles.length ? `${to}: already appears in ${takenFiles.slice(0, 6).join(", ")}` : `${to}: appears nowhere yet`);
+  // The list is the whole grep, so the files needn't be read first. BSD sed has no `\b`, and agents
+  // that reached for `sed -i 's/\bold\b/…/'` retried once it failed; perl works on both.
+  const listed = code.filter((f) => !unlisted.includes(f));
+  if (listed.length && /^[\w$]+$/.test(from) && /^[\w$]+$/.test(to)) {
+    const q = (f: string) => (/^[\w./@-]+$/.test(f) ? f : `'${f.replace(/'/g, `'\\''`)}'`);
+    out.push(`This is every line. To rename them in the code files listed: perl -pi -e 's/\\b${from.replace(/\$/g, "\\$")}\\b/${to.replace(/\$/g, "\\$")}/g' ${listed.map(q).join(" ")}`);
+  }
+  return out;
+}
+
+/** A request to change code rather than a question about it: no question mark, and a verb that asks for a change. */
+export function editing(prompt: string): boolean {
+  if (/\?/.test(prompt) || /^\s*(?:where|what|which|how|why|who|when|is|are|does|do|can|explain|show|list|find)\b/i.test(prompt)) return false;
+  return /\b(?:fix|make|change|add|remove|delete|implement|update|refactor|rename|replace|move|support|handle|write|drop|stop|let|allow|keep)\b/i.test(prompt);
+}
+
+/** Files a request can name as values: what a command wrote, what a name should become. */
+const VALUE_FILE = /(?:^|[\s(`'"])((?:[\w.@-]*\/)*[\w@-][\w.@-]*\.(?:md|mdx|txt|json|ya?ml|toml|csv|log|html|css|[cm]?[jt]sx?|py|rs|go))(?=[\s).,:;`'"]|$)/g;
+
+/**
+ * The request as the search sees it: quoted strings and file names the index doesn't have are
+ * example values (`"Don't retry store.set"` writes `don-t-retry-store-set.md`), and their words
+ * outvote the ones about the code. A quoted string the index holds stays, so asking where a message is
+ * printed still finds it.
+ */
+export function searchable(graph: Graph, prompt: string): string {
+  const inIndex = graph.stmt<{ n: number }, [string]>("SELECT 1 AS n FROM search_fts WHERE search_fts MATCH ? LIMIT 1");
+  const known = graph.stmt<{ n: number }, [string, string]>("SELECT 1 AS n FROM files WHERE (path = ? OR path LIKE '%/' || ?) AND source_id IS NULL LIMIT 1");
+  let out = prompt.replace(/"([^"\n]{1,200})"|\u201c([^\u201d\n]{1,200})\u201d/g, (all, a?: string, b?: string) => {
+    const words = (a ?? b ?? "").split(/[^A-Za-z0-9_]+/).filter(Boolean);
+    if (!words.length) return " ";
+    try {
+      return inIndex.get(`"${words.join(" ")}"`) ? all : " ";
+    } catch {
+      return " ";
+    }
+  });
+  out = out.replace(VALUE_FILE, (all, file: string) => {
+    const path = file.replace(/^\.\//, "");
+    return known.get(path, path) ? all : all.slice(0, all.length - file.length);
+  });
   return out;
 }
 
@@ -249,8 +295,14 @@ export function unplacedLabels(graph: Graph, prompt: string): string[] {
 const pointer = (h: FindHit): string =>
   h.kind === "file" ? `${h.path}  file${h.doc ? `; defines ${h.doc}` : ""}` : `${h.path}:${h.line}-${h.end}  ${h.kind} ${h.qualname}${h.callers ? `  ${h.callers} caller${h.callers === 1 ? "" : "s"}` : ""}${h.doc ? `. ${h.doc.slice(0, 160)}` : ""}`;
 
-/** The first two hits with their bodies (a file with its opening comment), the rest by the lines that matched. */
-function matchSection(graph: Graph, hits: FindHit[], stems: string[], bodies: number): string[] {
+/**
+ * The first two hits with their bodies (a file with its opening comment), the rest by the lines that
+ * matched. With `edit`, only the first, and only the lines around the request's words: the agent
+ * reads the file before changing it (Claude Code's Edit requires that), and a whole body would ride on
+ * every later turn.
+ */
+function matchSection(graph: Graph, hits: FindHit[], stems: string[], bodies: number, edit = false, exact: string[] = []): string[] {
+  if (edit) bodies = Math.min(bodies, 1);
   const out: string[] = [];
   hits.forEach((h, i) => {
     out.push(pointer(h));
@@ -272,7 +324,7 @@ function matchSection(graph: Graph, hits: FindHit[], stems: string[], bodies: nu
       if (head) out.push(`  ${head.slice(0, 600)}`);
       return;
     }
-    out.push(...bodyLines(sourceLines(graph.root, h.path), h.line, h.end, stems, 12, h.focus));
+    out.push(...(edit ? bodyLines(sourceLines(graph.root, h.path), h.line, h.end, stems, 6, h.focus, 6, exact) : bodyLines(sourceLines(graph.root, h.path), h.line, h.end, stems, 12, h.focus)));
     if (h.consts.length) out.push(`  ${h.consts.join("; ")}`);
     for (const n of h.notes) out.push(`  note ${n.kind}: ${n.title}`);
   });
@@ -344,7 +396,7 @@ const TITLES: Record<string, string> = {
   history: "Commits that match",
   unplaced: "Names the code index doesn't have",
 };
-const HEAD = "sgx code index. Use these locations where relevant. Verify source before editing.";
+const HEAD = "sgx code index for this request. Lines are as the files are now.";
 
 /** Of `paths`, those whose size or mtime moved since the index read them. */
 export function staleFiles(graph: Graph, paths: string[]): string[] {
@@ -364,7 +416,8 @@ export function staleFiles(graph: Graph, paths: string[]): string[] {
 export async function promptContext(graph: Graph, prompt: string, opts: PackOptions = {}): Promise<Pack> {
   const budget = opts.budget ?? 5000;
   const shown = opts.shown ?? (() => false);
-  const terms = queryTerms(prompt);
+  const query = searchable(graph, prompt);
+  const terms = queryTerms(query);
   const stems = lineStems(terms);
   const history = HISTORY.test(prompt);
   const named = namedCode(graph, prompt).filter((s) => !shown(s.handle));
@@ -383,7 +436,7 @@ export async function promptContext(graph: Graph, prompt: string, opts: PackOpti
     && !graph.stmt("SELECT 1 FROM search_fts WHERE search_fts MATCH 'sgx' LIMIT 1").get();
   if (subject.length >= 2 && !renaming && !aboutTools) {
     const embedder = typeof opts.embedder === "function" ? await opts.embedder() : opts.embedder;
-    const r = await find(graph, prompt, { embedder, notes: opts.notes, limit: 10, lines: 6 });
+    const r = await find(graph, query, { embedder, notes: opts.notes, limit: 10, lines: 6 });
     const cov = new Map(r.hits.map((h) => [h.key, Math.max(h.match?.terms.length ?? 0, coverage(graph, h.key, r.terms))]));
     // A hit that holds one word of the request is a guess; two or more, or its name, and it is shown.
     hits = r.hits.filter((h) => !keys.includes(h.key) && !shown(h.key) && (cov.get(h.key)! >= 2 || h.via.includes("name") || h.via.includes("feedback"))).slice(0, 7);
@@ -416,7 +469,7 @@ export async function promptContext(graph: Graph, prompt: string, opts: PackOpti
     [HEAD, ...[...sections.slice(0, 1), ...(extra ? [extra] : []), ...sections.slice(1)].map((s) => [`## ${TITLES[s.name]}`, ...s.lines].join("\n"))].join("\n");
   // The matches go after named code; over budget they lose their bodies, then go.
   const tries: ({ name: string; lines: string[] } | null)[] = [];
-  if (hits.length && strong) tries.push({ name: "matches", lines: matchSection(graph, hits, stems, 2) });
+  if (hits.length && strong) tries.push({ name: "matches", lines: matchSection(graph, hits, stems, 2, editing(prompt), durationPhrases(query).filter((v) => /^\d+$/.test(v))) });
   if (hits.length) {
     const compact = hits.map(h => {
       const line = h.match ?? (h.kind === "section" ? h.excerpt.find(e => stems.some(t => e.text.toLowerCase().includes(t))) : undefined);

@@ -60,7 +60,7 @@ When you ask the agent for something, sgx looks it up in the index first and add
 
 ```text
 $ sgx context "Rename formatName to formatPerson everywhere it's used"   # in test/fixtures/mini
-sgx code index. Use these locations where relevant. Verify source before editing.
+sgx code index for this request. Lines are as the files are now.
 ## Code the request names
 formatName: function at src/util/format.ts:2-4. Normalise a display name.
 ## Where the old name appears (git grep -w, tracked and untracked files)
@@ -74,6 +74,7 @@ formatName: 5 lines in 3 files
   src/util/format.ts
     2  export function formatName(name: string): string {
 formatPerson: appears nowhere yet
+This is every line. To rename them in the code files listed: perl -pi -e 's/\bformatName\b/formatPerson/g' src/auth/login.ts src/ui/Button.tsx src/util/format.ts
 ```
 
 ## Search by what code does

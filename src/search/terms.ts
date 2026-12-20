@@ -17,6 +17,8 @@ export function splitIdentifiers(text: string): string {
 const SEARCH_STOP = new Set([
   ...STOP,
   ..."name names give find show tell function functions class method value same make sure there their them they has have had not can could should would will its also only just than then any all some one two other each does doing done before after while once still been being here".split(" "),
+  // What's left of a contraction once the apostrophe splits it: `shouldn't` searched for `shouldn`.
+  ..."don didn doesn isn wasn aren weren hasn haven hadn shouldn couldn wouldn won".split(" "),
 ]);
 
 /**

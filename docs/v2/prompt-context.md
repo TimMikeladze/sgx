@@ -17,11 +17,16 @@ adds. Sections, in this order, each only when it has something:
   and gives a rename its edit list without a grep.
 - **Rename.** For `rename X to Y` where the index has `X`: every line `git grep -w X` finds in
   tracked and untracked files, code line by line (tests after), docs and data files as counts, and
-  whether `Y` already appears. Agents grepped for both names before editing; this is that grep. The
-  named section then shows `X`'s definition line only, and no matches are searched.
+  whether `Y` already appears. Agents grepped for both names before editing; this is that grep. It
+  ends with a `perl -pi -e 's/\bX\b/Y/g'` command over the code files listed, since BSD sed has no
+  `\b` and agents that tried it retried ([edit-cost.md](edit-cost.md)). The named section then shows
+  `X`'s definition line only, and no matches are searched.
 - **Code that matches.** `find` on the prompt with the embedding model: the top symbols, the first
   two with their whole body when it is short (about 40 lines), the rest with the lines where the
-  words are.
+  words are. Quoted strings and file names the index doesn't have are example values and are left
+  out of the search. A change request (no question mark, a verb like fix, make or add) gets one body,
+  cut to the lines around its words or a duration it spells out (`two days` finds `86_400_000`): the
+  agent reads the file before editing anyway.
 - **Files named.** For each repository path in the prompt: its top-level symbols with lines, and its
   last commits when the prompt asks who, when or why.
 - **History.** When the prompt asks who, when, which commit or why: the commits whose message

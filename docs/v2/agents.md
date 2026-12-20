@@ -6,6 +6,30 @@ agents on the same tasks, come first; the rest was measured on
 opencode 2.0.26. Every run was in a throwaway copy of `test/fixtures/mini` with git history; this
 repository's own agent configuration was not touched.
 
+## Edit cost, 2026-12-19
+
+The edits cost more with sgx on 2026-12-19 too (rename and bugfix alone: Claude 104k against 65k
+tokens on bugfix, Codex 116k against 79k on rename). The event streams showed why: the bugfix pack
+searched on the prompt's quoted example and missed `slugify`, the rename pack sent Codex to verify
+lines it had already listed, and `explore` ranked a file by one word of its path. The changes and
+every number are in [edit-cost.md](edit-cost.md). Full daily suite after them, Claude Code 2.1.353
+(`sonnet`), Codex CLI 0.179 (`gpt-6.2-sol`, `medium`), 132 of 132 passed
+([benchmarks/2026-12-19-daily.jsonl](benchmarks/2026-12-19-daily.jsonl)):
+
+| Agent | Tasks | Arm | Tool calls | Median turns | Input tokens | Wall time |
+|---|---|---|---|---|---|---|
+| Claude | question | plain | 3.00 | 4 | 35,577 | 8.6 s |
+| Claude | question | sgx | 1.04 | 2 | 23,365 | 6.5 s |
+| Claude | edit | plain | 4.89 | 6 | 54,214 | 35.9 s |
+| Claude | edit | sgx | 4.22 | 6 | 54,480 | 37.5 s |
+| Codex | question | plain | 3.00 | 4 | 61,772 | 10.8 s |
+| Codex | question | sgx | 0.79 | 2 | 41,809 | 7.6 s |
+| Codex | edit | plain | 11.00 | 12 | 270,536 | 47.7 s |
+| Codex | edit | sgx | 9.00 | 10 | 202,882 | 43.3 s |
+
+Claude's edits are level with plain; Codex's are 25% under, carried by `week`, with rename and bugfix
+still over.
+
 ## Prompt context, 2026-12-05
 
 The same eleven tasks after `UserPromptSubmit` started adding what the index has for the request

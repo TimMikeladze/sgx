@@ -49,7 +49,10 @@ function pathSeeds(graph: Graph, query: string): FileRow[] {
     const tokens = queryTerms(f.path, 64);
     return terms.some(t => tokens.includes(t)) ? all.filter(t => tokens.includes(t)).length : 0;
   };
-  return [...files.values()].map(f => ({ f, score: score(f) })).filter(x => x.score)
+  // One path word out of a long query (`Markdown` in "sgx note writing Markdown filenames from title")
+  // names a file by chance; a short query (`markdown extractor`) means it.
+  const least = terms.length >= 4 ? 2 : 1;
+  return [...files.values()].map(f => ({ f, score: score(f) })).filter(x => x.score >= least)
     .sort((a,b) => b.score - a.score || a.f.test - b.f.test || a.f.path.length - b.f.path.length).slice(0, 24).map(x => x.f);
 }
 
