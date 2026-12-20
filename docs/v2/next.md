@@ -97,7 +97,7 @@ rated each picture. The atlas went from 2 of 5 to 3 of 5 to the version below; t
   have "show all".
 - At rest only forward arrows are drawn (into a column further right, or to the box right below); a
   box whose imports aren't all drawn says how many more show on hover. The canvas labels its two
-  ends ("Uses the rest", "The rest is built on these"). A column keeps the order that crosses fewest
+  ends ("Entry points", "Foundations"). A column keeps the order that crosses fewest
   lines, with an importer moved above what it imports when the two share a column. A box with no
   forward arrow still shows its heaviest import, so nothing that imports reads as isolated.
 - Five blind rounds in all. The last two used two testers each: both rated the atlas 3 of 5 and

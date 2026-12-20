@@ -309,11 +309,11 @@ export function FlowMap({ nodes: items, edges, reach, selected, onSelect, unit, 
             <>
               {/* The two ends of the reading direction, on the canvas, so it reads without the caption. */}
               <text x={minX} y={minY - 14} fontSize={11 * inv} fill="var(--dim)" style={{ fontFamily: "var(--sans)" }}>
-                Uses the rest
+                Entry points
               </text>
               {maxX > minX && (
                 <text x={maxX + W} y={minY - 14} textAnchor="end" fontSize={11 * inv} fill="var(--dim)" style={{ fontFamily: "var(--sans)" }}>
-                  The rest is built on these
+                  Foundations
                 </text>
               )}
             </>

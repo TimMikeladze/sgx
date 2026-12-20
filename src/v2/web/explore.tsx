@@ -286,7 +286,7 @@ const LENSES: { id: Lens; label: string }[] = [
 ];
 const LEGEND: Record<Lens, string> = {
   structure:
-    "Each box is an area of the code, and an arrow points to an area it imports. Further right, or lower in a column, is what the rest is built on. The amber count is the notes anchored there. At rest a box shows the arrows no longer chain already implies and leaves out imports made by tests; hover a box for all of its imports, counted. A green dot means an agent working now has edited files there. Select an area to open it.",
+    "Each box is an area of the code, and an arrow points to an area it imports. Entry points are on the left. Further right, or lower in a column, are the foundations the rest imports. The amber count is the notes anchored there. At rest a box shows the arrows no longer chain already implies and leaves out imports made by tests; hover a box for all of its imports, counted. A green dot means an agent working now has edited files there. Select an area to open it.",
   activity: "Shading is commits in the last 90 days. A green dot means an agent working now has edited files there.",
   knowledge: "Each box counts the notes anchored in it: decisions, rules, gotchas, concepts and open questions. An orange outline means a note's code changed since it was written.",
 };
@@ -616,7 +616,7 @@ function AreaMain({ d }: { d: AreaDetail }) {
         <Block title="How it is put together">
           <FlowMap nodes={nodes} edges={d.edges} unit="file" countHidden onSelect={(p) => p && go(href.file(p))} label={`Files of ${area.key} and the imports among them`} className={mapped.length <= 6 ? "h-[340px]" : mapped.length <= 14 ? "h-[480px] max-[760px]:h-[400px]" : "h-[540px] max-[760px]:h-[420px]"} />
           <p className="mt-2 max-w-[92ch] text-[12.5px] text-mut">
-            Each box is a file with the first sentence of its header comment, and an arrow points to a file it imports. Files further right are the ones the rest of the area is built on. Select a file to read it.
+            Each box is a file with the first sentence of its header comment, and an arrow points to a file it imports. Entry points are on the left; files further right are the foundations the rest of the area imports. Select a file to read it.
             {code.length > mapped.length ? ` The map draws the ${MAP_FILES} most imported of ${code.length} files; all of them are listed below.` : ""}
           </p>
         </Block>
