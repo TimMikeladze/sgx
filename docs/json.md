@@ -288,7 +288,7 @@ sgx brief src/auth/login.ts --json
     "sessions": [
       {
         "agent": "claude",
-        "ended": 1797711233935,
+        "ended": 1797727283888,
         "intent": "make logout clear only the caller's session"
       }
     ]
@@ -473,7 +473,7 @@ sgx graph src/auth/login.ts#login --json
       "kind": "session",
       "label": "make logout clear only the caller's session",
       "sub": "claude on main",
-      "ts": 1797711233935,
+      "ts": 1797727283888,
       "tone": "ok"
     }
   },
@@ -652,8 +652,8 @@ sgx notes --json
         "hash": "1ak66d7n"
       }
     ],
-    "by": "2026-12-19",
-    "created": "2026-12-19",
+    "by": "2026-12-20",
+    "created": "2026-12-20",
     "body": "A retry once created two sessions for one login.",
     "source": "note",
     "freshness": "current"
@@ -671,8 +671,8 @@ sgx notes --json
         "hash": "1ak66d7n"
       }
     ],
-    "by": "2026-12-19",
-    "created": "2026-12-19",
+    "by": "2026-12-20",
+    "created": "2026-12-20",
     "body": "",
     "source": "note",
     "freshness": "current"
@@ -701,8 +701,8 @@ sgx note gotcha "store.clear drops every session" --on src/auth/store.ts --body 
         "path": "src/auth/store.ts"
       }
     ],
-    "by": "2026-12-19",
-    "created": "2026-12-19",
+    "by": "2026-12-20",
+    "created": "2026-12-20",
     "body": "logout clears all sessions, not one.",
     "slug": "store-clear-drops-every-session",
     "file": ".sgx/notes/store-clear-drops-every-session.md",
@@ -731,14 +731,14 @@ sgx sessions --json
     "cwd": "/work/app",
     "worktree": "",
     "branch": "main",
-    "started": 1797711183935,
-    "ended": 1797711233935,
+    "started": 1797727233888,
+    "ended": 1797727283888,
     "intent": "make logout clear only the caller's session",
     "prompts": 1,
     "edited": [
       {
         "path": "src/auth/login.ts",
-        "ts": 1797711203935,
+        "ts": 1797727253888,
         "count": 1
       }
     ],
@@ -751,7 +751,7 @@ sgx sessions --json
     ],
     "commands": [
       {
-        "ts": 1797711213935,
+        "ts": 1797727263888,
         "cmd": "bun test tests",
         "ok": true,
         "kind": "test",
@@ -786,8 +786,8 @@ sgx handoff c0ffee00 --json
     "branch": "main",
     "worktree": "",
     "state": "working",
-    "started": 1797711183935,
-    "ended": 1797711233935,
+    "started": 1797727233888,
+    "ended": 1797727283888,
     "intent": "make logout clear only the caller's session"
   },
   "asked": [
@@ -797,7 +797,7 @@ sgx handoff c0ffee00 --json
     {
       "path": "src/auth/login.ts",
       "count": 1,
-      "ts": 1797711203935
+      "ts": 1797727253888
     }
   ],
   "areas": [
@@ -812,7 +812,7 @@ sgx handoff c0ffee00 --json
       "cmd": "bun test tests",
       "kind": "test",
       "ok": true,
-      "ts": 1797711213935,
+      "ts": 1797727263888,
       "passed": 4,
       "failed": 0,
       "total": 4
@@ -859,7 +859,7 @@ sgx digest --days 3650 --json
 ```json
 {
   "days": 3650,
-  "since": 1482354784583,
+  "since": 1482370834573,
   "sessions": [
     {
       "agent": "claude",
@@ -925,8 +925,8 @@ sgx review --base HEAD --json
 ```json
 {
   "base": {
-    "ref": "c1e21bbb9b940b1a87542ce66eeef79a29563a3b",
-    "label": "HEAD (merge-base c1e21bb)",
+    "ref": "4bd1167c557bcb92e4c340153b9d6153079b006a",
+    "label": "HEAD (merge-base 4bd1167)",
     "branch": "main"
   },
   "files": [
@@ -966,7 +966,7 @@ sgx review --base HEAD --json
   "untested": [
     "logout src/auth/login.ts:27"
   ],
-  "lastEdit": 1797714784457.893,
+  "lastEdit": 1797730834441.6965,
   "governing": [],
   "proposed": [
     {
@@ -987,7 +987,7 @@ sgx review --base HEAD --json
       "edited": [
         "src/auth/login.ts"
       ],
-      "ended": 1797711233935,
+      "ended": 1797727283888,
       "state": "working"
     }
   ],
@@ -1018,7 +1018,7 @@ sgx reanchor --dry-run --json
 
 ## init
 
-One object per file `init` would change or did change. `changes` is empty for a file already wired; `note` explains a file it left alone. `eject` prints the same shape.
+One object per file `init` would change or did change. `changes` is empty for a file already wired; `note` explains a file it left alone, or, for `init --global`, the `claude mcp add` line to run when `claude` isn't on PATH. `eject` and the `--global` forms print the same shape, with absolute paths for the user's files.
 
 <!-- json:init -->
 ```sh
@@ -1046,9 +1046,31 @@ sgx init --claude --dry-run --json
 
 With an enabled list that doesn't cover the repository (docs/v2/enabled-projects.md), `init` adds one more object: `{ "file": "<config dir>/config.json", "changes": ["add <root> to enabled"] }`.
 
+## status
+
+What `/sgx` shows in Claude Code: whether sgx's hook and MCP server run in this checkout, the line of configuration that decides it (`why`), and the MCP tools offered here. `tools` is empty while sgx is off. The text form adds how to switch it and the command list from `sgx help`.
+
+<!-- json:status -->
+```sh
+sgx status --json
+```
+
+```json
+{
+  "root": "/work/app",
+  "on": true,
+  "why": "no enabled list in /home/dev/.config/sgx/config.json, so sgx runs everywhere",
+  "tools": [
+    "explore",
+    "read"
+  ]
+}
+```
+<!-- /json:status -->
+
 ## enabled
 
-The enabled list (docs/v2/enabled-projects.md). `enabled` is `null` when there is no list, which means every repository; `error` says why the file couldn't be read, in which case sgx runs nowhere. `here` is whether the repository the command ran in is covered. `sgx enable` and `sgx disable` print `{ file, dir, changed, enabled }`: the directory added or removed, whether the file changed, and the list after.
+The enabled list (docs/v2/enabled-projects.md). `enabled` is `null` when there is no list, which means every repository; `error` says why the file couldn't be read, in which case sgx runs nowhere. `here` is whether the repository the command ran in is covered. `sgx enable` and `sgx disable` print `{ file, dir, changed, enabled }`: the directory added or removed, whether the file changed, and the list after. `sgx enabled --prune` prints `{ file, removed }`: the entries dropped because their directory is gone.
 
 <!-- json:enabled -->
 ```sh
@@ -1189,7 +1211,7 @@ sgx explore login --json
 
 ## doctor
 
-The enabled list, configured host scopes, tools, index and cached model. Unavailable indexes have fewer fields. `runtime` reports a local build fingerprint, managed connection count, older process IDs and warnings.
+The enabled list, configured host scopes, tools, index and cached model. Unavailable indexes have fewer fields. `runtime` reports a local build fingerprint, managed connection count, older process IDs and warnings. `command` is whether Claude Code has `/sgx`, from `sgx init --claude` in this repository or `sgx init --global`.
 
 <!-- json:doctor -->
 ```sh
@@ -1198,9 +1220,10 @@ sgx doctor --json
 
 ```json
 {
-  "version": "0.4.0",
+  "version": "0.7.0",
   "enabled": true,
   "enabledMode": "all",
+  "command": false,
   "hosts": [
     {
       "client": "claude",
@@ -1254,7 +1277,7 @@ sgx doctor --json
     "extractor": 3,
     "search": 3,
     "epoch": 2,
-    "lastIndex": 1797714784002,
+    "lastIndex": 1797730833959,
     "pending": false,
     "expected": {
       "schema": 22,
@@ -1266,7 +1289,7 @@ sgx doctor --json
     "status": "current"
   },
   "runtime": {
-    "build": "2l6uam7mfrkmx",
+    "build": "2gopyzuqxuqpa",
     "managed": 0,
     "older": [],
     "warnings": []

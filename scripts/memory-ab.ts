@@ -266,7 +266,9 @@ const r = new ShownLedger(root); console.log(JSON.stringify({ kept3: r.has("old3
 ];
 
 /** The agent's environment: nothing that says it runs inside another Claude Code session or sgx. */
-const cleanEnv = (): Record<string, string> => Object.fromEntries(Object.entries(process.env).filter(([k, v]) => v !== undefined && !/^(CLAUDECODE|CLAUDE_CODE_|SGX_|CODEX_)/.test(k))) as Record<string, string>;
+// Eval checkouts get their own sgx config: `sgx init` adds its repository to the enabled list, and
+// the machine's list shouldn't collect a temporary directory per task.
+const cleanEnv = (): Record<string, string> => ({ ...Object.fromEntries(Object.entries(process.env).filter(([k, v]) => v !== undefined && !/^(CLAUDECODE|CLAUDE_CODE_|SGX_|CODEX_)/.test(k))), SGX_CONFIG_DIR: join(WORK, "sgx-config") }) as Record<string, string>;
 
 const git = (dir: string, ...args: string[]) => Bun.spawnSync(["git", "-c", "commit.gpgsign=false", ...args], { cwd: dir, env: { ...cleanEnv(), ...GIT_ENV }, stdout: "pipe", stderr: "pipe" });
 

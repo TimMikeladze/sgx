@@ -444,7 +444,8 @@ bunx sgx.sh init --codex       # the same for Codex (.codex/config.toml)
 bunx sgx.sh init --opencode    # opencode: the MCP server, a notes plugin and a notes index in AGENTS.md
 bunx sgx.sh ui                 # the web UI on 127.0.0.1:4827, or the next free port</code></pre></figure><p>Or install it once and drop the <code>bunx</code>:</p>
 <figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>bun add -g sgx.sh
-sgx init --claude</code></pre></figure><p><code>init</code> writes the command into <code>.claude/settings.json</code> and <code>.mcp.json</code>, which you commit. With <code>sgx</code>
+sgx init --claude</code></pre></figure><p><code>init</code> writes the command into <code>.claude/settings.json</code>, <code>.mcp.json</code> and <code>.claude/commands/sgx.md</code>
+(the <code>/sgx</code> command), which you commit. With <code>sgx</code>
 on PATH that is <code>sgx hook</code> and <code>sgx mcp</code>; without it, <code>bunx sgx.sh hook</code> and <code>bunx sgx.sh mcp</code>, so a
 teammate&#39;s clone works without a global install. It never writes a path into <code>node_modules</code> or Bun&#39;s
 cache.</p>
@@ -454,17 +455,21 @@ exist. <code>sgx eject</code> removes everything <code>init</code> added and not
 <code>.codex/config.toml</code> only once the project is trusted; <code>init --codex</code> says so.</p>
 <p>Every command indexes the repository first if it has to (incrementally: unchanged files are a stat).
 <code>sgx help</code> lists them all.</p>
-<h4 class="sub" id="run-sgx-in-some-repositories-only">Run sgx in some repositories only</h4><p><code>init</code> wires one repository. To wire sgx once for every repository Claude Code opens, put the hooks
-in your user settings and add the MCP server at user scope:</p>
-<figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>sgx hooks                               # prints a &quot;hooks&quot; block: merge it into ~/.claude/settings.json
-claude mcp add -s user sgx -- sgx mcp</code></pre></figure><p>Wired that way, sgx indexes every repository Claude opens. The enabled list in
+<h4 class="sub" id="run-sgx-in-some-repositories-only">Run sgx in some repositories only</h4><p><code>init</code> wires one repository. To wire sgx once for every repository Claude Code opens:</p>
+<figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>sgx init --global               # hooks in ~/.claude/settings.json, /sgx, and the MCP server at user scope
+sgx init --global --codex       # the same, plus ~/.codex/config.toml
+sgx init --global --dry-run     # print what it would change</code></pre></figure><p>The MCP server goes in through <code>claude mcp add -s user sgx -- sgx mcp</code>, since Claude Code owns
+<code>~/.claude.json</code>. Without <code>claude</code> on PATH, <code>init --global</code> prints that line for you to run.
+<code>sgx eject --global</code> takes all of it out again. <code>--global</code> never touches the enabled list.</p>
+<p>Wired that way, sgx indexes every repository Claude opens. The enabled list in
 <code>~/.config/sgx/config.json</code> limits the hook and the MCP server to the repositories on it:</p>
 <figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>sgx toggle                     # switch this checkout on or off, even from a subdirectory
 sgx toggle ../another-project   # switch another checkout
 sgx enable                     # this repository
 sgx enable ~/clients           # a directory outside git: every repository under it
 sgx disable ~/workspace/old
-sgx enabled                    # the list, and whether this repository is on it</code></pre></figure><figure class="panel"><figcaption class="p-bar"><code>json</code></figcaption><pre class="p-body"><code>{ &quot;enabled&quot;: [&quot;~/workspace/sgx&quot;, &quot;~/clients&quot;] }</code></pre></figure><p>With no <code>enabled</code> key, sgx runs everywhere by default. When the default or a parent directory
+sgx enabled                    # the list, and whether this repository is on it
+sgx enabled --prune            # drop entries whose directory is gone</code></pre></figure><figure class="panel"><figcaption class="p-bar"><code>json</code></figcaption><pre class="p-body"><code>{ &quot;enabled&quot;: [&quot;~/workspace/sgx&quot;, &quot;~/clients&quot;] }</code></pre></figure><p>With no <code>enabled</code> key, sgx runs everywhere by default. When the default or a parent directory
 enables a checkout, <code>sgx toggle</code> records an exact exception in <code>disabledProjects</code>. Run it again
 to restore access. Use <code>sgx enabled</code> to see the list and exceptions.</p>
 <p>In a disabled checkout, the hook stays silent and creates no <code>.sgx/</code>. The MCP server offers no tools. A file that isn&#39;t valid JSON turns both off
@@ -473,8 +478,13 @@ repository that a parent entry still covers and names the entry. Other commands 
 <p>The hook checks every call. Managed MCP servers check for changes every ten seconds and announce
 tool changes. Reconnect if the host still shows its previous tool list. The list is local to this
 machine. See <a href="docs/v2/enabled-projects.md">enabled projects</a>.</p>
-<h4 class="sub" id="check-the-setup">Check the setup</h4><figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>sgx doctor
-sgx doctor --json</code></pre></figure><p>Check the enabled list, global and project Claude Code and Codex settings, offered tools, model cache
+<h4 class="sub" id="check-the-setup">Check the setup</h4><figure class="panel"><figcaption class="p-bar"><code>sh</code></figcaption><pre class="p-body"><code>sgx status      # on or off here, why, the MCP tools it offers, and every command
+sgx doctor
+sgx doctor --json</code></pre></figure><p><code>/sgx</code> in Claude Code runs <code>sgx status</code> and shows what it printed, so it works in a repository
+where sgx is off. <code>sgx init --claude</code> adds it for the repository and <code>sgx init --global</code> for every
+repository. Codex has no command that runs a shell line, so there&#39;s no <code>/sgx</code> there; run
+<code>sgx status</code> instead.</p>
+<p>Check the enabled list, global and project Claude Code and Codex settings, offered tools, model cache
 and index versions without creating an index. The file check compares sizes and modification times of
 indexed files. Run <code>sgx index</code> to pick up new files. The report shows configuration on disk.
 Use <code>/hooks</code> in Codex to check trust and session delivery.</p>

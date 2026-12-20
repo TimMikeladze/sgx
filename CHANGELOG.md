@@ -3,6 +3,25 @@
 Each published version of the `sgx.sh` package. Changes to the `--json` output are listed under the
 version that made them; see docs/json.md for what counts as breaking.
 
+## Unreleased
+
+- `/sgx` in Claude Code lists sgx's commands and says whether sgx is on in this checkout, and why.
+  It runs the new `sgx status`. `sgx init --claude` writes it to `.claude/commands/sgx.md`, and
+  `eject` removes it if sgx wrote it.
+
+- `sgx init --global [--codex]` wires sgx once for your user: hooks in `~/.claude/settings.json`,
+  `/sgx` in `~/.claude/commands/`, the MCP server through `claude mcp add -s user`, and with
+  `--codex` the same in `~/.codex/config.toml`. `sgx eject --global` removes it. This replaces
+  merging `sgx hooks` output by hand.
+
+- `sgx enabled --prune` drops enabled-list entries whose directory is gone. `sgx doctor` reports
+  whether `/sgx` is installed.
+
+- `bun run memory-ab` keeps its own sgx config, so eval checkouts no longer pile up in the
+  machine's enabled list.
+
+- `--json`: new `sgx status --json` (`root`, `on`, `why`, `tools`); `doctor` gains `command`.
+
 ## 0.7.0
 
 - `sgx ui` prints its address and starts listening before the first index pass. It used to index

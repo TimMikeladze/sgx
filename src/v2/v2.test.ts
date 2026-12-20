@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { copyFixture, fixtureWithHistory, type TempRepo } from "../../test/helpers/repo.ts";
@@ -15,7 +15,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { CATCHING_UP, createV2Server, MCP_TOOLS, offeredTools } from "./mcp.ts";
 import { isInstalled } from "./self.ts";
-import { ejectV2, initV2, mergeAgentsMd, mergeClaudeSettings, mergeCodexToml, mergeOpencodeJson } from "./init.ts";
+import { COMMAND_MARK, ejectGlobal, ejectV2, initGlobal, initV2, mergeAgentsMd, mergeClaudeSettings, mergeCodexToml, mergeOpencodeJson } from "./init.ts";
 import { distill, parseDrafts, type Completer } from "./distill.ts";
 import { importV1 } from "./migrate.ts";
 import { buildDigest, buildHandoff, knowledgeGaps, renderDigest, renderHandoff } from "./handoff.ts";
@@ -575,7 +575,8 @@ describe("agent integration", () => {
     cleanups.push(repo.cleanup);
     const self = { command: "/usr/local/bin/sgx", args: [] };
     await repo.write(".claude/settings.json", JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "my-guard" }] }] }, model: "opus" }));
-    expect((await initV2(repo.root, { dryRun: true, self })).flatMap((r) => r.changes).length).toBe(4);
+    expect((await initV2(repo.root, { dryRun: true, self })).flatMap((r) => r.changes).length).toBe(5);
+    expect(existsSync(join(repo.root, ".claude/commands/sgx.md"))).toBe(false);
     expect(JSON.parse(readFileSync(join(repo.root, ".claude/settings.json"), "utf8")).hooks.SessionStart).toBeUndefined();
     await initV2(repo.root, { self, codex: true });
     const settings = JSON.parse(readFileSync(join(repo.root, ".claude/settings.json"), "utf8"));
@@ -583,6 +584,9 @@ describe("agent integration", () => {
     expect(settings.hooks.PreToolUse).toHaveLength(2);
     expect(settings.hooks.SessionStart[0].hooks[0].command).toBe("/usr/local/bin/sgx hook");
     expect(JSON.parse(readFileSync(join(repo.root, ".mcp.json"), "utf8")).mcpServers.sgx).toEqual({ command: "/usr/local/bin/sgx", args: ["mcp"] });
+    const command = readFileSync(join(repo.root, ".claude/commands/sgx.md"), "utf8");
+    expect(command).toContain("!`/usr/local/bin/sgx status`");
+    expect(command).toContain("allowed-tools: Bash(/usr/local/bin/sgx status:*)");
     expect(readFileSync(join(repo.root, ".codex/config.toml"), "utf8")).toContain("[mcp_servers.sgx]");
     expect((await initV2(repo.root, { self, codex: true })).flatMap((r) => r.changes)).toEqual([]);
     expect(mergeClaudeSettings(settings, self).changes).toEqual([]);
@@ -596,6 +600,62 @@ describe("agent integration", () => {
     ours.matcher = "Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch|Bash";
     expect(mergeClaudeSettings(settings, self).changes).toEqual(["update hooks.PreToolUse matcher → Read|Edit|Write|MultiEdit|NotebookEdit|apply_patch|Bash|Grep"]);
     expect(mergeCodexToml(readFileSync(join(repo.root, ".codex/config.toml"), "utf8"), self).changes).toEqual([]);
+  });
+
+  test("/sgx: init leaves a command file that isn't sgx's alone, and eject removes only sgx's", async () => {
+    const repo = await copyFixture();
+    cleanups.push(repo.cleanup);
+    const self = { command: "sgx", args: [] };
+    await repo.write(".claude/commands/sgx.md", "my own command\n");
+    const results = await initV2(repo.root, { self });
+    expect(results.find((r) => r.file === ".claude/commands/sgx.md")?.note).toContain("not sgx's");
+    await ejectV2(repo.root);
+    expect(readFileSync(join(repo.root, ".claude/commands/sgx.md"), "utf8")).toBe("my own command\n");
+    await rm(join(repo.root, ".claude/commands/sgx.md"));
+    await initV2(repo.root, { self });
+    expect(readFileSync(join(repo.root, ".claude/commands/sgx.md"), "utf8")).toContain(COMMAND_MARK);
+    expect((await ejectV2(repo.root)).find((r) => r.file === ".claude/commands/sgx.md")?.changes).toEqual(["/sgx"]);
+    expect(existsSync(join(repo.root, ".claude/commands/sgx.md"))).toBe(false);
+  });
+
+  test("init --global wires the user's settings, /sgx and the user MCP server once; eject --global takes them out", async () => {
+    const home = await mkdtemp(join(tmpdir(), "sgx-global-"));
+    cleanups.push(() => rm(home, { recursive: true, force: true }));
+    const dirs = { claude: join(home, ".claude"), claudeJson: join(home, ".claude.json"), codex: join(home, ".codex") };
+    await mkdir(dirs.claude, { recursive: true });
+    await Bun.write(join(dirs.claude, "settings.json"), JSON.stringify({ model: "opus", hooks: { Stop: [{ hooks: [{ type: "command", command: "say done" }] }] } }));
+    const calls: string[][] = [];
+    // Stands in for `claude mcp add|remove`, writing what Claude Code would.
+    const claude = (args: string[]) => {
+      calls.push(args);
+      const json = existsSync(dirs.claudeJson) ? JSON.parse(readFileSync(dirs.claudeJson, "utf8")) : {};
+      json.mcpServers ??= {};
+      if (args[1] === "add") json.mcpServers.sgx = { command: args[6], args: args.slice(7) };
+      else delete json.mcpServers.sgx;
+      writeFileSync(dirs.claudeJson, JSON.stringify(json));
+      return 0;
+    };
+    const self = { command: "sgx", args: [] };
+    expect((await initGlobal({ self, dirs, claude, dryRun: true })).flatMap((r) => r.changes)).toHaveLength(5);
+    expect(calls).toEqual([]);
+    await initGlobal({ self, dirs, claude, codex: true });
+    const settings = JSON.parse(readFileSync(join(dirs.claude, "settings.json"), "utf8"));
+    expect(settings.model).toBe("opus");
+    expect(settings.hooks.SessionStart[0].hooks[0].command).toBe("sgx hook");
+    expect(readFileSync(join(dirs.claude, "commands/sgx.md"), "utf8")).toContain("!`sgx status`");
+    expect(calls).toEqual([["mcp", "add", "-s", "user", "sgx", "--", "sgx", "mcp"]]);
+    expect(readFileSync(join(dirs.codex, "config.toml"), "utf8")).toContain("[mcp_servers.sgx]");
+    expect((await initGlobal({ self, dirs, claude, codex: true })).flatMap((r) => r.changes)).toEqual([]);
+    // Without claude on PATH, init says what to run instead.
+    await Bun.write(dirs.claudeJson, "{}");
+    expect((await initGlobal({ self, dirs, claude: () => null })).find((r) => r.file === dirs.claudeJson)?.note).toBe("claude isn't on PATH; run claude mcp add -s user sgx -- sgx mcp");
+    claude(["mcp", "add", "-s", "user", "sgx", "--", "sgx", "mcp"]);
+    await ejectGlobal({ dirs, claude });
+    const after = JSON.parse(readFileSync(join(dirs.claude, "settings.json"), "utf8"));
+    expect(after).toEqual({ model: "opus", hooks: { Stop: [{ hooks: [{ type: "command", command: "say done" }] }] } });
+    expect(existsSync(join(dirs.claude, "commands/sgx.md"))).toBe(false);
+    expect(JSON.parse(readFileSync(dirs.claudeJson, "utf8")).mcpServers.sgx).toBeUndefined();
+    expect(readFileSync(join(dirs.codex, "config.toml"), "utf8")).not.toContain("sgx");
   });
 
   test("an installed package wires `sgx` or `bunx sgx.sh`, never a path into node_modules, and a re-run sees it", async () => {

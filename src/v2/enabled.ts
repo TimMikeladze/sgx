@@ -80,6 +80,41 @@ export function enabledFor(root: string, scope = readEnabled()): boolean {
   return scope.list === null || coveringEntry(r, scope.list) !== null;
 }
 
+/** Whether sgx runs for `root`, and the line of configuration that decides it. */
+export function enabledReason(root: string, scope = readEnabled()): { on: boolean; why: string } {
+  const r = real(root);
+  if (scope.error) return { on: false, why: `${scope.error}; sgx runs nowhere until it is fixed` };
+  if (scope.disabledProjects.some((p) => real(expand(p)) === r)) return { on: false, why: `switched off for this checkout (disabledProjects in ${scope.file})` };
+  if (scope.list === null) return { on: true, why: `no enabled list in ${scope.file}, so sgx runs everywhere` };
+  const entry = coveringEntry(r, scope.list);
+  if (entry) return { on: true, why: real(expand(entry)) === r ? `on the enabled list in ${scope.file}` : `enabled through ${entry} in ${scope.file}` };
+  return { on: false, why: scope.list.length ? `not on the enabled list in ${scope.file}` : `the enabled list in ${scope.file} is empty` };
+}
+
+/** Drop `enabled` and `disabledProjects` entries whose directory no longer exists; returns what went. */
+export function pruneEnabled(): string[] {
+  const config = readConfig();
+  const scope = scopeOf(config);
+  if (scope.error) throw new Error(scope.error);
+  const gone = (p: string) => !existsSync(expand(p));
+  const removed = [...(scope.list ?? []), ...scope.disabledProjects].filter(gone);
+  if (!removed.length) return [];
+  const { raw } = config;
+  if (scope.list) raw.enabled = scope.list.filter((p) => !gone(p));
+  const disabled = scope.disabledProjects.filter((p) => !gone(p));
+  if (disabled.length) raw.disabledProjects = disabled;
+  else delete raw.disabledProjects;
+  writeConfig(raw);
+  return removed;
+}
+
+function writeConfig(raw: Record<string, unknown>): void {
+  mkdirSync(configDir(), { recursive: true });
+  const tmp = `${configFile()}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(raw, null, 2) + "\n", { mode: 0o600 });
+  renameSync(tmp, configFile());
+}
+
 /** A path someone typed, as what the list stores: its git top level, else the directory itself. */
 export function enabledTarget(path: string, cwd = process.cwd()): string {
   const abs = resolve(cwd, expand(path.trim() || "."));
@@ -120,10 +155,7 @@ export function setEnabled(dir: string, action: boolean | "toggle") {
     if (list !== null) raw.enabled = list;
     if (disabled.length) raw.disabledProjects = disabled;
     else delete raw.disabledProjects;
-    mkdirSync(configDir(), { recursive: true });
-    const tmp = `${configFile()}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify(raw, null, 2) + "\n", { mode: 0o600 });
-    renameSync(tmp, configFile());
+    writeConfig(raw);
   }
   return { list, changed, on };
 }

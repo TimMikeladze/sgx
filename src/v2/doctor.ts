@@ -14,7 +14,7 @@ import { MODEL, MODEL_ID, modelDir, vectorsEnabled } from "../search/vectors.ts"
 import { availableUpdate } from "./updates.ts";
 import { runtimeStatus } from "./runtime.ts";
 import { enabledFor, readEnabled } from "./enabled.ts";
-import { MCP_ID } from "./init.ts";
+import { COMMAND_FILE, MCP_ID } from "./init.ts";
 import { MCP_TOOLS, offeredTools } from "./tools.ts";
 
 const EVENTS = ["SessionStart", "UserPromptSubmit", "PreToolUse"] as const;
@@ -161,6 +161,9 @@ export function doctor(root: string, home = homedir()) {
       config(join(root, ".codex/hooks.json"), ".codex/hooks.json"),
     ]),
   ];
+  // Claude Code's /sgx: sgx init writes it for the repository, sgx init --global for the user.
+  const command = [join(claudeDir, "commands", "sgx.md"), join(root, COMMAND_FILE)].some((f) => existsSync(f));
+  if (!command) recommendations.push("Run sgx init --global (or sgx init --claude here) to add /sgx to Claude Code.");
   if (hosts[1]!.project.mcp || hosts[1]!.project.hooks.length) recommendations.push("Verify project trust in Codex and hook approval in /hooks.");
   if (errors.length) recommendations.unshift(`Check unreadable or invalid settings in ${errors.join(", ")}.`);
   if (!enabled && !error) recommendations.unshift("Run sgx enable . to allow hooks and MCP for this project.");
@@ -173,14 +176,14 @@ export function doctor(root: string, home = homedir()) {
   const runtime = runtimeStatus(root);
   const update = availableUpdate();
   if (update) runtime.warnings.push(update);
-  return { version: pkg.version, enabled, enabledMode, hosts, errors, model, index, runtime, recommendations };
+  return { version: pkg.version, enabled, enabledMode, command, hosts, errors, model, index, runtime, recommendations };
 }
 
 export function renderDoctor(d: ReturnType<typeof doctor>): string {
   const i = d.index;
   const scope = (s: ReturnType<typeof wiring>) => `MCP ${s.mcp ? "present" : "missing"}, hooks ${s.hooks.join(", ") || "none"}`;
   return [
-    `sgx ${d.version} · ${d.enabled ? "enabled" : "disabled"} (${d.enabledMode})`,
+    `sgx ${d.version} · ${d.enabled ? "enabled" : "disabled"} (${d.enabledMode}) · /sgx ${d.command ? "installed" : "missing"}`,
     ...d.runtime.warnings.map(warning => "Warning · " + warning),
     `MCP · ${d.runtime.managed} managed · ${d.runtime.older.length} older${d.runtime.older.length ? " (PIDs " + d.runtime.older.join(", ") + ")" : ""}`,
     ...d.hosts.flatMap((h) => [

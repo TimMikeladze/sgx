@@ -41,6 +41,7 @@ export const CONTRACT: { name: string; args: string[] }[] = [
   { name: "across", args: ["across", "login", "--repo", "."] },
   { name: "feedback", args: ["feedback", "helpful", "src/auth/login.ts", "where are sessions saved"] },
   { name: "metrics", args: ["metrics"] },
+  { name: "status", args: ["status"] },
   { name: "enabled", args: ["enabled"] },
   { name: "toggle", args: ["toggle"] },
 ];

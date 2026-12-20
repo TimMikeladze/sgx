@@ -27,7 +27,9 @@ import { linkCommits } from "./commit-links.ts";
 import { looksLikePath, repoPath } from "./paths.ts";
 import { existsSync, statSync } from "node:fs";
 import { projectRoot } from "./projects.ts";
-import { configFile, enabledFor, enabledTarget, readEnabled, setEnabled } from "./enabled.ts";
+import { configFile, enabledFor, enabledReason, enabledTarget, pruneEnabled, readEnabled, setEnabled } from "./enabled.ts";
+import { offeredTools } from "./tools.ts";
+import type { InitResult } from "./init.ts";
 import { isAbsolute, join } from "node:path";
 
 const SELF_PREFIX = "";
@@ -35,15 +37,21 @@ const SELF_PREFIX = "";
 export const V2_HELP = `sgx: project memory for people and agents (docs/v2/design.md)
 
 Set up
+  sgx status                      whether sgx is on here and why, its MCP tools, and this list
+                                  (what /sgx shows in Claude Code)
   sgx doctor                      check the index, enabled list, host hooks and MCP tools
   sgx init [--claude] [--codex] [--opencode] [--dry-run]
-                                  wire the hooks and the MCP server into this repository
-  sgx eject [--dry-run]           remove sgx's hooks, MCP entries and AGENTS.md block, nothing else
+                                  wire the hooks, the MCP server and /sgx into this repository
+  sgx init --global [--codex] [--dry-run]
+                                  wire them once for your user; the enabled list picks repositories
+  sgx eject [--global] [--dry-run]
+                                  remove sgx's hooks, MCP entries, /sgx and AGENTS.md block, nothing else
   sgx ui [--port n]               the web UI on 127.0.0.1:4827, or the next free port
   sgx enable|disable [path]       add or remove a repository (default: this one) from the enabled
                                   list; with a list, the hook and MCP server run only there
   sgx toggle [path]               switch sgx on or off for this Git checkout or another one
-  sgx enabled                     the enabled list and whether this repository is on it
+  sgx enabled [--prune]           the enabled list and whether this repository is on it;
+                                  --prune drops entries whose directory is gone
 
 Ask
   sgx across "<question>" --repo <path> [--repo <path>...] | --enabled
@@ -104,8 +112,9 @@ Plumbing
 
 /** The flags each command reads. Any other flag is an error, so a mistyped or misplaced one is never silently ignored. */
 const COMMAND_FLAGS: Record<string, string[]> = {
-  init: ["claude", "codex", "opencode", "dry-run"],
-  eject: ["dry-run"],
+  init: ["claude", "codex", "opencode", "dry-run", "global"],
+  eject: ["dry-run", "global"],
+  enabled: ["prune"],
   ui: ["port"],
   ask: ["explain", "model"],
   across: ["repo", "enabled"],
@@ -128,7 +137,7 @@ const COMMAND_FLAGS: Record<string, string[]> = {
   relay: ["port", "token", "data", "host", "name"],
 };
 const COMMON_FLAGS = ["json", "no-refresh"];
-const COMMANDS = new Set(["toggle", "read", "explore", "across", "doctor", "learn", "trace", "impact", "feedback", "metrics", "accept", "answer", "areas", "ask", "brief", "digest", "disable", "distill", "eject", "enable", "enabled", "find", "context", "gaps", "github", "graph", "handoff", "help", "hook", "hooks", "import-v1", "index", "init", "mcp", "note", "notes", "reanchor", "relay", "retire", "review", "sessions", "symbols", "ui"]);
+const COMMANDS = new Set(["status", "toggle", "read", "explore", "across", "doctor", "learn", "trace", "impact", "feedback", "metrics", "accept", "answer", "areas", "ask", "brief", "digest", "disable", "distill", "eject", "enable", "enabled", "find", "context", "gaps", "github", "graph", "handoff", "help", "hook", "hooks", "import-v1", "index", "init", "mcp", "note", "notes", "reanchor", "relay", "retire", "review", "sessions", "symbols", "ui"]);
 
 function distance(a: string, b: string): number {
   let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
@@ -146,7 +155,7 @@ interface Parsed {
 }
 
 const VALUED = new Set(["depth", "budget", "repo", "promote", "dismiss", "on", "body", "status", "by", "kind", "base", "limit", "port", "supersedes", "verdict", "comment", "model", "days", "token", "name", "data", "host"]);
-const BOOLEAN = new Set(["enabled", "pr", "changed", "json", "save", "claude", "codex", "opencode", "dry-run", "explain", "mermaid", "no-refresh"]);
+const BOOLEAN = new Set(["global", "prune", "enabled", "pr", "changed", "json", "save", "claude", "codex", "opencode", "dry-run", "explain", "mermaid", "no-refresh"]);
 
 export function parseArgs(args: string[]): Parsed {
   const pos: string[] = [];
@@ -265,6 +274,26 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
     out(JSON.stringify(claudeHooks("sgx"), null, 2));
     return 0;
   }
+  if (cmd === "status") {
+    const status = statusOf(root);
+    emit(status, renderStatus(status));
+    return 0;
+  }
+  if (cmd === "init" && p.flags.has("global")) {
+    if (p.flags.has("opencode")) return usage("init --global wires Claude Code, and Codex with --codex; opencode is wired per repository");
+    const { initGlobal } = await import("./init.ts");
+    const results = await initGlobal({ codex: p.flags.has("codex"), dryRun: p.flags.has("dry-run") });
+    const scope = readEnabled();
+    const after = scope.error ? `\n${scope.error}: sgx runs nowhere until it is fixed` : scope.list === null ? "\nNo enabled list: sgx runs in every repository. sgx enable or sgx toggle in a repository starts one." : "";
+    emit(results, renderInit(results, p.flags.has("dry-run")) + after);
+    return 0;
+  }
+  if (cmd === "eject" && p.flags.has("global")) {
+    const { ejectGlobal } = await import("./init.ts");
+    const results = await ejectGlobal({ dryRun: p.flags.has("dry-run") });
+    emit(results, results.map((r) => r.note ? `${r.file}: ${r.note}` : `${r.file}: ${r.changes.length ? `${p.flags.has("dry-run") ? "would remove" : "removed"} ${r.changes.join("; ")}` : "nothing of sgx's"}`).join("\n") || "no global sgx wiring found");
+    return 0;
+  }
   if (cmd === "init") {
     const { initV2 } = await import("./init.ts");
     const codex = p.flags.has("codex");
@@ -278,7 +307,7 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
       results.push({ file: configFile(), changes: [`add ${dir} to enabled`] });
     }
     if (!p.flags.has("dry-run")) (await import("./projects.ts")).rememberProject(root);
-    emit(results, results.map((r) => (r.note ? `${r.file}: ${r.note}` : r.changes.length ? `${r.file}: ${p.flags.has("dry-run") ? "would " : ""}${r.changes.join("; ")}` : `${r.file}: already wired`)).join("\n"));
+    emit(results, renderInit(results, p.flags.has("dry-run")));
     return 0;
   }
   if (cmd === "eject") {
@@ -312,6 +341,16 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
     }
   }
   if (cmd === "enabled") {
+    if (p.flags.has("prune")) {
+      try {
+        const removed = pruneEnabled();
+        emit({ file: configFile(), removed }, removed.length ? `${configFile()}: removed ${removed.length} entr${removed.length === 1 ? "y" : "ies"} whose directory is gone\n${removed.map((r) => `  ${r}`).join("\n")}` : `${configFile()}: every entry still exists`);
+        return 0;
+      } catch (e) {
+        console.error(`sgx: ${(e as Error).message}`);
+        return 2;
+      }
+    }
     const scope = readEnabled();
     const { file, list, error, disabledProjects } = scope;
     const here = enabledFor(root, scope);
@@ -736,6 +775,33 @@ export function symbolsIn(graph: Graph, paths: string[]): SymbolRow[] {
     }
   }
   return out;
+}
+
+const renderInit = (results: InitResult[], dryRun: boolean): string =>
+  results.map((r) => (r.note ? `${r.file}: ${r.note}` : r.changes.length ? `${r.file}: ${dryRun ? "would " : ""}${r.changes.join("; ")}` : `${r.file}: already wired`)).join("\n");
+
+export interface Status {
+  root: string;
+  on: boolean;
+  why: string;
+  tools: string[];
+}
+
+/** What `sgx status` and `/sgx` report: on or off here, the configuration that decides it, and the MCP tools offered. */
+export function statusOf(root: string): Status {
+  const { on, why } = enabledReason(root);
+  return { root, on, why, tools: on ? offeredTools(root) : [] };
+}
+
+export function renderStatus(s: Status): string {
+  return [
+    `sgx ${s.on ? "on" : "off"} · ${s.root}`,
+    `  ${s.why}`,
+    `  MCP tools: ${s.on ? s.tools.join(", ") || "none (sgx.json mcpTools or SGX_MCP_TOOLS lists none)" : "none while off; the hooks stay quiet too"}`,
+    `  ${s.on ? "Switch off" : "Switch on"}: sgx toggle, then reconnect the sgx MCP server (/mcp)`,
+    "",
+    V2_HELP,
+  ].join("\n");
 }
 
 function usage(msg: string): number {

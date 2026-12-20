@@ -1,7 +1,7 @@
 # Enabled projects
 
-With sgx wired into Claude Code once for the user (`~/.claude/settings.json` hooks and a user-scope
-MCP server), `sgx hook` and `sgx mcp` run in every repository Claude opens and index each one. The
+With sgx wired into Claude Code once for the user (`sgx init --global`: `~/.claude/settings.json`
+hooks and a user-scope MCP server), `sgx hook` and `sgx mcp` run in every repository Claude opens and index each one. The
 enabled list limits them to the repositories named in it.
 
 ## What it does
@@ -41,6 +41,11 @@ user. Every other command (`ask`, `ui`, `index`, …) runs anywhere: running one
 - `sgx disable [path]` removes it. With no list there is nothing to remove from, so it says so and
   exits 2. A repository covered through a parent entry can't be removed on its own; it names the entry.
 - `sgx enabled` prints the file, the entries and whether this repository is covered.
+- `sgx enabled --prune` drops `enabled` and `disabledProjects` entries whose directory no longer
+  exists, and lists what it dropped.
+- `sgx status` (and `/sgx` in Claude Code) says whether this checkout is on and which entry, exception
+  or missing entry decides it.
+- `sgx init --global` doesn't add anything to the list.
 - `sgx init` adds the repository to the list when a list exists, since running `init` there is the
   intent to use sgx in it.
 

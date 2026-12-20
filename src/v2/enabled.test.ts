@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { copyFixture } from "../../test/helpers/repo.ts";
 import { runV2 } from "./cli.ts";
-import { configFile, enabledFor, readEnabled } from "./enabled.ts";
+import { configFile, enabledFor, enabledReason, pruneEnabled, readEnabled } from "./enabled.ts";
+import { renderStatus, statusOf } from "./cli.ts";
 
 const CLI = join(import.meta.dir, "..", "cli.ts");
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -228,4 +229,31 @@ test("toggle leaves malformed settings intact", async () => {
     expect(await readFile(configFile(), "utf8")).toBe(value);
     expect(enabledFor(a)).toBe(false);
   }
+});
+
+test("status says on or off and why, lists the tools only when on, and ends with the command list", async () => {
+  await freshConfig();
+  const a = await repo();
+  const b = await repo();
+  expect(enabledReason(a)).toMatchObject({ on: true, why: expect.stringContaining("no enabled list") });
+  setList([a]);
+  expect(statusOf(a)).toMatchObject({ on: true, why: expect.stringContaining("on the enabled list"), tools: expect.arrayContaining(["find", "read"]) });
+  const off = statusOf(b);
+  expect(off).toMatchObject({ on: false, why: expect.stringContaining("not on the enabled list"), tools: [] });
+  const text = renderStatus(off);
+  expect(text.split("\n")[0]).toBe(`sgx off · ${b}`);
+  expect(text).toContain("Switch on: sgx toggle");
+  expect(text).toContain("sgx doctor");
+  writeFileSync(configFile(), JSON.stringify({ enabled: [a], disabledProjects: [a] }));
+  expect(enabledReason(a)).toMatchObject({ on: false, why: expect.stringContaining("disabledProjects") });
+});
+
+test("enabled --prune drops entries whose directory is gone and keeps the rest of the file", async () => {
+  await freshConfig();
+  const a = await repo();
+  const gone = join(tmpdir(), "sgx-gone-" + Date.now());
+  writeFileSync(configFile(), JSON.stringify({ enabled: [a, gone], disabledProjects: [gone + "-2"], other: 1 }));
+  expect(pruneEnabled()).toEqual([gone, gone + "-2"]);
+  expect(JSON.parse(await readFile(configFile(), "utf8"))).toEqual({ enabled: [a], other: 1 });
+  expect(pruneEnabled()).toEqual([]);
 });

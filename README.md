@@ -25,7 +25,8 @@ bun add -g sgx.sh
 sgx init --claude
 ```
 
-`init` writes the command into `.claude/settings.json` and `.mcp.json`, which you commit. With `sgx`
+`init` writes the command into `.claude/settings.json`, `.mcp.json` and `.claude/commands/sgx.md`
+(the `/sgx` command), which you commit. With `sgx`
 on PATH that is `sgx hook` and `sgx mcp`; without it, `bunx sgx.sh hook` and `bunx sgx.sh mcp`, so a
 teammate's clone works without a global install. It never writes a path into `node_modules` or Bun's
 cache.
@@ -40,13 +41,17 @@ Every command indexes the repository first if it has to (incrementally: unchange
 
 ### Run sgx in some repositories only
 
-`init` wires one repository. To wire sgx once for every repository Claude Code opens, put the hooks
-in your user settings and add the MCP server at user scope:
+`init` wires one repository. To wire sgx once for every repository Claude Code opens:
 
 ```sh
-sgx hooks                               # prints a "hooks" block: merge it into ~/.claude/settings.json
-claude mcp add -s user sgx -- sgx mcp
+sgx init --global               # hooks in ~/.claude/settings.json, /sgx, and the MCP server at user scope
+sgx init --global --codex       # the same, plus ~/.codex/config.toml
+sgx init --global --dry-run     # print what it would change
 ```
+
+The MCP server goes in through `claude mcp add -s user sgx -- sgx mcp`, since Claude Code owns
+`~/.claude.json`. Without `claude` on PATH, `init --global` prints that line for you to run.
+`sgx eject --global` takes all of it out again. `--global` never touches the enabled list.
 
 Wired that way, sgx indexes every repository Claude opens. The enabled list in
 `~/.config/sgx/config.json` limits the hook and the MCP server to the repositories on it:
@@ -58,6 +63,7 @@ sgx enable                     # this repository
 sgx enable ~/clients           # a directory outside git: every repository under it
 sgx disable ~/workspace/old
 sgx enabled                    # the list, and whether this repository is on it
+sgx enabled --prune            # drop entries whose directory is gone
 ```
 
 ```json
@@ -79,9 +85,15 @@ machine. See [enabled projects](docs/v2/enabled-projects.md).
 ### Check the setup
 
 ```sh
+sgx status      # on or off here, why, the MCP tools it offers, and every command
 sgx doctor
 sgx doctor --json
 ```
+
+`/sgx` in Claude Code runs `sgx status` and shows what it printed, so it works in a repository
+where sgx is off. `sgx init --claude` adds it for the repository and `sgx init --global` for every
+repository. Codex has no command that runs a shell line, so there's no `/sgx` there; run
+`sgx status` instead.
 
 Check the enabled list, global and project Claude Code and Codex settings, offered tools, model cache
 and index versions without creating an index. The file check compares sizes and modification times of
