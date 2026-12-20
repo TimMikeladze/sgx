@@ -11,7 +11,7 @@ import { impact } from "../analysis/impact.ts";
 import { confidentTests } from "./review.ts";
 import { symbolsOfFiles } from "../analysis/diff.ts";
 import { areaOf } from "./areas.ts";
-import { words, overlap, sessionMatches } from "./ask.ts";
+import { words, overlap, relatedWords, sessionMatches } from "./ask.ts";
 import { anchorStates, freshness, notesFor, type Freshness, type Note } from "./notes.ts";
 import type { SessionView } from "./sessions.ts";
 
@@ -155,9 +155,10 @@ export function touchBrief(graph: Graph, notes: Note[], path: string, unseen: (s
 export function promptBrief(graph: Graph, notes: Note[], sessions: SessionView[], prompt: string, current: string, unseen: (slug: string) => boolean): { text: string; slugs: string[] } {
   const q = words(prompt);
   if (q.length < 2) return { text: "", slugs: [] };
+  const related = relatedWords(prompt, q);
   const hits = notes
     .filter((n) => n.status !== "retired" && unseen(n.slug))
-    .map((n) => ({ n, s: overlap(q, n.title, n.body) }))
+    .map((n) => ({ n, s: overlap(q, n.title, n.body, related) }))
     .filter((x) => x.s >= 0.5)
     .sort((a, b) => b.s - a.s)
     .slice(0, 2)
@@ -178,7 +179,7 @@ export function promptBrief(graph: Graph, notes: Note[], sessions: SessionView[]
   return { text: lines.join("\n"), slugs };
 }
 
-/** Session start: other agents working here now, questions answered recently, and the `sgx note` hint. */
+/** Session start: other agents working here now, questions answered recently, and the `sgx note` hint, notes or not. */
 export function startBrief(notes: Note[], sessions: SessionView[], current: string, now = Date.now()): string {
   const lines: string[] = [];
   const others = sessions.filter((s) => s.state === "working" && s.id !== current);
@@ -192,6 +193,9 @@ export function startBrief(notes: Note[], sessions: SessionView[], current: stri
   for (const n of answered.slice(0, 3)) lines.push(`Decided recently: ${n.title} [${n.file}]`);
   const open = own.filter((n) => n.kind === "question" && n.status !== "retired").length;
   if (open) lines.push(`${open === 1 ? "1 open question waits" : `${open} open questions wait`} on a person; don't decide ${open === 1 ? "it" : "them"} yourself.`);
-  if (own.length) lines.push(`This repo keeps ${own.length} note${own.length === 1 ? "" : "s"}; sgx shows the ones for a file when you open it. Record a decision, rule or gotcha the next agent needs with \`sgx note <kind> "<title>" --on <path#symbol> --body "<why>"\`.`);
+  // Every session gets the hint, the first one in a repo included: a repo with no notes has nothing
+  // else to tell its agents notes exist, and per-repo AGENTS.md blocks reach only repos someone set up.
+  const record = `Record a decision, rule or gotcha the next agent needs and the code, its comments and AGENTS.md don't say with \`sgx note <kind> "<title>" --on <path#symbol> --body "<why>"\`; never accept your own.`;
+  lines.push(own.length ? `This repo keeps ${own.length} note${own.length === 1 ? "" : "s"}; sgx shows the ones for a file when you open it. ${record}` : record);
   return lines.join("\n");
 }

@@ -200,7 +200,7 @@ The benchmark evidence sets the rules:
 
 | Event | What sgx does | Output to the model |
 |---|---|---|
-| `SessionStart` | records the session; runs `sgx learn`; builds a brief | which sgx commands to reach for (one sentence per offered MCP tool, about 120 tok), then only non-empty parts: other agents working in this repo and what they are touching, questions answered since the last session, a one-line `sgx note` hint when the repo has notes, new local drafts |
+| `SessionStart` | records the session; runs `sgx learn`; builds a brief | which sgx commands to reach for (one sentence per offered MCP tool, about 120 tok), a one-line `sgx note` hint (in every enabled repo, notes or not, so the first note gets written without a per-repo `AGENTS.md` line), then only non-empty parts: other agents working in this repo and what they are touching, questions answered since the last session, new local drafts |
 | `UserPromptSubmit` | matches the prompt against note titles and bodies and past session intents, then looks the request up in the index (docs/v2/prompt-context.md) | up to two notes, "a codex session on 10-18 worked on this; it wrote docs/redesign/" when an earlier session had nearly the same intent, and the code the request names or matches with bodies and uses, under 5,000 characters |
 | `PreToolUse` on `Read`, `Edit`, `Write`, `MultiEdit`, and `Bash` commands that name a repository file | finds notes anchored to that file or its symbols | up to three notes not yet shown this session, accepted first; a changed anchor says "may be out of date" |
 

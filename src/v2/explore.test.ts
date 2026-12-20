@@ -143,6 +143,12 @@ describe("the session-start brief", () => {
     updateNote(repo.root, graph, gone.slug, { status: "retired" });
     expect(startBrief(readNotes(repo.root, graph), [], "")).toContain("This repo keeps 1 note;");
   });
+
+  test("tells a repo with no notes yet how to write one", () => {
+    const brief = startBrief([], [], "");
+    expect(brief).toContain("sgx note <kind>");
+    expect(brief).not.toContain("This repo keeps");
+  });
 });
 
 describe("the code view's lexer", () => {
