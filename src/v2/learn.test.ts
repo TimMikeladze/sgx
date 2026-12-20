@@ -123,6 +123,8 @@ test("progress reports and quoted errors make no draft; claims anchor to the fil
     "That's fixed by the ignore rules above.",
     "I'm verifying that expired turns cannot create tickets.",
     'Prod build failed at the migration gate ("Cannot verify production migration state").',
+    "Root cause: the production database rejects every connection because the account exceeded its quota.",
+    "The landing diagram now follows a support conversation instead of a sales question.",
     "The transport must reject oversized frame lengths before the driver allocates memory.",
   ].join("\n");
   const drafts = learn(graph, [s], { dryRun: true }).drafts;

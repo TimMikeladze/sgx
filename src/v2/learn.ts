@@ -79,6 +79,13 @@ const GOTCHA = /^(?:fix|failure|cause|root cause|gotcha|workaround)\s*:|\b(?:bro
  * ignore rules above.", "Both previously identified issues…").
  */
 const STATUS = /\bstep \d+\s*(?:of|\/)\s*\d+|^\d+\s*\/\s*\d+\b|\b(?:I|we)(?:'|’)(?:m|re|ll|ve)\b|\bI am\b|\blet me\b|^(?:that|this|it|these|those|both|all|everything)(?:'|’|\b)|\b(?:above|below|previously identified|as (?:noted|mentioned) earlier)\b/i;
+/**
+ * An outage or an account limit is a moment, not something the code keeps true: "Root cause: the
+ * production DB rejects every connection … exceeded the quota" was stale a day later.
+ */
+const INCIDENT = /\b(?:quota|outage|exceeded|spending limit|billing (?:issue|problem|failed)|unreachable|is down|went down|was down|rate[- ]limited|out of (?:credits|disk|space|memory)|rejects every (?:connection|request))\b/i;
+/** A decision says why. Without a reason it is a changelog line ("it now follows a support conversation instead of a sales question"). */
+const REASON = /\b(?:because|since|so that|so (?:it|we|the|a)|to (?:avoid|keep|prevent|stop|make|let)|otherwise|could|would|which (?:means|keeps|avoids|lets)|given)\b/i;
 /** Quoted text is someone else's words, often an error message: "Cannot verify…" isn't a rule. */
 const unquoted = (text: string) => text.replace(/`[^`]*`|"[^"]*"|“[^”]*”/g, " ");
 const normalize = (text: string) => text.toLowerCase().replace(/^(decision|rule|constraint|gotcha|fix|failure):\s*/i, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
@@ -125,7 +132,9 @@ function claims(s: SessionView, paths: string[]): Claim[] {
         }
         if (title.length < 12 || title.length > 200 || /[?:]$/.test(title) || STATUS.test(title)) continue;
         const plain = unquoted(title);
-        const kind = RULE.test(plain) ? "rule" : DECISION.test(plain) ? "decision" : GOTCHA.test(plain) ? "gotcha" : null;
+        if (INCIDENT.test(plain)) continue;
+        const found = RULE.test(plain) ? "rule" : DECISION.test(plain) ? "decision" : GOTCHA.test(plain) ? "gotcha" : null;
+        const kind = found === "decision" && !REASON.test(plain) ? null : found;
         if (!kind || seen.has(kind) || (event.kind === "prompt" && kind === "gotcha")) continue;
         const named = paths.filter((p) => title.includes(p) || title.includes(p.split("/").at(-1)!));
         const nearest = edits.reduce((a, b) => Math.abs(a.ts - event.ts) < Math.abs(b.ts - event.ts) ? a : b);
