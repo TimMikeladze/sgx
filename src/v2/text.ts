@@ -13,7 +13,7 @@ export function stem(w: string): string {
 }
 
 export const STOP = new Set(
-  "how does do did is are was were the a an of to in on for and or what where which who why when work works working handle handled handles happen happens code file files does it this that with from by be get set use used using into our we i you sgx thing things".split(" "),
+  "how does do did is are was were the a an of to in on for and or what where which who why when work works working handle handled handles happen happens code file files does it this that with from by be get set use used using into our we i you sgx thing things have has had my me your can could should would will just also".split(" "),
 );
 
 /** Lowercased, stemmed content words: the question without the question. */

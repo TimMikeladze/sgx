@@ -75,6 +75,7 @@ changed, in the order it was measured (packs that carry the answer, this reposit
 | Functions over 28 lines also indexed as 20-line windows, folded into the function | 11 of 18, 7 of 8 | Vite's answers sit deep in long functions (`updateModules` decides the full reload at line 50 of 111) |
 | Markdown and config out of the embedding list | (with the above) | they took the top vector ranks for most prompts |
 | Code words for described behaviour (`cap`: `max`, `limit`), durations as code writes them (`two days`: `86_400_000`), a second keyword list at weight 0.5 | 14 of 18, 7 of 8 | fixed `week` and the `slugify` question; two entries that cost a question each were dropped |
+| Account, access and product words (`sign in again`: `recent`, `fresh`; `who can`: `role`, `permission`; `delete`: `remove`, `destroy`), and the same words bridge note matching at a third of a word's weight | 15 of 18, 8 of 12 fresh (MRR 0.479 to 0.491) | in chattable "why does admin need to sign in again" missed `recent-auth.ts` and its note; it now gets the note |
 
 Tried and not kept: the 12 rarest words instead of the first 12 (no change, kept for long prompts as
 it costs nothing), embedding each sentence separately (no change), vector weight 0.6 or 1 (no

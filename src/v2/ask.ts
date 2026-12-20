@@ -6,6 +6,7 @@
 import type { Graph } from "../db/graph.ts";
 import { safeExcerpt } from "./learn.ts";
 import { words } from "./text.ts";
+import { expandQuery } from "../search/expand.ts";
 import { find } from "./find.ts";
 import { hasVectors, loadEmbedder, vectorsEnabled } from "../search/vectors.ts";
 import { GraphView, type GNode } from "./graph.ts";
@@ -16,14 +17,29 @@ import type { Area, Atlas } from "./areas.ts";
 import { anchorStates, freshness, type Freshness, type Note } from "./notes.ts";
 import type { SessionView } from "./sessions.ts";
 
-/** Share of the question's words found in `text`, with title words weighted. */
-export function overlap(q: string[], title: string, body = ""): number {
+/**
+ * Share of the question's words found in `text`, with title words weighted. `related` are code words
+ * for what the question describes (`expandQuery`): each one found stands in, at a third of the weight,
+ * for a question word that wasn't, so "sign in again" reaches a note that says "recent sign-in".
+ */
+export function overlap(q: string[], title: string, body = "", related: string[] = []): number {
   if (!q.length) return 0;
   const t = new Set(words(title));
   const b = new Set(words(body));
   let s = 0;
-  for (const w of q) s += t.has(w) ? 1 : b.has(w) ? 0.4 : 0;
-  return s / q.length;
+  let missing = 0;
+  for (const w of q) {
+    const hit = t.has(w) ? 1 : b.has(w) ? 0.4 : 0;
+    s += hit;
+    if (!hit) missing++;
+  }
+  const bridged = related.filter((w) => !q.includes(w) && (t.has(w) || b.has(w))).length;
+  return (s + Math.min(missing, bridged) / 3) / q.length;
+}
+
+/** The code words a question's phrasing stands for, as `words` spells them. */
+export function relatedWords(question: string, q: string[]): string[] {
+  return words(expandQuery(question, q).join(" "));
 }
 
 export interface NoteHit {
@@ -109,9 +125,10 @@ export function sessionMatches(sessions: SessionView[], q: string[], current?: s
 
 export async function ask(graph: Graph, atlas: Atlas, notes: Note[], sessions: SessionView[], question: string, reviews: SavedReview[] = []): Promise<Answer> {
   const q = words(question);
+  const related = relatedWords(question, q);
   const noteHits = notes
     .filter((n) => n.status !== "retired")
-    .map((n) => ({ n, score: overlap(q, n.title, n.body) + (n.kind === "concept" ? 0.05 : 0) }))
+    .map((n) => ({ n, score: overlap(q, n.title, n.body, related) + (n.kind === "concept" ? 0.05 : 0) }))
     .filter((x) => x.score >= 0.34)
     .sort((a, b) => b.score - a.score)
     .slice(0, 6)

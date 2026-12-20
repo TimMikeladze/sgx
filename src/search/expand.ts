@@ -22,6 +22,20 @@ const SAME: [RegExp, string[]][] = [
   [/\b(full (page )?reload|reloads? the (whole )?page)\b/i, ["reload", "full", "invalidate"]],
   [/\b(environment variables?|env vars?|\.env)\b/i, ["env", "environment", "prefix"]],
   [/\b(rebuilt|rebuild|out of date|invalidated?)\b/i, ["invalidate", "hash", "stale", "rebuild"]],
+  // How people describe accounts and access, against how auth code names it.
+  [/\b((sign|log)(ged)?[ -]?in|login|signed in|authenticat(e|ed|ion))\b/i, ["login", "signin", "auth", "session", "authenticate"]],
+  [/\b((sign|log)[ -]?in again|re-?(login|log in|sign in|auth|authenticate)|fresh (login|sign[ -]?in|session)|recently signed)\b/i, ["recent", "fresh", "reauth", "age", "authenticated"]],
+  [/\b((sign|log)(ged)?[ -]?out|logout)\b/i, ["logout", "signout", "revoke", "session"]],
+  [/\b(2fa|two[- ]factor|mfa|otp|authenticator app|one[- ]time code)\b/i, ["mfa", "totp", "otp", "twofactor"]],
+  [/\b(who can|allowed to|not allowed|permissions?|only (admins?|owners?|members?)|access control|forbidden)\b/i, ["role", "permission", "authorize", "access", "assert", "guard"]],
+  [/\b(delet(e|es|ed|ing)|remov(e|es|ed|ing)|eras(e|es|ed|ing)|wipe)\b/i, ["delete", "remove", "destroy", "erase", "drop"]],
+  [/\b(too many requests|throttl(e|ed|ing)|rate[- ]limit(s|ed)?|spam)\b/i, ["rate", "limit", "throttle", "quota"]],
+  [/\b(secrets?|encrypt(ed|ion)?|api keys?|credentials?)\b/i, ["secret", "encrypt", "seal", "key", "credential"]],
+  [/\b(background (job|task)|cron|scheduled?|every (minute|hour|day|night)|nightly)\b/i, ["cron", "schedule", "tick", "job", "queue"]],
+  [/\b(pay(s|ing|ment)?|billing|subscri(be|ption)|charg(e|ed|ing)|invoices?|checkout)\b/i, ["billing", "subscription", "plan", "checkout", "invoice"]],
+  [/\b(translat(e|ed|ion)|languages?|locales?|localiz(e|ed|ation))\b/i, ["i18n", "locale", "translate", "language"]],
+  [/\b(colou?rs?|dark mode|light mode|themes?|palette)\b/i, ["theme", "color", "palette", "dark"]],
+  [/\b(e-?mails?|notif(y|ies|ication|ications)|push messages?)\b/i, ["email", "notify", "notification", "send", "push"]],
 ];
 
 const NUMBER: Record<string, number> = { one: 1, a: 1, an: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, fifteen: 15, twenty: 20, thirty: 30, sixty: 60, ninety: 90 };

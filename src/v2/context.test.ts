@@ -9,6 +9,8 @@ import { editing, historySection, promptContext, searchable, staleFiles } from "
 import { find } from "./find.ts";
 import { askHint, handleHook, sessionGuidance } from "./hook.ts";
 import { promptBrief } from "./brief.ts";
+import { overlap, relatedWords } from "./ask.ts";
+import { words } from "./text.ts";
 import type { SessionView } from "./sessions.ts";
 
 const cleanups: (() => Promise<void>)[] = [];
@@ -58,6 +60,16 @@ describe("query expansion", () => {
     expect(expandQuery("where is the cap on how many notes go out", ["cap", "notes"])).toEqual(expect.arrayContaining(["max", "limit"]));
     expect(expandQuery("what stops two commands from running at the same time", [])).toContain("lock");
     expect(expandQuery("rename the button", [])).toEqual([]);
+    expect(expandQuery("why do I have to sign in again", [])).toEqual(expect.arrayContaining(["recent", "fresh"]));
+    expect(expandQuery("who is allowed to delete a project", [])).toEqual(expect.arrayContaining(["role", "permission", "remove"]));
+  });
+
+  test("a note in the code's words matches a request in a person's words", () => {
+    const note = { title: "Account changes need a recent sign-in", body: "Password and email changes check it, measured from the session's creation." };
+    const prompt = "why do I have to log in again to change my email";
+    const q = words(prompt);
+    expect(overlap(q, note.title, note.body)).toBeLessThan(0.5);
+    expect(overlap(q, note.title, note.body, relatedWords(prompt, q))).toBeGreaterThanOrEqual(0.5);
   });
 });
 
