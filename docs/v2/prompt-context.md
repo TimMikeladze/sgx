@@ -92,7 +92,11 @@ A pack is empty unless the request has two words besides the ones that say what 
 of the request's words or the request names it; session words don't count toward the two, so "swap
 db to fly and push to main" doesn't match a doc that says "deployment or push occurred". A request that
 says `sgx` in a repository with no sgx code ("how does sgx learn") is about the tool and gets no code:
-its other words only matched by chance. Bodies are shown when the request has three such
+its other words only matched by chance. A request to start or run the app ("start app", "run the dev
+server on a free port") gets nothing. A review of the whole project ("security review", "are we ready
+for production", "flaws, shortcomings") gets one line pointing at `sgx areas` and `sgx ask` instead of
+the few files its words happened to match; in chattable that was 2,900 characters of partly related
+code. Bodies are shown when the request has three such
 words and one of the top three hits holds three, and the request names no code; otherwise one line
 per hit, at most three beside named code. A rename skips the search. On the eval the 8
 prompts with nothing to find get 0 characters, and the packs average 2,000 to 3,000 characters

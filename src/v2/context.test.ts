@@ -127,6 +127,17 @@ describe("prompt context", () => {
     expect((await promptContext(graph, "how does sgx learn which user session stored a login")).text).toBe("");
   });
 
+  test("starting the app gets nothing; a whole-project review gets a pointer, not random files", async () => {
+    const { graph } = await indexed();
+    for (const run of ["start app", "start the dev server on a free port"]) expect((await promptContext(graph, run)).text).toBe("");
+    const review = await promptContext(graph, "do a security review of the login session code, are we ready for production?");
+    expect(review.sections).toEqual(["broad"]);
+    expect(review.text).toContain("sgx areas");
+    expect(review.text).not.toContain("src/auth/");
+    // Without the review wording the same words find the code.
+    expect((await promptContext(graph, "where is the login session code")).text).toContain("src/auth/");
+  });
+
   test("symbols the session was shown aren't sent again, and the budget is kept", async () => {
     const { graph } = await indexed();
     const first = await promptContext(graph, "Rename formatName to formatPerson");

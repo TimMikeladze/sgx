@@ -83,7 +83,7 @@ const VITE_FRESH: R[] = [
 const FRESH = flag("set", "") === "fresh";
 const requests = FRESH ? (SUITE === "vite" ? VITE_FRESH : SGX_FRESH) : SUITE === "vite" ? VITE : SGX;
 /** Requests the index has nothing for: the pack should be empty, or a few pointers at most. */
-const NONE = ["continue", "yes, do that", "run the tests and commit", "fix the lint errors", "thanks, that looks good", "undo the last change", "write a commit message for this change", "make the build faster"];
+const NONE = ["continue", "yes, do that", "run the tests and commit", "fix the lint errors", "thanks, that looks good", "undo the last change", "write a commit message for this change", "make the build faster", "start the app", "run the dev server on a free port"];
 
 const graph = openGraph(REPO);
 const v = await embedIndex(graph, { maxStale: 0 });

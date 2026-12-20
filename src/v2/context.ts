@@ -395,7 +395,12 @@ const TITLES: Record<string, string> = {
   rename: "Where the old name appears (git grep -w, tracked and untracked files)",
   history: "Commits that match",
   unplaced: "Names the code index doesn't have",
+  broad: "Whole-project request",
 };
+/** "start app", "run the dev server": the agent runs a command; no code answers it. */
+const RUN_APP = /^\s*(?:please\s+)?(?:start|run|launch|restart|boot|spin up|open|serve)(?:\s+up)?\s+(?:the\s+|my\s+|our\s+)?(?:app|apps|server|servers|dev(?:\s+servers?)?|project|site|everything|it)\b[^?]{0,40}$/i;
+/** A review or audit of everything: matches on its words ("security", "issues") pick a few files at random. */
+const BROAD = /\b(?:security review|code review|(?:review|audit|analy[sz]e) (?:the |this |our |my |whole |entire )*(?:code|codebase|repo|repository|app|project)|audit|(?:are we|is (?:it|this|the app)) (?:ready|production[- ]ready|secure|safe)|production[- ]ready|ready for prod(?:uction)?|shortcomings|flaws)\b/i;
 const HEAD = "sgx code index for this request. Lines are as the files are now.";
 
 /** Of `paths`, those whose size or mtime moved since the index read them. */
@@ -436,7 +441,10 @@ export async function promptContext(graph: Graph, prompt: string, opts: PackOpti
   // Code, not prose or config: a repository with sgx.json and a doc about its setup has no sgx code to show.
   const aboutSgx = /\bsgx\b/i.test(prompt)
     && !graph.stmt("SELECT 1 FROM symbols WHERE name LIKE '%sgx%' AND kind IN ('function','class','method','const','interface','type','enum') LIMIT 1").get();
-  if (subject.length >= 2 && !renaming && !aboutSgx) {
+  const runApp = RUN_APP.test(prompt);
+  const broad = !runApp && !named.length && BROAD.test(prompt);
+  if (broad) sections.push({ name: "broad", lines: ['No one place in the code answers this. sgx areas maps the parts of the project; sgx ask "<topic>" finds earlier reviews, decisions and sessions on a part.'] });
+  if (subject.length >= 2 && !renaming && !aboutSgx && !runApp && !broad) {
     const embedder = typeof opts.embedder === "function" ? await opts.embedder() : opts.embedder;
     const r = await find(graph, query, { embedder, notes: opts.notes, limit: 10, lines: 6 });
     // Session words (`push`, `main` in "push to main") don't make a hit about the request.
