@@ -131,3 +131,12 @@ test("progress reports and quoted errors make no draft; claims anchor to the fil
   expect(drafts.map((d) => d.title)).toEqual(["The transport must reject oversized frame lengths before the driver allocates memory."]);
   expect(drafts[0]!.anchors.map((a) => a.path)).toEqual(["server/transport.ts", "test/transport.test.ts"]);
 });
+
+test("a reviewed claim isn't drafted again when its anchors come out different", () => {
+  graph.db.run("INSERT INTO files(path) VALUES ('src/extra.ts')");
+  const s = session();
+  const first = learn(graph, [s]).drafts;
+  for (const d of first) learn(graph, [], { dismiss: d.slug });
+  const moved = { ...s, id: "s3", edited: [...s.edited, { path: "src/extra.ts", count: 1, ts: 1004 }] };
+  expect(learn(graph, [moved]).added).toBe(0);
+});

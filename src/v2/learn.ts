@@ -247,6 +247,9 @@ function ensurePrivate(dir: string): void {
   }
 }
 
+/** The marker a promoted or dismissed draft leaves for its claim, whatever its anchors. */
+const reviewedName = (title: string): string => `reviewed-${createHash("sha256").update(normalize(title)).digest("hex").slice(0, 16)}`;
+
 type LearnOptions = { promote?: string; dismiss?: string; dryRun?: boolean };
 
 export function learn(graph: Graph, sessions: SessionView[], options: LearnOptions = {}): LearnResult {
@@ -265,6 +268,8 @@ export function learn(graph: Graph, sessions: SessionView[], options: LearnOptio
       const path = join(root, draft.file);
       const marker = `${path}.dismissed`;
       if (!createLocalFile(marker, "")) throw new Error(`draft already reviewed: ${action}`);
+      // The same claim can come back under another id when its anchors are worked out differently.
+      createLocalFile(join(dir, reviewedName(draft.title)), "");
       try {
         if (options.promote) {
           const { kind, title, body, by } = draft;
@@ -290,7 +295,7 @@ export function learn(graph: Graph, sessions: SessionView[], options: LearnOptio
     for (const s of sessions) {
       for (const n of extract(graph, s)) {
         const path = join(root, n.file);
-        if (titles.get(normalize(n.title))?.some((p) => overlap(p, n)) || existsSync(`${path}.dismissed`)) continue;
+        if (titles.get(normalize(n.title))?.some((p) => overlap(p, n)) || existsSync(`${path}.dismissed`) || existsSync(join(dir, reviewedName(n.title)))) continue;
         if (!options.dryRun) {
           if (!result.added) ensurePrivate(dir);
           if (!createLocalFile(path, serializeNote(n))) continue;

@@ -17,7 +17,7 @@ sgx learn --promote <draft-id>
 sgx learn --dismiss <draft-id>
 ```
 
-Pick one action using the ID printed by `sgx learn`. Promotion writes a Markdown note with `status: proposed` in `.sgx/notes/` and refreshes the notes index. Review the wording, session ID and file paths before promoting. Use `sgx accept <slug>` after reviewing the proposed note.
+Pick one action using the ID printed by `sgx learn`. Promotion writes a Markdown note with `status: proposed` in `.sgx/notes/` and refreshes the notes index. Review the wording, session ID and file paths before promoting. Use `sgx accept <slug>` after reviewing the proposed note. Promoting or dismissing a draft also remembers its claim by title, so it isn't drafted again when the same session is scanned with different anchors.
 
 Draft Markdown lives in `.sgx/v2/learn/` with its own `.gitignore`. Neither the shared notes index nor an automatic scan publishes a draft. Both review actions remove the local draft and leave an empty `.dismissed` file keyed by the normalized statement and paths. Deleting that marker allows the same suggestion to return.
 
