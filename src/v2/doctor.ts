@@ -13,6 +13,7 @@ import { SEARCH_VERSION } from "../search/index.ts";
 import { MODEL, MODEL_ID, modelDir, vectorsEnabled } from "../search/vectors.ts";
 import { availableUpdate } from "./updates.ts";
 import { runtimeStatus } from "./runtime.ts";
+import { alive, readDaemon } from "./daemon.ts";
 import { enabledFor, readEnabled } from "./enabled.ts";
 import { CODEX_SKILL_DIR, COMMAND_FILE, MCP_ID } from "./init.ts";
 import { MCP_TOOLS, offeredTools } from "./tools.ts";
@@ -180,7 +181,9 @@ export function doctor(root: string, home = homedir()) {
   const runtime = runtimeStatus(root);
   const update = availableUpdate();
   if (update) runtime.warnings.push(update);
-  return { version: pkg.version, enabled, enabledMode, hosts, errors, model, index, runtime, recommendations };
+  const d = readDaemon();
+  const daemon = d && alive(d.pid) ? { pid: d.pid, port: d.port, build: d.build } : null;
+  return { version: pkg.version, enabled, enabledMode, hosts, errors, model, index, runtime, daemon, recommendations };
 }
 
 export function renderDoctor(d: ReturnType<typeof doctor>): string {
@@ -190,6 +193,7 @@ export function renderDoctor(d: ReturnType<typeof doctor>): string {
     `sgx ${d.version} · ${d.enabled ? "enabled" : "disabled"} (${d.enabledMode})`,
     ...d.runtime.warnings.map(warning => "Warning · " + warning),
     `MCP · ${d.runtime.managed} managed · ${d.runtime.older.length} older${d.runtime.older.length ? " (PIDs " + d.runtime.older.join(", ") + ")" : ""}`,
+    d.daemon ? `Daemon · pid ${d.daemon.pid} · http://127.0.0.1:${d.daemon.port} · build ${d.daemon.build}` : "Daemon · not running; the next sgx mcp or sgx ui starts it",
     ...d.hosts.flatMap((h) => [
       `${h.client === "claude" ? "Claude Code" : "Codex"} · tools offered by sgx mcp: ${h.tools.join(", ") || "none"} · ${h.client === "claude" ? "/sgx" : "$sgx"} ${h.command ? "installed" : "missing"}`,
       `  global   ${scope(h.global)}`,

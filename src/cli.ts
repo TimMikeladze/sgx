@@ -3,8 +3,6 @@
 import { resolve } from "node:path";
 import pkg from "../package.json" with { type: "json" };
 import { findRoot } from "./root.ts";
-import { runV2 } from "./v2/cli.ts";
-import { exitProcess } from "./search/vectors.ts";
 
 export const VERSION: string = pkg.version;
 
@@ -17,7 +15,7 @@ export async function main(argv: string[], out: (text: string) => void = (t) => 
       out(VERSION);
       return 0;
     }
-    if (a === "--help" || a === "-h") return runV2(findRoot(), ["help"], out);
+    if (a === "--help" || a === "-h") return (await import("./v2/cli.ts")).runV2(findRoot(), ["help"], out);
     if (a === "--root") {
       root = argv[++i];
       if (!root) {
@@ -27,7 +25,15 @@ export async function main(argv: string[], out: (text: string) => void = (t) => 
     } else if (a.startsWith("--root=")) root = a.slice("--root=".length);
     else rest.push(a);
   }
-  return runV2(findRoot(root ? resolve(root) : process.cwd()), rest, out);
+  const at = findRoot(root ? resolve(root) : process.cwd());
+  // The relay every host session keeps open loads only what it needs (docs/v2/shared-mcp.md).
+  if (rest.length === 1 && rest[0] === "mcp" && !process.env.SGX_MCP_BACKEND && process.env.SGX_MCP_MODE !== "local") {
+    const { relay } = await import("./v2/mcp-relay.ts");
+    await relay(at);
+    return 0;
+  }
+  const { runV2 } = await import("./v2/cli.ts");
+  return runV2(at, rest, out);
 }
 
 if (import.meta.main) {
@@ -35,6 +41,8 @@ if (import.meta.main) {
     const { checkUpdates } = await import("./v2/updates.ts");
     await checkUpdates();
   } else {
-    await exitProcess(await main(process.argv.slice(2)));
+    const code = await main(process.argv.slice(2));
+    const { exitProcess } = await import("./search/vectors.ts");
+    await exitProcess(code);
   }
 }

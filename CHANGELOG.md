@@ -3,6 +3,26 @@
 Each published version of the `sgx.sh` package. Changes to the `--json` output are listed under the
 version that made them; see docs/json.md for what counts as breaking.
 
+## Unreleased
+
+- One sgx daemon serves MCP and the web UI for every project on the machine. `sgx mcp` is now a
+  relay to it (about 26 MB, no index, no model), so 20 open sessions no longer mean 20 indexes,
+  watchers and model copies. The first relay to find no daemon starts it; `sgx serve`,
+  `sgx serve status` and `sgx serve stop` manage it. `SGX_MCP_MODE=local` keeps the old
+  in-process server.
+
+- The daemon reloads itself when the installation changes: a successor binds the same port, the
+  old daemon finishes its calls and exits. Nothing reconnects. A crashed daemon comes back on the
+  next relay request or hook.
+
+- `sgx ui` starts the daemon if needed and prints this project's address instead of running a
+  server in the terminal. `bun run dev` follows the daemon's log.
+
+- Claude Code can connect to the daemon directly over HTTP (`/mcp`, project in the `X-Sgx-Root`
+  header). See "One server for every session" in the README.
+
+- `--json`: `doctor` gains `daemon`.
+
 ## 0.8.0
 
 - `/sgx` in Claude Code lists sgx's commands and says whether sgx is on in this checkout, and why.

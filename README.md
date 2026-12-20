@@ -15,7 +15,7 @@ Requires Bun 1.4+ and git. The npm package is `sgx.sh`; the command it installs 
 bunx sgx.sh init --claude      # hooks and the MCP server for Claude Code, in this repository
 bunx sgx.sh init --codex       # the same for Codex (.codex/config.toml), plus the $sgx skill
 bunx sgx.sh init --opencode    # opencode: the MCP server, a notes plugin and a notes index in AGENTS.md
-bunx sgx.sh ui                 # the web UI on 127.0.0.1:4827, or the next free port
+bunx sgx.sh ui                 # this project in the web UI, served by the sgx daemon on 127.0.0.1:4827
 ```
 
 Or install it once and drop the `bunx`:
@@ -113,14 +113,13 @@ A hook uses cached results, so a new update can first appear on the next prompt.
 and `sgx doctor` keep showing it until you update. Set `SGX_UPDATE_CHECK=0` or `SGX_OFFLINE=1`
 to disable update requests and reminders.
 
-Managed MCP servers detect local installation changes, let active calls finish and check that
-the replacement can list its tools before switching. If loading fails, the existing server keeps
-answering while SGX retries. The dashboard and `sgx doctor` show warnings for the whole checkout.
-The session hook reports connection problems only for the Claude Code or Codex process that
-ran the hook. Older sessions need one reconnect to pick up automatic updates.
+The sgx daemon picks up a changed installation by itself, within 20 seconds and without dropping
+a call (see [One server for every session](#one-server-for-every-session)). If the new code fails
+to load, the running daemon keeps answering and retries every 30 seconds. The dashboard and
+`sgx doctor` show warnings for the whole checkout. Sessions started before the daemon existed
+need one reconnect (`/mcp` in Claude Code, a restart in Codex).
 
-The MCP server and dashboard run an incremental index pass at startup and every five minutes
-while open. File watchers handle ordinary edits. See [runtime updates](docs/v2/runtime-updates.md)
+The daemon runs an incremental index pass when it opens a project and every five minutes after. File watchers handle ordinary edits. See [runtime updates](docs/v2/runtime-updates.md)
 for what can refresh automatically and when to restart.
 
 ## Write down what the code doesn't say
@@ -584,12 +583,12 @@ Open questions for a person:
 ## The web UI
 
 ```sh
-sgx ui            # http://127.0.0.1:4827, or the next free port
+sgx ui            # prints http://127.0.0.1:4827/?p=<id> for this project
 ```
 
-The address prints as soon as the server listens. On a first run the page waits for the index pass,
-which takes a while in a big repository. Run it from inside a git repository: anywhere else sgx
-indexes every file under the current directory.
+`sgx ui` starts the sgx daemon if it isn't running, adds this project to it and prints the address.
+On a first run the page waits for the index pass, which takes a while in a big repository. Run it
+from inside a git repository: anywhere else sgx indexes every file under the current directory.
 
 Four sections, an Ask page and a palette on `⌘K`. The project name in the top bar is a menu of the
 repositories sgx has opened on this machine (kept in `~/.config/sgx/projects.json`), with a field to
@@ -616,6 +615,53 @@ open another by path. One server holds them all; a project is `?p=<id>` in the a
 It keeps the index current while it runs and refreshes the page when the code, the notes or a
 transcript changes. [docs/v2/ui.md](docs/v2/ui.md) has the design; screens of the test fixture are in
 [docs/v2/previews](docs/v2/previews).
+
+## One server for every session
+
+One process, the sgx daemon, serves MCP and the web UI for every project on the machine. It holds
+one index connection per project and loads the embedding model once. `sgx mcp`, the command
+Claude Code and Codex launch, is a relay: it passes each JSON-RPC line to the daemon's `/mcp`
+endpoint with the session's project and writes the answer back. A relay uses about 26 MB and
+loads no index. The first relay to find no daemon starts one.
+
+```sh
+sgx serve status    # pid, address, build and the projects it has open
+sgx serve           # start it if needed and follow ~/.config/sgx/daemon.log
+sgx serve stop      # stop it; the next sgx mcp or sgx ui starts a fresh one
+```
+
+It listens on 127.0.0.1:4827, or the next free port when another app has that one, and writes
+where it is to `~/.config/sgx/daemon.json`. `SGX_PORT` picks a different starting port.
+
+When the installation changes (an upgrade, or an edit to a source checkout), the daemon starts a
+successor on the same port. The successor loads the new code, binds beside the old daemon and tells
+it to stop; the old one finishes its in-flight calls and exits. A relay sends its client
+`tools/list_changed` when the build changes. A successor that fails to load exits, and the old
+daemon keeps serving and retries in 30 seconds. A daemon that crashed comes back on the next relay
+request or hook. A project nobody used for 30 minutes is closed.
+
+When no daemon can be started, a relay serves from its own process, the way `sgx mcp` worked
+before, and goes back to the daemon once one answers. `SGX_MCP_MODE=local` skips the daemon
+entirely.
+
+Claude Code can also skip the relay and connect over HTTP. The project comes from the
+`X-Sgx-Root` header, and `${PWD}` expands to the directory Claude Code started in:
+
+```json
+{
+  "mcpServers": {
+    "sgx": {
+      "type": "http",
+      "url": "http://127.0.0.1:4827/mcp",
+      "headers": { "X-Sgx-Root": "${PWD}" }
+    }
+  }
+}
+```
+
+Nothing starts the daemon for an HTTP client, so run `sgx serve` or `sgx ui` once first, and
+check the port with `sgx serve status`. `${CLAUDE_PROJECT_DIR}` does not expand in an MCP server's
+headers. Codex keeps the relay. [docs/v2/shared-mcp.md](docs/v2/shared-mcp.md) has the design.
 
 ## Teammates' agents
 
@@ -658,8 +704,8 @@ linked worktree's index is in its own git directory, but its vectors are in the 
 changed, and a vector no checkout used for 30 days is deleted. A checkout with no index starts
 from a copy of the most recently written sibling's (`VACUUM INTO`), so its first pass re-hashes
 files and parses only those that differ. The hook never builds an index: with none yet it starts a
-seeded `sgx index` in the background when a sibling exists (docs/v2/shared-vectors.md). `sgx mcp`
-and `sgx ui` run index passes on a worker thread, so a tool call is answered from the last
+seeded `sgx index` in the background when a sibling exists (docs/v2/shared-vectors.md). The
+daemon runs index passes on a worker thread, so a tool call is answered from the last
 committed pass while the next one runs (docs/v2/responsive-find.md). The
 index used to sit in `.sgx/`, where an agent renaming with `grep -rl name . | xargs sed -i` found it and sed failed on it; agents already leave `.git` out. An index in `.sgx/` is moved on
 the next run. Notes and saved reviews are Markdown in `.sgx/notes/` and

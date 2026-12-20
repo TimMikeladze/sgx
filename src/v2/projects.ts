@@ -2,9 +2,9 @@
  * The repositories sgx has opened on this machine, for the web UI's project menu
  * (docs/v2/project-switcher.md). One JSON file outside any repository.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, isAbsolute, join, resolve } from "node:path";
 import { gitSync } from "../git/git.ts";
 
 export interface ProjectEntry {
@@ -55,6 +55,15 @@ export function rememberProject(root: string, now = Date.now()): ProjectEntry {
 }
 
 /** A path someone typed, as the root of its git repository: `~` expands, a subdirectory is fine. */
+/** An absolute path to an existing directory, as an MCP client names its project. */
+export function projectDir(path: string): string {
+  if (!isAbsolute(path)) throw new Error(`${path} is not an absolute path`);
+  const abs = resolve(path);
+  if (!isDir(abs)) throw new Error(`${abs} is not a directory`);
+  // The same checkout through a symlink is the same project: process.cwd() is already resolved.
+  return realpathSync(abs);
+}
+
 export function projectRoot(path: string, cwd = process.cwd()): string {
   const raw = path.trim();
   if (!raw) throw new Error("no path given");

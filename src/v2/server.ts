@@ -7,7 +7,11 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { openGraph, type Graph } from "../db/graph.ts";
 import { indexRepo } from "../index/indexer.ts";
-import { seedIndex } from "../index/seed.ts";
+import { SEED_PENDING, seedIndex } from "../index/seed.ts";
+import { embedIndex } from "../search/vectors.ts";
+import { olderSgxNotice } from "./older.ts";
+import { answerMcp, CATCHING_UP, createV2Server, idleServer, noteAuthor } from "./mcp.ts";
+import { enabledFor } from "./enabled.ts";
 import { startIndexWorker } from "../index/worker-host.ts";
 import { startWatcher } from "../watch/watcher.ts";
 import { linkCommits } from "./commit-links.ts";
@@ -23,7 +27,7 @@ import { ask, renderAnswer } from "./ask.ts";
 import { briefPaths, noteLine, noteRef, promptBrief, renderBrief, startBrief, touchBrief } from "./brief.ts";
 import { areaFiles, fileTree, memoryState, shownCount, shownTo, sourceOf, wiring } from "./explore.ts";
 import { author } from "./cli.ts";
-import { anchorStates, findNote, freshness, KINDS, NOTES_DIR, readNotes, reanchorNotes, STATUSES, supersedeNote, updateNote, writeNote, type Note, type NoteKind, type NoteStatus } from "./notes.ts";
+import { anchorStates, findNote, freshness, KINDS, NOTES_DIR, readNotes, reanchorNotes, STATUSES, supersedeNote, updateNote, writeNote, writeNotesIndex, type Note, type NoteKind, type NoteStatus } from "./notes.ts";
 import { buildDigest, buildHandoff, knowledgeGaps, renderDigest, renderHandoff } from "./handoff.ts";
 import { renderMermaid, renderNeighbourhood } from "./graph.ts";
 import { buildReview, renderReview } from "./review.ts";
@@ -34,7 +38,10 @@ import { readSessions, transcriptSources, type SessionView } from "./sessions.ts
 import { readRelayCache, readRelayConfig, relayOverlaps, relayPerson, startRelaySync, teammates, type RelayEntry } from "./relay.ts";
 import { repoPath } from "./paths.ts";
 import { uiRoutes } from "./web-routes.ts";
-import { projectId, projectRoot, readProjects, rememberProject } from "./projects.ts";
+import { projectDir, projectId, projectRoot, readProjects, rememberProject } from "./projects.ts";
+import { offeredTools } from "./tools.ts";
+import { findRoot } from "../root.ts";
+import pkg from "../../package.json" with { type: "json" };
 
 const loadedBuild = tryBuild();
 const HOST = "127.0.0.1";
@@ -143,6 +150,11 @@ const bad = (message: string, status = 400): Response => json({ error: message }
 
 interface ProjectContext {
   root: string;
+  graph: Graph;
+  /** Settles when there is an index to answer from: at once for a seeded or existing one. */
+  ready: Promise<void>;
+  /** Lines MCP answers carry while the index is a sibling's copy or its refresh failed. */
+  notice: () => string;
   api: (req: Request, path: string, url: URL) => Promise<Response>;
   events: () => Response;
   stop: () => void;
@@ -157,14 +169,29 @@ async function openProject(root: string): Promise<ProjectContext> {
   let failed = false;
   let refreshing = true;
   const first = indexRepo(graph).catch(() => { failed = true; }).finally(() => { refreshing = false; });
-  if (graph.epoch() === 0) await first;
+  const ready: Promise<void> = graph.epoch() === 0 ? first.then(() => {}) : Promise.resolve();
+  // Vectors follow the index in the background; the first start fetches the model, once per daemon.
+  let embedding: Promise<unknown> | null = null;
+  // Vectors serve agents' find and explore; a project sgx is off for never loads the model.
+  const embed = (): void => {
+    if (!embedding && enabledFor(root)) embedding = embedIndex(graph, { download: true, view: true }).catch(() => null).finally(() => (embedding = null));
+  };
+  // Watch before the first pass completes, so edits during startup are observed.
   // A commit lands as a full index pass (the watcher follows HEAD); link its hunks to symbols then.
   const watcher = startWatcher(graph, {
     debounceMs: 300, reconcileMs: 300_000,
     onReconciled: () => { failed = false; },
-    onIndexed: () => void linkCommits(graph).catch(() => {}),
+    onIndexed: () => {
+      void linkCommits(graph).catch(() => {});
+      embed();
+    },
   });
-  void linkCommits(graph).catch(() => {});
+  void first.then(() => {
+    void linkCommits(graph).catch(() => {});
+    embed();
+    writeNotesIndex(root);
+  });
+  const notice = (): string => [failed ? "SGX could not refresh the index. Run sgx doctor before relying on these results." : "", graph.getMeta(SEED_PENDING) === "1" ? CATCHING_UP : "", olderSgxNotice(graph)].filter(Boolean).join("\n");
   // Whoever clicks in the page is a person, even when an agent started the server: attribute to git's user.
   const person = (): string => author(root, {});
   const load = () => {
@@ -192,7 +219,7 @@ async function openProject(root: string): Promise<ProjectContext> {
           const { warnings } = runtimeStatus(root, disk);
           const update = availableUpdate();
           if (update) warnings.push(update);
-          if (disk && loadedBuild && loadedBuild.id !== disk.id) warnings.push("SGX changed on disk. Restart sgx ui to load the latest dashboard.");
+          if (disk && loadedBuild && loadedBuild.id !== disk.id) warnings.push("SGX changed on disk. The daemon reloads within 20 seconds; refresh the page after that.");
           const index = inspectIndex(root);
           if (failed) warnings.push("Index refresh failed. Run sgx doctor to check this checkout.");
           else if (index.status !== "current") {
@@ -458,6 +485,9 @@ async function openProject(root: string): Promise<ProjectContext> {
 
   return {
     root,
+    graph,
+    ready,
+    notice,
     api,
     events,
     stop: () => {
@@ -468,27 +498,69 @@ async function openProject(root: string): Promise<ProjectContext> {
   };
 }
 
-export async function serveV2(root: string, port?: number): Promise<{ url: string; stop: () => void }> {
+export interface ServeOptions {
+  /** Ports to try in order; 0 lets the OS pick. Default: `port`, the next two, then 0. */
+  ports?: number[];
+  port?: number;
+  /** Bind beside a predecessor daemon so the handoff drops nothing (docs/v2/shared-mcp.md). */
+  reusePort?: boolean;
+  /** A daemon-level warning, added to MCP answers. */
+  warning?: () => string;
+  quiet?: boolean;
+}
+
+/** Projects opened by MCP or the switcher close after this long without a request or an open page. */
+const IDLE_MS = 30 * 60_000;
+const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/;
+
+interface Open {
+  root: string;
+  ctx: Promise<ProjectContext>;
+  used: number;
+  streams: number;
+}
+
+export async function serveV2(root: string, options: number | ServeOptions = {}): Promise<{ url: string; port: number; stop: () => void; drain: () => Promise<void>; close: () => void }> {
+  const opts: ServeOptions = typeof options === "number" ? { port: options } : options;
   // Projects other than `root` open on first use (docs/v2/project-switcher.md).
   rememberProject(root);
   const home = projectId(root);
-  const open = new Map<string, Promise<ProjectContext>>();
-  const contextFor = (id: string): Promise<ProjectContext> | undefined => {
-    let c = open.get(id);
-    if (c) return c;
-    const target = id === home ? root : readProjects().find((p) => projectId(p.root) === id)?.root;
-    if (!target) return undefined;
-    if (target !== root) rememberProject(target);
-    c = openProject(target);
-    c.catch(() => open.delete(id));
-    open.set(id, c);
-    return c;
+  const open = new Map<string, Open>();
+  const openRoot = (target: string): Open => {
+    const id = projectId(target);
+    let o = open.get(id);
+    if (!o) {
+      if (target !== root) rememberProject(target);
+      const ctx = openProject(target);
+      o = { root: target, ctx, used: Date.now(), streams: 0 };
+      ctx.catch(() => open.delete(id));
+      open.set(id, o);
+    }
+    o.used = Date.now();
+    return o;
   };
+  const contextFor = (id: string): Open | undefined => {
+    const o = open.get(id);
+    if (o) {
+      o.used = Date.now();
+      return o;
+    }
+    const target = id === home ? root : readProjects().find((p) => projectId(p.root) === id)?.root;
+    return target ? openRoot(target) : undefined;
+  };
+  const sweep = setInterval(() => {
+    for (const [id, o] of open) {
+      if (id === home || o.streams > 0 || Date.now() - o.used < IDLE_MS) continue;
+      open.delete(id);
+      void o.ctx.then((c) => c.stop(), () => {});
+    }
+  }, 60_000);
+  sweep.unref();
   void checkUpdates();
   // Listen before the first index pass: in a big tree it runs for minutes, and a silent terminal reads
   // as a hang. API requests wait on the context, as they do for any project opened on first use.
   const started = Date.now();
-  const opening = contextFor(home)!;
+  const opening = openRoot(root).ctx.then((c) => c.ready);
   const projects = async (req: Request): Promise<Response> => {
     if (req.method === "POST") {
       const { path } = (await req.json().catch(() => ({}))) as { path?: string };
@@ -505,30 +577,104 @@ export async function serveV2(root: string, port?: number): Promise<{ url: strin
     if (!list.some((p) => p.root === root)) list.unshift({ root, name: basename(root), opened: Date.now() });
     return json({ home, projects: list.map((p) => ({ id: projectId(p.root), name: p.name, root: p.root, opened: p.opened, open: open.has(projectId(p.root)) })) });
   };
+
+  // `x-sgx-root` is resolved with git once per distinct value.
+  const roots = new Map<string, string>();
+  const resolveRoot = (raw: string): string => {
+    let r = roots.get(raw);
+    if (!r) {
+      r = findRoot(projectDir(raw));
+      if (roots.size > 500) roots.clear();
+      roots.set(raw, r);
+    }
+    return r;
+  };
+  const mcp = async (req: Request, url: URL): Promise<Response> => {
+    const headers = { "x-sgx-build": loadedBuild?.id ?? "" };
+    const reply = (res: Response): Response => {
+      for (const [k, v] of Object.entries(headers)) res.headers.set(k, v);
+      return res;
+    };
+    // Stateless: there is no session to delete, and nothing is ever pushed on a GET stream.
+    if (req.method === "DELETE") return reply(new Response(null, { status: 200 }));
+    if (req.method !== "POST") return reply(new Response("POST only", { status: 405, headers: { allow: "POST, DELETE" } }));
+    const decode = (v: string, f: (s: string) => string) => { try { return f(v); } catch { return v; } };
+    const header = req.headers.get("x-sgx-root");
+    const raw = header ? decode(header, decodeURI) : url.searchParams.get("root") || "";
+    let target: string;
+    try {
+      if (!raw || raw.includes("${")) throw new Error("say which project: send the x-sgx-root header (or ?root=) with the repository's path");
+      target = resolveRoot(raw);
+    } catch (e) {
+      return reply(Response.json({ jsonrpc: "2.0", id: null, error: { code: -32602, message: `sgx: ${(e as Error).message}` } }, { status: 400 }));
+    }
+    if (!enabledFor(target)) return reply(await answerMcp(req, idleServer()));
+    const o = openRoot(target);
+    const ctx = await o.ctx;
+    const tools = req.headers.get("x-sgx-tools");
+    const server = createV2Server(ctx.graph, {
+      tools: offeredTools(target, tools ? { SGX_MCP_TOOLS: tools } : process.env),
+      ready: ctx.ready,
+      notice: () => [ctx.notice(), opts.warning?.() ?? ""].filter(Boolean).join("\n"),
+      author: () => noteAuthor(decode(req.headers.get("x-sgx-client") ?? "", decodeURIComponent) || undefined, req.headers.get("x-sgx-session") ?? ""),
+    });
+    try {
+      return reply(await answerMcp(req, server));
+    } finally {
+      o.used = Date.now();
+    }
+  };
+
   const routes = await uiRoutes();
   let server: ReturnType<typeof Bun.serve> | undefined;
-  const wanted = port ?? (process.env.PORT ? Number(process.env.PORT) : V2_PORT);
+  const wanted = opts.port ?? (process.env.PORT ? Number(process.env.PORT) : V2_PORT);
   // A taken port is someone else's app: try the next ones, then let the OS pick.
-  for (const p of [wanted, wanted + 1, wanted + 2, 0]) {
+  const ports = opts.ports ?? (wanted === 0 ? [0] : [wanted, wanted + 1, wanted + 2, 0]);
+  let lastError: unknown;
+  for (const p of ports) {
     try {
       server = Bun.serve({
         hostname: HOST,
         port: p,
+        reusePort: opts.reusePort ?? false,
         idleTimeout: 120,
         development: { hmr: false, console: true },
         routes,
         async fetch(req) {
           const url = new URL(req.url);
           const host = req.headers.get("host") ?? "";
-          if (!/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host)) return new Response("loopback only", { status: 403 });
+          if (!LOOPBACK.test(host)) return new Response("loopback only", { status: 403 });
+          if (url.pathname === "/mcp") {
+            // A page in a browser has no business calling tools.
+            const origin = req.headers.get("origin");
+            if (origin && !LOOPBACK.test(origin.replace(/^https?:\/\//, ""))) return new Response("forbidden origin", { status: 403 });
+            return mcp(req, url);
+          }
+          if (url.pathname === "/api/daemon") {
+            return json({ sgx: true, pid: process.pid, port: server?.port, build: loadedBuild?.id ?? "", version: pkg.version, root, projects: [...open.values()].map((o) => o.root) });
+          }
           if (url.pathname === "/api/projects") return projects(req);
           if (url.pathname.startsWith("/api/")) {
             const id = url.searchParams.get("p") || home;
-            const pending = contextFor(id);
-            if (!pending) return bad(`no project ${id}`, 404);
+            const o = contextFor(id);
+            if (!o) return bad(`no project ${id}`, 404);
             try {
-              const ctx = await pending;
-              if (url.pathname === "/api/events") return ctx.events();
+              const ctx = await o.ctx;
+              await ctx.ready;
+              if (url.pathname === "/api/events") {
+                o.streams++;
+                const res = ctx.events();
+                let done = false;
+                const release = () => {
+                  if (!done) {
+                    done = true;
+                    o.streams--;
+                    o.used = Date.now();
+                  }
+                };
+                req.signal.addEventListener("abort", release);
+                return res;
+              }
               return await ctx.api(req, url.pathname.slice(5), url);
             } catch (e) {
               return bad((e as Error).message, 500);
@@ -539,29 +685,44 @@ export async function serveV2(root: string, port?: number): Promise<{ url: strin
       });
       break;
     } catch (e) {
-      if (p === 0) throw e;
+      lastError = e;
     }
   }
-  const url = `http://${HOST}:${server!.port}`;
-  console.log(`sgx ui · ${root}\nlistening on ${url}`);
-  if (!existsSync(join(root, ".git"))) console.log(`${root} is not a git repository: indexing every file under it`);
-  const slow = setTimeout(() => console.log("indexing, the page loads when the first pass finishes"), 1000);
+  if (!server) {
+    clearInterval(sweep);
+    for (const o of open.values()) void o.ctx.then((ctx) => ctx.stop(), () => {});
+    throw lastError instanceof Error ? lastError : new Error("could not listen");
+  }
+  const url = `http://${HOST}:${server.port}`;
+  if (!opts.quiet) {
+    console.log(`sgx ui · ${root}\nlistening on ${url}`);
+    if (!existsSync(join(root, ".git"))) console.log(`${root} is not a git repository: indexing every file under it`);
+  }
+  const slow = setTimeout(() => !opts.quiet && console.log("indexing, the page loads when the first pass finishes"), 1000);
   opening.then(
     () => {
       clearTimeout(slow);
-      if (Date.now() - started > 1000) console.log(`indexed in ${((Date.now() - started) / 1000).toFixed(1)}s`);
+      if (!opts.quiet && Date.now() - started > 1000) console.log(`indexed in ${((Date.now() - started) / 1000).toFixed(1)}s`);
     },
     (e) => {
       clearTimeout(slow);
       console.error(`sgx ui: could not open ${root}: ${(e as Error).message}`);
     },
   );
+  const close = () => {
+    clearInterval(sweep);
+    for (const o of open.values()) void o.ctx.then((ctx) => ctx.stop(), () => {});
+    open.clear();
+  };
+  const live = server;
   return {
     url,
+    port: live.port ?? 0,
+    drain: () => live.stop(false),
+    close,
     stop: () => {
-      server?.stop(true);
-      for (const c of open.values()) void c.then((ctx) => ctx.stop(), () => {});
+      void live.stop(true);
+      close();
     },
   };
 }
-

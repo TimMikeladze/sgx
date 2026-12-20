@@ -1211,7 +1211,7 @@ sgx explore login --json
 
 ## doctor
 
-The enabled list, configured host scopes, tools, index and cached model. Unavailable indexes have fewer fields. `runtime` reports a local build fingerprint, managed connection count, older process IDs and warnings. Each host's `command` is whether it has `/sgx` (Claude Code) or `$sgx` (Codex), from `sgx init` in this repository or `sgx init --global`.
+The enabled list, configured host scopes, tools, index and cached model. Unavailable indexes have fewer fields. `runtime` reports a local build fingerprint, managed connection count, older process IDs and warnings. `daemon` is the running sgx daemon's `pid`, `port` and `build`, or null when none runs. Each host's `command` is whether it has `/sgx` (Claude Code) or `$sgx` (Codex), from `sgx init` in this repository or `sgx init --global`.
 
 <!-- json:doctor -->
 ```sh
@@ -1295,6 +1295,7 @@ sgx doctor --json
     "older": [],
     "warnings": []
   },
+  "daemon": null,
   "recommendations": [
     "For claude, review sgx init --claude --dry-run (missing MCP, SessionStart, UserPromptSubmit, PreToolUse).",
     "Run sgx init --global (or sgx init --claude here) to add /sgx to Claude Code."

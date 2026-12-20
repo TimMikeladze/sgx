@@ -6,6 +6,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { offeredTools } from "./tools.ts";
 export { configuredTools, MCP_TOOLS, offeredTools } from "./tools.ts";
 import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
@@ -46,13 +47,15 @@ export function instructions(tools: Set<string>): string {
 type Text = { content: { type: "text"; text: string }[]; isError?: boolean };
 const text = (t: string, isError = false): Text => ({ content: [{ type: "text", text: t }], ...(isError ? { isError: true } : {}) });
 
-/** Who an MCP note is from: the connected client and, when the host exports one, its session id. */
-function clientAuthor(server: McpServer, env: Record<string, string | undefined> = process.env): string {
+/** Who an MCP note is from: the client's name and, when the host exports one, its session id. */
+export function noteAuthor(name = "agent", session = ""): string {
   const day = new Date().toISOString().slice(0, 10);
-  const name = server.server.getClientVersion()?.name ?? "agent";
   const agent = /claude/i.test(name) ? "claude" : /codex/i.test(name) ? "codex" : name;
-  const session = env.CLAUDE_CODE_SESSION_ID ?? env.CODEX_THREAD_ID ?? "";
   return `${agent}${session ? ` ${session.slice(0, 8)}` : ""} ${day}`;
+}
+
+function clientAuthor(server: McpServer, env: Record<string, string | undefined> = process.env): string {
+  return noteAuthor(server.server.getClientVersion()?.name, env.CLAUDE_CODE_SESSION_ID ?? env.CODEX_THREAD_ID ?? "");
 }
 
 /** Added to every answer while the index is a sibling's copy whose first pass here hasn't finished. */
@@ -62,7 +65,7 @@ export const CATCHING_UP = "note: this checkout's index is still a copy of a sib
  * `ready`: every tool call waits for it (the first index pass of a checkout with no index).
  * `notice`: a line added to every answer while it returns one.
  */
-export function createV2Server(graph: Graph, opts: { tools?: readonly string[]; ready?: Promise<unknown>; notice?: () => string } = {}): McpServer {
+export function createV2Server(graph: Graph, opts: { tools?: readonly string[]; ready?: Promise<unknown>; notice?: () => string; author?: () => string } = {}): McpServer {
   const offered = new Set<string>(opts.tools ?? offeredTools(graph.root));
   const root = graph.root;
   const server = new McpServer({ name: "sgx", version: pkg.version }, { instructions: instructions(offered) });
@@ -217,7 +220,7 @@ export function createV2Server(graph: Graph, opts: { tools?: readonly string[]; 
     ({ kind, title, body, anchors }) =>
       guard(() => {
         if (!KINDS.includes(kind as NoteKind)) throw new Error(`kind must be one of ${KINDS.join(", ")}`);
-        const { note, unknown } = writeNote(root, graph, { kind: kind as NoteKind, title, body, anchors, by: clientAuthor(server) });
+        const { note, unknown } = writeNote(root, graph, { kind: kind as NoteKind, title, body, anchors, by: opts.author?.() ?? clientAuthor(server) });
         return `wrote ${note.file} (${note.kind}, proposed)${unknown.length ? `\nnot in the index, kept unpinned: ${unknown.join(", ")}` : ""}`;
       }),
   );
@@ -225,10 +228,29 @@ export function createV2Server(graph: Graph, opts: { tools?: readonly string[]; 
 }
 
 /** The server for a repository outside the enabled list (docs/v2/enabled-projects.md): no tools, no index. */
-export async function serveIdleMcp(): Promise<void> {
+export function idleServer(): Server {
   // Tools declared and listed as empty, so a client that asks gets [] rather than "method not found".
   const server = new Server({ name: "sgx", version: pkg.version }, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: [] }));
+  return server;
+}
+
+/**
+ * Answer one MCP-over-HTTP request with a server made for it (docs/v2/shared-mcp.md). Stateless:
+ * no SDK session, so a restarted daemon has nothing a client could be holding.
+ */
+export async function answerMcp(req: Request, server: McpServer | Server): Promise<Response> {
+  const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+  await server.connect(transport);
+  try {
+    return await transport.handleRequest(req);
+  } finally {
+    void server.close().catch(() => {});
+  }
+}
+
+export async function serveIdleMcp(): Promise<void> {
+  const server = idleServer();
   await server.connect(new StdioServerTransport());
   await new Promise<void>((resolve) => {
     process.stdin.on("close", resolve);

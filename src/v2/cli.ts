@@ -46,7 +46,7 @@ Set up
                                   wire them once for your user; the enabled list picks repositories
   sgx eject [--global] [--dry-run]
                                   remove sgx's hooks, MCP entries, /sgx and AGENTS.md block, nothing else
-  sgx ui [--port n]               the web UI on 127.0.0.1:4827, or the next free port
+  sgx ui [--port n]               open this project in the web UI, starting the sgx daemon if needed
   sgx enable|disable [path]       add or remove a repository (default: this one) from the enabled
                                   list; with a list, the hook and MCP server run only there
   sgx toggle [path]               switch sgx on or off for this Git checkout or another one
@@ -106,7 +106,9 @@ Team
 Plumbing
   sgx index                       index or refresh this repository (the UI and MCP server keep it current)
   sgx import-v1 [--dry-run]       v1's notes and map decisions and risks, as notes
-  sgx mcp                         MCP server on stdio: find, ask, graph, brief, trace, review, note
+  sgx mcp                         MCP server on stdio: relays to the sgx daemon (SGX_MCP_MODE=local serves in-process)
+  sgx serve [--port n]            start the sgx daemon if it isn't running and follow its log
+  sgx serve status | stop         where the daemon runs and what it has open; stop it
   sgx hook                        hook entry point (JSON on stdin); \`sgx hooks\` prints the settings
   sgx --version`;
 
@@ -116,6 +118,7 @@ const COMMAND_FLAGS: Record<string, string[]> = {
   eject: ["dry-run", "global"],
   enabled: ["prune"],
   ui: ["port"],
+  serve: ["port", "daemon", "takeover", "root"],
   ask: ["explain", "model"],
   across: ["repo", "enabled"],
   learn: ["promote", "dismiss", "dry-run"],
@@ -137,7 +140,7 @@ const COMMAND_FLAGS: Record<string, string[]> = {
   relay: ["port", "token", "data", "host", "name"],
 };
 const COMMON_FLAGS = ["json", "no-refresh"];
-const COMMANDS = new Set(["status", "toggle", "read", "explore", "across", "doctor", "learn", "trace", "impact", "feedback", "metrics", "accept", "answer", "areas", "ask", "brief", "digest", "disable", "distill", "eject", "enable", "enabled", "find", "context", "gaps", "github", "graph", "handoff", "help", "hook", "hooks", "import-v1", "index", "init", "mcp", "note", "notes", "reanchor", "relay", "retire", "review", "sessions", "symbols", "ui"]);
+const COMMANDS = new Set(["status", "toggle", "read", "explore", "across", "doctor", "learn", "trace", "impact", "feedback", "metrics", "accept", "answer", "areas", "ask", "brief", "digest", "disable", "distill", "eject", "enable", "enabled", "find", "context", "gaps", "github", "graph", "handoff", "help", "hook", "hooks", "import-v1", "index", "init", "mcp", "note", "notes", "reanchor", "relay", "retire", "review", "sessions", "symbols", "ui", "serve"]);
 
 function distance(a: string, b: string): number {
   let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
@@ -154,8 +157,8 @@ interface Parsed {
   flags: Map<string, string[]>;
 }
 
-const VALUED = new Set(["depth", "budget", "repo", "promote", "dismiss", "on", "body", "status", "by", "kind", "base", "limit", "port", "supersedes", "verdict", "comment", "model", "days", "token", "name", "data", "host"]);
-const BOOLEAN = new Set(["global", "prune", "enabled", "pr", "changed", "json", "save", "claude", "codex", "opencode", "dry-run", "explain", "mermaid", "no-refresh"]);
+const VALUED = new Set(["takeover", "depth", "budget", "repo", "promote", "dismiss", "on", "body", "status", "by", "kind", "base", "limit", "port", "supersedes", "verdict", "comment", "model", "days", "token", "name", "data", "host"]);
+const BOOLEAN = new Set(["daemon", "global", "prune", "enabled", "pr", "changed", "json", "save", "claude", "codex", "opencode", "dry-run", "explain", "mermaid", "no-refresh"]);
 
 export function parseArgs(args: string[]): Parsed {
   const pos: string[] = [];
@@ -193,6 +196,53 @@ export function author(root: string, env: Record<string, string | undefined> = p
   if (codex) return `codex ${codex.slice(0, 8)} ${day}`;
   const name = gitSync(root, ["config", "user.name"]).stdout.trim();
   return name ? `${name} ${day}` : day;
+}
+
+/** `sgx serve`: the daemon (docs/v2/shared-mcp.md). `--daemon` is the process itself; the rest talk to it. */
+async function serve(root: string, rest: string[], p: Parsed, out: (text: string) => void): Promise<number> {
+  const d = await import("./daemon.ts");
+  const port = one(p, "port") ? Number(one(p, "port")) : undefined;
+  if (p.flags.has("daemon")) {
+    const { serveV2 } = await import("./server.ts");
+    const home = one(p, "root") ?? root;
+    const takeover = one(p, "takeover") ? Number(one(p, "takeover")) : undefined;
+    return d.runDaemon({
+      root: home,
+      port,
+      takeover,
+      pollMs: process.env.SGX_DAEMON_POLL_MS ? Number(process.env.SGX_DAEMON_POLL_MS) : undefined,
+      serve: async (ports, warning) => {
+        const s = await serveV2(home, { ports, reusePort: true, warning, quiet: true });
+        return { port: s.port, drain: s.drain, close: s.close };
+      },
+    });
+  }
+  if (rest[0] === "stop") {
+    const stopped = await d.stopDaemon();
+    out(stopped ? `stopped the sgx daemon (pid ${stopped.pid}); the next MCP request starts a fresh one` : "no sgx daemon running");
+    return 0;
+  }
+  if (rest[0] === "status") {
+    const live = await d.findDaemon();
+    if (!live) {
+      out(`no sgx daemon running\nlog: ${d.logFile()}`);
+      return 1;
+    }
+    const info = live as typeof live & { projects?: string[] };
+    out([`sgx daemon · pid ${live.pid} · http://127.0.0.1:${live.port} · ${live.version} build ${live.build}`, `log: ${d.logFile()}`, ...(info.projects?.length ? ["open:", ...info.projects.map((r) => `  ${r}`)] : [])].join("\n"));
+    return 0;
+  }
+  if (rest.length) return usage(`unknown serve command ${rest[0]}`);
+  const live = await d.ensureDaemon(root, { timeoutMs: 30_000, port });
+  if (!live) {
+    console.error(`sgx: the daemon did not start; see ${d.logFile()}`);
+    return 1;
+  }
+  out(`sgx daemon · pid ${live.pid} · http://127.0.0.1:${live.port}\nfollowing ${d.logFile()} (Ctrl-C stops following; sgx serve stop stops the daemon)`);
+  const tail = Bun.spawn(["tail", "-n", "20", "-F", d.logFile()], { stdout: "inherit", stderr: "inherit" });
+  process.once("SIGINT", () => tail.kill());
+  await tail.exited;
+  return 0;
 }
 
 async function readStdin(): Promise<string> {
@@ -363,10 +413,27 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
     if (process.env.SGX_MCP_BACKEND === "1") {
       const { serveIdleMcp, serveV2Mcp } = await import("./mcp.ts");
       await (enabledFor(root) ? serveV2Mcp(root) : serveIdleMcp());
-    } else {
+    } else if (process.env.SGX_MCP_MODE === "local") {
       const { supervise } = await import("./supervisor.ts");
       await supervise(root);
+    } else {
+      const { relay } = await import("./mcp-relay.ts");
+      await relay(root);
     }
+    return 0;
+  }
+  if (cmd === "serve") return serve(root, rest, p, out);
+  if (cmd === "ui") {
+    const { ensureDaemon } = await import("./daemon.ts");
+    const { projectId } = await import("./projects.ts");
+    const port = one(p, "port");
+    const d = await ensureDaemon(root, { timeoutMs: 30_000, ...(port ? { port: Number(port) } : {}) });
+    if (!d) {
+      console.error(`sgx: the daemon did not start; see ${(await import("./daemon.ts")).logFile()}`);
+      return 1;
+    }
+    await fetch(`http://127.0.0.1:${d.port}/api/projects`, { method: "POST", body: JSON.stringify({ path: root }) }).catch(() => {});
+    out(`sgx ui · ${root}\nhttp://127.0.0.1:${d.port}/?p=${projectId(root)}\nserved by the sgx daemon (pid ${d.pid}); sgx serve stop stops it`);
     return 0;
   }
   // Outside the enabled list the hook answers nothing, before the index is opened (or created).
@@ -374,6 +441,8 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
     await readStdin().catch(() => "");
     return 0;
   }
+  // A daemon that died without `sgx serve stop` comes back on the next hook, for HTTP clients.
+  if (cmd === "hook") (await import("./daemon.ts")).reviveDaemon(root);
   // Paths name files in this repository; one outside it is refused before anything is read or indexed.
   const outside = (cmd === "symbols" ? rest : cmd === "brief" ? rest.filter(looksLikePath) : cmd === "graph" && rest.length === 1 && /^(\/|~|\.\.(\/|$))|\/\.\.(\/|$)/.test(rest[0]!) ? rest : []).find((a) => repoPath(root, a) === null);
   if (outside !== undefined) {
@@ -414,9 +483,8 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
       return 0;
     }
     // Incremental: files whose hash is unchanged are skipped, so this costs a stat pass, and answers
-    // are about the code as it is now rather than as it was when something last indexed it. The UI
-    // server runs its own pass after it starts listening (src/v2/server.ts).
-    if (!p.flags.has("no-refresh") && cmd !== "ui") {
+    // are about the code as it is now rather than as it was when something last indexed it.
+    if (!p.flags.has("no-refresh")) {
       try {
         // `symbols` on files re-indexes just those files, so a caller polling a few anchors pays for those.
         const files = cmd === "symbols" ? symbolFiles(root, rest) : null;
@@ -728,17 +796,11 @@ export async function runV2(root: string, args: string[], out: (s: string) => vo
         emit(at, [`${at.project.name}: ${at.project.summary}`, "", ...at.areas.map((a) => `${a.key.padEnd(18)} ${String(a.files).padStart(3)} files  ${String(a.commits90).padStart(3)} commits/90d  ${a.purpose || "no description yet"}`)].join("\n"));
         return 0;
       }
-      case "ui": {
-        const { serveV2 } = await import("./server.ts");
-        const port = one(p, "port");
-        await serveV2(root, port ? Number(port) : undefined);
-        return await new Promise<number>(() => {});
-      }
       default:
         return usage(`unknown command ${cmd}`);
     }
   } finally {
-    if (cmd !== "ui") graph.close();
+    graph.close();
   }
 }
 

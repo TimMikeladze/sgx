@@ -596,7 +596,7 @@ Open questions for a person:
 <div class="split"><div class="notes"><div class="note"><h3>Pick your agent</h3><p><code>sgx init</code> takes <code>--claude</code>, <code>--codex</code> or <code>--opencode</code>, alone or together.</p></div><div class="note"><h3>Take it back out</h3><p><code>sgx eject</code> removes the hooks, MCP entries and the AGENTS.md block. Notes stay.</p></div></div><div class="stack"><figure class="panel"><figcaption class="p-bar"><code>Install and start</code><span class="p-tag">sh</span></figcaption><pre class="p-body"><code>bunx sgx.sh init --claude      # hooks and the MCP server for Claude Code, in this repository
 bunx sgx.sh init --codex       # the same for Codex (.codex/config.toml), plus the $sgx skill
 bunx sgx.sh init --opencode    # opencode: the MCP server, a notes plugin and a notes index in AGENTS.md
-bunx sgx.sh ui                 # the web UI on 127.0.0.1:4827, or the next free port</code></pre></figure></div></div></div></section>
+bunx sgx.sh ui                 # this project in the web UI, served by the sgx daemon on 127.0.0.1:4827</code></pre></figure></div></div></div></section>
 </main>
 
 <footer class="site">

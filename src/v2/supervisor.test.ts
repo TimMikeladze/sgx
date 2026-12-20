@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { copyFixture } from "../../test/helpers/repo.ts";
 
-test("a live MCP client keeps working across an upgrade, failed replacement and recovery", async () => {
+test("SGX_MCP_MODE=local: a live MCP client keeps working across an upgrade, failed replacement and recovery", async () => {
   const work = mkdtempSync(join(tmpdir(), "sgx-reload-"));
   const repo = await copyFixture();
   const checkout = resolve(import.meta.dir, "../..");
@@ -24,7 +24,7 @@ test("a live MCP client keeps working across an upgrade, failed replacement and 
       command: process.execPath,
       args: [join(work, "src/cli.ts"), "mcp"],
       cwd: repo.root, stderr: "ignore",
-      env: { ...process.env, HOME: work, SGX_CONFIG_DIR: join(work, "config"), SGX_VECTORS: "0", SGX_MCP_TOOLS: "" } as Record<string, string>,
+      env: { ...process.env, HOME: work, SGX_CONFIG_DIR: join(work, "config"), SGX_VECTORS: "0", SGX_MCP_TOOLS: "", SGX_MCP_MODE: "local" } as Record<string, string>,
     }));
     const names = async () => (await client.listTools()).tools.map(t => t.name);
     const read = () => client.callTool({ name: "read", arguments: { targets: ["src/auth/login.ts#login"] } });

@@ -34,7 +34,7 @@ waiting for automatic reload. The hook stays quiet during that wait.
 | Waiting for an update | Allow the active tool call and installation to finish. |
 | Replacement failed | The previous tools remain available if healthy. Check the installation if retries continue to fail. |
 | Stale index | Allow the incremental refresh to finish or run `sgx index` to refresh now. |
-| Dashboard changed on disk | Restart `sgx ui` to load the updated dashboard. |
+| Dashboard changed on disk | Refresh the page once the daemon has reloaded (within 20 seconds). |
 
 ## Available updates
 
@@ -63,6 +63,15 @@ Set `SGX_UPDATE_CHECK=0` or `SGX_OFFLINE=1` to turn off checks and reminders. Au
 and CI skip live requests. Local MCP reloads and index checks continue independently.
 
 ## How reload works
+
+Since the shared daemon (docs/v2/shared-mcp.md), the host's stdio connection belongs to a relay that
+loads no tools. The daemon reloads itself: it polls the installed build every ten seconds, and after
+two matching observations of a new one it starts a successor that binds the same port with
+`reusePort`, then signals the old daemon to finish its calls and exit. A successor that fails to load
+exits before signalling; the old daemon keeps serving, adds a warning to tool answers and retries
+in 30 seconds.
+
+What follows describes the in-process supervisor, which still runs under `SGX_MCP_MODE=local`.
 
 The process connected to the host owns the stdio connection. It serves tools in-process through a
 local MCP client until an update requires a fresh implementation. It checks the local installation

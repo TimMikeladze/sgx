@@ -56,10 +56,11 @@ comes from this machine's cache (`~/.cache/sgx/models`), so only the first run d
 
 The package ships the TypeScript source; `bin` is `src/cli.ts`, run by Bun. Tree-sitter's WASM and
 the parse worker resolve relative to their source files. From a checkout the web UI is built
-in-process on `sgx ui` (src/v2/web-routes.ts), because Bun only applies the Tailwind plugin to an HTML
-import through the `bunfig.toml` in the current directory, which is the user's repository. The bundle
-is built once, when the server starts: restart `sgx ui` and reload the page to see a change under
-`src/v2/web/`.
+in-process by the sgx daemon (src/v2/web-routes.ts), because Bun only applies the Tailwind plugin to
+an HTML import through the `bunfig.toml` in the current directory, which is the user's repository.
+The bundle is built once, when the daemon starts. A change under `src/v2/web/` changes the build, so
+the daemon hands off to a fresh one within 20 seconds; reload the page after that. `bun run dev`
+follows the daemon's log.
 
 React, Tailwind and the other UI packages are dev dependencies. `prepack` runs `bun run build-ui`,
 which writes the bundle to `dist-web/`, and the package serves that when `bun-plugin-tailwind` isn't
