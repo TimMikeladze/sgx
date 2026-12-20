@@ -3,8 +3,8 @@
  * (docs/v2/project-switcher.md). One JSON file outside any repository.
  */
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { basename, isAbsolute, join, resolve } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { basename, isAbsolute, join, resolve, sep } from "node:path";
 import { gitSync } from "../git/git.ts";
 
 export interface ProjectEntry {
@@ -38,6 +38,35 @@ export function readProjects(): ProjectEntry[] {
   }
   return list.filter((e) => isDir(e.root)).map((e) => ({ ...e, name: e.name || basename(e.root) })).sort((a, b) => b.opened - a.opened);
 }
+
+const realOr = (p: string): string => {
+  try {
+    return realpathSync(p);
+  } catch {
+    return p;
+  }
+};
+
+/** Under the system temp folders: agent sandboxes, test fixtures, `mktemp -d` clones. */
+export function inTempDir(path: string): boolean {
+  const roots = new Set(["/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp", "/var/folders", "/private/var/folders"]);
+  for (const t of [tmpdir(), process.env.TMPDIR]) if (t) roots.add(t.replace(/[\\/]+$/, "")).add(realOr(t).replace(/[\\/]+$/, ""));
+  return [...roots].some((r) => path === r || path.startsWith(r + sep) || path.startsWith(`${r}/`));
+}
+
+/** A `git worktree add` checkout: its `.git` is a file pointing into the main repo's `.git/worktrees/`. */
+export function linkedWorktree(root: string): boolean {
+  try {
+    const dotGit = join(root, ".git");
+    if (statSync(dotGit).isDirectory()) return false;
+    return /^gitdir:.*[\\/]worktrees[\\/]/m.test(readFileSync(dotGit, "utf8"));
+  } catch {
+    return false;
+  }
+}
+
+/** Left out of the project menu unless it is the one being looked at: temp checkouts and linked worktrees. */
+export const scratchCheckout = (root: string): boolean => inTempDir(root) || linkedWorktree(root);
 
 /** Record that `root` was opened now. A failed write is ignored: the menu is a convenience. */
 export function rememberProject(root: string, now = Date.now()): ProjectEntry {

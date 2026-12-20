@@ -38,7 +38,7 @@ import { readSessions, transcriptSources, type SessionView } from "./sessions.ts
 import { readRelayCache, readRelayConfig, relayOverlaps, relayPerson, startRelaySync, teammates, type RelayEntry } from "./relay.ts";
 import { repoPath } from "./paths.ts";
 import { uiRoutes } from "./web-routes.ts";
-import { projectDir, projectId, projectRoot, readProjects, rememberProject } from "./projects.ts";
+import { projectDir, projectId, projectRoot, readProjects, rememberProject, scratchCheckout } from "./projects.ts";
 import { offeredTools } from "./tools.ts";
 import { folderPicker, listFolders, pickFolder } from "./folders.ts";
 import { findRoot } from "../root.ts";
@@ -574,7 +574,8 @@ export async function serveV2(root: string, options: number | ServeOptions = {})
       rememberProject(target);
       return json({ id: projectId(target) });
     }
-    const list = readProjects();
+    // Worktrees and temp clones stay in the registry, so `?p=` still opens them, but only show while open.
+    const list = readProjects().filter((p) => p.root === root || open.has(projectId(p.root)) || !scratchCheckout(p.root));
     if (!list.some((p) => p.root === root)) list.unshift({ root, name: basename(root), opened: Date.now() });
     return json({ home, picker: !!folderPicker(), projects: list.map((p) => ({ id: projectId(p.root), name: p.name, root: p.root, opened: p.opened, open: open.has(projectId(p.root)) })) });
   };

@@ -1,10 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { mkdirSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { copyFixture } from "../../test/helpers/repo.ts";
-import { projectId, projectRoot, readProjects, rememberProject } from "./projects.ts";
+import { inTempDir, linkedWorktree, projectId, projectRoot, readProjects, rememberProject } from "./projects.ts";
 import { publishRuntime } from "./runtime.ts";
 import { serveV2 } from "./server.ts";
 
@@ -47,6 +47,20 @@ test("a typed path opens its git repository's top level; anything else is refuse
   cleanups.push(() => rm(plain, { recursive: true, force: true }));
   expect(() => projectRoot(plain)).toThrow("is not in a git repository");
   expect(() => projectRoot(join(plain, "missing"))).toThrow("is not a directory");
+});
+
+test("temp checkouts and linked worktrees are recognised as scratch", async () => {
+  const repo = await copyFixture();
+  cleanups.push(repo.cleanup);
+  const root = realpathSync(repo.root);
+  expect(inTempDir(root)).toBe(true);
+  expect(inTempDir(join(homedir(), "workspace", "repo"))).toBe(false);
+  expect(linkedWorktree(root)).toBe(false);
+  await repo.commit("initial");
+  const wt = `${root}-wt`;
+  cleanups.push(() => rm(wt, { recursive: true, force: true }));
+  await repo.git("worktree", "add", "-q", "--detach", wt);
+  expect(linkedWorktree(wt)).toBe(true);
 });
 
 test("one server answers for several projects, chosen by ?p=", async () => {

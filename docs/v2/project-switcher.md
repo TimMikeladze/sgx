@@ -14,6 +14,9 @@ page on that project, in the same server and on the same port, so the theme and 
 - **Registry.** `~/.config/sgx/projects.json` (`$XDG_CONFIG_HOME/sgx` when set; `SGX_CONFIG_DIR`
   overrides both, for tests) holds `{ root, name, opened }` per repository. `sgx ui`, `sgx init` and
   opening a project in the UI record it. Entries whose directory is gone are skipped when read.
+  The menu leaves out repositories under the system temp folders (`/tmp`, `/var/folders`, `$TMPDIR`)
+  and linked worktrees (`.git` is a file pointing into `.git/worktrees/`), unless one is the current
+  project or open in this server. They stay in the registry, so `?p=` still opens them.
 - **Server.** One server holds several projects. Everything that was `serveV2`'s body (graph,
   watcher, relay sync, the API and the event stream) becomes a project context, opened on first use
   and kept open until the server stops. The project a request is for is `?p=<id>`, an 8-character
