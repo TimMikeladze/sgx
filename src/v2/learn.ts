@@ -71,7 +71,16 @@ export function safeExcerpt(text: string): string {
 
 const RULE = /^(?:(?:rule|constraint|invariant)\s*:|never\b|always\b|do not\b|don't\b|avoid\b|only use\b)|\b(?:must(?:n't)?|cannot|is required to|has to remain)\b/i;
 const DECISION = /^(?:decision|rationale|choice)\s*:|\b(?:decided|chose|selected|opted for|switched to|settled on|instead of|rather than)\b|\b(?:use|using|used|kept|keep|picked|prefer)\b.+\bbecause\b/i;
-const GOTCHA = /^(?:fix|failure|cause|root cause|gotcha|workaround)\s*:|\b(?:fixed|resolved|broke|caused by|failed (?:because|when|if|with|due to)|did not work|fails? (?:if|when|because)|crashes? (?:if|when))\b/i;
+// "Fixed" or "resolved" on its own is a status report ("Mobile fixed."); a gotcha names the cause or the fix.
+const GOTCHA = /^(?:fix|failure|cause|root cause|gotcha|workaround)\s*:|\b(?:broke|caused by|failed (?:because|when|if|with|due to)|did not work|fails? (?:if|when|because)|crashes? (?:if|when))\b|\b(?:fixed|resolved)\b.{0,80}?\b(?:by|because)\b/i;
+/**
+ * Progress narration, not knowledge: step counters ("Step 4 of 4 done"), first-person work in
+ * progress ("I'm verifying…"), and sentences that lean on what came before ("That's fixed by the
+ * ignore rules above.", "Both previously identified issues…").
+ */
+const STATUS = /\bstep \d+\s*(?:of|\/)\s*\d+|^\d+\s*\/\s*\d+\b|\b(?:I|we)(?:'|’)(?:m|re|ll|ve)\b|\bI am\b|\blet me\b|^(?:that|this|it|these|those|both|all|everything)(?:'|’|\b)|\b(?:above|below|previously identified|as (?:noted|mentioned) earlier)\b/i;
+/** Quoted text is someone else's words, often an error message: "Cannot verify…" isn't a rule. */
+const unquoted = (text: string) => text.replace(/`[^`]*`|"[^"]*"|“[^”]*”/g, " ");
 const normalize = (text: string) => text.toLowerCase().replace(/^(decision|rule|constraint|gotcha|fix|failure):\s*/i, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 interface Claim {
@@ -79,6 +88,19 @@ interface Claim {
   title: string;
   evidence: string;
   paths: string[];
+}
+
+/**
+ * Edited files whose path shares a word with the claim ("the transport must reject…" →
+ * `server/sources/sql-transport.ts`), code before tests; null when none does. The edit nearest in
+ * time was often a test or a config file written after the change.
+ */
+function topical(title: string, paths: string[]): string[] | null {
+  const said = new Set(words(title).filter((w) => w.length >= 4));
+  const score = (p: string) => p.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && [...said].some((s) => s.startsWith(w) || w.startsWith(s))).length;
+  const test = (p: string) => /(^|\/)(?:tests?|__tests__)\/|\.(?:test|spec)\.[jt]sx?$/.test(p);
+  const ranked = paths.map((p) => ({ p, n: score(p) })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n || Number(test(a.p)) - Number(test(b.p)));
+  return ranked.length ? ranked.slice(0, 3).map((x) => x.p) : null;
 }
 
 function claims(s: SessionView, paths: string[]): Claim[] {
@@ -101,12 +123,13 @@ function claims(s: SessionView, paths: string[]): Claim[] {
         if (next && /\bfailed\b|^failure:/i.test(title) && /^(?:(?:I|we) )?(?:fix(?:ed)?|resolved|workaround)\b/i.test(next) && title.length + next.length < 200) {
           title += ` ${next}`;
         }
-        if (title.length < 12 || title.length > 200 || /[?:]$/.test(title)) continue;
-        const kind = RULE.test(title) ? "rule" : DECISION.test(title) ? "decision" : GOTCHA.test(title) ? "gotcha" : null;
+        if (title.length < 12 || title.length > 200 || /[?:]$/.test(title) || STATUS.test(title)) continue;
+        const plain = unquoted(title);
+        const kind = RULE.test(plain) ? "rule" : DECISION.test(plain) ? "decision" : GOTCHA.test(plain) ? "gotcha" : null;
         if (!kind || seen.has(kind) || (event.kind === "prompt" && kind === "gotcha")) continue;
         const named = paths.filter((p) => title.includes(p) || title.includes(p.split("/").at(-1)!));
         const nearest = edits.reduce((a, b) => Math.abs(a.ts - event.ts) < Math.abs(b.ts - event.ts) ? a : b);
-        const anchors = named.length ? named : paths.length <= 3 ? paths : [nearest.path!];
+        const anchors = named.length ? named : paths.length <= 3 ? paths : topical(title, paths) ?? [nearest.path!];
         out.push({ title, kind, evidence: `${event.kind} at ${new Date(event.ts).toISOString()}`, paths: anchors.slice(0, 3) });
         seen.add(kind);
       }
@@ -131,7 +154,7 @@ function claims(s: SessionView, paths: string[]): Claim[] {
   return out;
 }
 
-function extract(graph: Graph, s: SessionView): Note[] {
+export function extract(graph: Graph, s: SessionView): Note[] {
   if (s.state !== "ended" || !s.edited.length || repoPath(graph.root, s.cwd) === null) return [];
   const known = graph.stmt<{ id: number }, [string]>("SELECT id FROM files WHERE path = ?");
   const paths = s.edited.map((e) => e.path).filter((p) =>

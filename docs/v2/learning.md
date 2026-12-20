@@ -23,7 +23,7 @@ Draft Markdown lives in `.sgx/v2/learn/` with its own `.gitignore`. Neither the 
 
 ## Check the evidence
 
-Each session can contribute one decision, one rule and one gotcha. The scan looks for explicit wording such as “we chose”, “must” and “fixed” in prompts and recent assistant messages. A request to fix something doesn't count as evidence that it was fixed. The session reader retains up to 24 recent assistant messages alongside prompts and edits.
+Each session can contribute one decision, one rule and one gotcha. The scan looks for explicit wording such as “we chose”, “must” and “fixed by” in prompts and recent assistant messages. A request to fix something doesn't count as evidence that it was fixed. Progress reports make no draft: “Mobile fixed.” (fixed with no cause or fix named), step counters (“Step 4 of 4 done”), first-person narration (“I'm verifying…”) and sentences that lean on earlier text (“That's fixed by the ignore rules above.”). Quoted text and code spans are ignored when picking the kind, so a quoted error such as “Cannot verify…” doesn't make a rule. A draft is anchored to the edited files whose path shares a word with it, code before tests, and otherwise to the file edited nearest in time. The session reader retains up to 24 recent assistant messages alongside prompts and edits.
 
 An anchor must be an indexed file the session edited. A named file takes priority. If a statement names no file, the scan uses the edited paths for sessions with up to three eligible files and the nearest edit by time for larger changes. These links are inferences. The session ID and timestamp identify the source.
 

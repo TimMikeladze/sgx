@@ -111,3 +111,21 @@ test("session excerpts drop private lines, fenced code and instruction overrides
   ].join("\n");
   expect(safeExcerpt(text)).toBe("Always check the revision.\nFixed the guard.");
 });
+
+test("progress reports and quoted errors make no draft; claims anchor to the file they name", () => {
+  graph.db.run("INSERT INTO files(path) VALUES ('server/transport.ts'), ('server/env.ts'), ('test/transport.test.ts'), ('docs/notes.md')");
+  const s = session();
+  s.events = [];
+  s.edited = ["server/transport.ts", "test/transport.test.ts", "docs/notes.md", "server/env.ts"].map((path, i) => ({ path, count: 1, ts: 1000 + i }));
+  s.outcome = [
+    "Step 4 of 4 done: all three findings fixed and pushed.",
+    "Mobile fixed.",
+    "That's fixed by the ignore rules above.",
+    "I'm verifying that expired turns cannot create tickets.",
+    'Prod build failed at the migration gate ("Cannot verify production migration state").',
+    "The transport must reject oversized frame lengths before the driver allocates memory.",
+  ].join("\n");
+  const drafts = learn(graph, [s], { dryRun: true }).drafts;
+  expect(drafts.map((d) => d.title)).toEqual(["The transport must reject oversized frame lengths before the driver allocates memory."]);
+  expect(drafts[0]!.anchors.map((a) => a.path)).toEqual(["server/transport.ts", "test/transport.test.ts"]);
+});
