@@ -3,7 +3,7 @@
 Each published version of the `sgx.sh` package. Changes to the `--json` output are listed under the
 version that made them; see docs/json.md for what counts as breaking.
 
-## Unreleased
+## 0.10.0
 
 - The project menu leaves out temp checkouts and linked worktrees. They stay in `projects.json`, so
   `?p=` still opens them, and the menu shows one while it is the current project or open in this
