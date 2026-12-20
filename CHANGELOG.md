@@ -3,7 +3,7 @@
 Each published version of the `sgx.sh` package. Changes to the `--json` output are listed under the
 version that made them; see docs/json.md for what counts as breaking.
 
-## Unreleased
+## 0.9.0
 
 - One sgx daemon serves MCP and the web UI for every project on the machine. `sgx mcp` is now a
   relay to it (about 26 MB, no index, no model), so 20 open sessions no longer mean 20 indexes,
